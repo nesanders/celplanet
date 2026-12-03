@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import type { MapData, Building } from '../geo/mapdata';
-import { World, PolySurface, WallSeg, Rail } from './collision';
+import { World, PolySurface, WallSeg, Rail, Oriented } from './collision';
 import { pointInRing, ringCentroid } from '../geo/geom';
 import { toon, GRADIENT_3 } from '../render/toon';
 import { mulberry32 } from '../core/math';
-import { facadeTextures, storefrontTextures, roofTexture, STORE, type Facade } from '../render/streetart';
+import { facadeTextures, storefrontTextures, roofTexture, shingleTexture, STORE, type Facade } from '../render/streetart';
 
 // Buildings: real footprints extruded to their mapped height (or a height guessed from the
 // building type and how dense the neighbourhood is), with cel facades, flat roofs you can skate,
@@ -19,12 +19,43 @@ export interface BuildingInfo {
   facade: Facade;
   /** 0..1 how built-up the neighbourhood is */
   density: number;
+  /** a house with a pitched roof: `top` is the eaves, `ridge` the top of the roof */
+  pitched?: boolean;
+  ridge?: number;
 }
 
 // sunny, saturated pastels: the street-level palette of the genre
 const TINTS = ['#fff1c9', '#ffd9b0', '#c9e8ff', '#ffcfe0', '#cdf3d2', '#e2d4ff', '#fff6e0', '#ffc9a8', '#bff0e8', '#f6f0b8', '#d6e0ff', '#ffb8b8', '#ffe08a'];
 const GLASS_TINTS = ['#9fd8ff', '#c8ccdc', '#e6c7a0', '#c9b4ff', '#a8f0d8', '#8fb0ff', '#ffc4d8', '#7a9cff'];
 const ROOF_TINTS = ['#b9b3cf', '#a8a3c4', '#c9bfd3', '#9fb0c8', '#c3b49c'];
+// houses: painted weatherboard and render in soft colours, under tile, slate and painted tin roofs
+const HOUSE_TINTS = ['#fff6e6', '#f6ead0', '#cfe0f0', '#f6e7a8', '#d7e8c8', '#f2d0c4', '#ececf2', '#c9d8e8', '#f9d9a8', '#e6d6f0', '#ffffff'];
+const TILE_TINTS = ['#c8553d', '#b5442f', '#d0683f', '#a0522d', '#7a3b2e', '#6b4a3a', '#4a4e6e', '#3e6e5a', '#8a3a4a', '#2f5a8a', '#c86a4a'];
+
+/** The minimum-area rectangle around a ring, with u along its longer side. */
+function obb(ring: number[]) {
+  const n = ring.length / 2;
+  let best = { cx: 0, cz: 0, ang: 0, hl: 0, hw: 0, area: Infinity };
+  for (let e = 0; e < n; e++) {
+    const f = (e + 1) % n;
+    const dx = ring[f * 2] - ring[e * 2], dz = ring[f * 2 + 1] - ring[e * 2 + 1], l = Math.hypot(dx, dz);
+    if (l < 0.5) continue;
+    const c = dx / l, s = dz / l;
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (let k = 0; k < n; k++) {
+      const x = ring[k * 2], z = ring[k * 2 + 1];
+      const u = x * c + z * s, v = -x * s + z * c;
+      u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
+    }
+    const area = (u1 - u0) * (v1 - v0);
+    if (area >= best.area) continue;
+    const um = (u0 + u1) / 2, vm = (v0 + v1) / 2;
+    let ang = Math.atan2(s, c), hl = (u1 - u0) / 2, hw = (v1 - v0) / 2;
+    if (hw > hl) { ang += Math.PI / 2; [hl, hw] = [hw, hl]; }
+    best = { cx: um * c - vm * s, cz: um * s + vm * c, ang, hl, hw, area };
+  }
+  return best;
+}
 
 interface Acc { pos: number[]; nor: number[]; uv: number[]; col: number[] }
 const acc = (): Acc => ({ pos: [], nor: [], uv: [], col: [] });
@@ -78,6 +109,106 @@ export function buildBuildings(md: MapData, world: World, chunks = 8): BuildingS
   const infos: BuildingInfo[] = [];
   const col = new THREE.Color();
 
+  const tileMat = toon(0xffffff, { vertexColors: true, bands: 3, detail: false, map: shingleTexture(5) });
+  const tiles: Acc[] = Array.from({ length: C * C }, () => acc());
+  /** push a flat-shaded triangle, wound so its normal faces `up` (roughly) */
+  const tri = (a: Acc, p: number[][], uvs: number[][], c: number[], up: number[]) => {
+    const ux = p[1][0] - p[0][0], uy = p[1][1] - p[0][1], uz = p[1][2] - p[0][2];
+    const vx = p[2][0] - p[0][0], vy = p[2][1] - p[0][1], vz = p[2][2] - p[0][2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    nx /= l; ny /= l; nz /= l;
+    let ord = [0, 1, 2];
+    if (nx * up[0] + ny * up[1] + nz * up[2] < 0) { ord = [0, 2, 1]; nx = -nx; ny = -ny; nz = -nz; }
+    for (const i of ord) { a.pos.push(p[i][0], p[i][1], p[i][2]); a.nor.push(nx, ny, nz); a.uv.push(uvs[i][0], uvs[i][1]); a.col.push(c[0], c[1], c[2]); }
+  };
+  type Box = ReturnType<typeof obb>;
+  /**
+   * A gable or hip roof over the house's rectangle: overhanging tiled planes (and their dark
+   * undersides), wall-coloured gable ends, sometimes a chimney. It's skateable: the slopes are a
+   * surface, the ridge and the gutters are grind rails.
+   */
+  const pitchedRoof = (o: Box, eave: number, rise: number, ci: number, wall: number[], base: number, fill: number) => {
+    const c = Math.cos(o.ang), s = Math.sin(o.ang);
+    const W = (u: number, v: number, y: number) => [o.cx + u * c - v * s, y, o.cz + u * s + v * c];
+    // gables only on true rectangles (an L-shape would leave a gable end hanging over its notch)
+    const gable = fill > 0.88 && (o.hl / o.hw > 1.25 ? rnd() < 0.75 : rnd() < 0.35);
+    const { hl, hw } = o, ov = 0.45, slope = rise / hw;
+    const ridgeH = hl - (gable ? 0 : hw); // half length of the ridge line
+    const ridgeY = eave + rise, eY = eave - ov * slope;
+    const tc = new THREE.Color(TILE_TINTS[Math.floor(rnd() * TILE_TINTS.length)]);
+    const t = [tc.r, tc.g, tc.b], under = [tc.r * 0.45, tc.g * 0.45, tc.b * 0.5];
+    const ta = tiles[ci], wa = walls[ci][kinds.indexOf('house')];
+    const run = Math.hypot(hw + ov, rise + ov * slope);
+    // the two long slopes (trapezoids for a hip, rectangles for a gable)
+    for (const sv of [1, -1]) {
+      const E0 = W(-hl - ov, sv * (hw + ov), eY), E1 = W(hl + ov, sv * (hw + ov), eY);
+      const R0 = W(-(gable ? hl + ov : ridgeH), 0, ridgeY), R1 = W(gable ? hl + ov : ridgeH, 0, ridgeY);
+      const uv = [[(-hl - ov) / 2, 0], [(hl + ov) / 2, 0], [(gable ? hl + ov : ridgeH) / 2, run / 2], [-(gable ? hl + ov : ridgeH) / 2, run / 2]];
+      const up = [-s * sv * 0.5, 1, c * sv * 0.5];
+      tri(ta, [E0, E1, R1], [uv[0], uv[1], uv[2]], t, up); tri(ta, [E0, R1, R0], [uv[0], uv[2], uv[3]], t, up);
+      const d = 0.14, dn = [0, -1, 0];
+      const lo = (p: number[]) => [p[0], p[1] - d, p[2]];
+      tri(ta, [lo(E0), lo(E1), lo(R1)], uv.slice(0, 3), under, dn); tri(ta, [lo(E0), lo(R1), lo(R0)], [uv[0], uv[2], uv[3]], under, dn);
+      // fascia board along the eave
+      const F0 = W(-hl - ov, sv * (hw + ov), eY - d), F1 = W(hl + ov, sv * (hw + ov), eY - d);
+      const out = [-s * sv, 0, c * sv];
+      tri(ta, [E0, E1, F1], [[0, 0], [0, 0], [0, 0]], [0.95, 0.95, 0.98], out); tri(ta, [E0, F1, F0], [[0, 0], [0, 0], [0, 0]], [0.95, 0.95, 0.98], out);
+    }
+    for (const su of [1, -1]) {
+      if (gable) {
+        // gable end: a wall triangle up to the ridge, with the facade (an attic window) on it
+        const A = W(su * hl, -hw, eave), B = W(su * hl, hw, eave), R = W(su * hl, 0, ridgeY);
+        const tv = (y: number) => (y - base) / 12.8;
+        tri(wa, [A, B, R], [[0, tv(eave)], [(2 * hw) / 12, tv(eave)], [hw / 12, tv(ridgeY)]], wall, [su * c, 0, su * s]);
+        // the verge: tile edge over the gable
+        const V0 = W(su * (hl + ov), -(hw + ov), eY), V1 = W(su * (hl + ov), hw + ov, eY), VR = W(su * (hl + ov), 0, ridgeY);
+        const lo = (p: number[]) => [p[0], p[1] - 0.14, p[2]];
+        tri(ta, [V0, VR, lo(VR)], [[0, 0], [0, 0], [0, 0]], [0.95, 0.95, 0.98], [su * c, 0, su * s]); tri(ta, [V0, lo(VR), lo(V0)], [[0, 0], [0, 0], [0, 0]], [0.95, 0.95, 0.98], [su * c, 0, su * s]);
+        tri(ta, [V1, VR, lo(VR)], [[0, 0], [0, 0], [0, 0]], [0.95, 0.95, 0.98], [su * c, 0, su * s]); tri(ta, [V1, lo(VR), lo(V1)], [[0, 0], [0, 0], [0, 0]], [0.95, 0.95, 0.98], [su * c, 0, su * s]);
+      } else {
+        // hip end: a tiled triangle sloping up to the ridge end
+        const E0 = W(su * (hl + ov), -(hw + ov), eY), E1 = W(su * (hl + ov), hw + ov, eY), R = W(su * ridgeH, 0, ridgeY);
+        const up = [su * c * 0.5, 1, su * s * 0.5];
+        tri(ta, [E0, E1, R], [[-(hw + ov) / 2, 0], [(hw + ov) / 2, 0], [0, run / 2]], t, up);
+        const lo = (p: number[]) => [p[0], p[1] - 0.14, p[2]];
+        tri(ta, [lo(E0), lo(E1), lo(R)], [[0, 0], [0, 0], [0, 0]], under, [0, -1, 0]);
+      }
+    }
+    // ridge cap
+    const r0 = W(-(gable ? hl + ov : ridgeH), 0, ridgeY + 0.06), r1 = W(gable ? hl + ov : ridgeH, 0, ridgeY + 0.06);
+    const cap = [t[0] * 0.75, t[1] * 0.75, t[2] * 0.75];
+    for (const sv of [1, -1]) {
+      const q0 = W(-(gable ? hl + ov : ridgeH), sv * 0.18, ridgeY - 0.06), q1 = W(gable ? hl + ov : ridgeH, sv * 0.18, ridgeY - 0.06);
+      tri(ta, [q0, q1, r1], [[0, 0], [0, 0], [0, 0]], cap, [0, 1, 0]); tri(ta, [q0, r1, r0], [[0, 0], [0, 0], [0, 0]], cap, [0, 1, 0]);
+    }
+    // a chimney on some
+    if (rnd() < 0.4) {
+      const cu = (rnd() < 0.5 ? -1 : 1) * Math.min(hl * 0.55, Math.max(0, ridgeH - 0.6)), cv = hw * (rnd() < 0.5 ? 0.35 : -0.35);
+      const y0 = eave + rise * (1 - Math.abs(cv) / hw) - 0.4, y1 = ridgeY + 0.9, k = 0.38;
+      const brick = [0.66, 0.3, 0.24];
+      const P = (du: number, dv: number, y: number) => W(cu + du, cv + dv, y);
+      const faces: [number[], number[], number[]][] = [
+        [[k, -k], [k, k], [c, 0, s]], [[-k, k], [-k, -k], [-c, 0, -s]], [[k, k], [-k, k], [-s, 0, c]], [[-k, -k], [k, -k], [s, 0, -c]],
+      ];
+      for (const [p0, p1, n] of faces) {
+        const a = P(p0[0], p0[1], y0), b2 = P(p1[0], p1[1], y0), a1 = P(p0[0], p0[1], y1), b1 = P(p1[0], p1[1], y1);
+        tri(ta, [a, b2, b1], [[0, 0], [0, 0], [0, 0]], brick, n); tri(ta, [a, b1, a1], [[0, 0], [0, 0], [0, 0]], brick, n);
+      }
+      const T = [P(-k, -k, y1), P(k, -k, y1), P(k, k, y1), P(-k, k, y1)];
+      tri(ta, [T[0], T[1], T[2]], [[0, 0], [0, 0], [0, 0]], [0.3, 0.2, 0.25], [0, 1, 0]); tri(ta, [T[0], T[2], T[3]], [[0, 0], [0, 0], [0, 0]], [0.3, 0.2, 0.25], [0, 1, 0]);
+      world.add(new Oriented(o.cx + cu * c - cv * s, o.cz + cu * s + cv * c, o.ang, y0, -k, k, -k, k, () => y1 - y0, 'chimney'));
+    }
+    // collision: the slopes over the footprint (not the overhang, so pavements stay clear)
+    world.add(new Oriented(o.cx, o.cz, o.ang, eave, -hl, hl, -hw, hw, (u, v) => {
+      const h = gable ? rise * (1 - Math.abs(v) / hw) : rise * Math.min(1 - Math.abs(v) / hw, (hl - Math.abs(u)) / hw);
+      return h;
+    }, 'roof'));
+    // the ridge and both gutters grind
+    if (ridgeH > 1) world.addRail(new Rail(new THREE.Vector3(...W(-ridgeH, 0, ridgeY + 0.05)), new THREE.Vector3(...W(ridgeH, 0, ridgeY + 0.05)), 'roof ridge', 'coping'));
+    for (const sv of [1, -1]) world.addRail(new Rail(new THREE.Vector3(...W(-hl + 0.3, sv * hw, eave + 0.06)), new THREE.Vector3(...W(hl - 0.3, sv * hw, eave + 0.06)), 'gutter', 'coping'));
+  };
+
   for (const b of md.buildings) {
     const [cx, cz] = ringCentroid(b.outer);
     const density = dens[cell(cx, cz)];
@@ -87,13 +218,22 @@ export function buildBuildings(md: MapData, world: World, chunks = 8): BuildingS
     if (!isFinite(height)) height = guessLevels(b, density, rnd) * 3.2 + 0.6 + rnd() * 0.8;
     // on a slope the roof sits above the uphill side, not the lowest corner
     height = Math.max(height, hi - base + 2.6);
-    const top = base + height;
+    let top = base + height;
     const facade: Facade = /^(garage|garages|shed|industrial|warehouse|manufacture|hangar|barn|carport|service)$/.test(b.kind) ? 'shed'
       : height > 24 && (/^(commercial|office|retail|hotel|yes)$/.test(b.kind)) ? 'glass'
         : /^(house|detached|semidetached_house|bungalow|terrace|farm|cabin|church|chapel)$/.test(b.kind) || height < 8 ? 'house' : 'flats';
-    const info: BuildingInfo = { b, base, top, height, cx, cz, facade, density };
-    infos.push(info);
     const raised = b.minHeight > 2.5 && b.minHeight < height - 1;
+    // ordinary houses get a pitched roof when their footprint is close to a rectangle
+    const box = facade === 'house' && !raised && !b.holes.length && b.area > 18 && b.area < 500 && height < 14 && !/^(church|chapel|cathedral)$/.test(b.kind) ? obb(b.outer) : null;
+    const pitch = box && b.area / box.area > 0.7 && box.hw > 1.6 ? box : null;
+    let rise = 0;
+    if (pitch) {
+      rise = Math.min(4.2, pitch.hw * (0.55 + rnd() * 0.25));
+      // a mapped height includes the roof; a guessed one is the walls
+      if (isFinite(b.height)) { top = Math.max(base + 2.8, hi + 2.4, top - rise); height = top - base; }
+    }
+    const info: BuildingInfo = { b, base, top, height, cx, cz, facade, density, pitched: !!pitch, ridge: top + rise };
+    infos.push(info);
     const bottom = raised ? base + b.minHeight : base - 1.5;
     world.add(new PolySurface(b.outer, b.holes, top, 'roof', raised));
 
@@ -101,7 +241,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8): BuildingS
     const wa = walls[ci][kinds.indexOf(facade)];
     const hex = b.colour && /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.test(b.colour) ? (b.colour.startsWith('#') ? b.colour : '#' + b.colour) : null;
     const named = b.colour && /^[a-z]+$/i.test(b.colour) && b.colour.toLowerCase() in THREE.Color.NAMES ? b.colour.toLowerCase() : null;
-    const pal = facade === 'glass' ? GLASS_TINTS : TINTS;
+    const pal = facade === 'glass' ? GLASS_TINTS : facade === 'house' ? HOUSE_TINTS : TINTS;
     col.set(hex ?? named ?? pal[Math.floor(rnd() * pal.length)]);
     if (b.colour) col.lerp(new THREE.Color(0xffffff), 0.35); // mapped colours, softened toward the cel palette
     const wr = col.r, wg = col.g, wb = col.b;
@@ -141,6 +281,10 @@ export function buildBuildings(md: MapData, world: World, chunks = 8): BuildingS
         u += len;
         if (ring === b.outer && len >= 3.5 && height >= 3) world.addWall(new WallSeg(ax, az, bx, bz, base, top, out, 'wall'));
       }
+    }
+    if (pitch) {
+      pitchedRoof(pitch, top, rise, ci, [wr, wg, wb], base, b.area / pitch.area);
+      continue;
     }
     // roof
     const contour = [] as THREE.Vector2[];
@@ -227,6 +371,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8): BuildingS
     walls[i].forEach((a, k) => mk(a, wallMats[k]));
     mk(roofs[i], roofMat);
     mk(stores[i], storeMat);
+    mk(tiles[i], tileMat);
   }
   return {
     infos, group, materials: [...wallMats, storeMat],

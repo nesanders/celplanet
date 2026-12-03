@@ -158,7 +158,9 @@ export function paintGround(md: MapData, roadsOnGround: Road[], opts: PaintOpts)
   for (const b of md.buildings) {
     g.beginPath();
     P.ring(b.outer);
-    g.lineWidth = 9 * k; g.strokeStyle = PAINT.paving; g.lineJoin = 'round';
+    // big buildings sit in paved plots; houses get a narrow path round them and keep their lawns
+    g.lineWidth = (b.area < 500 && /^(house|detached|semidetached_house|bungalow|terrace|residential|yes|garage|shed)$/.test(b.kind) ? 2.4 : 9) * k;
+    g.strokeStyle = PAINT.paving; g.lineJoin = 'round';
     g.stroke(); g.fill();
   }
   const tiles = pattern((c, s) => {

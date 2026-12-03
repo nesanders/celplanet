@@ -351,6 +351,31 @@ export function storefrontTextures(seed: number): { map: THREE.CanvasTexture; li
   return { map: tex(fit(c), { clampT: true }), lit: tex(fit(e), { clampT: true }) };
 }
 
+/**
+ * Roof tiles, 2 m x 2 m to a tile: staggered rows of shingles with a cel-shaded lower lip, so a
+ * pitched roof reads as tiled from the street. White-based: the roof colour comes from the mesh.
+ */
+export function shingleTexture(seed: number): THREE.CanvasTexture {
+  const S = 256, rows = 8, rh = S / rows, sw = S / 6;
+  const [c, g] = cv(S, S);
+  const r = mulberry32(seed);
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, S, S);
+  for (let row = 0; row < rows; row++) {
+    const y = row * rh, off = row % 2 ? sw / 2 : 0;
+    for (let x = -sw; x < S + sw; x += sw) {
+      const v = 0.92 + r() * 0.12;
+      g.fillStyle = `rgb(${Math.round(255 * v)},${Math.round(250 * v)},${Math.round(250 * v)})`;
+      g.fillRect(x + off + 1, y, sw - 2, rh);
+      // the shadowed lip at the bottom of each shingle (bottom = towards the eave = canvas bottom)
+      g.fillStyle = 'rgba(40,20,70,0.32)'; g.fillRect(x + off, y + rh - 6, sw, 6);
+      g.fillStyle = 'rgba(40,20,70,0.22)'; g.fillRect(x + off, y, 2, rh);
+    }
+    g.fillStyle = 'rgba(255,255,255,0.5)'; g.fillRect(0, y, S, 2);
+  }
+  for (let i = 0; i < 5; i++) { g.fillStyle = 'rgba(60,90,40,0.12)'; g.beginPath(); g.arc(r() * S, r() * S, 6 + r() * 14, 0, 7); g.fill(); } // a little moss
+  return tex(c);
+}
+
 /** Flat-roof membrane, 8 m to a tile: panel seams, tar patches, drains and vents. */
 export function roofTexture(seed: number): THREE.CanvasTexture {
   const S = 256;

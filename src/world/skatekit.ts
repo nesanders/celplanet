@@ -345,7 +345,7 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
   }
 
   // ---- 5. rooftops: kickers pointing at a neighbouring roof, and wires strung across the street
-  const roofTops = infos.filter((i) => i.height > 4 && i.b.area > 250);
+  const roofTops = infos.filter((i) => i.height > 4 && i.b.area > 250 && !i.pitched);
   let roofK = Math.round(40 * detail);
   for (const info of roofTops.sort(() => rnd() - 0.5)) {
     if (roofK <= 0) break;
@@ -376,7 +376,7 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
   }
   // wires: rooftop to rooftop across a street
   let wires = Math.round(45 * detail);
-  const tall = infos.filter((i) => i.height >= 7 && i.height <= 45);
+  const tall = infos.filter((i) => i.height >= 7 && i.height <= 45 && !i.pitched);
   for (const info of tall.sort(() => rnd() - 0.5)) {
     if (wires <= 0) break;
     let best: BuildingInfo | null = null, bd = 48;
