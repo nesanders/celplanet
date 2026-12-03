@@ -81,6 +81,8 @@ export interface ToonOpts {
   detail?: boolean;
   /** characters: surfaces facing down take a cool shade, for a sense of form under flat cel light */
   volume?: boolean;
+  /** instanced meshes: a per-vertex `paint` attribute (0..1) says how much the instance colour applies */
+  paintMask?: boolean;
 }
 
 const matCache = new Map<string, THREE.MeshToonMaterial>();
@@ -91,8 +93,9 @@ export function toon(color: THREE.ColorRepresentation, opts: ToonOpts = {}): THR
   // characters (vertex-coloured) and transparent decals skip the surface detail
   const detail = opts.detail ?? (!opts.vertexColors && !opts.transparent);
   const volume = opts.volume ?? false;
+  const mask = opts.paintMask ?? false;
   const key = !opts.map && !opts.transparent
-    ? `${new THREE.Color(color).getHex()}|${opts.rim ?? 0}|${opts.bands ?? 2}|${opts.emissive ?? ''}|${opts.emissiveIntensity ?? ''}|${opts.side ?? 0}|${opts.vertexColors ? 1 : 0}|${detail ? 1 : 0}|${volume ? 1 : 0}`
+    ? `${new THREE.Color(color).getHex()}|${opts.rim ?? 0}|${opts.bands ?? 2}|${opts.emissive ?? ''}|${opts.emissiveIntensity ?? ''}|${opts.side ?? 0}|${opts.vertexColors ? 1 : 0}|${detail ? 1 : 0}|${volume ? 1 : 0}|${mask ? 1 : 0}`
     : '';
   if (key && matCache.has(key)) return matCache.get(key)!;
   const m = new THREE.MeshToonMaterial({
@@ -108,7 +111,7 @@ export function toon(color: THREE.ColorRepresentation, opts: ToonOpts = {}): THR
     m.emissiveIntensity = opts.emissiveIntensity ?? 1;
   }
   const rim = opts.rim ?? 0;
-  if (rim > 0 || detail || volume) {
+  if (rim > 0 || detail || volume || mask) {
     const rimColor = new THREE.Color(opts.rimColor ?? 0xffffff);
     m.onBeforeCompile = (shader) => {
       shader.uniforms.uRim = { value: rim };
@@ -116,6 +119,19 @@ export function toon(color: THREE.ColorRepresentation, opts: ToonOpts = {}): THR
       shader.uniforms.uNoise = { value: NOISE_TEX };
       shader.uniforms.uDetail = { value: SURFACE.detail };
       shader.uniforms.uAO = { value: SURFACE.ao };
+      if (mask) {
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nattribute float paint;')
+          .replace('#include <color_vertex>', `#if defined( USE_COLOR ) || defined( USE_INSTANCING_COLOR )
+            vColor = vec3( 1.0 );
+          #endif
+          #ifdef USE_COLOR
+            vColor *= color;
+          #endif
+          #ifdef USE_INSTANCING_COLOR
+            vColor.xyz *= mix(vec3(1.0), instanceColor.xyz, paint);
+          #endif`);
+      }
       if (detail || volume) {
         shader.vertexShader = shader.vertexShader
           .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNrm;')
@@ -155,7 +171,7 @@ export function toon(color: THREE.ColorRepresentation, opts: ToonOpts = {}): THR
           #include <opaque_fragment>`,
         );
     };
-    m.customProgramCacheKey = () => `toon|rim${rim}|d${detail ? 1 : 0}|v${volume ? 1 : 0}`;
+    m.customProgramCacheKey = () => `toon|rim${rim}|d${detail ? 1 : 0}|v${volume ? 1 : 0}|m${mask ? 1 : 0}`;
   }
   if (key) matCache.set(key, keepAlive(m));
   return m;

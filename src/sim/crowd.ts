@@ -33,12 +33,13 @@ class Ped {
   phase = 0;
   scale = 1;
   hair = 0;
-  shirt = new THREE.Color(); pants = new THREE.Color(); skin = new THREE.Color(); hairC = new THREE.Color();
+  shirt = new THREE.Color(); pants = new THREE.Color(); skin = new THREE.Color(); hairC = new THREE.Color(); shoe = new THREE.Color();
   arms = 0; // 0 walking, 1 flailing overhead
   cd = 0;
 }
 
 const SHIRTS = [0xf6f6f2, 0x2a2838, 0x3b4a7a, 0xd8323c, 0xffd24a, 0x7fd8a0, 0xff8ac0, 0x8fb0ff, 0xc9ccd6, 0xff8a3c, 0x6a4a8a, 0x2fb0a0, 0xb8a080];
+const SHOES = [0xff3b4e, 0x2f8bff, 0xffd24a, 0xfaf8ff, 0xfaf8ff, 0x1c1828, 0x3cd38a, 0xff8a3c, 0xa75cff];
 const PANTS = [0x2a2838, 0x3b4a7a, 0x4a4458, 0xc8b89a, 0x1c1828, 0x6a7a9a, 0xe8e4dc];
 const SKINS = [0xf6d6b8, 0xf2c49b, 0xe0a878, 0xc68a5e, 0x9a6440, 0x6e4630];
 const HAIRS = [0x1c1420, 0x1c1420, 0x3a2418, 0x5a3a20, 0xb08040, 0xe8d8b0, 0x8a8a96, 0xff5a8a, 0x5ad8ff];
@@ -57,7 +58,7 @@ export class Crowd implements Actor {
   radius = 150;
   private target = 0;
   private recount = 0;
-  private mesh: Record<'head' | 'torso' | 'arm' | 'leg', THREE.InstancedMesh>;
+  private mesh: Record<'head' | 'torso' | 'arm' | 'leg' | 'hand' | 'shoe', THREE.InstancedMesh>;
   private hairMesh: THREE.InstancedMesh[];
 
   constructor(private md: MapData, private world: World, el: Elevation, private dens: DensityMap, public max = 220, seed = 1) {
@@ -66,14 +67,14 @@ export class Crowd implements Actor {
     this.buildWalks(el);
     const parts = personParts(), mat = personMaterial();
     const im = (g: THREE.BufferGeometry, n: number) => { const m = new THREE.InstancedMesh(g, mat, n); m.count = 0; m.frustumCulled = false; this.group.add(m); return m; };
-    this.mesh = { head: im(parts.head, max), torso: im(parts.torso, max), arm: im(parts.arm, max * 2), leg: im(parts.leg, max * 2) };
+    this.mesh = { head: im(parts.head, max), torso: im(parts.torso, max), arm: im(parts.arm, max * 2), leg: im(parts.leg, max * 2), hand: im(parts.hand, max * 2), shoe: im(parts.shoe, max * 2) };
     this.hairMesh = parts.hair.map((g) => im(g, max));
     const white = new THREE.Color(1, 1, 1);
     for (const m of [...Object.values(this.mesh), ...this.hairMesh]) m.setColorAt(0, white);
     for (let i = 0; i < max; i++) {
       const p = new Ped();
       const pick = (a: number[]) => a[Math.floor(this.rnd() * a.length)];
-      p.shirt.setHex(pick(SHIRTS)); p.pants.setHex(pick(PANTS)); p.skin.setHex(pick(SKINS)); p.hairC.setHex(pick(HAIRS));
+      p.shirt.setHex(pick(SHIRTS)); p.pants.setHex(pick(PANTS)); p.skin.setHex(pick(SKINS)); p.hairC.setHex(pick(HAIRS)); p.shoe.setHex(pick(SHOES));
       p.hair = Math.floor(this.rnd() * parts.hair.length);
       p.scale = 0.9 + this.rnd() * 0.18;
       p.phase = this.rnd() * 10;
@@ -374,12 +375,17 @@ export class Crowd implements Actor {
       set(hm, hairUsed[p.hair]++, 0, 1.45, 0, p.state === 'idle' ? 0.35 : 0, 0, p.hairC);
       set(M.arm, n * 2, 0.27, 1.38, 0, -swing * 0.8 + armUp, p.arms * 0.3 + 0.05, p.shirt);
       set(M.arm, n * 2 + 1, -0.27, 1.38, 0, swing * 0.8 + armUp + (p.state === 'idle' ? -1.1 : 0), -p.arms * 0.3 - 0.05, p.shirt);
+      const a0 = -swing * 0.8 + armUp, a1 = swing * 0.8 + armUp + (p.state === 'idle' ? -1.1 : 0);
+      set(M.hand, n * 2, 0.27, 1.38, 0, a0, p.arms * 0.3 + 0.05, p.skin);
+      set(M.hand, n * 2 + 1, -0.27, 1.38, 0, a1, -p.arms * 0.3 - 0.05, p.skin);
       set(M.leg, n * 2, 0.1, 0.88, 0, swing - p.arms * 0.3, 0, p.pants);
       set(M.leg, n * 2 + 1, -0.1, 0.88, 0, -swing + p.arms * 0.5, 0, p.pants);
+      set(M.shoe, n * 2, 0.1, 0.88, 0, swing - p.arms * 0.3, 0, p.shoe);
+      set(M.shoe, n * 2 + 1, -0.1, 0.88, 0, -swing + p.arms * 0.5, 0, p.shoe);
       n++;
     }
     M.torso.count = M.head.count = n;
-    M.arm.count = M.leg.count = n * 2;
+    M.arm.count = M.leg.count = M.hand.count = M.shoe.count = n * 2;
     this.hairMesh.forEach((m, i) => { m.count = hairUsed[i]; });
     for (const m of [...Object.values(M), ...this.hairMesh]) {
       m.instanceMatrix.needsUpdate = true;

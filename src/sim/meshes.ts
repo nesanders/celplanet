@@ -2,32 +2,52 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { toon } from '../render/toon';
 
-// Low-poly vehicles and people, built from boxes and cylinders with baked vertex colours so a whole
-// fleet (or crowd) is a handful of instanced draw calls. Painted parts are white in the geometry and
-// take their colour per instance; fixed parts (glass, tyres, lights) live in a second mesh.
+// Vehicles and people in a cartoon street style: rounded, tapered shapes with exaggerated
+// proportions (big wheels and arches, chunky shoes, spiky hair), baked into vertex colours so a
+// whole fleet (or crowd) is a handful of instanced draw calls. Parts marked `paint` take their
+// colour per instance (car paint, shirts, skin); the rest keep their baked colour (glass, tyres,
+// soles, eyes). The screen-space ink pass outlines them all.
 
-type Part = { g: THREE.BufferGeometry; c: number };
+type Part = { g: THREE.BufferGeometry; c: number; paint?: boolean };
 function bake(parts: Part[]): THREE.BufferGeometry {
-  const gs = parts.map(({ g, c }) => {
-    const n = g.index ? g.toNonIndexed() : g;
-    n.deleteAttribute('uv');
+  const gs = parts.map(({ g, c, paint }) => {
+    let n = g.index ? g.toNonIndexed() : g;
+    for (const k of Object.keys(n.attributes)) if (k !== 'position' && k !== 'normal') n.deleteAttribute(k);
+    if (!n.getAttribute('normal')) n.computeVertexNormals();
+    n = n.clone();
     const col = new THREE.Color(c);
     const cnt = n.getAttribute('position').count;
-    const arr = new Float32Array(cnt * 3);
-    for (let i = 0; i < cnt; i++) { arr[i * 3] = col.r; arr[i * 3 + 1] = col.g; arr[i * 3 + 2] = col.b; }
+    const arr = new Float32Array(cnt * 3), pm = new Float32Array(cnt);
+    for (let i = 0; i < cnt; i++) { arr[i * 3] = col.r; arr[i * 3 + 1] = col.g; arr[i * 3 + 2] = col.b; pm[i] = paint === false ? 0 : 1; }
     n.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    n.setAttribute('paint', new THREE.BufferAttribute(pm, 1));
     return n;
   });
   const m = mergeGeometries(gs)!;
   m.computeBoundingSphere();
   return m;
 }
-const box = (w: number, h: number, d: number, x: number, y: number, z: number, rx = 0) => {
-  const g = new THREE.BoxGeometry(w, h, d);
-  if (rx) g.rotateX(rx);
-  return g.translate(x, y, z);
-};
-const wheel = (r: number, w: number, x: number, z: number) => new THREE.CylinderGeometry(r, r, w, 10).rotateZ(Math.PI / 2).translate(x, r, z);
+const box = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+/** Scale x/z of every vertex by f(y): turns cylinders and capsules into tapered limbs and torsos. */
+function taper(g: THREE.BufferGeometry, f: (y: number) => number, fz?: (y: number) => number) {
+  const p = g.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setX(i, p.getX(i) * f(y)); p.setZ(i, p.getZ(i) * (fz ?? f)(y)); }
+  g.computeVertexNormals();
+  return g;
+}
+const sphere = (r: number, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1, seg = 10) =>
+  new THREE.SphereGeometry(r, seg, Math.max(6, Math.round(seg * 0.75))).scale(sx, sy, sz).translate(x, y, z);
+
+/** A car-shaped extrusion: a side profile (along z = length, y = height) pushed out across the width. */
+function profile(pts: [number, number][], width: number, bevel = 0.07): THREE.BufferGeometry {
+  const s = new THREE.Shape();
+  pts.forEach(([z, y], i) => (i ? s.lineTo(z, y) : s.moveTo(z, y)));
+  s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, { depth: Math.max(0.01, width - bevel * 2), bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 2, curveSegments: 6 });
+  g.translate(0, 0, -(width - bevel * 2) / 2);
+  g.rotateY(-Math.PI / 2);
+  return g;
+}
 
 export interface VehicleType {
   id: string; len: number; wid: number; roof: number; hood: number;
@@ -37,44 +57,96 @@ export interface VehicleType {
   palette: number[];
 }
 
-const GLASS = 0x2b3a6e, TYRE = 0x1c1828, HEAD = 0xfff4c2, TAIL = 0xff2f4f, TRIM = 0x6a6680;
-const CAR_PAL = [0xf6f6f2, 0xf6f6f2, 0xc9ccd6, 0xc9ccd6, 0x2a2838, 0xd8323c, 0x2f63d8, 0x7a8ca8, 0xffd24a, 0x3cb37a, 0x9a3cff, 0xff8a3c];
+const GLASS = 0x2b3a6e, GLASS_HI = 0x8fb4ff, TYRE = 0x1c1828, HUB = 0xe8e6f2, HEAD = 0xfff4c2, TAIL = 0xff2f4f, TRIM = 0x4a4660, GRILLE = 0x2a2638, PLATE = 0xfffbe8;
+// bright, toy-like paint: the street palette of the genre
+const CAR_PAL = [0xf6f6f2, 0xf6f6f2, 0xc9ccd6, 0x2a2838, 0xff3b4e, 0x2f8bff, 0x8fd0ff, 0xffd24a, 0x3cd38a, 0xa75cff, 0xff8a3c, 0xff7ac0];
 
-function car(id: string, L: number, W: number, H: number, hood: number, cab: [number, number], pal = CAR_PAL, extra: (paint: Part[], fixed: Part[]) => void = () => {}): VehicleType {
+interface CarSpec {
+  L: number; W: number; H: number; hood: number; cab: [number, number];
+  /** windscreen and rear-window run (m along the length) */
+  ws?: number; rw?: number;
+  /** tall box body with a window band (vans with no bonnet, buses) */
+  boxy?: boolean;
+  r?: number;
+}
+
+function car(id: string, sp: CarSpec, pal = CAR_PAL, extra: (paint: Part[], fixed: Part[]) => void = () => {}): VehicleType {
+  const { L, W, H, hood, cab } = sp;
+  const r = sp.r ?? 0.36, clear = 0.24;
+  const ws = sp.ws ?? (H - hood) * 1.1, rw = sp.rw ?? (H - hood) * 0.8;
   const paint: Part[] = [], fixed: Part[] = [];
-  const clear = 0.28, r = 0.32;
-  // body: lower tub up to the hood line
-  paint.push({ g: box(W, hood - clear, L, 0, (hood + clear) / 2, 0), c: 0xffffff });
-  // cabin: glass box with a painted roof slab and pillars
-  const cl = cab[1] - cab[0], cz = (cab[0] + cab[1]) / 2;
-  fixed.push({ g: box(W * 0.9, H - hood - 0.1, cl * 0.96, 0, hood + (H - hood - 0.1) / 2, cz), c: GLASS });
-  paint.push({ g: box(W * 0.94, 0.1, cl, 0, H - 0.05, cz), c: 0xffffff });
-  for (const sx of [-1, 1]) {
-    paint.push({ g: box(0.08, H - hood, 0.12, sx * W * 0.455, hood + (H - hood) / 2, cab[1] - 0.06), c: 0xffffff });
-    paint.push({ g: box(0.08, H - hood, 0.12, sx * W * 0.455, hood + (H - hood) / 2, cab[0] + 0.06), c: 0xffffff });
+  const axle = L / 2 - Math.max(0.75, r * 2.1);
+  const wheelsZ = [-axle, axle];
+  // lower body with wheel arches, rounded nose and tail
+  const R = r + 0.09;
+  const bodyTop = sp.boxy ? H : hood;
+  const pts: [number, number][] = [];
+  pts.push([-L / 2 + 0.12, clear]);
+  for (const wz of wheelsZ) {
+    for (let k = 0; k <= 8; k++) { const a = Math.PI - (k / 8) * Math.PI; pts.push([wz + Math.cos(a) * R, r + Math.sin(a) * R * 0.92]); }
   }
-  // wheels, lights, bumpers
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) fixed.push({ g: wheel(r, 0.26, sx * (W / 2 - 0.12), sz * (L / 2 - 0.75)), c: TYRE });
-  for (const sx of [-1, 1]) {
-    fixed.push({ g: box(0.32, 0.14, 0.06, sx * (W / 2 - 0.25), hood - 0.14, L / 2 + 0.01), c: HEAD });
-    fixed.push({ g: box(0.32, 0.14, 0.06, sx * (W / 2 - 0.25), hood - 0.14, -L / 2 - 0.01), c: TAIL });
+  pts.push([L / 2 - 0.12, clear], [L / 2, clear + 0.16]);
+  if (sp.boxy) {
+    pts.push([L / 2, bodyTop - 0.35], [L / 2 - 0.12, bodyTop - 0.08], [L / 2 - 0.4, bodyTop], [-L / 2 + 0.3, bodyTop], [-L / 2 + 0.05, bodyTop - 0.12]);
+  } else {
+    pts.push([L / 2, hood - 0.2], [L / 2 - 0.3, hood], [cab[1] + 0.1, hood + 0.05], [cab[0] - 0.1, hood + 0.05], [-L / 2 + 0.25, hood - 0.02], [-L / 2, hood - 0.22]);
   }
-  fixed.push({ g: box(W * 1.01, 0.16, 0.12, 0, clear + 0.1, L / 2), c: TRIM });
-  fixed.push({ g: box(W * 1.01, 0.16, 0.12, 0, clear + 0.1, -L / 2), c: TRIM });
+  pts.push([-L / 2, clear + 0.16]);
+  paint.push({ g: profile(pts, W, 0.12), c: 0xffffff });
+  if (sp.boxy) {
+    // a window band all the way round the cabin
+    fixed.push({ g: box(W + 0.04, (H - hood) * 0.62, cab[1] - cab[0], 0, hood + (H - hood) * 0.42, (cab[0] + cab[1]) / 2), c: GLASS, paint: false });
+    fixed.push({ g: box(W * 0.86, (H - hood) * 0.62, 0.06, 0, hood + (H - hood) * 0.42, L / 2 + 0.005), c: GLASS, paint: false });
+    // highlight stripes on the glass
+    for (const sx of [-1, 1]) fixed.push({ g: box(0.01, (H - hood) * 0.5, 0.3, sx * (W / 2 + 0.03), hood + (H - hood) * 0.42, cab[1] - 0.6), c: GLASS_HI, paint: false });
+  } else {
+    // glass greenhouse with raked screens, then a painted roof slab and pillars
+    const top = H - 0.1;
+    fixed.push({ g: profile([[cab[0], hood + 0.02], [cab[1], hood + 0.02], [cab[1] - ws, top], [cab[0] + rw, top]], W * 0.86, 0.05), c: GLASS, paint: false });
+    paint.push({ g: profile([[cab[0] + rw - 0.06, top - 0.02], [cab[1] - ws + 0.06, top - 0.02], [cab[1] - ws - 0.04, H], [cab[0] + rw + 0.06, H]], W * 0.9, 0.05), c: 0xffffff });
+    const bz = (cab[0] + rw + cab[1] - ws) / 2;
+    for (const sx of [-1, 1]) {
+      paint.push({ g: box(0.06, H - hood - 0.08, 0.16, sx * W * 0.43, hood + (H - hood) / 2, bz), c: 0xffffff });
+      // a cel highlight on each side window
+      fixed.push({ g: box(0.01, (H - hood) * 0.55, 0.12, sx * (W * 0.43 + 0.01), hood + (H - hood) * 0.5, cab[1] - ws * 0.6), c: GLASS_HI, paint: false });
+      // wing mirrors
+      paint.push({ g: box(0.16, 0.12, 0.1, sx * (W / 2 + 0.06), hood + 0.12, cab[1] - 0.05), c: 0xffffff });
+    }
+  }
+  // big round wheels with bright hubcaps
+  for (const sx of [-1, 1]) for (const wz of wheelsZ) {
+    fixed.push({ g: new THREE.CylinderGeometry(r, r, 0.3, 16).rotateZ(Math.PI / 2).translate(sx * (W / 2 - 0.16), r, wz), c: TYRE, paint: false });
+    fixed.push({ g: new THREE.CylinderGeometry(r * 0.55, r * 0.6, 0.04, 12).rotateZ(Math.PI / 2).translate(sx * (W / 2 - 0.0), r, wz), c: HUB, paint: false });
+  }
+  // round headlights, tail lights, grille, bumpers, plates
+  const ly = sp.boxy ? hood - 0.25 : hood - 0.22;
+  for (const sx of [-1, 1]) {
+    fixed.push({ g: new THREE.CylinderGeometry(0.15, 0.15, 0.08, 12).rotateX(Math.PI / 2).translate(sx * (W / 2 - 0.3), ly, L / 2 - 0.01), c: HEAD, paint: false });
+    fixed.push({ g: box(0.34, 0.16, 0.08, sx * (W / 2 - 0.26), ly + 0.04, -L / 2 + 0.01), c: TAIL, paint: false });
+  }
+  fixed.push({ g: box(W * 0.36, 0.14, 0.06, 0, ly - 0.02, L / 2 - 0.005), c: GRILLE, paint: false });
+  for (const sz of [-1, 1]) {
+    fixed.push({ g: new THREE.CapsuleGeometry(0.1, W - 0.2, 3, 8).rotateZ(Math.PI / 2).translate(0, clear + 0.14, sz * (L / 2 - 0.02)), c: TRIM, paint: false });
+    fixed.push({ g: box(0.42, 0.12, 0.04, 0, clear + 0.3, sz * (L / 2 + 0.01)), c: PLATE, paint: false });
+  }
+  // side rubbing strip
+  for (const sx of [-1, 1]) fixed.push({ g: box(0.03, 0.08, L * 0.6, sx * (W / 2 + 0.005), clear + 0.42, 0), c: TRIM, paint: false });
   extra(paint, fixed);
   return { id, len: L, wid: W, roof: H, hood, cab, paint: bake(paint), fixed: bake(fixed), palette: pal };
 }
 
 export function vehicleTypes(): VehicleType[] {
   return [
-    car('sedan', 4.5, 1.8, 1.45, 0.92, [-1.25, 0.95]),
-    car('hatch', 3.5, 1.55, 1.62, 0.9, [-1.5, 0.75], [0xf6f6f2, 0xfff1c8, 0xb8e8ff, 0xffc2d8, 0xc9ccd6, 0x7fd8a0, 0xff8a3c, 0x2a2838]),
-    car('van', 4.9, 1.9, 2.05, 1.05, [-2.3, 1.55], [0xf6f6f2, 0xf6f6f2, 0xc9ccd6, 0x2f63d8, 0x3a3a48]),
-    car('taxi', 4.5, 1.75, 1.48, 0.92, [-1.2, 0.95], [0xffd23a, 0xffd23a, 0x2a2838, 0x3cb37a], (p, f) => {
-      f.push({ g: box(0.55, 0.22, 0.28, 0, 1.6, -0.15), c: 0xfffbe8 });
+    car('sedan', { L: 4.5, W: 1.8, H: 1.45, hood: 0.92, cab: [-1.3, 1.0] }),
+    car('hatch', { L: 3.5, W: 1.6, H: 1.6, hood: 0.9, cab: [-1.6, 0.8], rw: 0.25, r: 0.34 }, [0xf6f6f2, 0xfff1c8, 0x8fd0ff, 0xff9ac8, 0xc9ccd6, 0x6fe0a0, 0xff8a3c, 0xffd24a]),
+    car('van', { L: 4.9, W: 1.95, H: 2.1, hood: 1.1, cab: [-2.3, 1.7], boxy: true, r: 0.38 }, [0xf6f6f2, 0xf6f6f2, 0xc9ccd6, 0x2f8bff, 0xffd24a]),
+    car('taxi', { L: 4.5, W: 1.78, H: 1.48, hood: 0.92, cab: [-1.25, 1.0] }, [0xffd23a, 0xffd23a, 0x2a2838, 0x3cd38a], (p, f) => {
+      f.push({ g: box(0.6, 0.22, 0.26, 0, 1.6, -0.15), c: 0xfffbe8, paint: false });
+      for (const sx of [-1, 1]) f.push({ g: box(0.02, 0.18, 2.6, sx * 0.905, 0.62, 0), c: 0x2a2838, paint: false }); // checker band
     }),
-    car('bus', 11, 2.5, 3.1, 1.2, [-5.3, 5.3], [0x2fb0ff, 0x3cb37a, 0xff5a5a, 0xf6f6f2], (p, f) => {
-      f.push({ g: box(2.52, 0.24, 11.02, 0, 1.0, 0), c: 0xfffbe8 });
+    car('bus', { L: 11, W: 2.5, H: 3.1, hood: 1.15, cab: [-5.2, 5.2], boxy: true, r: 0.5 }, [0x2fb0ff, 0x3cd38a, 0xff5a5a, 0xf6f6f2], (p, f) => {
+      f.push({ g: box(2.54, 0.22, 10.4, 0, 1.0, 0), c: 0xfffbe8, paint: false });
+      f.push({ g: box(1.4, 0.3, 0.06, 0, 2.85, 5.51), c: 0x1c1420, paint: false }); // destination board
     }),
   ];
 }
@@ -82,8 +154,8 @@ export function vehicleTypes(): VehicleType[] {
 /** materials for instanced vehicles (no world-space detail: that shader ignores instance matrices) */
 export function vehicleMaterials() {
   return {
-    paint: toon(0xffffff, { vertexColors: true, detail: false, rim: 0.25 }),
-    fixed: toon(0xffffff, { vertexColors: true, detail: false }),
+    paint: toon(0xffffff, { vertexColors: true, detail: false, rim: 0.3, bands: 3 }),
+    fixed: toon(0xffffff, { vertexColors: true, detail: false, paintMask: true }),
   };
 }
 
@@ -91,29 +163,95 @@ export function vehicleMaterials() {
 
 export interface PersonParts {
   head: THREE.BufferGeometry; hair: THREE.BufferGeometry[]; torso: THREE.BufferGeometry; arm: THREE.BufferGeometry; leg: THREE.BufferGeometry;
-  bag: THREE.BufferGeometry;
+  hand: THREE.BufferGeometry; shoe: THREE.BufferGeometry; bag: THREE.BufferGeometry;
 }
 
-/** a chunky ~1.7 m person; limbs hang from their pivots at the origin */
+const INK = 0x1a1030, WHITE = 0xfaf8ff;
+
+/**
+ * A lanky ~1.75 m street-style person: small head, long tapered limbs, chunky sneakers.
+ * Pivots: head at the neck base, torso at the hips, arms at the shoulders, legs at the hips.
+ */
 export function personParts(): PersonParts {
+  const fixed = (g: THREE.BufferGeometry, c: number): Part => ({ g, c, paint: false });
   const head = bake([
-    { g: new THREE.BoxGeometry(0.27, 0.29, 0.27).translate(0, 0.15, 0), c: 0xffffff },
-    { g: box(0.2, 0.03, 0.02, 0, 0.17, 0.14), c: 0x4a3a40 }, // eyes band
+    { g: sphere(0.13, 0, 0.17, 0.0, 0.92, 1.08, 1, 12), c: 0xffffff },   // skull, a little egg-shaped
+    { g: sphere(0.09, 0, 0.1, 0.035, 0.95, 0.75, 1, 10), c: 0xffffff },  // jaw
+    { g: new THREE.CylinderGeometry(0.05, 0.06, 0.12, 8).translate(0, 0.02, 0), c: 0xffffff }, // neck
+    { g: sphere(0.03, 0.12, 0.17, 0, 0.5, 1, 1, 6), c: 0xffffff },
+    { g: sphere(0.03, -0.12, 0.17, 0, 0.5, 1, 1, 6), c: 0xffffff },
+    fixed(sphere(0.022, 0.048, 0.19, 0.118, 0.8, 1.4, 0.5, 6), INK),       // eyes
+    fixed(sphere(0.022, -0.048, 0.19, 0.118, 0.8, 1.4, 0.5, 6), INK),
+    fixed(box(0.05, 0.012, 0.01, 0, 0.09, 0.118), 0x8a3a4a),              // mouth
   ]);
+  const cone = (r: number, h: number, x: number, y: number, z: number, rx: number, rz: number) => new THREE.ConeGeometry(r, h, 6).rotateX(rx).rotateZ(rz).translate(x, y, z);
   const hair = [
-    bake([{ g: box(0.3, 0.12, 0.3, 0, 0.29, -0.01), c: 0xffffff }, { g: box(0.3, 0.2, 0.08, 0, 0.18, -0.13), c: 0xffffff }]),
-    bake([{ g: box(0.32, 0.1, 0.32, 0, 0.3, 0), c: 0xffffff }, { g: box(0.32, 0.4, 0.1, 0, 0.1, -0.13), c: 0xffffff }]),
-    bake([{ g: box(0.3, 0.1, 0.3, 0, 0.32, 0), c: 0xffffff }, { g: box(0.34, 0.04, 0.2, 0, 0.27, 0.16), c: 0xffffff }]), // cap
-    bake([{ g: new THREE.SphereGeometry(0.2, 8, 6).translate(0, 0.25, -0.02), c: 0xffffff }]),
+    // spiky
+    bake([
+      { g: sphere(0.14, 0, 0.21, -0.01, 1, 0.7, 1.02, 10), c: 0xffffff },
+      ...[[-0.06, 0.4, 0.04, -0.4, 0.5], [0.06, 0.4, 0.04, -0.4, -0.5], [0, 0.42, -0.02, -0.7, 0], [-0.1, 0.33, -0.06, -0.9, 0.9], [0.1, 0.33, -0.06, -0.9, -0.9], [0, 0.33, -0.12, -1.3, 0]].map(([x, y, z, rx, rz]) => ({ g: cone(0.06, 0.22, x, y, z, rx, rz), c: 0xffffff })),
+    ]),
+    // bob with a fringe
+    bake([
+      { g: sphere(0.15, 0, 0.2, -0.01, 1.02, 0.85, 1.02, 12), c: 0xffffff },
+      { g: taper(new THREE.CylinderGeometry(0.15, 0.17, 0.2, 12, 1, true).translate(0, 0.12, -0.015), () => 1), c: 0xffffff },
+      { g: box(0.22, 0.06, 0.05, 0, 0.27, 0.12), c: 0xffffff },
+    ]),
+    // cap, sometimes worn backwards in the crowd's own rotation
+    bake([
+      { g: sphere(0.145, 0, 0.22, 0, 1, 0.62, 1, 12), c: 0xffffff },
+      { g: new THREE.CylinderGeometry(0.11, 0.12, 0.02, 12).scale(1, 1, 1.2).translate(0, 0.21, 0.15), c: 0xffffff },
+      fixed(sphere(0.02, 0, 0.31, 0, 1, 0.6, 1, 6), WHITE),
+    ]),
+    // afro
+    bake([{ g: sphere(0.22, 0, 0.25, -0.03, 1, 0.9, 1, 12), c: 0xffffff }]),
+    // ponytail
+    bake([
+      { g: sphere(0.14, 0, 0.2, -0.01, 1, 0.78, 1.02, 10), c: 0xffffff },
+      { g: taper(new THREE.CapsuleGeometry(0.05, 0.22, 3, 8), (y) => 1 - (0.11 - y) * 1.6).rotateX(0.5).translate(0, 0.1, -0.2), c: 0xffffff },
+      fixed(sphere(0.03, 0, 0.21, -0.15, 1, 1, 0.6, 6), 0xff4f8a),
+    ]),
+    // beanie with a bobble
+    bake([
+      { g: sphere(0.15, 0, 0.21, -0.005, 1, 0.85, 1, 12), c: 0xffffff },
+      { g: new THREE.TorusGeometry(0.135, 0.03, 6, 14).rotateX(Math.PI / 2).translate(0, 0.17, 0), c: 0xffffff },
+      fixed(sphere(0.05, 0, 0.36, -0.02), WHITE),
+    ]),
+    // mohawk
+    bake([
+      { g: sphere(0.135, 0, 0.19, -0.01, 0.95, 0.6, 1, 10), c: 0xffffff },
+      ...[0.1, 0.03, -0.04, -0.11].map((z, i) => ({ g: cone(0.045, 0.2 - i * 0.02, 0, 0.36 - i * 0.02, z, -0.3 - i * 0.25, 0).scale(0.6, 1, 1.4), c: 0xffffff })),
+    ]),
   ];
+  // jacket: broad shoulders tapering to the waist, slightly flattened front to back
   const torso = bake([
-    { g: box(0.42, 0.58, 0.25, 0, 0.29, 0), c: 0xffffff },
-    { g: box(0.44, 0.1, 0.27, 0, 0.03, 0), c: 0xd8d8e0 },
+    { g: taper(new THREE.CylinderGeometry(0.22, 0.18, 0.5, 10).translate(0, 0.31, 0), (y) => 1 + Math.max(0, y - 0.42) * 0.3, () => 0.68), c: 0xffffff },
+    { g: sphere(0.22, 0, 0.52, 0, 1.12, 0.42, 0.7, 10), c: 0xffffff },            // shoulder line
+    { g: taper(new THREE.CylinderGeometry(0.19, 0.2, 0.12, 10).translate(0, 0.04, 0), () => 1, () => 0.72), c: 0xffffff }, // hips (pants colour comes from the legs; this is the jacket hem)
+    fixed(taper(new THREE.CylinderGeometry(0.195, 0.195, 0.035, 10).translate(0, 0.08, 0), () => 1, () => 0.72), WHITE),    // hem stripe
+    fixed(new THREE.TorusGeometry(0.07, 0.022, 5, 10).rotateX(Math.PI / 2).translate(0, 0.57, 0), WHITE),                     // collar
+    fixed(box(0.02, 0.4, 0.01, 0, 0.32, 0.128), 0xd8d4e8),                                                                     // zip
   ]);
-  const arm = bake([{ g: box(0.11, 0.56, 0.12, 0, -0.26, 0), c: 0xffffff }, { g: box(0.11, 0.1, 0.12, 0, -0.58, 0), c: 0xf2c49b }]);
-  const leg = bake([{ g: box(0.15, 0.78, 0.16, 0, -0.39, 0), c: 0xffffff }, { g: box(0.16, 0.1, 0.26, 0, -0.81, 0.04), c: 0x2a2433 }]);
-  const bag = bake([{ g: box(0.3, 0.36, 0.14, 0, 0, 0), c: 0xffffff }]);
-  return { head, hair, torso, arm, leg, bag };
+  // sleeves taper from shoulder to wrist with a white cuff
+  const arm = bake([
+    { g: taper(new THREE.CapsuleGeometry(0.07, 0.42, 3, 8).translate(0, -0.25, 0), (y) => 0.8 + (y + 0.5) * 0.4), c: 0xffffff },
+    fixed(new THREE.CylinderGeometry(0.06, 0.06, 0.05, 8).translate(0, -0.5, 0), WHITE),
+  ]);
+  const hand = bake([{ g: sphere(0.052, 0, -0.57, 0.005, 0.9, 1.25, 0.75, 8), c: 0xffffff }]);
+  // legs: baggy trousers that flare a little at the ankle and bunch over the shoes
+  const leg = bake([
+    { g: taper(new THREE.CapsuleGeometry(0.09, 0.64, 3, 10).translate(0, -0.39, 0), (y) => 0.95 - (y + 0.4) * 0.12), c: 0xffffff },
+    { g: new THREE.TorusGeometry(0.075, 0.03, 5, 10).rotateX(Math.PI / 2).translate(0, -0.72, 0.005), c: 0xffffff },
+  ]);
+  // chunky sneakers: coloured upper, thick white sole, a toe cap
+  const shoe = bake([
+    { g: sphere(0.08, 0, -0.8, 0.045, 1.05, 0.62, 1.75, 10), c: 0xffffff },
+    fixed(box(0.15, 0.05, 0.3, 0, -0.85, 0.045), WHITE),
+    fixed(sphere(0.074, 0, -0.84, 0.165, 1, 0.45, 0.6, 8), WHITE),
+    fixed(box(0.155, 0.012, 0.3, 0, -0.826, 0.045), INK),
+  ]);
+  const bag = bake([{ g: new THREE.BoxGeometry(0.3, 0.36, 0.14, 1, 1, 1), c: 0xffffff }]);
+  return { head, hair, torso, arm, leg, hand, shoe, bag };
 }
 
-export function personMaterial() { return toon(0xffffff, { vertexColors: true, detail: false, volume: true }); }
+export function personMaterial() { return toon(0xffffff, { vertexColors: true, detail: false, volume: true, paintMask: true }); }
