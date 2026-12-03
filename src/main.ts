@@ -41,12 +41,22 @@ const cam = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.5, 3000)
     const { CREW } = await import('./game/crew');
     const ses = new Session(city, CREW[+(q.get('who') ?? 0)], innerWidth / innerHeight, null);
     scene.add(ses.group);
+    const { DensityMap } = await import('./sim/density');
+    const { Traffic } = await import('./sim/traffic');
+    const { Crowd } = await import('./sim/crowd');
+    const dens = new DensityMap(city.md, city.buildings.infos);
+    const tr = new Traffic(city.md, city.world, city.el, dens);
+    const cr = new Crowd(city.md, city.world, city.el, dens);
+    ses.actors.push(tr, cr); scene.add(tr.group, cr.group);
+    console.log('lanes', tr.lanes.length, 'walks', cr.walks.length, 'urban', dens.urban.toFixed(2), 'left', tr.left);
+    (window as any).ses = ses; (window as any).tr = tr; (window as any).cr = cr;
     const secs = +(q.get('play') ?? 3);
+    if (q.get('px')) { ses.player.placeNear(ses, +q.get('px')!, +q.get('pz')!, city.world.terrainAt(+q.get('px')!, +q.get('pz')!) + 1); ses.camera.snapBehind(ses.player); }
     const blank = () => ({ jump: false, shoot: false, pass: false, boost: false, trick: false, pause: false, confirm: false, back: false, camReset: false, track: false });
     const log: string[] = [];
     for (let i = 0; i < secs * 60; i++) {
       const t = i / 60;
-      const f = { moveX: Math.sin(t * 0.7) * 0.4, moveY: 1, camX: 0, camY: 0, down: blank(), pressed: blank(), released: blank() };
+      const still = !!q.get('still'); const f = { moveX: still ? 0 : Math.sin(t * 0.7) * 0.4, moveY: still ? 0 : 1, camX: 0, camY: 0, down: blank(), pressed: blank(), released: blank() };
       f.down.boost = t > 1;
       if (i % 90 === 45) { f.pressed.jump = true; f.down.jump = true; }
       if (i % 90 === 60) f.pressed.trick = true;
@@ -54,8 +64,16 @@ const cam = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.5, 3000)
       if (i % 30 === 0) log.push(`${t.toFixed(1)} ${ses.player.state} ${ses.player.pos.toArray().map((v) => v.toFixed(1))} v${ses.player.vel.length().toFixed(1)}`);
     }
     console.log(log.join('\n'));
+    console.log('cars', tr.activeCount, 'peds', cr.activeCount);
     ses.camera.cam.aspect = innerWidth / innerHeight; ses.camera.cam.updateProjectionMatrix();
     cam.copy(ses.camera.cam);
+    if (q.get('car')) {
+      const P = ses.player.pos;
+      const cs = (tr as any).cars.filter((c: any) => c.active).sort((a: any, b: any) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z));
+      const c = cs[+q.get('car')! - 1];
+      cam.position.set(c.vx + 7, c.vy + 4.5, c.vz + 7); cam.lookAt(c.vx, c.vy + 0.8, c.vz);
+    }
+    if (q.get('ov')) { const P = ses.player.pos, h = +q.get('ov')!; cam.position.set(P.x - h * 0.8, P.y + h, P.z + h * 0.8); cam.lookAt(P); }
   }
   if (q.get('nopost')) renderer.render(scene, cam); else post.render(scene, cam, 0);
   (window as unknown as { done: boolean }).done = true;
