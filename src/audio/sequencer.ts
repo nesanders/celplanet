@@ -41,7 +41,7 @@ export interface Track {
   patterns: Record<string, PatternDef>;
   song: Section[];
   loopTo: number; // section index to loop back to
-  calls: VoxCalls;
+  calls?: VoxCalls;
 }
 
 interface Ev { step: number; sample: string; rate: number; vel: number; len: number; stutter: number; slice?: number; pitched?: boolean; }
