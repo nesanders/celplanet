@@ -283,7 +283,8 @@ async function startSkate(p0: Pick) {
   try {
     status('fetching the streets from OpenStreetMap…', 0.05);
     let osm: OsmData;
-    const fixture = q.get('osm');
+    // test fixtures only: a shared link can't point the game at someone else's map file
+    const fixture = /^dev\/[\w-]+\.json$/.test(q.get('osm') ?? '') ? q.get('osm') : null;
     if (fixture) osm = await (await fetch(fixture, { signal })).json();
     else osm = await fetchOsm(p.lat, p.lon, (m) => status(m), signal);
     status('reading the map…', 0.25);
