@@ -1,83 +1,487 @@
+import '@fontsource/bungee';
+import '@fontsource/permanent-marker';
+import '@fontsource/rubik-mono-one';
+import './style.css';
 import * as THREE from 'three';
+import { Input, LAYOUTS } from './core/input';
+import { AudioEngine } from './audio/engine';
+import { HALF, GAME_TITLE } from './config';
+import { fetchOsm, type OsmData } from './geo/overpass';
 import { parseOsm } from './geo/mapdata';
 import { fetchTerrain } from './geo/elevation';
-import { buildCity } from './world/city';
-import { makeSky, DAYSKY } from './render/sky';
+import { buildCity, type City } from './world/city';
+import { makeSky, DAYSKY, SUNSET, NIGHT, type SkyTheme } from './render/sky';
 import { Post } from './render/post';
-import { HALF } from './config';
+import { disposeTree } from './render/dispose';
+import { Session } from './game/session';
+import { CREW } from './game/crew';
+import { DensityMap } from './sim/density';
+import { Traffic } from './sim/traffic';
+import { Crowd } from './sim/crowd';
+import { GlobeView, DetailMap, type Pick } from './ui/globe';
+import { PLACES } from './ui/places';
+import { HUD } from './ui/hud';
+import { Walkman } from './ui/walkman';
+import { TouchControls } from './ui/touch';
 
+// ---------------------------------------------------------------------------
+// settings
+// ---------------------------------------------------------------------------
+type TimeOfDay = 'live' | 'day' | 'sunset' | 'night';
+interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean }
+const mobile = matchMedia('(pointer: coarse)').matches;
+const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false };
+const settings: Settings = (() => {
+  try { return { ...defaults, ...JSON.parse(localStorage.getItem('celplanet-settings') ?? '{}') }; } catch { return { ...defaults }; }
+})();
+const save = () => { try { localStorage.setItem('celplanet-settings', JSON.stringify(settings)); } catch { /* private mode */ } };
 const q = new URLSearchParams(location.search);
-const lat = parseFloat(q.get('lat') ?? '35.6595'), lon = parseFloat(q.get('lon') ?? '139.7005');
-const renderer = new THREE.WebGLRenderer({ antialias: false });
+
+// ---------------------------------------------------------------------------
+// renderer + shell
+// ---------------------------------------------------------------------------
+const app = document.getElementById('app')!;
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false, preserveDrawingBuffer: q.has('bot') });
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+const basePR = () => Math.min(devicePixelRatio || 1, settings.quality ? 1.5 : 1);
+renderer.setPixelRatio(basePR());
 renderer.setSize(innerWidth, innerHeight);
-document.body.appendChild(renderer.domElement);
-const scene = new THREE.Scene();
-const cam = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.5, 3000);
-(async () => {
-  const t0 = performance.now();
-  const osm = await (await fetch(q.get('osm')!)).json();
-  const md = parseOsm(osm, lat, lon, HALF);
-  console.log('parsed', md.buildings.length, md.roads.length, performance.now() - t0);
-  const { Proj } = await import('./geo/project');
-  const terrain = await fetchTerrain(new Proj(lat, lon), HALF + 40, 4, (m) => console.log(m));
-  console.log('terrain', terrain.ok, terrain.base, performance.now() - t0);
-  const city = await buildCity(md, terrain, { detail: 1, texSize: 4096, sunDir: DAYSKY.sunDir }, (p, m) => console.log(p, m));
-  console.log('city', JSON.stringify(city.stats), performance.now() - t0);
-  scene.add(city.group);
-  scene.add(makeSky(DAYSKY));
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x8070a0, 1.6));
-  const sun = new THREE.DirectionalLight(0xffffff, 1.8); sun.position.copy(DAYSKY.sunDir).multiplyScalar(100); scene.add(sun);
-  scene.fog = new THREE.Fog(DAYSKY.fog, 200, 1400);
-  const post = new Post(renderer); post.setSize();
-  const view = q.get('view') ?? 'top';
-  const s = city.spawn;
-  if (view === 'top') { cam.position.set(0, 1300, 700); cam.lookAt(0, 0, 0); scene.fog = null; }
-  else if (view === 'spawn') { cam.position.set(s.x - 12, s.y + 6, s.z + 12); cam.lookAt(s.x, s.y + 1, s.z); }
-  else { const [x, y, z, lx, ly, lz] = view.split(',').map(Number); cam.position.set(x, y, z); cam.lookAt(lx, ly, lz); }
-  for (const n of (q.get('hide') ?? '').split(',').filter(Boolean)) { const o = scene.getObjectByName(n); if (o) o.visible = false; else city.group.children.forEach((c, i) => { if (String(i) === n) c.visible = false; }); }
-  console.log(city.group.children.map((c, i) => i + ':' + c.name + ':' + c.type).join(' '));
-  if (q.get('play')) {
-    const { Session } = await import('./game/session');
-    const { CREW } = await import('./game/crew');
-    const ses = new Session(city, CREW[+(q.get('who') ?? 0)], innerWidth / innerHeight, null);
-    scene.add(ses.group);
-    const { DensityMap } = await import('./sim/density');
-    const { Traffic } = await import('./sim/traffic');
-    const { Crowd } = await import('./sim/crowd');
-    const dens = new DensityMap(city.md, city.buildings.infos);
-    const tr = new Traffic(city.md, city.world, city.el, dens);
-    const cr = new Crowd(city.md, city.world, city.el, dens);
-    ses.actors.push(tr, cr); scene.add(tr.group, cr.group);
-    console.log('lanes', tr.lanes.length, 'walks', cr.walks.length, 'urban', dens.urban.toFixed(2), 'left', tr.left);
-    (window as any).ses = ses; (window as any).tr = tr; (window as any).cr = cr;
-    const secs = +(q.get('play') ?? 3);
-    if (q.get('px')) { ses.player.placeNear(ses, +q.get('px')!, +q.get('pz')!, city.world.terrainAt(+q.get('px')!, +q.get('pz')!) + 1); ses.camera.snapBehind(ses.player); }
-    const blank = () => ({ jump: false, shoot: false, pass: false, boost: false, trick: false, pause: false, confirm: false, back: false, camReset: false, track: false });
-    const log: string[] = [];
-    for (let i = 0; i < secs * 60; i++) {
-      const t = i / 60;
-      const still = !!q.get('still'); const f = { moveX: still ? 0 : Math.sin(t * 0.7) * 0.4, moveY: still ? 0 : 1, camX: 0, camY: 0, down: blank(), pressed: blank(), released: blank() };
-      f.down.boost = t > 1;
-      if (i % 90 === 45) { f.pressed.jump = true; f.down.jump = true; }
-      if (i % 90 === 60) f.pressed.trick = true;
-      ses.update(1 / 60, f);
-      if (i % 30 === 0) log.push(`${t.toFixed(1)} ${ses.player.state} ${ses.player.pos.toArray().map((v) => v.toFixed(1))} v${ses.player.vel.length().toFixed(1)}`);
+renderer.domElement.className = 'gl';
+app.appendChild(renderer.domElement);
+const post = new Post(renderer);
+post.setSize();
+const input = new Input(renderer.domElement);
+input.layout = LAYOUTS[settings.keys] ?? LAYOUTS[0];
+input.invertY = settings.invertY;
+
+const h = (html: string) => { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstElementChild as HTMLElement; };
+
+const boot = h(`<div class="boot"><div class="logo"><div class="l1">${GAME_TITLE}</div><div class="l2">skate any square mile on Earth</div></div>
+  <div class="bar"><div class="fill"></div></div><div class="bmsg">TUNING THE WALKMAN…</div></div>`);
+app.appendChild(boot);
+const labels = h('<div class="glabels"></div>');
+app.appendChild(labels);
+const gscreen = h(`<div class="gscreen hidden">
+  <div class="gtitle"><div class="l1">${GAME_TITLE}</div><div class="l2">pick your square mile</div></div>
+  <div class="gside">
+    <form class="gsearch"><input type="search" placeholder="search a city, street, park…" aria-label="search places" /><button type="submit">GO</button></form>
+    <div class="gresults hidden"></div>
+    <div class="gpresets"></div>
+    <div class="ghelp">DRAG to spin · SCROLL / PINCH to zoom<br/>CLICK the globe to drop a pin</div>
+  </div>
+  <div class="gpick hidden">
+    <h2 class="pname">Somewhere</h2><div class="ll"></div>
+    <div class="dslot"></div>
+    <div class="attrib">drag the map to slide your square · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</div>
+    <div class="crew"></div><div class="crewblurb"></div>
+    <div class="opts"><span>TIME</span></div>
+    <button class="go">SKATE IT!</button>
+  </div>
+  <div class="gload hidden"><div class="bar"><div class="fill"></div></div><div class="bmsg"></div><div class="gerr"></div></div>
+</div>`);
+app.appendChild(gscreen);
+const hud = new HUD(app);
+const touch = new TouchControls(app, input, () => setPaused(true));
+const menu = h('<div class="menu hidden"><div class="mpanel"><div class="mtitle">PAUSED</div><div class="msub"></div><div class="mlist"></div><div class="mfoot"></div></div></div>');
+app.appendChild(menu);
+
+let audio: AudioEngine | null = null;
+let walkman: Walkman | null = null;
+
+// ---------------------------------------------------------------------------
+// globe screen
+// ---------------------------------------------------------------------------
+const globe = new GlobeView(renderer.domElement, labels);
+labels.style.display = 'none';
+const dmap = new DetailMap(300, HALF * 2);
+gscreen.querySelector('.dslot')!.appendChild(dmap.canvas);
+const pickBox = gscreen.querySelector<HTMLElement>('.gpick')!;
+const pname = pickBox.querySelector<HTMLElement>('.pname')!, pll = pickBox.querySelector<HTMLElement>('.ll')!;
+let reverseTimer = 0;
+let pickName = '';
+const showLL = (lat: number, lon: number) => { pll.textContent = `${Math.abs(lat).toFixed(4)}°${lat >= 0 ? 'N' : 'S'}  ${Math.abs(lon).toFixed(4)}°${lon >= 0 ? 'E' : 'W'}`; };
+async function reverse(lat: number, lon: number) {
+  clearTimeout(reverseTimer);
+  reverseTimer = window.setTimeout(async () => {
+    try {
+      const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&accept-language=${encodeURIComponent(navigator.language || "en")}&lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`);
+      const j = await r.json();
+      const a = j.address ?? {};
+      const local = a.neighbourhood || a.suburb || a.quarter || a.city_district || a.village || a.town || a.hamlet;
+      const city = a.city || a.town || a.county || a.state;
+      const n = [local, city !== local ? city : '', a.country].filter(Boolean).slice(0, 2).join(', ');
+      if (globe.pick && Math.abs(globe.pick.lat - lat) < 1e-6 && Math.abs(globe.pick.lon - lon) < 1e-6) { pickName = n || j.name || 'Somewhere'; pname.textContent = pickName; }
+    } catch { /* offline: keep the coordinates */ }
+  }, 900);
+}
+globe.onPick = (p: Pick) => {
+  pickBox.classList.remove('hidden');
+  pickName = p.name;
+  pname.textContent = p.name || 'Somewhere…';
+  showLL(p.lat, p.lon);
+  dmap.set(p.lat, p.lon);
+  if (!p.name) reverse(p.lat, p.lon);
+  audio?.fx('blipHi', 0.4);
+};
+dmap.onMove = (lat, lon) => { globe.movePick(lat, lon); showLL(lat, lon); pname.textContent = 'Somewhere…'; pickName = ''; reverse(lat, lon); };
+// presets
+const presets = gscreen.querySelector<HTMLElement>('.gpresets')!;
+const rand = h('<div class="chip rand">🎲 RANDOM</div>');
+rand.addEventListener('click', () => { const p = PLACES[Math.floor(Math.random() * PLACES.length)]; globe.select(p.lat, p.lon, `${p.name}, ${p.sub}`, true); });
+presets.appendChild(rand);
+for (const p of PLACES) {
+  const c = h(`<div class="chip">${p.name}</div>`);
+  c.title = p.sub;
+  c.addEventListener('click', () => globe.select(p.lat, p.lon, `${p.name}, ${p.sub}`, true));
+  presets.appendChild(c);
+}
+// search (OpenStreetMap Nominatim; one request per submit)
+const form = gscreen.querySelector<HTMLFormElement>('.gsearch')!, results = gscreen.querySelector<HTMLElement>('.gresults')!;
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const v = form.querySelector('input')!.value.trim();
+  if (!v) return;
+  results.classList.remove('hidden');
+  results.innerHTML = '<div>searching…</div>';
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q=${encodeURIComponent(v)}`);
+    const list = (await r.json()) as { lat: string; lon: string; display_name: string; name?: string }[];
+    results.innerHTML = '';
+    if (!list.length) results.innerHTML = '<div>nothing found</div>';
+    for (const it of list) {
+      const d = h(`<div></div>`);
+      d.textContent = it.display_name;
+      d.addEventListener('click', () => {
+        results.classList.add('hidden');
+        const parts = it.display_name.split(',').map((s) => s.trim());
+        globe.select(+it.lat, +it.lon, parts.slice(0, 2).join(', '), true);
+      });
+      results.appendChild(d);
     }
-    console.log(log.join('\n'));
-    console.log('cars', tr.activeCount, 'peds', cr.activeCount);
-    ses.camera.cam.aspect = innerWidth / innerHeight; ses.camera.cam.updateProjectionMatrix();
-    cam.copy(ses.camera.cam);
-    if (q.get('car')) {
-      const P = ses.player.pos;
-      const cs = (tr as any).cars.filter((c: any) => c.active).sort((a: any, b: any) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z));
-      const c = cs[+q.get('car')! - 1];
-      cam.position.set(c.vx + 7, c.vy + 4.5, c.vz + 7); cam.lookAt(c.vx, c.vy + 0.8, c.vz);
-    }
-    if (q.get('ov')) { const P = ses.player.pos, h = +q.get('ov')!; cam.position.set(P.x - h * 0.8, P.y + h, P.z + h * 0.8); cam.lookAt(P); }
+  } catch { results.innerHTML = '<div>search is offline — click the globe instead</div>'; }
+});
+form.addEventListener('keydown', (e) => e.stopPropagation());
+// crew + time pickers
+const crewEl = pickBox.querySelector<HTMLElement>('.crew')!, blurb = pickBox.querySelector<HTMLElement>('.crewblurb')!;
+const drawCrew = () => {
+  crewEl.innerHTML = '';
+  CREW.forEach((c, i) => {
+    const d = h(`<div class="who${i === settings.who ? ' sel' : ''}" style="--who:${c.css}">${c.name}</div>`);
+    d.addEventListener('click', () => { settings.who = i; save(); drawCrew(); audio?.fx('blipLo', 0.4); });
+    crewEl.appendChild(d);
+  });
+  blurb.textContent = CREW[settings.who].blurb;
+};
+drawCrew();
+const TIMES: TimeOfDay[] = ['live', 'day', 'sunset', 'night'];
+const optsEl = pickBox.querySelector<HTMLElement>('.opts')!;
+const drawTimes = () => {
+  optsEl.querySelectorAll('.chip').forEach((c) => c.remove());
+  for (const t of TIMES) {
+    const c = h(`<div class="chip${t === settings.time ? ' sel' : ''}">${t === 'live' ? 'LOCAL TIME' : t.toUpperCase()}</div>`);
+    c.addEventListener('click', () => { settings.time = t; save(); drawTimes(); });
+    optsEl.appendChild(c);
   }
-  if (q.get('nopost')) renderer.render(scene, cam); else post.render(scene, cam, 0);
-  (window as unknown as { done: boolean }).done = true;
-  (window as unknown as { city: unknown }).city = city;
-})().catch((e) => { console.error(e); (window as unknown as { err: string }).err = String(e.stack); });
-// debug: hide=name1,name2
-(window as unknown as { hideNames: (s: string) => void }).hideNames = () => {};
+};
+drawTimes();
+pickBox.querySelector('.go')!.addEventListener('click', () => { if (globe.pick) void startSkate(globe.pick); });
+
+// ---------------------------------------------------------------------------
+// the skate session
+// ---------------------------------------------------------------------------
+type Mode = 'boot' | 'globe' | 'loading' | 'play';
+let mode: Mode = 'boot';
+let paused = false;
+let scene: THREE.Scene | null = null;
+let city: City | null = null;
+let session: Session | null = null;
+let traffic: Traffic | null = null;
+let crowd: Crowd | null = null;
+let sky: THREE.Mesh | null = null;
+let hemi: THREE.HemisphereLight | null = null, sun: THREE.DirectionalLight | null = null;
+let abort: AbortController | null = null;
+let here = { lat: 0, lon: 0, name: '' };
+
+const loadBox = gscreen.querySelector<HTMLElement>('.gload')!;
+const loadMsg = loadBox.querySelector<HTMLElement>('.bmsg')!, loadFill = loadBox.querySelector<HTMLElement>('.fill')!, loadErr = loadBox.querySelector<HTMLElement>('.gerr')!;
+const status = (m: string, p?: number) => { loadMsg.textContent = m.toUpperCase(); if (p !== undefined) loadFill.style.transform = `scaleX(${p})`; };
+
+function localHour(lon: number) {
+  const d = new Date();
+  return (((d.getUTCHours() + d.getUTCMinutes() / 60 + lon / 15) % 24) + 24) % 24;
+}
+function themeFor(t: TimeOfDay, lon: number): { sky: SkyTheme; night: number; name: string } {
+  let k: Exclude<TimeOfDay, 'live'>;
+  if (t === 'live') { const hr = localHour(lon); k = hr < 5.5 || hr >= 19.5 ? 'night' : hr >= 17 || hr < 7 ? 'sunset' : 'day'; } else k = t;
+  return k === 'night' ? { sky: NIGHT, night: 1, name: k } : k === 'sunset' ? { sky: SUNSET, night: 0.55, name: k } : { sky: DAYSKY, night: 0, name: k };
+}
+function applyTime() {
+  if (!scene || !city) return;
+  const th = themeFor(settings.time, here.lon);
+  if (sky) { scene.remove(sky); disposeTree(sky); }
+  sky = makeSky(th.sky);
+  sky.scale.setScalar(2.4);
+  scene.add(sky);
+  const near = th.name === 'night' ? 160 : 260;
+  scene.fog = new THREE.Fog(th.sky.fog, near, th.name === 'night' ? 1100 : 1500);
+  hemi!.color.set(th.name === 'night' ? 0x8f96ff : th.name === 'sunset' ? 0xffd6e8 : 0xffffff);
+  hemi!.groundColor.set(th.name === 'night' ? 0x2a2050 : 0x8070a0);
+  hemi!.intensity = th.name === 'night' ? 0.9 : th.name === 'sunset' ? 1.3 : 1.6;
+  sun!.color.set(th.name === 'night' ? 0x9fb4ff : th.name === 'sunset' ? 0xffc890 : 0xffffff);
+  sun!.intensity = th.name === 'night' ? 0.55 : th.name === 'sunset' ? 1.5 : 1.8;
+  sun!.position.copy(DAYSKY.sunDir).multiplyScalar(100);
+  city.setNight(th.night);
+}
+
+function teardown() {
+  abort?.abort();
+  if (scene) disposeTree(scene);
+  scene = null; city = null; session = null; traffic = null; crowd = null; sky = null;
+}
+
+async function startSkate(p: Pick) {
+  if (mode === 'loading') return;
+  audio?.resume();
+  mode = 'loading';
+  here = { lat: p.lat, lon: p.lon, name: pickName || p.name };
+  pickBox.classList.add('hidden');
+  gscreen.querySelector('.gside')!.classList.add('hidden');
+  loadBox.classList.remove('hidden');
+  loadErr.innerHTML = '';
+  globe.select(p.lat, p.lon, here.name, true);
+  globe.zoomTo(1.25);
+  abort = new AbortController();
+  const signal = abort.signal;
+  try {
+    status('fetching the streets from OpenStreetMap…', 0.05);
+    let osm: OsmData;
+    const fixture = q.get('osm');
+    if (fixture) osm = await (await fetch(fixture, { signal })).json();
+    else osm = await fetchOsm(p.lat, p.lon, (m) => status(m), signal);
+    status('reading the map…', 0.25);
+    await new Promise((r) => setTimeout(r, 0));
+    const md = parseOsm(osm, p.lat, p.lon, HALF);
+    if (md.buildings.length + md.roads.length < 3) throw new Error('Nothing much is mapped here — open water or wilderness. Try somewhere with streets!');
+    if (!here.name) here.name = md.label || 'Somewhere';
+    status('reading the topography…', 0.3);
+    const terrain = await fetchTerrain(md.proj, HALF + 40, 4, (m) => status(m), signal);
+    if (signal.aborted) return;
+    const c = await buildCity(md, terrain, { detail: settings.quality ? 1 : 0.6, texSize: settings.quality ? 4096 : 2048, sunDir: DAYSKY.sunDir }, (pp, m) => status(m, 0.35 + pp * 0.55));
+    if (signal.aborted) return;
+    status('waking up the city…', 0.93);
+    await new Promise((r) => setTimeout(r, 0));
+    scene = new THREE.Scene();
+    city = c;
+    scene.add(c.group);
+    hemi = new THREE.HemisphereLight(0xffffff, 0x8070a0, 1.6);
+    sun = new THREE.DirectionalLight(0xffffff, 1.8);
+    scene.add(hemi, sun);
+    const dens = new DensityMap(md, c.buildings.infos);
+    traffic = new Traffic(md, c.world, c.el, dens, settings.quality ? 90 : 55);
+    crowd = new Crowd(md, c.world, c.el, dens, settings.quality ? 220 : 120);
+    session = new Session(c, CREW[settings.who], innerWidth / innerHeight, audio, {
+      trick: (t, pts) => hud.trick(t, pts),
+      combo: (names, pts) => hud.combo(names, pts),
+      splash: () => hud.announce('SPLASH!', '#22e4ff', 'back to dry land'),
+    });
+    session.camera.zoom = [0.8, 1, 1.3][settings.cam] ?? 1;
+    session.actors.push(traffic, crowd);
+    scene.add(session.group, traffic.group, crowd.group);
+    applyTime();
+    // warm up shaders and the first few frames of street life
+    for (let i = 0; i < 20; i++) session.update(1 / 60, null);
+    renderer.compile(scene, session.camera.cam);
+    hud.setMap(md);
+    hud.setPlace(here.name, p.lat, p.lon);
+    mode = 'play';
+    gscreen.classList.add('hidden');
+    globe.show(false);
+    hud.show(true);
+    touch.show(input.lastDevice === 'touch');
+    walkman?.show(true);
+    if (walkman && !walkman.playing) walkman.play();
+    hud.announce(here.name.split(',')[0].toUpperCase(), '#ffd400', `${md.buildings.length.toLocaleString()} buildings · ${c.stats.rails.toLocaleString()} rails · ${traffic.left ? 'traffic keeps left' : 'traffic keeps right'}`);
+    hud.hint(input.lastDevice === 'touch'
+      ? '<b>STICK</b> skate · <b>JUMP</b> near rails to grind · <b>TRICK</b> in the air · <b>BOOST</b> to fly · ride along walls · yellow pads launch you up'
+      : '<b>WASD</b> skate · <b>SPACE</b> jump (near rails to grind) · <b>SHIFT</b> boost · <b>Q</b>/click trick · ride along walls at speed · yellow pads launch you onto roofs · <b>T</b> next tune · <b>ESC</b> menu', 12);
+  } catch (e) {
+    if (signal.aborted) return;
+    console.error(e);
+    mode = 'globe';
+    loadErr.innerHTML = `${(e as Error).message || 'Something went wrong loading this square.'}<br/><button class="chip">BACK TO THE GLOBE</button>`;
+    loadErr.querySelector('button')!.addEventListener('click', backToGlobe);
+    teardown();
+  }
+}
+
+function backToGlobe() {
+  teardown();
+  setPaused(false);
+  mode = 'globe';
+  hud.show(false);
+  touch.show(false);
+  walkman?.show(false);
+  gscreen.classList.remove('hidden');
+  loadBox.classList.add('hidden');
+  gscreen.querySelector('.gside')!.classList.remove('hidden');
+  if (globe.pick) pickBox.classList.remove('hidden');
+  globe.show(true);
+  globe.zoomTo(1.6);
+  input.exitPointerLock();
+}
+
+// ---------------------------------------------------------------------------
+// pause menu
+// ---------------------------------------------------------------------------
+interface Item { label: string; value?: () => string; act?: () => void; change?: (d: number) => void }
+let items: Item[] = [];
+let sel = 0;
+function drawMenu() {
+  const list = menu.querySelector<HTMLElement>('.mlist')!;
+  list.innerHTML = '';
+  items.forEach((it, i) => {
+    const d = h(`<div class="mitem${i === sel ? ' sel' : ''}"><span>${it.label}</span>${it.value ? `<span class="mv">${it.change ? '◀ ' : ''}${it.value()}${it.change ? ' ▶' : ''}</span>` : ''}</div>`);
+    d.addEventListener('click', (e) => {
+      sel = i;
+      if (it.act) it.act();
+      else if (it.change) { const r = d.getBoundingClientRect(); it.change((e as MouseEvent).clientX < r.left + r.width * 0.5 ? -1 : 1); }
+      drawMenu();
+    });
+    list.appendChild(d);
+  });
+  menu.querySelector<HTMLElement>('.msub')!.textContent = here.name;
+  const s = session;
+  menu.querySelector<HTMLElement>('.mfoot')!.innerHTML = `${s ? `STYLE <b>${s.styleTotal.toLocaleString()}</b> · BEST COMBO <b>${s.bestCombo.toLocaleString()}</b><br/>` : ''}${input.layout.blurb}`;
+}
+function setPaused(on: boolean) {
+  if (mode !== 'play') { paused = false; menu.classList.add('hidden'); return; }
+  paused = on;
+  if (session) session.paused = on;
+  menu.classList.toggle('hidden', !on);
+  if (on) {
+    input.exitPointerLock();
+    audio?.muffle(0.7);
+    sel = 0;
+    const vol = (k: 'music' | 'sfx') => (d: number) => { settings[k] = Math.max(0, Math.min(10, settings[k] + d)); save(); applyVolumes(); };
+    items = [
+      { label: 'RESUME', act: () => setPaused(false) },
+      { label: 'NEXT TUNE', value: () => walkman?.track.title ?? '—', act: () => walkman?.next() },
+      { label: 'TIME', value: () => (settings.time === 'live' ? 'LOCAL' : settings.time.toUpperCase()), change: (d) => { settings.time = TIMES[(TIMES.indexOf(settings.time) + d + TIMES.length) % TIMES.length]; save(); applyTime(); } },
+      { label: 'CAMERA', value: () => ['CLOSE', 'NORMAL', 'WIDE'][settings.cam], change: (d) => { settings.cam = (settings.cam + d + 3) % 3; save(); if (session) session.camera.zoom = [0.8, 1, 1.3][settings.cam]; } },
+      { label: 'CONTROLS', value: () => input.layout.name, change: (d) => { settings.keys = (settings.keys + d + LAYOUTS.length) % LAYOUTS.length; input.layout = LAYOUTS[settings.keys]; save(); } },
+      { label: 'MUSIC', value: () => '█'.repeat(settings.music) + '░'.repeat(10 - settings.music), change: vol('music') },
+      { label: 'SFX', value: () => '█'.repeat(settings.sfx) + '░'.repeat(10 - settings.sfx), change: vol('sfx') },
+      { label: 'BACK TO START', act: () => { if (session && city) { session.player.spawn(city.spawn, session.player.facing); session.camera.snapBehind(session.player); } setPaused(false); } },
+      { label: 'NEW SQUARE MILE', act: backToGlobe },
+    ];
+    drawMenu();
+  } else audio?.muffle(0);
+}
+function applyVolumes() { audio?.setMusicVolume(settings.music / 10); audio?.setSfxVolume(settings.sfx / 10); }
+
+// ---------------------------------------------------------------------------
+// boot: unlock audio on the first gesture, render the sample bank, then the globe
+// ---------------------------------------------------------------------------
+let booted = false;
+async function startBoot() {
+  if (booted) return;
+  booted = true;
+  try {
+    audio = new AudioEngine();
+    applyVolumes();
+    audio.resume();
+    await audio.init((p) => { (boot.querySelector('.fill') as HTMLElement).style.transform = `scaleX(${p})`; });
+  } catch (e) { console.warn('audio unavailable', e); audio = null; }
+  walkman = new Walkman(app, audio);
+  walkman.shuffle();
+  walkman.show(false);
+  boot.classList.add('gone');
+  setTimeout(() => boot.remove(), 600);
+  mode = 'globe';
+  gscreen.classList.remove('hidden');
+  globe.show(true);
+  if (q.get('at')) {
+    const [lat, lon] = q.get('at')!.split(',').map(Number);
+    globe.select(lat, lon, q.get('name') ?? '', false);
+    if (q.has('go')) void startSkate(globe.pick!);
+  }
+}
+boot.classList.add('ready');
+boot.querySelector<HTMLElement>('.bmsg')!.textContent = mobile ? 'TAP TO START' : 'CLICK OR PRESS ANY KEY';
+boot.addEventListener('pointerdown', () => void startBoot());
+addEventListener('keydown', () => { if (mode === 'boot') void startBoot(); });
+if (q.has('bot')) void startBoot();
+
+// ---------------------------------------------------------------------------
+// main loop
+// ---------------------------------------------------------------------------
+renderer.domElement.addEventListener('click', () => { if (mode === 'play' && !paused && input.layout.mouse) input.requestPointerLock(); });
+addEventListener('resize', () => {
+  renderer.setPixelRatio(basePR());
+  renderer.setSize(innerWidth, innerHeight);
+  post.setSize();
+  if (session) { session.camera.cam.aspect = innerWidth / innerHeight; session.camera.cam.updateProjectionMatrix(); }
+});
+// a test pilot for headless runs: skate forward, weave, jump and trick
+let botT = 0;
+function bot(dt: number) {
+  botT += dt;
+  input.setTouchMove(Math.sin(botT * 0.6) * 0.5, 1);
+  input.setTouchButton('boost', botT % 6 > 2);
+  input.setTouchButton('jump', botT % 1.7 < 0.1);
+  input.setTouchButton('trick', botT % 1.7 > 0.35 && botT % 1.7 < 0.45);
+}
+
+let last = performance.now();
+let menuCd = 0;
+function frame(now: number) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  if (mode === 'boot') return;
+  if (mode === 'globe' || mode === 'loading' || !scene || !session) {
+    globe.update(dt, innerWidth, innerHeight);
+    dmap.draw();
+    renderer.setRenderTarget(null);
+    renderer.render(globe.scene, globe.cam);
+    if (mode === 'globe') {
+      input.poll();
+      const f = input.frame;
+      if (Math.abs(f.moveX) + Math.abs(f.moveY) > 0.1) globe.rotate(f.moveX * dt * 40, f.moveY * dt * 30);
+      if (f.pressed.confirm && globe.pick) void startSkate(globe.pick);
+      input.consumeEdges();
+    }
+    return;
+  }
+  if (q.has('bot')) bot(dt);
+  input.poll();
+  const f = input.frame;
+  menuCd -= dt;
+  if (f.pressed.pause) setPaused(!paused);
+  if (paused) {
+    // keyboard / pad menu navigation
+    if (menuCd <= 0 && Math.abs(f.moveY) > 0.5) { sel = (sel + (f.moveY > 0 ? -1 : 1) + items.length) % items.length; menuCd = 0.18; drawMenu(); }
+    if (menuCd <= 0 && Math.abs(f.moveX) > 0.5 && items[sel].change) { items[sel].change!(f.moveX > 0 ? 1 : -1); menuCd = 0.2; drawMenu(); }
+    if (f.pressed.confirm || f.pressed.jump) { const it = items[sel]; if (it.act) it.act(); else it.change?.(1); if (paused) drawMenu(); }
+    if (f.pressed.back && !f.pressed.pause) setPaused(false);
+  } else {
+    if (f.pressed.track) walkman?.next();
+    // two half steps when the frame was long, so fast skaters don't tunnel
+    const steps = dt > 1 / 40 ? 2 : 1;
+    for (let i = 0; i < steps; i++) {
+      session.update(dt / steps, f);
+      if (i === 0) input.consumeEdges();
+    }
+  }
+  input.consumeEdges();
+  walkman?.update();
+  hud.update(dt, session);
+  if (sky) sky.position.copy(session.camera.cam.position);
+  post.render(scene, session.camera.cam, session.time);
+  if (q.has('bot')) {
+    const w = window as unknown as Record<string, unknown>;
+    w.botState = { t: session.time, state: session.player.state, pos: session.player.pos.toArray().map((v) => +v.toFixed(1)), cars: traffic?.activeCount, peds: crowd?.activeCount, style: session.styleTotal };
+  }
+}
+requestAnimationFrame(frame);
+(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, globe, startSkate };

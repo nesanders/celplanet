@@ -30,41 +30,29 @@ export interface KeyLayout {
 
 export const LAYOUTS: KeyLayout[] = [
   {
-    id: 'twohand', name: 'TWO-HAND', mouse: false,
-    blurb: 'Both hands on the keys. Left: WASD skate, Space jump, Shift boost. Right: J shoot / block, K pass / steal, I trick, H ball (chase / guard), U / O turn the camera, ; recentre.',
+    id: 'mouse', name: 'KEYS + MOUSE', mouse: true,
+    blurb: 'WASD skate, Space jump, Shift boost, left click or Q trick, mouse looks, R recentres the camera, T skips to the next tune on the Walkman.',
     move: { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'] },
     keys: {
-      Space: ['jump', 'confirm'], ShiftLeft: ['boost'],
-      KeyJ: ['shoot'], KeyK: ['pass'], KeyI: ['trick'],
-      KeyH: ['track'], KeyU: ['camLeft'], KeyO: ['camRight'], Semicolon: ['camReset'], KeyP: ['pause'],
+      Space: ['jump', 'confirm'], ShiftLeft: ['boost'], KeyQ: ['trick'], KeyR: ['camReset'], KeyT: ['track'], KeyE: ['trick'], KeyP: ['pause'],
     },
   },
   {
-    id: 'mouse', name: 'KEYS + MOUSE', mouse: true,
-    blurb: 'Left hand on WASD, right hand on the mouse. Space jump, Shift boost, Q trick, G ball (chase / guard), R recentre; mouse looks, left click shoots / blocks, right click passes / steals, a side button also chases the ball.',
+    id: 'twohand', name: 'TWO-HAND', mouse: false,
+    blurb: 'Both hands on the keys. Left: WASD skate, Space jump, Shift boost. Right: J or I trick, U / O turn the camera, ; recentres, T next tune.',
     move: { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'] },
     keys: {
-      Space: ['jump', 'confirm'], ShiftLeft: ['boost'], KeyQ: ['trick'], KeyR: ['camReset'],
-      KeyF: ['shoot'], KeyE: ['pass'], KeyC: ['pass'], KeyG: ['track'], KeyP: ['pause'],
+      Space: ['jump', 'confirm'], ShiftLeft: ['boost'], KeyJ: ['trick'], KeyI: ['trick'], KeyT: ['track'],
+      KeyU: ['camLeft'], KeyO: ['camRight'], Semicolon: ['camReset'], KeyP: ['pause'],
     },
   },
   {
     id: 'arrows', name: 'ARROWS', mouse: false,
-    blurb: 'Classic arcade. Right hand on the arrow keys; left hand: Z shoot / block, X pass / steal, A trick, S ball (chase / guard), Space jump, Shift boost, Q / E turn the camera, W recentre.',
+    blurb: 'Classic arcade. Arrow keys skate; Space jump, Shift boost, Z or A trick, Q / E turn the camera, W recentres, T next tune.',
     move: { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'] },
     keys: {
-      KeyZ: ['shoot'], KeyX: ['pass'], KeyA: ['trick'], KeyS: ['track'], Space: ['jump', 'confirm'], ShiftLeft: ['boost'],
+      KeyZ: ['trick'], KeyA: ['trick'], KeyX: ['trick'], Space: ['jump', 'confirm'], ShiftLeft: ['boost'], KeyT: ['track'],
       KeyQ: ['camLeft'], KeyE: ['camRight'], KeyW: ['camReset'], KeyP: ['pause'],
-    },
-  },
-  {
-    id: 'lefty', name: 'LEFTY', mouse: false,
-    blurb: 'Mirrored two-hand. Right hand: IJKL skate, right Shift boost, Enter or Space jump. Left: F shoot / block, D pass / steal, E trick, G ball (chase / guard), W / R turn the camera, A recentre.',
-    move: { up: ['KeyI'], down: ['KeyK'], left: ['KeyJ'], right: ['KeyL'] },
-    keys: {
-      Space: ['jump', 'confirm'], ShiftRight: ['boost'], Quote: ['jump'],
-      KeyF: ['shoot'], KeyD: ['pass'], KeyE: ['trick'], KeyG: ['track'],
-      KeyW: ['camLeft'], KeyR: ['camRight'], KeyA: ['camReset'], KeyP: ['pause'],
     },
   },
 ];
@@ -169,9 +157,9 @@ export class Input {
     }
     const mb = new Set([...this.mouseBtn, ...this.mouseTaps]);
     this.mouseTaps.clear();
-    if (mb.has(0) && this.pointerLocked) down.shoot = true;
-    if (mb.has(2) && this.pointerLocked) down.pass = true;
-    if (mb.has(3) || mb.has(4)) down.track = true; // mouse side buttons
+    if (mb.has(0) && this.pointerLocked) down.trick = true;
+    if (mb.has(2) && this.pointerLocked) down.boost = true;
+    
     let cx = this.mouseDX * this.mouseSensitivity;
     let cy = this.mouseDY * this.mouseSensitivity * (this.invertY ? -1 : 1);
     // keyboard camera turning: ~2 rad/s
@@ -193,7 +181,7 @@ export class Input {
       mx += lx; my -= ly;
       cx += rx * 0.055; cy += ry * 0.04 * (this.invertY ? -1 : 1);
       if (b(0)) { down.jump = true; down.confirm = true; }
-      if (b(2)) down.shoot = true;
+      if (b(2)) down.trick = true;
       if (b(1)) { down.pass = true; down.back = true; }
       if (b(3)) down.trick = true; // Y doubles LB
       if (b(6) || b(7)) down.boost = true;

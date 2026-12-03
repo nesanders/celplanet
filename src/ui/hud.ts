@@ -1,0 +1,144 @@
+import type { MapData } from '../geo/mapdata';
+import type { Session } from '../game/session';
+
+const el = (tag: string, cls: string, parent?: HTMLElement, html = '') => {
+  const e = document.createElement(tag);
+  e.className = cls;
+  if (html) e.innerHTML = html;
+  parent?.appendChild(e);
+  return e;
+};
+
+/** In-game overlay: where you are, boost, trick feed, combo, style points and a rotating minimap. */
+export class HUD {
+  root: HTMLElement;
+  private place: HTMLElement;
+  private coords: HTMLElement;
+  private boostFill: HTMLElement;
+  private tricks: HTMLElement;
+  private comboEl: HTMLElement;
+  private scoreEl: HTMLElement;
+  private announceEl: HTMLElement;
+  private hintEl: HTMLElement;
+  private map: HTMLCanvasElement;
+  private mapBase: HTMLCanvasElement | null = null;
+  private half = 804;
+  private shownScore = 0;
+  private hintT = 0;
+
+  constructor(parent: HTMLElement) {
+    this.root = el('div', 'hud hidden', parent);
+    const loc = el('div', 'loc', this.root);
+    this.place = el('div', 'lplace', loc);
+    this.coords = el('div', 'lcoord', loc);
+    this.scoreEl = el('div', 'style', this.root, '0');
+    const meters = el('div', 'meters', this.root);
+    const bm = el('div', 'meter boost', meters);
+    el('div', 'mlabel', bm, 'BOOST');
+    const bt = el('div', 'mtrack', bm);
+    this.boostFill = el('div', 'mfill', bt);
+    this.tricks = el('div', 'tricks', this.root);
+    this.comboEl = el('div', 'combo', this.root);
+    this.announceEl = el('div', 'announce', this.root);
+    this.hintEl = el('div', 'hint', this.root);
+    this.map = el('canvas', 'minimap', this.root) as HTMLCanvasElement;
+    this.map.width = this.map.height = 320;
+  }
+
+  show(on: boolean) { this.root.classList.toggle('hidden', !on); }
+
+  setPlace(name: string, lat: number, lon: number) {
+    this.place.textContent = name;
+    this.coords.textContent = `${Math.abs(lat).toFixed(4)}°${lat >= 0 ? 'N' : 'S'}  ${Math.abs(lon).toFixed(4)}°${lon >= 0 ? 'E' : 'W'}`;
+  }
+
+  /** draw the whole square once: water, parks, roads, buildings */
+  setMap(md: MapData) {
+    this.half = md.half;
+    const S = 1024, c = document.createElement('canvas');
+    c.width = c.height = S;
+    const g = c.getContext('2d')!;
+    const k = S / (md.half * 2);
+    const P = (x: number, z: number): [number, number] => [(x + md.half) * k, (z + md.half) * k];
+    g.fillStyle = '#2a1d5c'; g.fillRect(0, 0, S, S);
+    const poly = (r: number[]) => { g.beginPath(); for (let i = 0; i < r.length; i += 2) { const [x, y] = P(r[i], r[i + 1]); if (i) g.lineTo(x, y); else g.moveTo(x, y); } g.closePath(); };
+    for (const a of md.areas) {
+      const col = a.kind === 'water' ? '#2fb0ff' : /^(park|grass|wood|pitch)$/.test(a.kind) ? '#3e8a5a' : /^(plaza|parking)$/.test(a.kind) ? '#4a3a7a' : '';
+      if (!col) continue;
+      g.fillStyle = col;
+      poly(a.outer); g.fill();
+    }
+    g.strokeStyle = '#2fb0ff'; g.lineCap = 'round';
+    for (const w of md.waterlines) { g.lineWidth = Math.max(2, w.width * k); g.beginPath(); for (let i = 0; i < w.pts.length; i += 2) { const [x, y] = P(w.pts[i], w.pts[i + 1]); if (i) g.lineTo(x, y); else g.moveTo(x, y); } g.stroke(); }
+    for (const r of md.roads) {
+      g.strokeStyle = r.car ? '#fffbe0' : 'rgba(255,251,224,0.45)';
+      g.lineWidth = Math.max(1.2, r.width * k * (r.car ? 1 : 0.8));
+      g.beginPath();
+      for (let i = 0; i < r.pts.length; i += 2) { const [x, y] = P(r.pts[i], r.pts[i + 1]); if (i) g.lineTo(x, y); else g.moveTo(x, y); }
+      g.stroke();
+    }
+    g.fillStyle = '#7a5ad8';
+    for (const b of md.buildings) { poly(b.outer); g.fill(); }
+    this.mapBase = c;
+  }
+
+  trick(text: string, pts: number) {
+    if (text === 'BAIL!') { this.announce('BAIL!', '#ff4d2e'); return; }
+    const t = el('div', 'trick', this.tricks, `${text}${pts ? ` <b>+${pts}</b>` : ''}`);
+    setTimeout(() => t.remove(), 1700);
+    while (this.tricks.children.length > 5) this.tricks.firstElementChild!.remove();
+  }
+
+  combo(names: string[], pts: number) {
+    if (pts <= 0) return;
+    const mult = 1 + Math.max(0, names.length - 1) * 0.5;
+    this.comboEl.innerHTML = `<i>${names.length > 1 ? `${names.length}-HIT COMBO ×${mult.toFixed(1)}` : 'NICE'}</i><b>+${pts}</b>`;
+    this.comboEl.classList.remove('show'); void this.comboEl.offsetWidth; this.comboEl.classList.add('show');
+  }
+
+  announce(text: string, color = '#ffd400', sub = '') {
+    this.announceEl.innerHTML = `<span style="color:${color}">${text}</span>${sub ? `<small>${sub}</small>` : ''}`;
+    this.announceEl.classList.remove('show'); void this.announceEl.offsetWidth; this.announceEl.classList.add('show');
+  }
+
+  hint(text: string, secs = 6) { this.hintEl.innerHTML = text; this.hintEl.classList.add('show'); this.hintT = secs; }
+
+  update(dt: number, s: Session) {
+    const p = s.player;
+    this.boostFill.style.transform = `scaleX(${p.boost.toFixed(3)})`;
+    this.boostFill.parentElement!.parentElement!.classList.toggle('on', p.boosting);
+    const live = s.styleTotal + (p.combo.active ? Math.round(p.combo.points) : 0);
+    this.shownScore += (live - this.shownScore) * Math.min(1, dt * 8);
+    this.scoreEl.textContent = Math.round(this.shownScore).toLocaleString();
+    this.scoreEl.classList.toggle('live', p.combo.active);
+    if (this.hintT > 0) { this.hintT -= dt; if (this.hintT <= 0) this.hintEl.classList.remove('show'); }
+    // minimap: ~360 m across, rotated so the camera looks up the screen
+    const c = this.map, g = c.getContext('2d')!, W = c.width;
+    g.clearRect(0, 0, W, W);
+    g.save();
+    g.beginPath(); g.arc(W / 2, W / 2, W / 2 - 4, 0, Math.PI * 2); g.clip();
+    g.fillStyle = '#140b33'; g.fillRect(0, 0, W, W);
+    if (this.mapBase) {
+      const S = this.mapBase.width, k = S / (this.half * 2);
+      const span = 360, scale = W / (span * k);
+      g.translate(W / 2, W / 2);
+      g.rotate(-(Math.PI - s.camera.yaw));
+      g.scale(scale, scale);
+      g.drawImage(this.mapBase, -(p.pos.x + this.half) * k, -(p.pos.z + this.half) * k);
+    }
+    g.restore();
+    // the edge of the world
+    g.strokeStyle = '#14082b'; g.lineWidth = 8; g.beginPath(); g.arc(W / 2, W / 2, W / 2 - 4, 0, Math.PI * 2); g.stroke();
+    // player arrow
+    g.save();
+    g.translate(W / 2, W / 2);
+    g.rotate(-(p.facing - s.camera.yaw));
+    g.fillStyle = '#ffd400'; g.strokeStyle = '#14082b'; g.lineWidth = 4;
+    g.beginPath(); g.moveTo(0, -18); g.lineTo(12, 14); g.lineTo(0, 7); g.lineTo(-12, 14); g.closePath(); g.fill(); g.stroke();
+    g.restore();
+    // north marker
+    const na = -Math.PI / 2 + s.camera.yaw - Math.PI, nr = W / 2 - 26;
+    g.fillStyle = '#ff2e88'; g.font = 'bold 26px Bungee, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('N', W / 2 + Math.cos(na) * nr, W / 2 + Math.sin(na) * nr);
+  }
+}

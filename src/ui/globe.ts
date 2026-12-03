@@ -75,7 +75,7 @@ function atmosphere() {
     vertexShader: `varying vec3 vN; varying vec3 vV;
       void main() { vN = normalize(normalMatrix * normal); vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `uniform vec3 uColor; varying vec3 vN; varying vec3 vV;
-      void main() { float f = 1.0 - abs(dot(vN, vV)); float a = smoothstep(0.35, 1.0, f); a = floor(a * 4.0) / 4.0; gl_FragColor = vec4(uColor, a * 0.55); }`,
+      void main() { float f = 1.0 - abs(dot(vN, vV)); float a = smoothstep(0.35, 1.0, f); a = floor(a * 4.0) / 4.0; gl_FragColor = vec4(uColor, a * 0.32); }`,
     transparent: true, side: THREE.BackSide, depthWrite: false, blending: THREE.AdditiveBlending,
   });
   return new THREE.Mesh(new THREE.SphereGeometry(1.12, 64, 32), m);
@@ -217,6 +217,12 @@ export class GlobeView {
     const p = llToVec(lat, lon, 1);
     this.pin.position.copy(p);
     this.pin.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), p.clone().normalize());
+  }
+
+  /** fly to the current pin (or stay put) at this distance */
+  zoomTo(dist: number) {
+    const p = this.pick;
+    this.target = { lat: p ? p.lat : this.camLat, lon: p ? p.lon : this.camLon, dist };
   }
 
   rotate(dLon: number, dLat: number) { this.camLon += dLon; this.camLat = Math.max(-85, Math.min(85, this.camLat + dLat)); this.target = null; }

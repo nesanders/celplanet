@@ -257,6 +257,6 @@ export function buildBuildings(md: MapData, world: World, chunks = 8): BuildingS
   }
   return {
     infos, group, materials: wallMats,
-    setNight(k: number) { for (const m of wallMats) m.emissiveIntensity = k; },
+    setNight(k: number) { for (const m of wallMats) m.emissiveIntensity = k * 0.6; },
   };
 }
