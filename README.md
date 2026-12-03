@@ -86,6 +86,16 @@ the last dry spot.
 - **Crowds** (`src/sim/crowd.ts`): pedestrians walk sidewalks, footways, shopping streets and park
   paths, thickest where the density map says. Skate at them and they dive aside, land in a heap, get
   up and carry on.
+- **Regions** (`src/geo/region.ts`): the map's centre picks one of thirteen broad regions, which
+  set the local flavour: house walls (clapboard, render, brick, Nordic timber, Japanese panel),
+  roof pitch, tile or tin roofs, flat-roofed houses, wall and roof colours, the traffic mix (kei
+  cars, pickups, tuk-tuks, scooters, London-style cabs) and taxi and bus colours. Add
+  `?region=japan` (or `uk`, `med`, `nordic`, …) to the URL to try another region's look anywhere.
+- **Wildlife** (`src/sim/fauna.ts`): groups of local animals in parks, woods, fields, beaches and
+  ponds at a moderate density (geese and deer in New England, sika deer in Nara, kangaroos and ibis
+  in Australia, cows and monkeys in Delhi, capybaras in South America). They graze and wander;
+  skate at them and birds take off and land elsewhere, ducks paddle off, deer bound away and dogs
+  chase you for a bit.
 - **Walkman** (`src/audio/tracks.ts`, `src/ui/walkman.ts`): six original tunes hand-written in the
   engine's grid tracker notation — breakbeat funk, street-parade samba funk, electro funk, dusty
   hip-hop, taiko-and-koto breaks, big beat — played through the synthesized instruments and the CC0

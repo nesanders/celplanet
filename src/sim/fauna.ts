@@ -1,0 +1,464 @@
+import * as THREE from 'three';
+import { mulberry32 } from '../core/math';
+import type { MapData, Area, AreaKind } from '../geo/mapdata';
+import { pointInRing, ringArea, bounds } from '../geo/geom';
+import type { World } from '../world/collision';
+import type { Actor, Session } from '../game/session';
+import type { Region } from '../geo/region';
+import { toon } from '../render/toon';
+import { bake, box, sphere, type Part } from './meshes';
+
+// Wildlife in the parks, woods, fields, beaches and ponds: whatever lives around there (squirrels
+// and geese in Boston, sika deer in Nara, kangaroos outside Canberra, cows in a Delhi park).
+// Groups are scattered through the mapped green and blue areas at a moderate density. They
+// graze, peck and wander; skate at them and they scatter: birds take off and land somewhere
+// else, ducks paddle off, deer bound away, dogs give chase for a bit.
+
+type Body = 'quad' | 'bird';
+type Behave = 'shy' | 'placid' | 'chase';
+
+interface Spec {
+  id: string; body: Body;
+  habitat: AreaKind[];
+  group: [number, number];
+  walk: number; run: number;
+  /** how close the skater gets before it reacts */
+  flee: number;
+  behave?: Behave;
+  /** paddles on water areas */
+  swims?: boolean;
+  /** how deep it sits when swimming */
+  sink?: number;
+  /** birds that fly when scared (chickens run) */
+  flies?: boolean;
+  /** bounds along instead of walking */
+  hop?: boolean;
+  /** how common, relative to the others that fit (default 1) */
+  w?: number;
+  /** livestock: only on farmland or a big open field, not in a town park */
+  pasture?: boolean;
+  geo: () => { body: THREE.BufferGeometry; limb: THREE.BufferGeometry; mounts: number[][] };
+}
+
+// ---- geometry -----------------------------------------------------------------
+
+interface QuadOpts {
+  L: number; R: number; leg: number;
+  neck?: number; tilt?: number; head: number; snout?: number;
+  tail?: 'thin' | 'bushy' | 'long' | 'short' | 'none' | 'roo';
+  ears?: 'up' | 'floppy' | 'round' | 'long' | 'none';
+  horns?: 'antler' | 'palm' | 'horns' | 'curl';
+  hump?: boolean; wool?: boolean; spots?: boolean; patches?: boolean; upright?: boolean;
+  c: number; belly?: number; face?: number; dark?: number; tailC?: number;
+}
+
+const EYE = 0x1a1030, HOOF = 0x2a2030;
+
+/** A cartoon four-legger: egg body, neck, round head with a snout, ears, tail; legs separate. */
+function quad(o: QuadOpts) {
+  const { L, R, leg } = o;
+  const P: Part[] = [];
+  const add = (g: THREE.BufferGeometry, c: number) => P.push({ g, c, paint: false });
+  const by = leg + R * 0.75;
+  add(sphere(R, 0, by, 0, 1, 0.95, L / (2 * R), 12), o.c);
+  if (o.belly !== undefined) add(sphere(R * 0.82, 0, by - R * 0.3, 0, 1, 0.7, (L / (2 * R)) * 0.85, 10), o.belly);
+  if (o.wool) for (let i = 0; i < 9; i++) add(sphere(R * 0.5, ((i % 3) - 1) * R * 0.5, by + R * 0.45 - (i % 2) * 0.1 * R, (Math.floor(i / 3) - 1) * L * 0.28, 1, 1, 1, 7), o.c);
+  if (o.hump) add(sphere(R * 0.6, 0, by + R * 0.8, -L * 0.05, 1, 1, 1.3), o.c);
+  if (o.spots) for (let i = 0; i < 10; i++) add(sphere(R * 0.09, (i % 2 ? 1 : -1) * R * 0.88, by + R * (0.1 + (i % 3) * 0.2), (i / 10 - 0.5) * L * 0.7, 0.4, 1, 1, 5), 0xfaf6ea);
+  if (o.patches) for (let i = 0; i < 5; i++) add(sphere(R * 0.38, (i % 2 ? 1 : -1) * R * 0.72, by + R * 0.15 * (i % 3), (i / 5 - 0.4) * L * 0.75, 0.5, 1, 1.2, 7), 0x2a2838);
+  // neck and head
+  const neck = o.neck ?? R * 0.4, tilt = o.tilt ?? 0.7;
+  const nx = L * 0.42, ny = by + R * 0.35;
+  const hz = nx + Math.sin(tilt) * neck, hy = ny + Math.cos(tilt) * neck;
+  if (neck > R * 0.45) {
+    const g = new THREE.CylinderGeometry(o.head * 0.55, R * 0.45, neck, 8);
+    g.translate(0, neck / 2, 0).rotateX(tilt).translate(0, ny, nx);
+    add(g, o.c);
+  }
+  const hc = o.face ?? o.c, h = o.head;
+  add(sphere(h, 0, hy, hz, 0.9, 0.9, 1.05), hc);
+  const sn = o.snout ?? h * 0.8;
+  add(sphere(h * 0.6, 0, hy - h * 0.25, hz + sn * 0.8, 0.85, 0.75, sn / (h * 0.6)), hc);
+  add(sphere(h * 0.18, 0, hy - h * 0.1, hz + sn * 1.55, 1, 0.8, 0.6, 6), o.dark ?? EYE); // nose
+  for (const sx of [-1, 1]) {
+    add(sphere(h * 0.2, sx * h * 0.58, hy + h * 0.25, hz + h * 0.5, 1, 1.2, 0.6, 6), 0xffffff);
+    add(sphere(h * 0.12, sx * h * 0.66, hy + h * 0.25, hz + h * 0.58, 1, 1.2, 0.6, 6), EYE);
+    const ex = sx * h * 0.55, ey = hy + h * 0.75, ez = hz - h * 0.15;
+    if (o.ears === 'up') add(new THREE.ConeGeometry(h * 0.32, h * 0.8, 4).translate(ex, ey + h * 0.2, ez), o.dark ?? o.c);
+    else if (o.ears === 'long') add(sphere(h * 0.22, ex * 0.6, ey + h * 0.9, ez, 0.8, 4, 0.5, 6), o.c);
+    else if (o.ears === 'floppy') add(sphere(h * 0.3, sx * h * 0.95, hy + h * 0.1, ez, 0.4, 1.4, 0.8, 6), o.dark ?? o.c);
+    else if (o.ears === 'round') add(sphere(h * 0.24, ex * 1.1, ey - h * 0.1, ez, 1, 1, 0.5, 6), o.dark ?? o.c);
+    if (o.horns === 'horns') add(new THREE.ConeGeometry(h * 0.14, h * 0.9, 6).rotateZ(-sx * 0.9).translate(sx * h * 0.85, hy + h * 0.75, hz - h * 0.1), 0xf2ead8);
+    if (o.horns === 'curl') add(new THREE.TorusGeometry(h * 0.35, h * 0.1, 5, 10, Math.PI * 1.3).rotateY(Math.PI / 2).translate(sx * h * 0.55, hy + h * 0.7, hz - h * 0.3), o.dark ?? 0x6a5a48);
+    if (o.horns === 'antler') {
+      const ax = sx * h * 0.4, ay = hy + h * 0.8;
+      add(new THREE.CylinderGeometry(0.02, 0.03, h * 2.2, 5).translate(0, h * 1.1, 0).rotateZ(-sx * 0.45).translate(ax, ay, hz - h * 0.2), 0xe8dcc0);
+      for (let k = 1; k <= 2; k++) add(new THREE.CylinderGeometry(0.015, 0.02, h * 0.8, 4).translate(0, h * 0.4, 0).rotateX(0.6).translate(ax + sx * h * 0.42 * k, ay + h * 0.8 * k, hz - h * 0.2), 0xe8dcc0);
+    }
+    if (o.horns === 'palm') add(box(h * 1.6, 0.06, h * 0.9, sx * h * 1.3, hy + h * 1.0, hz - h * 0.2).rotateZ(0), 0xd8c8a0);
+  }
+  // tail
+  const tz = -L * 0.5, ty = by + R * 0.3;
+  if (o.tail === 'thin') add(new THREE.CylinderGeometry(R * 0.06, R * 0.12, Math.min(L * 0.4, 0.5), 5).translate(0, Math.min(L * 0.2, 0.25), 0).rotateX(R > 0.3 ? -2.75 : -2.3).translate(0, ty, tz), o.c);
+  else if (o.tail === 'long') add(new THREE.CylinderGeometry(R * 0.08, R * 0.14, L * 0.9, 6).translate(0, L * 0.45, 0).rotateX(-0.5).translate(0, ty, tz), o.c);
+  else if (o.tail === 'bushy') add(sphere(R * 0.9, 0, ty + R * 1.1, tz - R * 0.3, 0.7, 1.7, 0.8), o.tailC ?? o.c);
+  else if (o.tail === 'short') add(sphere(R * 0.25, 0, ty, tz - R * 0.1, 1, 1, 1, 6), o.belly ?? o.c);
+  else if (o.tail === 'roo') add(new THREE.CylinderGeometry(R * 0.12, R * 0.4, L * 1.1, 7).translate(0, L * 0.55, 0).rotateX(-2.0).translate(0, by - R * 0.4, tz + R * 0.2), o.c);
+  let body = bake(P);
+  // upright animals (kangaroos) lean back on their haunches
+  if (o.upright) body = body.translate(0, -leg, 0).rotateX(-0.75).translate(0, leg + R * 0.2, -L * 0.15);
+  // one leg, hinged at the top
+  const lr = Math.max(0.018, R * (R > 0.3 ? 0.27 : 0.2));
+  const limb = bake([
+    { g: new THREE.CylinderGeometry(lr, lr * 0.65, leg, 6).translate(0, -leg / 2, 0), c: o.c, paint: false },
+    { g: new THREE.CylinderGeometry(lr * 0.75, lr * 0.85, Math.min(0.08, leg * 0.2), 6).translate(0, -leg + Math.min(0.04, leg * 0.1), 0.01), c: o.dark ?? HOOF, paint: false },
+  ]);
+  const mx = R * 0.55, mz = L * 0.32;
+  const mounts = o.upright
+    ? [[-mx, leg, -L * 0.2, 1], [mx, leg, -L * 0.2, 1], [-mx * 0.7, leg + R * 1.3, L * 0.05, 0.5], [mx * 0.7, leg + R * 1.3, L * 0.05, 0.5]]
+    : [[-mx, leg, mz, 1], [mx, leg, mz, 1], [-mx, leg, -mz, 1], [mx, leg, -mz, 1]];
+  return { body, limb, mounts };
+}
+
+interface BirdOpts {
+  s: number; c: number; wing?: number; head?: number; beak?: number; neck?: number; legs?: number;
+  long?: boolean; crest?: number; comb?: boolean; tail?: number; belly?: number; curve?: boolean;
+}
+
+/** A round little bird at scale 1 (a pigeon); wings are separate so they can fold and flap. */
+function bird(o: BirdOpts) {
+  const s = o.s, P: Part[] = [];
+  const add = (g: THREE.BufferGeometry, c: number) => P.push({ g: g.scale(s, s, s), c, paint: false });
+  const leg = o.legs ?? 0.06, by = leg + 0.1;
+  add(sphere(0.11, 0, by, 0, 1, 0.95, 1.45, 10), o.c);
+  if (o.belly !== undefined) add(sphere(0.09, 0, by - 0.035, 0.02, 1, 0.8, 1.3, 8), o.belly);
+  add(box(0.12, 0.03, 0.16, 0, by + 0.02, -0.19).rotateX(0.35), o.tail ?? o.wing ?? o.c);
+  const nk = o.neck ?? 0.04;
+  const hy = by + 0.08 + nk, hz = 0.12 + (nk > 0.1 ? 0.05 : 0);
+  if (nk > 0.06) add(new THREE.CylinderGeometry(0.03, 0.045, nk + 0.06, 6).translate(0, by + 0.05 + nk / 2, hz - 0.02), o.c);
+  add(sphere(0.065, 0, hy, hz, 1, 1, 1.1, 8), o.head ?? o.c);
+  const bl = o.curve ? 0.16 : o.long ? 0.1 : 0.05;
+  const beak = new THREE.ConeGeometry(0.022, bl, 5).rotateX(Math.PI / 2 + (o.curve ? 0.5 : 0.1)).translate(0, hy - 0.01 - (o.curve ? bl * 0.2 : 0), hz + 0.05 + bl / 2);
+  add(beak, o.beak ?? 0x2a2838);
+  for (const sx of [-1, 1]) {
+    add(sphere(0.018, sx * 0.05, hy + 0.015, hz + 0.03, 1, 1, 1, 5), 0xffffff);
+    add(sphere(0.011, sx * 0.058, hy + 0.017, hz + 0.036, 1, 1, 1, 5), EYE);
+    add(new THREE.CylinderGeometry(0.008, 0.008, leg + 0.02, 4).translate(sx * 0.035, leg / 2, 0), o.beak && o.long ? o.beak : 0xff8a6a);
+  }
+  if (o.crest !== undefined) add(new THREE.ConeGeometry(0.03, 0.1, 4).rotateX(-0.5).translate(0, hy + 0.08, hz - 0.03), o.crest);
+  if (o.comb) add(box(0.015, 0.05, 0.07, 0, hy + 0.06, hz), 0xe0202a);
+  const body = bake(P);
+  // a wing: span along +x from the shoulder, chord along z, rounded tip
+  const W: Part[] = [{ g: sphere(0.12, 0.12, 0, -0.02, 1, 0.12, 0.55, 8).scale(s, s, s), c: o.wing ?? o.c, paint: false }];
+  const limb = bake(W);
+  const mounts = [[-0.07 * s, by * s + 0.04 * s, 0.02 * s, -1], [0.07 * s, by * s + 0.04 * s, 0.02 * s, 1]];
+  return { body, limb, mounts };
+}
+
+// ---- species ---------------------------------------------------------------
+
+const PARK: AreaKind[] = ['park', 'grass'];
+const SPECIES: Record<string, Spec> = {
+  pigeon: { id: 'pigeon', w: 1.4, body: 'bird', habitat: ['park', 'grass', 'plaza'], group: [4, 9], walk: 0.5, run: 1.5, flee: 7, flies: true, geo: () => bird({ s: 1, c: 0x9aa0b8, wing: 0x8a90a8, head: 0x5a6a8a, tail: 0x4a4e66, beak: 0x3a3848 }) },
+  crow: { id: 'crow', body: 'bird', habitat: ['park', 'grass', 'wood', 'plaza'], group: [1, 3], walk: 0.6, run: 2, flee: 6, flies: true, geo: () => bird({ s: 1.35, c: 0x2a2838, beak: 0x1c1828 }) },
+  magpie: { id: 'magpie', body: 'bird', habitat: PARK, group: [1, 3], walk: 0.6, run: 2, flee: 6, flies: true, geo: () => bird({ s: 1.3, c: 0x1c1828, belly: 0xfaf8ff, wing: 0x2a2838, beak: 0x1c1828 }) },
+  gull: { id: 'gull', sink: 0.12, body: 'bird', habitat: ['water', 'sand', 'plaza', 'grass'], group: [2, 6], walk: 0.6, run: 2, flee: 7, flies: true, swims: true, geo: () => bird({ s: 1.55, c: 0xfaf8ff, wing: 0xb8c0d4, tail: 0x3a3848, beak: 0xffc23a, long: true }) },
+  duck: { id: 'duck', sink: 0.13, body: 'bird', habitat: ['water', 'park'], group: [2, 6], walk: 0.4, run: 1.6, flee: 6, flies: true, swims: true, geo: () => bird({ s: 1.6, c: 0x9a7a5a, wing: 0x7a5a40, head: 0x2f7a4a, beak: 0xffc23a, neck: 0.03 }) },
+  swan: { id: 'swan', w: 0.6, sink: 0.25, body: 'bird', habitat: ['water'], group: [1, 2], walk: 0.4, run: 1.2, flee: 5, swims: true, geo: () => bird({ s: 2.7, c: 0xffffff, beak: 0xff8a3c, neck: 0.2 }) },
+  goose: { id: 'goose', sink: 0.18, body: 'bird', habitat: ['water', 'grass', 'park'], group: [3, 8], walk: 0.5, run: 1.8, flee: 6, flies: true, swims: true, geo: () => bird({ s: 2.2, c: 0x9a8a78, wing: 0x7a6a5a, head: 0x1c1828, belly: 0xe8e0d0, beak: 0x1c1828, neck: 0.14 }) },
+  ibis: { id: 'ibis', body: 'bird', habitat: ['park', 'grass', 'water'], group: [2, 5], walk: 0.5, run: 2, flee: 6, flies: true, geo: () => bird({ s: 2, c: 0xfaf8ff, head: 0x1c1828, beak: 0x1c1828, neck: 0.1, legs: 0.2, long: true, curve: true, tail: 0x2a2838 }) },
+  cockatoo: { id: 'cockatoo', body: 'bird', habitat: ['park', 'wood'], group: [2, 5], walk: 0.4, run: 1.5, flee: 7, flies: true, geo: () => bird({ s: 1.4, c: 0xffffff, beak: 0x2a2838, crest: 0xffe14a }) },
+  parrot: { id: 'parrot', w: 0.5, body: 'bird', habitat: ['park', 'wood'], group: [2, 5], walk: 0.4, run: 1.5, flee: 7, flies: true, geo: () => bird({ s: 1.15, c: 0x3cd38a, wing: 0x2fa0ff, head: 0xff4a5a, beak: 0xf2ead8, tail: 0x2fa0ff }) },
+  chicken: { id: 'chicken', pasture: true, body: 'bird', habitat: ['farmland', 'grass', 'park'], group: [3, 7], walk: 0.5, run: 3, flee: 5, geo: () => bird({ s: 1.7, c: 0xc8743a, wing: 0xa85a2a, tail: 0x2a2838, beak: 0xffc23a, comb: true }) },
+  vulture: { id: 'vulture', w: 0.4, body: 'bird', habitat: ['grass', 'farmland', 'sand'], group: [1, 3], walk: 0.4, run: 1.5, flee: 8, flies: true, geo: () => bird({ s: 2.3, c: 0x2a2838, head: 0x8a8090, beak: 0xd8d0c0, neck: 0.08 }) },
+
+  squirrel: { id: 'squirrel', body: 'quad', habitat: ['park', 'wood', 'grass'], group: [1, 3], walk: 0.8, run: 4.5, flee: 6, geo: () => quad({ L: 0.24, R: 0.07, leg: 0.07, head: 0.055, tail: 'bushy', ears: 'up', c: 0x9a6a50, belly: 0xf2e6cf }) },
+  rabbit: { id: 'rabbit', body: 'quad', habitat: PARK, group: [2, 5], walk: 0.6, run: 4.5, flee: 7, hop: true, geo: () => quad({ L: 0.32, R: 0.12, leg: 0.1, head: 0.08, snout: 0.05, tail: 'short', ears: 'long', c: 0x9a8a7a, belly: 0xfaf6ea }) },
+  fox: { id: 'fox', w: 0.35, body: 'quad', habitat: ['park', 'wood', 'grass'], group: [1, 1], walk: 1, run: 5.5, flee: 9, geo: () => quad({ L: 0.62, R: 0.13, leg: 0.28, head: 0.1, snout: 0.12, tail: 'bushy', ears: 'up', tailC: 0xe0702a, c: 0xe0702a, belly: 0xfaf6ea, dark: 0x2a2030 }) },
+  cat: { id: 'cat', body: 'quad', habitat: ['park', 'plaza', 'grass'], group: [1, 2], walk: 0.6, run: 4.5, flee: 5, geo: () => quad({ L: 0.45, R: 0.1, leg: 0.2, head: 0.09, snout: 0.04, tail: 'long', ears: 'up', c: 0xe0a060, belly: 0xfaf6ea }) },
+  dog: { id: 'dog', body: 'quad', habitat: ['park', 'grass', 'sand'], group: [1, 3], walk: 1, run: 5.5, flee: 10, behave: 'chase', geo: () => quad({ L: 0.65, R: 0.16, leg: 0.34, head: 0.12, snout: 0.12, tail: 'thin', ears: 'floppy', c: 0xc89a5a, belly: 0xf2e6cf, dark: 0x5a3a28 }) },
+  deer: { id: 'deer', w: 0.6, body: 'quad', habitat: ['wood', 'grass', 'farmland'], group: [2, 5], walk: 0.8, run: 8, flee: 22, hop: false, geo: () => quad({ L: 1.15, R: 0.25, leg: 0.78, neck: 0.45, tilt: 0.45, head: 0.12, snout: 0.12, tail: 'short', ears: 'up', horns: 'antler', c: 0xa8744a, belly: 0xf2e6cf }) },
+  sika: { id: 'sika', body: 'quad', habitat: ['park', 'wood', 'grass'], group: [3, 8], walk: 0.7, run: 6, flee: 4, behave: 'placid', geo: () => quad({ L: 1.0, R: 0.23, leg: 0.68, neck: 0.4, tilt: 0.45, head: 0.11, snout: 0.1, tail: 'short', ears: 'up', horns: 'antler', spots: true, c: 0x9a6a40, belly: 0xf2e6cf }) },
+  moose: { id: 'moose', w: 0.35, body: 'quad', habitat: ['wood', 'water', 'grass'], group: [1, 2], walk: 0.7, run: 6, flee: 14, geo: () => quad({ L: 2.0, R: 0.45, leg: 1.05, neck: 0.45, tilt: 0.8, head: 0.2, snout: 0.3, tail: 'short', ears: 'up', horns: 'palm', hump: true, c: 0x4a3428, dark: 0x2a1c18 }) },
+  cow: { id: 'cow', pasture: true, body: 'quad', habitat: ['farmland', 'grass', 'park'], group: [2, 6], walk: 0.5, run: 2.5, flee: 3.5, behave: 'placid', geo: () => quad({ L: 1.7, R: 0.42, leg: 0.62, neck: 0.3, tilt: 1.0, head: 0.2, snout: 0.2, tail: 'thin', ears: 'round', horns: 'horns', patches: true, c: 0xfaf6ea, face: 0xfaf6ea, dark: 0xff9ab0 }) },
+  sheep: { id: 'sheep', pasture: true, body: 'quad', habitat: ['farmland', 'grass'], group: [4, 10], walk: 0.4, run: 3.5, flee: 7, geo: () => quad({ L: 0.95, R: 0.32, leg: 0.4, head: 0.13, snout: 0.1, tail: 'short', ears: 'floppy', wool: true, c: 0xfaf6ea, face: 0x2a2030, dark: 0x2a2030 }) },
+  goat: { id: 'goat', pasture: true, body: 'quad', habitat: ['grass', 'farmland', 'sand', 'park'], group: [2, 6], walk: 0.5, run: 4, flee: 5, geo: () => quad({ L: 0.85, R: 0.24, leg: 0.5, neck: 0.25, tilt: 0.6, head: 0.11, snout: 0.12, tail: 'short', ears: 'floppy', horns: 'curl', c: 0xe8dcc8, dark: 0x5a4a3a }) },
+  camel: { id: 'camel', pasture: true, body: 'quad', habitat: ['sand', 'farmland', 'grass'], group: [1, 4], walk: 0.6, run: 4, flee: 5, behave: 'placid', geo: () => quad({ L: 1.8, R: 0.38, leg: 1.25, neck: 0.95, tilt: 0.55, head: 0.15, snout: 0.22, tail: 'thin', ears: 'round', hump: true, c: 0xd0a870 }) },
+  buffalo: { id: 'buffalo', pasture: true, sink: 0.75, body: 'quad', habitat: ['farmland', 'grass', 'water'], group: [2, 4], walk: 0.4, run: 2.5, flee: 4, behave: 'placid', swims: true, geo: () => quad({ L: 1.8, R: 0.5, leg: 0.6, neck: 0.25, tilt: 1.1, head: 0.22, snout: 0.22, tail: 'thin', ears: 'round', horns: 'curl', c: 0x4a4a58, dark: 0x2a2838 }) },
+  capybara: { id: 'capybara', sink: 0.5, body: 'quad', habitat: ['grass', 'water', 'park'], group: [3, 7], walk: 0.4, run: 3, flee: 3, behave: 'placid', swims: true, geo: () => quad({ L: 1.0, R: 0.3, leg: 0.24, head: 0.17, snout: 0.22, tail: 'none', ears: 'round', c: 0x9a6a40 }) },
+  monkey: { id: 'monkey', w: 0.5, body: 'quad', habitat: ['park', 'wood'], group: [3, 6], walk: 0.8, run: 5, flee: 6, geo: () => quad({ L: 0.5, R: 0.14, leg: 0.3, head: 0.1, snout: 0.05, tail: 'long', ears: 'round', c: 0x9a9a8a, face: 0x3a3438 }) },
+  macaque: { id: 'macaque', w: 0.6, body: 'quad', habitat: ['park', 'wood'], group: [3, 6], walk: 0.8, run: 5, flee: 5, geo: () => quad({ L: 0.55, R: 0.16, leg: 0.3, head: 0.11, snout: 0.05, tail: 'short', ears: 'round', c: 0x9a7a60, face: 0xff9a9a }) },
+  lizard: { id: 'lizard', w: 0.5, sink: 0.25, body: 'quad', habitat: ['park', 'water', 'grass'], group: [1, 1], walk: 0.5, run: 3.5, flee: 5, swims: true, geo: () => quad({ L: 1.0, R: 0.12, leg: 0.1, head: 0.09, snout: 0.14, tail: 'long', ears: 'none', c: 0x5a6a4a, dark: 0x2a3a2a }) },
+  kangaroo: { id: 'kangaroo', body: 'quad', habitat: ['grass', 'wood', 'park', 'farmland'], group: [2, 6], walk: 0.6, run: 7, flee: 14, hop: true, geo: () => quad({ L: 0.75, R: 0.27, leg: 0.5, neck: 0.25, tilt: 0.3, head: 0.12, snout: 0.12, tail: 'roo', ears: 'up', upright: true, c: 0xb07a50, belly: 0xe8d0b0 }) },
+};
+
+// ---- the actor ---------------------------------------------------------------
+
+type State = 'idle' | 'walk' | 'flee' | 'fly' | 'chase';
+
+interface Habitat { area: Area; kind: AreaKind; b: { x0: number; z0: number; x1: number; z1: number } }
+
+class Animal {
+  x = 0; y = 0; z = 0; yaw = 0; pitch = 0;
+  state: State = 'idle';
+  t = 0; tx = 0; tz = 0; phase = 0; speed = 0;
+  /** flight: height above the ground, and where it lands */
+  alt = 0; flap = 0; fold = 1;
+  swim = false;
+  cd = 0;
+  constructor(public sp: Spec, public home: Habitat, public group: number, public scale: number) {}
+}
+
+const NATURAL = new Set<AreaKind>(['park', 'grass', 'wood', 'water', 'sand', 'farmland', 'plaza']);
+const mR = new THREE.Matrix4(), mL = new THREE.Matrix4(), mT = new THREE.Matrix4();
+const qa = new THREE.Quaternion(), ea = new THREE.Euler(0, 0, 0, 'YXZ'), va = new THREE.Vector3(), sa = new THREE.Vector3();
+
+export class Fauna implements Actor {
+  readonly group = new THREE.Group();
+  animals: Animal[] = [];
+  private rnd: () => number;
+  private habitats: Habitat[] = [];
+  private kinds: { sp: Spec; body: THREE.InstancedMesh; limbs: THREE.InstancedMesh; mounts: number[][]; list: Animal[] }[] = [];
+
+  constructor(private md: MapData, private world: World, region: Region, max = 150, seed = 1) {
+    this.rnd = mulberry32(seed);
+    this.group.name = 'fauna';
+    // street cows and goats are part of town life in South Asia; elsewhere livestock stays in the fields
+    const species = region.fauna.map((id) => SPECIES[id]).filter(Boolean)
+      .map((sp) => region.id === 'south_asia' && sp.pasture ? { ...sp, pasture: false, habitat: [...sp.habitat, 'park', 'plaza'] as AreaKind[] } : sp);
+    for (const a of md.areas) {
+      if (!NATURAL.has(a.kind)) continue;
+      const bb = bounds(a.outer);
+      this.habitats.push({ area: a, kind: a.kind, b: { x0: bb.minX, z0: bb.minZ, x1: bb.maxX, z1: bb.maxZ } });
+    }
+    // groups: about one per 5000 m² of green or blue (less on squares and in huge woods)
+    const plans: { h: Habitat; sp: Spec }[] = [];
+    for (const h of this.habitats) {
+      const area = Math.abs(ringArea(h.area.outer));
+      const fits = species.filter((s) => s.habitat.includes(h.kind) && (h.kind !== 'water' || s.swims)
+        && (h.kind !== 'plaza' || s.body === 'bird' || s.id === 'cat' || !s.pasture && s.habitat.includes('plaza'))
+        && (!s.pasture || h.kind === 'farmland' || h.kind === 'plaza' || (h.kind === 'grass' && area > 15000) || s.habitat.includes('park') && region.id === 'south_asia'));
+      if (!fits.length) continue;
+      const tw = fits.reduce((t, f) => t + (f.w ?? 1), 0);
+      const per = h.kind === 'plaza' ? 9000 : 5000;
+      const n = Math.min(6, Math.floor(area / per + this.rnd() * 0.8));
+      for (let i = 0; i < n; i++) {
+        let x = this.rnd() * tw, sp = fits[0];
+        for (const f of fits) { x -= f.w ?? 1; if (x <= 0) { sp = f; break; } }
+        plans.push({ h, sp });
+      }
+    }
+    // shuffle so the budget is spread over the whole map
+    for (let i = plans.length - 1; i > 0; i--) { const j = Math.floor(this.rnd() * (i + 1)); [plans[i], plans[j]] = [plans[j], plans[i]]; }
+    let gid = 0;
+    for (const { h, sp } of plans) {
+      if (this.animals.length >= max) break;
+      const c = this.sample(h, sp);
+      if (!c) continue;
+      const n = sp.group[0] + Math.floor(this.rnd() * (sp.group[1] - sp.group[0] + 1));
+      const spread = sp.body === 'bird' ? 2.5 : 3 + n;
+      for (let k = 0; k < n && this.animals.length < max; k++) {
+        const x = c[0] + (this.rnd() - 0.5) * spread * 2, z = c[1] + (this.rnd() - 0.5) * spread * 2;
+        if (!this.ok(sp, h, x, z)) continue;
+        const a = new Animal(sp, h, gid, 0.85 + this.rnd() * 0.3);
+        a.x = x; a.z = z; a.yaw = this.rnd() * Math.PI * 2; a.t = this.rnd() * 4; a.phase = this.rnd() * 10;
+        a.swim = sp.swims === true && isFinite(this.world.waterAt(x, z));
+        a.y = this.groundY(a);
+        this.animals.push(a);
+      }
+      gid++;
+    }
+    // one instanced body mesh and one limb mesh (legs or wings) per species present
+    const mat = toon(0xffffff, { vertexColors: true, detail: false, volume: true });
+    const bySp = new Map<Spec, Animal[]>();
+    for (const a of this.animals) { if (!bySp.has(a.sp)) bySp.set(a.sp, []); bySp.get(a.sp)!.push(a); }
+    for (const [sp, list] of bySp) {
+      const g = sp.geo();
+      const body = new THREE.InstancedMesh(g.body, mat, list.length);
+      const limbs = new THREE.InstancedMesh(g.limb, mat, list.length * g.mounts.length);
+      body.frustumCulled = limbs.frustumCulled = false;
+      this.group.add(body, limbs);
+      this.kinds.push({ sp, body, limbs, mounts: g.mounts, list });
+    }
+    for (const k of this.kinds) k.list.forEach((a, i) => this.pose(k, a, i));
+  }
+
+  get count() { return this.animals.length; }
+  /** species present, for the HUD/tests */
+  get species() { return this.kinds.map((k) => `${k.sp.id}×${k.list.length}`); }
+
+  private ok(sp: Spec, h: Habitat, x: number, z: number) {
+    if (!pointInRing(x, z, h.area.outer) || h.area.holes.some((r) => pointInRing(x, z, r))) return false;
+    const w = this.world.waterAt(x, z);
+    if (isFinite(w) && !sp.swims) return false;
+    if (h.kind === 'water' && !isFinite(w)) return false;
+    // not on a roof or a deck
+    const t = this.world.terrainAt(x, z);
+    return this.world.groundAt(x, z, t + 1) - t < 0.6;
+  }
+
+  private sample(h: Habitat, sp: Spec): [number, number] | null {
+    const { x0, z0, x1, z1 } = h.b;
+    for (let i = 0; i < 20; i++) {
+      const x = x0 + this.rnd() * (x1 - x0), z = z0 + this.rnd() * (z1 - z0);
+      if (this.ok(sp, h, x, z)) return [x, z];
+    }
+    return null;
+  }
+
+  private groundY(a: Animal) {
+    if (a.swim) { const w = this.world.waterAt(a.x, a.z); if (isFinite(w)) return w - (a.sp.sink ?? 0.12); }
+    const t = this.world.terrainAt(a.x, a.z);
+    return Math.max(t, this.world.groundAt(a.x, a.z, t + 0.5));
+  }
+
+  /** a landing spot for a bird: another habitat it likes within reach, or a point further off */
+  private landing(a: Animal, fx: number, fz: number): [number, number, Habitat] {
+    for (let i = 0; i < 8; i++) {
+      const h = this.habitats[Math.floor(this.rnd() * this.habitats.length)];
+      if (!a.sp.habitat.includes(h.kind) || (h.kind === 'water' && !a.sp.swims)) continue;
+      const cx = (h.b.x0 + h.b.x1) / 2, cz = (h.b.z0 + h.b.z1) / 2;
+      const d = Math.hypot(cx - a.x, cz - a.z);
+      if (d < 25 || d > 160) continue;
+      const p = this.sample(h, a.sp);
+      if (p) return [p[0], p[1], h];
+    }
+    const p = this.sample(a.home, a.sp);
+    if (p && Math.hypot(p[0] - a.x, p[1] - a.z) > 10) return [p[0], p[1], a.home];
+    return [a.x + fx * 30, a.z + fz * 30, a.home];
+  }
+
+  update(dt: number, ses: Session) {
+    dt = Math.min(dt, 0.05);
+    const P = ses.player, px = P.pos.x, py = P.pos.y, pz = P.pos.z;
+    const pspeed = Math.hypot(P.vel.x, P.vel.z);
+    const scared = new Set<number>();
+    for (const a of this.animals) {
+      const dx = a.x - px, dz = a.z - pz, d = Math.hypot(dx, dz);
+      if (d > 200) continue;
+      a.cd -= dt;
+      const calm = a.state === 'idle' || a.state === 'walk';
+      const close = a.sp.behave === 'placid' ? d < a.sp.flee : d < a.sp.flee * (pspeed > 3 ? 1.4 : 0.7);
+      if (calm && a.cd <= 0 && close && Math.abs(py - a.y) < 4) scared.add(a.group);
+    }
+    for (const a of this.animals) {
+      const dx = a.x - px, dz = a.z - pz, d = Math.hypot(dx, dz) || 1;
+      if (d > 200) continue;
+      a.t -= dt;
+      a.phase += dt;
+      if ((a.state === 'idle' || a.state === 'walk') && scared.has(a.group) && d < a.sp.flee * 3) {
+        a.cd = 3;
+        if (a.sp.behave === 'chase' && this.rnd() < 0.6) { a.state = 'chase'; a.t = 3 + this.rnd() * 3; }
+        else if (a.sp.flies && !(a.swim && this.rnd() < 0.5)) {
+          a.state = 'fly';
+          const [lx, lz, h] = this.landing(a, dx / d, dz / d);
+          a.tx = lx; a.tz = lz; a.home = h; a.alt = 0; a.t = 12;
+        } else { a.state = 'flee'; a.t = 1.5 + this.rnd() * 2; }
+      }
+      let mv = 0;
+      if (a.state === 'idle') {
+        a.speed = 0;
+        if (a.t <= 0) {
+          const r = 3 + this.rnd() * (a.sp.body === 'bird' ? 4 : 10);
+          const ang = this.rnd() * Math.PI * 2;
+          const tx = a.x + Math.cos(ang) * r, tz = a.z + Math.sin(ang) * r;
+          if (this.ok(a.sp, a.home, tx, tz) || (a.swim && isFinite(this.world.waterAt(tx, tz)))) { a.tx = tx; a.tz = tz; a.state = 'walk'; a.t = 12; }
+          else a.t = 1 + this.rnd() * 2;
+        }
+      } else if (a.state === 'walk') {
+        const ex = a.tx - a.x, ez = a.tz - a.z, l = Math.hypot(ex, ez);
+        if (l < 0.3 || a.t <= 0) { a.state = 'idle'; a.t = 2 + this.rnd() * 7; }
+        else { this.turn(a, Math.atan2(ex, ez), dt * 3); mv = a.sp.walk; }
+      } else if (a.state === 'flee' || a.state === 'chase') {
+        const away = Math.atan2(dx, dz), want = a.state === 'chase' ? away + Math.PI : away;
+        this.turn(a, want, dt * 8);
+        mv = a.sp.run;
+        if (a.state === 'chase' && d < 2.2) mv = 0;
+        if (a.t <= 0) { a.state = 'idle'; a.t = 1 + this.rnd() * 3; }
+      } else if (a.state === 'fly') {
+        const ex = a.tx - a.x, ez = a.tz - a.z, l = Math.hypot(ex, ez);
+        this.turn(a, Math.atan2(ex, ez), dt * 4);
+        const cruise = Math.min(10, 4 + l * 0.3);
+        a.alt += ((l > 6 ? cruise : 0) - a.alt) * Math.min(1, dt * (l > 6 ? 2 : 1.5));
+        mv = l > 0.4 ? Math.min(9, 2 + l) : 0;
+        a.fold = Math.max(0, a.fold - dt * 6);
+        if ((l < 0.6 && a.alt < 0.15) || a.t <= 0) {
+          a.state = 'idle'; a.t = 2 + this.rnd() * 5; a.alt = 0;
+          a.swim = a.sp.swims === true && isFinite(this.world.waterAt(a.x, a.z));
+        }
+      }
+      if (a.state !== 'fly') a.fold = Math.min(1, a.fold + dt * 4);
+      if (mv > 0) {
+        const sx = Math.sin(a.yaw), sz = Math.cos(a.yaw);
+        let nx = a.x + sx * mv * dt, nz = a.z + sz * mv * dt;
+        if (a.state !== 'fly') {
+          // keep to the habitat (or the water, for paddlers); slide along the edge otherwise
+          const good = (x: number, z: number) => a.swim ? isFinite(this.world.waterAt(x, z)) : this.ok(a.sp, a.home, x, z);
+          if (!good(nx, nz)) {
+            a.yaw += (this.rnd() < 0.5 ? 1 : -1) * Math.PI * 0.5;
+            nx = a.x; nz = a.z;
+            if (a.state === 'walk') { a.state = 'idle'; a.t = 1; }
+          }
+        }
+        a.x = nx; a.z = nz;
+        a.speed = mv;
+      } else a.speed = 0;
+      a.y = this.groundY(a) + a.alt;
+    }
+    for (const k of this.kinds) {
+      let dirty = false;
+      k.list.forEach((a, i) => { if (Math.abs(a.x - px) < 200 && Math.abs(a.z - pz) < 200) { this.pose(k, a, i); dirty = true; } });
+      if (dirty) { k.body.instanceMatrix.needsUpdate = true; k.limbs.instanceMatrix.needsUpdate = true; }
+    }
+  }
+
+  private turn(a: Animal, want: number, k: number) {
+    let d = want - a.yaw;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    a.yaw += Math.max(-k, Math.min(k, d));
+  }
+
+  private pose(k: Fauna['kinds'][number], a: Animal, i: number) {
+    const sp = a.sp, s = a.scale;
+    const moving = a.speed > 0.05;
+    let lift = 0, pitch = 0;
+    if (sp.body === 'bird') {
+      // pecking while idle on land, a bob while walking
+      if (a.state === 'idle' && !a.swim) pitch = Math.max(0, Math.sin(a.phase * 2.3 + i)) > 0.8 ? 0.5 : 0;
+      if (moving && a.state !== 'fly') lift = Math.abs(Math.sin(a.phase * 14)) * 0.02 * s;
+    } else if (sp.hop && moving) {
+      const hop = Math.abs(Math.sin(a.phase * (a.state === 'flee' ? 7 : 5)));
+      lift = hop * (sp.id === 'kangaroo' ? 0.6 : 0.18);
+      pitch = (hop - 0.5) * 0.25;
+    } else if (a.state === 'idle' && (sp.id === 'cow' || sp.id === 'sheep' || sp.id === 'deer' || sp.id === 'sika' || sp.id === 'goat' || sp.id === 'camel' || sp.id === 'buffalo' || sp.id === 'moose')) {
+      // grazing: lean the whole animal a touch nose-down now and then
+      pitch = Math.sin(a.phase * 0.5 + i) > 0.3 ? 0.12 : 0;
+    }
+    ea.set(pitch, a.yaw, 0);
+    qa.setFromEuler(ea);
+    mR.compose(va.set(a.x, a.y + lift, a.z), qa, sa.set(s, s, s));
+    k.body.setMatrixAt(i, mR);
+    const n = k.mounts.length;
+    for (let m = 0; m < n; m++) {
+      const [mx, my, mz, f] = k.mounts[m];
+      if (sp.body === 'bird') {
+        // wings: folded back along the body, or flapping
+        const flap = a.state === 'fly' ? Math.sin(a.phase * (a.alt > 3 ? 12 : 20)) * 0.9 : 0;
+        const fold = a.fold;
+        ea.set(0, -f * fold * 1.45 + (f < 0 ? Math.PI : 0), (f < 0 ? -1 : 1) * (flap * (1 - fold) - fold * 0.25), 'YXZ');
+        qa.setFromEuler(ea);
+        mL.compose(va.set(mx, my, mz), qa, sa.set(1, 1, 1));
+      } else {
+        // legs swing in diagonal pairs; hoppers tuck them together
+        const rate = a.speed * (2.2 / Math.max(0.2, k.mounts[0][1] * 2));
+        const diag = (m === 0 || m === 3) ? 1 : -1;
+        const swing = moving ? (sp.hop ? -Math.abs(Math.sin(a.phase * 6)) * 0.6 : Math.sin(a.phase * rate * 3) * 0.55 * diag) : 0;
+        ea.set(swing, 0, 0, 'YXZ');
+        qa.setFromEuler(ea);
+        mL.compose(va.set(mx, my, mz), qa, sa.set(f, f, f));
+      }
+      mT.multiplyMatrices(mR, mL);
+      k.limbs.setMatrixAt(i * n + m, mT);
+    }
+  }
+}

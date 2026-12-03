@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mulberry32 } from '../core/math';
 import type { MapData, Road, RoadClass } from '../geo/mapdata';
 import { drivesOnLeft } from '../geo/project';
+import { regionAt, type Region } from '../geo/region';
 import { offsetLine } from '../geo/geom';
 import type { Elevation } from '../world/bridges';
 import type { Surface, World } from '../world/collision';
@@ -104,21 +105,30 @@ export class Traffic implements Actor {
   radius = 240;
   readonly left: boolean;
 
-  constructor(private md: MapData, private world: World, el: Elevation, private dens: DensityMap, public max = 90, seed = 1) {
+  constructor(private md: MapData, private world: World, el: Elevation, private dens: DensityMap, public max = 90, seed = 1, region: Region = regionAt(md.proj.lat0, md.proj.lon0)) {
     this.rnd = mulberry32(seed);
     this.left = drivesOnLeft({ lat: md.proj.lat0, lon: md.proj.lon0 });
     this.group.name = 'traffic';
     this.buildLanes(el);
     const types = vehicleTypes();
     const mats = vehicleMaterials();
-    // fleet mix: mostly sedans; little hatchbacks in dense places (kei cars), a few vans, taxis and buses
+    // fleet mix from the region (kei cars in Japan, tuk-tuks in Delhi, pickups in Texas), with
+    // more taxis the busier the streets
     const urban = Math.min(1, dens.urban / 2);
-    const mix: [string, number][] = [['sedan', 0.45 - urban * 0.1], ['hatch', 0.15 + urban * 0.15], ['van', 0.14], ['taxi', 0.08 + urban * 0.1], ['bus', 0.05]];
     const busRoads = this.lanes.some((l) => /^(primary|secondary|trunk)$/.test(l.road.cls));
+    const shareOf = (id: string) => {
+      const f = region.fleet[id] ?? 0;
+      return id === 'taxi' || id === 'cab' ? f * (0.6 + urban * 0.8) : id === 'bus' && !busRoads ? 0 : f;
+    };
+    const total = types.reduce((s, t) => s + shareOf(t.id), 0) || 1;
+    // local colours: the region's paint for ordinary cars, its taxi and bus liveries
+    const paletteOf = (t: VehicleType) => t.id === 'taxi' || t.id === 'cab' ? region.taxiPaint : t.id === 'bus' ? region.busPaint
+      : t.id === 'tuktuk' || t.id === 'scooter' ? t.palette : t.id === 'hatch' || t.id === 'kei' ? [...region.carPaint, ...t.palette.slice(0, 3)] : region.carPaint;
     let slot = 0;
     for (const t of types) {
-      const share = mix.find((m) => m[0] === t.id)![1];
-      const n = t.id === 'bus' && !busRoads ? 0 : Math.max(1, Math.round(max * share));
+      const share = shareOf(t.id) / total;
+      if (share <= 0) continue;
+      const n = Math.max(1, Math.round(max * share));
       const paint = new THREE.InstancedMesh(t.paint, mats.paint, n), fixed = new THREE.InstancedMesh(t.fixed, mats.fixed, n);
       paint.count = fixed.count = 0;
       paint.frustumCulled = fixed.frustumCulled = false;
@@ -127,7 +137,8 @@ export class Traffic implements Actor {
       this.group.add(paint, fixed);
       for (let i = 0; i < n; i++) {
         const c = new Car(t, i);
-        c.colour.setHex(t.palette[Math.floor(this.rnd() * t.palette.length)]);
+        const pal = paletteOf(t);
+        c.colour.setHex(pal[Math.floor(this.rnd() * pal.length)]);
         paint.setColorAt(i, c.colour);
         this.cars.push(c);
       }

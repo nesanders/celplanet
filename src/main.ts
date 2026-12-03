@@ -18,6 +18,8 @@ import { CREW } from './game/crew';
 import { DensityMap } from './sim/density';
 import { Traffic } from './sim/traffic';
 import { Crowd } from './sim/crowd';
+import { Fauna } from './sim/fauna';
+import { regionAt } from './geo/region';
 import { GlobeView, DetailMap, type Pick } from './ui/globe';
 import { PLACES } from './ui/places';
 import { HUD } from './ui/hud';
@@ -226,6 +228,7 @@ let city: City | null = null;
 let session: Session | null = null;
 let traffic: Traffic | null = null;
 let crowd: Crowd | null = null;
+let fauna: Fauna | null = null;
 let sky: THREE.Mesh | null = null;
 let hemi: THREE.HemisphereLight | null = null, sun: THREE.DirectionalLight | null = null;
 let abort: AbortController | null = null;
@@ -265,7 +268,7 @@ function applyTime() {
 function teardown() {
   abort?.abort();
   if (scene) disposeTree(scene);
-  scene = null; city = null; session = null; traffic = null; crowd = null; sky = null;
+  scene = null; city = null; session = null; traffic = null; crowd = null; fauna = null; sky = null;
 }
 
 // ---------------------------------------------------------------------------
@@ -338,7 +341,8 @@ async function startSkate(p0: Pick) {
     sun = new THREE.DirectionalLight(0xffffff, 1.8);
     scene.add(hemi, sun);
     const dens = new DensityMap(md, c.buildings.infos);
-    traffic = new Traffic(md, c.world, c.el, dens, settings.quality ? 90 : 55, seedFor(p.lat, p.lon));
+    const region = regionAt(md.proj.lat0, md.proj.lon0);
+    traffic = new Traffic(md, c.world, c.el, dens, settings.quality ? 90 : 55, seedFor(p.lat, p.lon), region);
     crowd = new Crowd(md, c.world, c.el, dens, settings.quality ? 220 : 120, seedFor(p.lat, p.lon) ^ 0x9e3779b9);
     session = new Session(c, CREW[settings.who], innerWidth / innerHeight, audio, {
       trick: (t, pts) => hud.trick(t, pts),
@@ -346,8 +350,9 @@ async function startSkate(p0: Pick) {
       splash: () => hud.announce('SPLASH!', '#22e4ff', 'back to dry land'),
     });
     session.camera.zoom = [0.8, 1, 1.3][settings.cam] ?? 1;
-    session.actors.push(traffic, crowd);
-    scene.add(session.group, traffic.group, crowd.group);
+    fauna = new Fauna(md, c.world, region, settings.quality ? 130 : 70, seedFor(p.lat, p.lon) ^ 0x51ed27);
+    session.actors.push(traffic, crowd, fauna);
+    scene.add(session.group, traffic.group, crowd.group, fauna.group);
     applyTime();
     // warm up shaders and the first few frames of street life
     for (let i = 0; i < 20; i++) session.update(1 / 60, null);
@@ -359,7 +364,7 @@ async function startSkate(p0: Pick) {
       for (const r of c.world.allRails) { mix(r.a.x); mix(r.a.y); mix(r.b.z); }
       for (const pad of c.kit.pads) { mix(pad.x); mix(pad.z); mix(pad.vy); }
       for (const car of (traffic as unknown as { cars: { active: boolean; x: number; z: number; colour: THREE.Color }[] }).cars) if (car.active) { mix(car.x); mix(car.z); mix(car.colour.r); }
-      (window as unknown as Record<string, unknown>).fp = { hash: h.toString(16), spawn: c.spawn.toArray().map((v) => +v.toFixed(2)), stats: c.stats, cars: traffic.activeCount, peds: crowd.activeCount };
+      (window as unknown as Record<string, unknown>).fp = { hash: h.toString(16), spawn: c.spawn.toArray().map((v) => +v.toFixed(2)), stats: c.stats, cars: traffic.activeCount, peds: crowd.activeCount, region: region.id, animals: fauna.species };
     }
     hud.setMap(md);
     hud.setPlace(here.name, p.lat, p.lon);
@@ -569,4 +574,4 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, globe, startSkate };
+(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get traffic() { return traffic; }, globe, startSkate };
