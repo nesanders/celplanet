@@ -85,6 +85,17 @@ const hud = new HUD(app);
 const touch = new TouchControls(app, input, () => setPaused(true));
 const menu = h('<div class="menu hidden"><div class="mpanel"><div class="mtitle">PAUSED</div><div class="msub"></div><div class="mlist"></div><div class="mfoot"></div></div></div>');
 app.appendChild(menu);
+// the big street map, opened from the pause menu
+const bigMap = h('<div class="bigmap hidden"><canvas width="1400" height="1400"></canvas><div class="bmhint">ANY BUTTON TO CLOSE</div></div>');
+app.appendChild(bigMap);
+let mapOpen = false;
+function showMap(on: boolean) {
+  mapOpen = on;
+  bigMap.classList.toggle('hidden', !on);
+  menu.classList.toggle('hidden', on || !paused);
+  if (on && session) hud.drawBigMap(bigMap.querySelector('canvas')!, session);
+}
+bigMap.addEventListener('click', () => showMap(false));
 
 let audio: AudioEngine | null = null;
 let walkman: Walkman | null = null;
@@ -265,6 +276,21 @@ async function copyLink() {
   catch { prompt('Copy this link:', location.href); }
 }
 
+// Take the game's folder out from under any caching service worker the hosting site runs (see
+// public/sw.js): ours has no fetch handler, so map downloads go straight to the network.
+const swReady: Promise<void> = (async () => {
+  if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
+  const url = new URL('sw.js', location.href).href;
+  try {
+    await navigator.serviceWorker.register(url, { scope: './' });
+    if (navigator.serviceWorker.controller?.scriptURL === url) return;
+    await Promise.race([
+      new Promise<void>((r) => navigator.serviceWorker.addEventListener('controllerchange', () => r(), { once: true })),
+      new Promise<void>((r) => setTimeout(r, 2500)),
+    ]);
+  } catch { /* not allowed here (private mode, file://): carry on */ }
+})();
+
 async function startSkate(p0: Pick) {
   if (mode === 'loading') return;
   // everything downstream uses the rounded point, exactly what a shared link carries
@@ -282,6 +308,7 @@ async function startSkate(p0: Pick) {
   const signal = abort.signal;
   try {
     status('fetching the streets from OpenStreetMap…', 0.05);
+    await swReady;
     let osm: OsmData;
     // test fixtures only: a shared link can't point the game at someone else's map file
     const fixture = /^dev\/[\w-]+\.json$/.test(q.get('osm') ?? '') ? q.get('osm') : null;
@@ -400,6 +427,7 @@ function drawMenu() {
   menu.querySelector<HTMLElement>('.mfoot')!.innerHTML = `${s ? `STYLE <b>${s.styleTotal.toLocaleString()}</b> · BEST COMBO <b>${s.bestCombo.toLocaleString()}</b><br/>` : ''}${input.layout.blurb}`;
 }
 function setPaused(on: boolean) {
+  if (!on && mapOpen) showMap(false);
   if (mode !== 'play') { paused = false; menu.classList.add('hidden'); return; }
   paused = on;
   if (session) session.paused = on;
@@ -411,6 +439,7 @@ function setPaused(on: boolean) {
     const vol = (k: 'music' | 'sfx') => (d: number) => { settings[k] = Math.max(0, Math.min(10, settings[k] + d)); save(); applyVolumes(); };
     items = [
       { label: 'RESUME', act: () => setPaused(false) },
+      { label: 'STREET MAP', act: () => showMap(true) },
       { label: 'NEXT TUNE', value: () => walkman?.track.title ?? '—', act: () => walkman?.next() },
       { label: 'TIME', value: () => (settings.time === 'live' ? 'LOCAL' : settings.time.toUpperCase()), change: (d) => { settings.time = TIMES[(TIMES.indexOf(settings.time) + d + TIMES.length) % TIMES.length]; save(); applyTime(); setLink(here.lat, here.lon, here.name); } },
       { label: 'CAMERA', value: () => ['CLOSE', 'NORMAL', 'WIDE'][settings.cam], change: (d) => { settings.cam = (settings.cam + d + 3) % 3; save(); if (session) session.camera.zoom = [0.8, 1, 1.3][settings.cam]; } },
@@ -508,8 +537,11 @@ function frame(now: number) {
   input.poll();
   const f = input.frame;
   menuCd -= dt;
-  if (f.pressed.pause) setPaused(!paused);
-  if (paused) {
+  const wasMap = mapOpen;
+  if (mapOpen) {
+    if (f.pressed.pause || f.pressed.back || f.pressed.confirm || f.pressed.jump) showMap(false);
+  } else if (f.pressed.pause) setPaused(!paused);
+  if (paused && wasMap) { /* the map is up (or just closed): nothing else moves */ } else if (paused) {
     // keyboard / pad menu navigation
     if (menuCd <= 0 && Math.abs(f.moveY) > 0.5) { sel = (sel + (f.moveY > 0 ? -1 : 1) + items.length) % items.length; menuCd = 0.18; drawMenu(); }
     if (menuCd <= 0 && Math.abs(f.moveX) > 0.5 && items[sel].change) { items[sel].change!(f.moveX > 0 ? 1 : -1); menuCd = 0.2; drawMenu(); }

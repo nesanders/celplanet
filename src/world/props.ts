@@ -107,7 +107,7 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
   const crownGeo = (() => {
     // merge by hand (all share position/normal)
     const pos: number[] = [];
-    for (const g of crownParts) { const ng = g.toNonIndexed(); pos.push(...(ng.getAttribute('position').array as Float32Array)); }
+    for (const g of crownParts) { const ng = g.index ? g.toNonIndexed() : g; pos.push(...(ng.getAttribute('position').array as Float32Array)); }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.computeVertexNormals();

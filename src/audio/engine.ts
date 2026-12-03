@@ -26,6 +26,9 @@ const CHANNELS: Record<string, { gain: number; pan: number; delay: number; verb:
   fx: { gain: 0.5, pan: 0, delay: 0.2, verb: 0.3 },
 };
 
+/** Pin a filter to stereo so mono and stereo sources feeding it don't make it re-configure (and glitch). */
+function stereo<T extends AudioNode>(n: T): T { n.channelCount = 2; n.channelCountMode = 'explicit'; return n; }
+
 export class AudioEngine {
   ctx: AudioContext;
   bank: SampleBank = {};
@@ -59,7 +62,7 @@ export class AudioEngine {
     this.master.connect(this.analyser);
 
     this.music = c.createGain(); this.music.gain.value = this.musicVolume;
-    this.musicFilter = c.createBiquadFilter(); this.musicFilter.type = 'lowpass'; this.musicFilter.frequency.value = 20000; this.musicFilter.Q.value = 0.8;
+    this.musicFilter = stereo(c.createBiquadFilter()); this.musicFilter.type = 'lowpass'; this.musicFilter.frequency.value = 20000; this.musicFilter.Q.value = 0.8;
     // gentle tape-ish saturation on the music bus
     const sat = c.createWaveShaper();
     const curve = new Float32Array(1024);
@@ -70,14 +73,14 @@ export class AudioEngine {
     this.music.connect(this.duckNode).connect(this.musicFilter).connect(sat).connect(this.master);
     this.sfx = c.createGain(); this.sfx.gain.value = this.sfxVolume;
     // effects stay out of the bass and kick: the music owns the low end
-    const sfxHp = c.createBiquadFilter(); sfxHp.type = 'highpass'; sfxHp.frequency.value = 120; sfxHp.Q.value = 0.6;
+    const sfxHp = stereo(c.createBiquadFilter()); sfxHp.type = 'highpass'; sfxHp.frequency.value = 120; sfxHp.Q.value = 0.6;
     this.sfx.connect(sfxHp).connect(this.master);
 
     // send effects
     this.delayIn = c.createGain();
     const delay = c.createDelay(1.5); delay.delayTime.value = 0.33;
     const fb = c.createGain(); fb.gain.value = 0.32;
-    const dlp = c.createBiquadFilter(); dlp.type = 'lowpass'; dlp.frequency.value = 3500;
+    const dlp = stereo(c.createBiquadFilter()); dlp.type = 'lowpass'; dlp.frequency.value = 3500;
     this.delayIn.connect(delay).connect(dlp).connect(fb).connect(delay);
     dlp.connect(this.music);
     this.delayNode = delay;
@@ -187,7 +190,7 @@ export class AudioEngine {
       src.buffer = this.bank[name];
       src.loop = true;
       const g = c.createGain(); g.gain.value = 0;
-      const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cutoff;
+      const f = stereo(c.createBiquadFilter()); f.type = 'lowpass'; f.frequency.value = cutoff;
       src.connect(f).connect(g).connect(this.sfx);
       src.start();
       l = { src, gain: g, filter: f };

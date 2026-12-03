@@ -156,3 +156,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .gpresets { max-height: 90px; }
   .ghelp { display: none; }
 }
+
+/* big street map from the pause menu */
+.bigmap { position: absolute; inset: 0; z-index: 35; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  background: rgba(20, 11, 51, 0.88); cursor: pointer; }
+.bigmap canvas { width: min(92vw, 84vh); height: min(92vw, 84vh); border: 5px solid #14082b; border-radius: 14px;
+  box-shadow: 0 0 0 4px #ffd400, 10px 12px 0 rgba(0,0,0,0.45); image-rendering: auto; }
+.bigmap .bmhint { font-family: 'Rubik Mono One', sans-serif; color: #fffbe0; font-size: 13px; letter-spacing: 2px; opacity: 0.8; }

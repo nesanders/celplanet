@@ -84,26 +84,61 @@ async function toCache(lat: number, lon: number, text: string) {
   } catch { /* storage full or private mode */ }
 }
 
+/** how long to wait for a live Overpass answer before the tile map may take over */
+const PATIENCE = 25_000;
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
 export async function fetchOsm(lat: number, lon: number, status: (msg: string) => void, signal?: AbortSignal, source: 'auto' | 'tiles' = 'auto'): Promise<OsmData> {
   if (source === 'tiles') return fetchVectorOsm(lat, lon, HALF + MARGIN, status, signal);
   const cached = await fromCache(lat, lon);
   if (cached) { status('map data from cache'); return cached; }
-  const q = overpassQuery(lat, lon);
   const errors: string[] = [];
+  // Overpass and the tile map run side by side: the live query (full detail) is preferred, but
+  // once it has kept us waiting PATIENCE ms, whichever arrives first wins.
+  const live = new AbortController();
+  const stop = () => live.abort();
+  signal?.addEventListener('abort', stop);
+  let tilesP: Promise<OsmData | null> | undefined;
+  const tiles = () => (tilesP ??= fetchVectorOsm(lat, lon, HALF + MARGIN, () => {}, live.signal).catch((e) => { errors.push(`tiles: ${(e as Error).message}`); return null; }));
+  const early = setTimeout(tiles, 3000); // a head start, so the fallback is ready when it's needed
+  const overpassP = overpassLoop(lat, lon, status, live.signal, errors);
+  try {
+    const first = await Promise.race([overpassP, sleep(PATIENCE).then(() => undefined)]);
+    if (first) return first;
+    if (first === undefined) status('map servers are slow — using the tile map if it is ready first…');
+    else status('map servers are busy — using the simpler tile map…');
+    const fb = tiles();
+    const win = await Promise.race([fb.then((d) => d ?? overpassP), overpassP.then((d) => d ?? fb)]);
+    if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
+    if (win) return win;
+  } finally {
+    clearTimeout(early);
+    signal?.removeEventListener('abort', stop);
+    live.abort(); // stop whichever source lost
+  }
+  console.warn('map sources failed:', errors);
+  throw new Error(`The OpenStreetMap servers are busy right now (${errors.length} attempts). Try again in a minute, or pick another spot.`);
+}
+
+/** Ask the Overpass servers in turn; the full-detail result, cached for next time, or null. */
+async function overpassLoop(lat: number, lon: number, status: (msg: string) => void, signal: AbortSignal, errors: string[]): Promise<OsmData | null> {
+  const q = overpassQuery(lat, lon);
   // two passes: busy public servers often free up within a few seconds
   for (let pass = 0; pass < 2; pass++) for (const url of OVERPASS_SERVERS) {
     const host = new URL(url).host;
-    if (pass && errors.some((e) => e.startsWith(host) && /CORS|Failed to fetch/i.test(e))) continue;
-    if (pass && url === OVERPASS_SERVERS[0]) { status('map servers are busy — trying again…'); await new Promise((r) => setTimeout(r, 4000)); }
-    if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
+    if (pass && errors.some((e) => e.startsWith(host) && /CORS|Failed to fetch|NetworkError|service ?worker/i.test(e))) continue;
+    if (pass && url === OVERPASS_SERVERS[0]) await sleep(4000);
+    if (signal.aborted) return null;
     status(`asking ${host} for the map…`);
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 100_000);
+    let timer = setTimeout(() => ctl.abort(), 60_000);
     const abort = () => ctl.abort();
-    signal?.addEventListener('abort', abort);
+    signal.addEventListener('abort', abort);
     try {
       const res = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: q }), signal: ctl.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      // the server has answered: give the download itself its own allowance
+      clearTimeout(timer); timer = setTimeout(() => ctl.abort(), 90_000);
       status(`downloading from ${host}…`);
       const text = await res.text();
       if (!text.trimStart().startsWith('{')) throw new Error('server busy');
@@ -113,22 +148,12 @@ export async function fetchOsm(lat: number, lon: number, status: (msg: string) =
       void toCache(lat, lon, text);
       return data;
     } catch (e) {
-      if (signal?.aborted) throw e;
+      if (signal.aborted) return null;
       errors.push(`${host}: ${(e as Error).message}`);
     } finally {
       clearTimeout(timer);
-      signal?.removeEventListener('abort', abort);
+      signal.removeEventListener('abort', abort);
     }
   }
-  // every live server failed: build the square from pre-made vector tiles instead (less detail,
-  // but served from a CDN). Not cached, so the next visit tries for the full data again.
-  console.warn('Overpass unavailable, falling back to vector tiles:', errors);
-  try {
-    status('map servers are busy — using the simpler tile map…');
-    return await fetchVectorOsm(lat, lon, HALF + MARGIN, status, signal);
-  } catch (e) {
-    if (signal?.aborted) throw e;
-    errors.push(`tiles: ${(e as Error).message}`);
-  }
-  throw new Error(`The public OpenStreetMap servers are busy right now (${errors.length} attempts). Try again in a minute, or pick another spot.`);
+  return null;
 }

@@ -22,6 +22,8 @@ export class HUD {
   private hintEl: HTMLElement;
   private map: HTMLCanvasElement;
   private mapBase: HTMLCanvasElement | null = null;
+  /** street names for the big map: [text, x, z, angle] in world metres */
+  private labels: { text: string; x: number; z: number; a: number; major: boolean }[] = [];
   private half = 804;
   private shownScore = 0;
   private hintT = 0;
@@ -80,6 +82,67 @@ export class HUD {
     g.fillStyle = '#7a5ad8';
     for (const b of md.buildings) { poly(b.outer); g.fill(); }
     this.mapBase = c;
+    // street names: the longest-running names first, each placed on its longest straight stretch
+    const byName = new Map<string, { len: number; best: number; x: number; z: number; a: number; major: boolean }>();
+    for (const r of md.roads) {
+      if (!r.name) continue;
+      const e = byName.get(r.name) ?? { len: 0, best: 0, x: 0, z: 0, a: 0, major: false };
+      for (let i = 0; i + 3 < r.pts.length; i += 2) {
+        const ax = r.pts[i], az = r.pts[i + 1], bx = r.pts[i + 2], bz = r.pts[i + 3];
+        const l = Math.hypot(bx - ax, bz - az);
+        e.len += l;
+        if (l > e.best && Math.abs(ax) < md.half * 0.95 && Math.abs(az) < md.half * 0.95) {
+          let a = Math.atan2(bz - az, bx - ax);
+          if (a > Math.PI / 2) a -= Math.PI; else if (a < -Math.PI / 2) a += Math.PI; // keep text upright
+          Object.assign(e, { best: l, x: (ax + bx) / 2, z: (az + bz) / 2, a });
+        }
+      }
+      e.major ||= r.car && /motorway|trunk|primary|secondary/.test(r.cls);
+      byName.set(r.name, e);
+    }
+    const placed: { x: number; z: number }[] = [];
+    this.labels = [];
+    for (const [text, e] of [...byName].sort((a, b) => b[1].len - a[1].len)) {
+      if (e.best < 30 || placed.some((p) => Math.hypot(p.x - e.x, p.z - e.z) < 150)) continue;
+      placed.push(e);
+      this.labels.push({ text, x: e.x, z: e.z, a: e.a, major: e.major });
+      if (this.labels.length >= 60) break;
+    }
+  }
+
+  /** The whole square, north up, with street names and where you are (pause menu). */
+  drawBigMap(c: HTMLCanvasElement, s: Session) {
+    const W = c.width, g = c.getContext('2d')!;
+    g.fillStyle = '#140b33'; g.fillRect(0, 0, W, W);
+    if (this.mapBase) g.drawImage(this.mapBase, 0, 0, W, W);
+    const k = W / (this.half * 2), f = W / 1000; // type scales with the canvas
+    const P = (x: number, z: number): [number, number] => [(x + this.half) * k, (z + this.half) * k];
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (const l of this.labels) {
+      const [x, y] = P(l.x, l.z);
+      g.save(); g.translate(x, y); g.rotate(l.a);
+      g.font = `${l.major ? 'bold ' : ''}${Math.round((l.major ? 22 : 18) * f)}px "Rubik Mono One", "Arial Black", sans-serif`;
+      g.lineWidth = 6 * f; g.strokeStyle = '#140b33'; g.lineJoin = 'round';
+      g.strokeText(l.text.toUpperCase(), 0, 0);
+      g.fillStyle = l.major ? '#ffd400' : '#fffbe0';
+      g.fillText(l.text.toUpperCase(), 0, 0);
+      g.restore();
+    }
+    // you
+    const p = s.player, [px, py] = P(p.pos.x, p.pos.z);
+    g.fillStyle = 'rgba(255,46,136,0.3)'; g.beginPath(); g.arc(px, py, 34 * f, 0, Math.PI * 2); g.fill();
+    g.save(); g.translate(px, py); g.rotate(Math.PI - p.facing); g.scale(1.4 * f, 1.4 * f);
+    g.fillStyle = '#ffd400'; g.strokeStyle = '#14082b'; g.lineWidth = 4;
+    g.beginPath(); g.moveTo(0, -20); g.lineTo(13, 15); g.lineTo(0, 8); g.lineTo(-13, 15); g.closePath(); g.fill(); g.stroke();
+    g.restore();
+    // north and a 200 m scale bar
+    g.font = `bold ${Math.round(42 * f)}px Bungee, sans-serif`; g.fillStyle = '#ff2e88'; g.lineWidth = 8 * f; g.strokeStyle = '#140b33';
+    g.strokeText('N', W - 40 * f, 44 * f); g.fillText('N', W - 40 * f, 44 * f);
+    const bar = 200 * k;
+    g.fillStyle = '#fffbe0'; g.fillRect(30 * f, W - 40 * f, bar, 10 * f);
+    g.strokeStyle = '#140b33'; g.lineWidth = 4 * f; g.strokeRect(30 * f, W - 40 * f, bar, 10 * f);
+    g.font = `${Math.round(22 * f)}px "Rubik Mono One", sans-serif`; g.textAlign = 'left'; g.lineWidth = 6 * f;
+    g.strokeText('200 M', 30 * f, W - 62 * f); g.fillText('200 M', 30 * f, W - 62 * f);
   }
 
   trick(text: string, pts: number) {

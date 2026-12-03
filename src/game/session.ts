@@ -39,6 +39,8 @@ export class Session implements SkateCtx {
   styleTotal = 0;
   bestCombo = 0;
   private respawnT = 0;
+  private splashes = 0;
+  private lastSplash = -99;
 
   constructor(public city: City, def: SkaterDef, aspect: number, public audio: AudioEngine | null, public hooks: SessionHooks = {}) {
     this.camera = new ChaseCamera(aspect);
@@ -68,9 +70,37 @@ export class Session implements SkateCtx {
     for (let i = 0; i < n; i++) this.particles.emit(pos, dir.clone().multiplyScalar(3), 1.5, SPARK[(Math.random() * 3) | 0], 0.35, 14);
   }
 
+  /**
+   * Somewhere about `d` metres from (x, z) that's dry, flat, street level and well clear of water:
+   * the best of a ring of candidates, scored by how much dry ground surrounds each one.
+   */
+  private dryLand(x: number, z: number, d: number) {
+    const w = this.world, n = new THREE.Vector3();
+    const dry = (px: number, pz: number) => Math.abs(px) < w.half - 3 && Math.abs(pz) < w.half - 3 && isNaN(w.waterAt(px, pz));
+    let best = { x, z }, bestScore = -1;
+    for (const r of [d, d * 1.5, d * 2.2]) {
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
+        if (!dry(px, pz)) continue;
+        const t = w.terrainAt(px, pz);
+        if (w.groundAt(px, pz, Infinity) - t > 0.6) continue; // inside or on top of a building
+        if (w.normalAt(px, pz, n, t + 0.6).y < 0.94) continue; // too steep
+        let score = 0;
+        for (const rr of [4, 10, 20]) for (let k = 0; k < 8; k++) { const b = (k / 8) * Math.PI * 2; if (dry(px + Math.cos(b) * rr, pz + Math.sin(b) * rr)) score++; }
+        if (score > bestScore) { bestScore = score; best = { x: px, z: pz }; }
+      }
+      if (bestScore >= 20) break;
+    }
+    return best;
+  }
+
   splash(at: THREE.Vector3) {
     if (this.respawnT > 0) return;
     this.respawnT = 1.1;
+    // falling in again soon after a respawn means the safe spot is a trap (a slope into a river):
+    // each repeat sends the next respawn twice as far onto dry, flat land
+    this.splashes = this.time - this.lastSplash < 20 ? this.splashes + 1 : 1;
+    this.lastSplash = this.time;
     this.particles.burst(at, 40, WATER, 6, 1.1, 12);
     this.audio?.fx('whoosh', 0.7, 0.5);
     this.audio?.fx('thump', 0.6, 0.5);
@@ -120,8 +150,8 @@ export class Session implements SkateCtx {
     const cam = this.camera;
     if (f) {
       const b = cam.basis();
-      it.moveX = b.fx * f.moveY + b.rx * -f.moveX;
-      it.moveZ = b.fz * f.moveY + b.rz * -f.moveX;
+      it.moveX = b.fx * f.moveY + b.rx * f.moveX;
+      it.moveZ = b.fz * f.moveY + b.rz * f.moveX;
       const m = Math.hypot(it.moveX, it.moveZ);
       if (m > 1) { it.moveX /= m; it.moveZ /= m; }
       it.jump = f.down.jump; it.jumpPressed = f.pressed.jump;
@@ -150,7 +180,12 @@ export class Session implements SkateCtx {
       this.respawnT -= dt;
       if (this.respawnT <= 0) {
         p.vel.set(0, 0, 0);
-        p.placeNear(this, p.safe.x, p.safe.z, p.safe.y + 1);
+        if (this.splashes > 1) {
+          const d = Math.min(160, 6 * 2 ** (this.splashes - 2));
+          const spot = this.dryLand(p.safe.x, p.safe.z, d);
+          p.placeNear(this, spot.x, spot.z, this.world.terrainAt(spot.x, spot.z) + 0.6);
+          p.safe.copy(p.pos);
+        } else p.placeNear(this, p.safe.x, p.safe.z, p.safe.y + 1);
         p.state = 'skate';
         p.stun = 0;
         cam.snapBehind(p);
