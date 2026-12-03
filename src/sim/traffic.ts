@@ -36,6 +36,8 @@ interface Lane {
   next: Lane[];
   cars: Car[];
   mx: number; mz: number;
+  /** on a bridge deck (heights from the deck), else on the terrain */
+  deck: boolean;
 }
 
 class CarTop implements Surface {
@@ -75,7 +77,7 @@ class Car {
   closeCd = 0;
   active = false;
   // pose
-  x = 0; y = 0; z = 0; yaw = 0;
+  x = 0; y = 0; z = 0; yaw = 0; pitch = 0;
   vx = 0; vy = 0; vz = 0; vyaw = 0;
   top: CarTop;
   colour = new THREE.Color();
@@ -83,7 +85,7 @@ class Car {
 }
 
 const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpP = new THREE.Vector3(), tmpS = new THREE.Vector3(1, 1, 1);
-const UPV = new THREE.Vector3(0, 1, 0);
+const UPV = new THREE.Vector3(0, 1, 0), XAX = new THREE.Vector3(1, 0, 0), tmpQ2 = new THREE.Quaternion();
 const tmpV = new THREE.Vector3();
 
 export class Traffic implements Actor {
@@ -173,7 +175,7 @@ export class Traffic implements Actor {
             const len = cum[n - 1];
             if (len < 2) continue;
             const lane: Lane = {
-              id: id++, road: r, p, cum, len, speed: SPEED[r.cls]!, rho: RHO[r.cls]!, startNode: Nn[0], endNode: Nn[Nn.length - 1], next: [], cars: [],
+              id: id++, road: r, p, cum, len, speed: SPEED[r.cls]!, rho: RHO[r.cls]!, startNode: Nn[0], endNode: Nn[Nn.length - 1], next: [], cars: [], deck: el.decks.has(r),
               mx: (p[0] + p[(n - 1) * 3]) / 2, mz: (p[2] + p[(n - 1) * 3 + 2]) / 2,
             };
             this.lanes.push(lane);
@@ -215,6 +217,16 @@ export class Traffic implements Actor {
     c.y = p[i * 3 + 1] + (p[i * 3 + 4] - p[i * 3 + 1]) * t;
     c.z = p[i * 3 + 2] + (p[i * 3 + 5] - p[i * 3 + 2]) * t;
     c.yaw = Math.atan2(p[i * 3 + 3] - p[i * 3], p[i * 3 + 5] - p[i * 3 + 2]);
+    if (!L.deck) {
+      // follow the hills between map nodes, nose up or down with the slope
+      const hx = Math.sin(c.yaw), hz = Math.cos(c.yaw), r = c.type.len * 0.4;
+      const f = this.world.terrainAt(c.x + hx * r, c.z + hz * r), b = this.world.terrainAt(c.x - hx * r, c.z - hz * r);
+      c.y = this.world.terrainAt(c.x, c.z);
+      c.pitch = Math.atan2(f - b, r * 2);
+    } else {
+      const sl2 = Math.max(1e-3, sl);
+      c.pitch = Math.atan2(p[i * 3 + 4] - p[i * 3 + 1], sl2);
+    }
   }
 
   private pickNext(L: Lane): Lane | null {
@@ -263,7 +275,7 @@ export class Traffic implements Actor {
       let r = Math.random() * tot, L = cand[0];
       for (let i = 0; i < cand.length; i++) { r -= w[i]; if (r <= 0) { L = cand[i]; break; } }
       const s = Math.random() * L.len;
-      const probe = { lane: L, s, seg: 0, x: 0, y: 0, z: 0, yaw: 0 } as unknown as Car;
+      const probe = { lane: L, s, seg: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, type: this.cars[0].type } as unknown as Car;
       this.pose(probe);
       const d = Math.hypot(probe.x - px, probe.z - pz);
       if (d < minD || d > maxD) continue;
@@ -363,7 +375,7 @@ export class Traffic implements Actor {
         const fx = rx + P.vel.x * 0.6, fz = rz + P.vel.z * 0.6;
         const along2 = fx * hx + fz * hz, lat2 = Math.abs(fx * hz - fz * hx);
         const inPath = (a: number, l: number) => a > 0 && a < stop + 4 && l < c.type.wid / 2 + 1.1;
-        if (dy > -1 && dy < c.type.roof - 0.2 && (inPath(along, lat) || inPath(along2, lat2))) hazard = true;
+        if (dy > -1.6 && dy < c.type.roof - 0.2 && (inPath(along, lat) || inPath(along2, lat2))) hazard = true;
         // contact
         if (dy > -0.5 && dy < c.type.roof - 0.35 && Math.abs(along) < c.type.len / 2 + 0.35 && lat < c.type.wid / 2 + 0.35 && P.state !== 'grind' && P.state !== 'wall') {
           if (c.v > 2.5 && along > 0 && P.stun <= 0) {
@@ -459,6 +471,8 @@ export class Traffic implements Actor {
       if (!c.active) continue;
       const m = this.meshes.find((mm) => mm.type === c.type)!;
       tmpQ.setFromAxisAngle(UPV, c.vyaw);
+      tmpQ2.setFromAxisAngle(XAX, -c.pitch);
+      tmpQ.multiply(tmpQ2);
       tmpP.set(c.vx, c.vy, c.vz);
       tmpM.compose(tmpP, tmpQ, tmpS);
       const i = m.used++;

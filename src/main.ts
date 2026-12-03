@@ -36,6 +36,7 @@ const settings: Settings = (() => {
 })();
 const save = () => { try { localStorage.setItem('celplanet-settings', JSON.stringify(settings)); } catch { /* private mode */ } };
 const q = new URLSearchParams(location.search);
+if (['live', 'day', 'sunset', 'night'].includes(q.get('time') ?? '')) settings.time = q.get('time') as TimeOfDay;
 
 // ---------------------------------------------------------------------------
 // renderer + shell
