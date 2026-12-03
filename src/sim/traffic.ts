@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mulberry32 } from '../core/math';
 import type { MapData, Road, RoadClass } from '../geo/mapdata';
 import { drivesOnLeft } from '../geo/project';
 import { offsetLine } from '../geo/geom';
@@ -89,6 +90,8 @@ const UPV = new THREE.Vector3(0, 1, 0), XAX = new THREE.Vector3(1, 0, 0), tmpQ2 
 const tmpV = new THREE.Vector3();
 
 export class Traffic implements Actor {
+  /** seeded from the location, so everyone gets the same street life */
+  private rnd: () => number;
   readonly group = new THREE.Group();
   lanes: Lane[] = [];
   cars: Car[] = [];
@@ -101,7 +104,8 @@ export class Traffic implements Actor {
   radius = 240;
   readonly left: boolean;
 
-  constructor(private md: MapData, private world: World, el: Elevation, private dens: DensityMap, public max = 90) {
+  constructor(private md: MapData, private world: World, el: Elevation, private dens: DensityMap, public max = 90, seed = 1) {
+    this.rnd = mulberry32(seed);
     this.left = drivesOnLeft({ lat: md.proj.lat0, lon: md.proj.lon0 });
     this.group.name = 'traffic';
     this.buildLanes(el);
@@ -123,7 +127,7 @@ export class Traffic implements Actor {
       this.group.add(paint, fixed);
       for (let i = 0; i < n; i++) {
         const c = new Car(t, i);
-        c.colour.setHex(t.palette[Math.floor(Math.random() * t.palette.length)]);
+        c.colour.setHex(t.palette[Math.floor(this.rnd() * t.palette.length)]);
         paint.setColorAt(i, c.colour);
         this.cars.push(c);
       }
@@ -234,7 +238,7 @@ export class Traffic implements Actor {
     // prefer going straight-ish on the same class of road
     let tot = 0;
     const w = L.next.map((o) => { const a = Math.abs(this.turn(L, o)); const k = (a < 0.5 ? 3 : 1) * (o.road.cls === L.road.cls ? 1.5 : 1) * (o.road.cls === 'service' ? 0.3 : 1); tot += k; return k; });
-    let r = Math.random() * tot;
+    let r = this.rnd() * tot;
     for (let i = 0; i < w.length; i++) { r -= w[i]; if (r <= 0) return L.next[i]; }
     return L.next[0];
   }
@@ -244,8 +248,8 @@ export class Traffic implements Actor {
   private place(c: Car, L: Lane, s: number) {
     if (c.active) this.remove(c);
     c.lane = L; c.s = s; c.seg = 0; c.active = true;
-    c.v = L.speed * (0.6 + Math.random() * 0.3);
-    c.temper = 0.85 + Math.random() * 0.25;
+    c.v = L.speed * (0.6 + this.rnd() * 0.3);
+    c.temper = 0.85 + this.rnd() * 0.25;
     c.next = this.pickNext(L);
     c.claim = 0; c.wait = 0; c.braking = 0; c.screeched = false; c.stopT = 0;
     L.cars.push(c);
@@ -272,9 +276,9 @@ export class Traffic implements Actor {
       cand.push(L); w.push(k); tot += k;
     }
     for (let tries = 0; tries < 12 && tot > 0; tries++) {
-      let r = Math.random() * tot, L = cand[0];
+      let r = this.rnd() * tot, L = cand[0];
       for (let i = 0; i < cand.length; i++) { r -= w[i]; if (r <= 0) { L = cand[i]; break; } }
-      const s = Math.random() * L.len;
+      const s = this.rnd() * L.len;
       const probe = { lane: L, s, seg: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, type: this.cars[0].type } as unknown as Car;
       this.pose(probe);
       const d = Math.hypot(probe.x - px, probe.z - pz);
@@ -398,12 +402,12 @@ export class Traffic implements Actor {
             c.screeched = true;
           }
           c.braking = 0.8;
-          if (c.v < 0.5 && c.hornCd <= 0 && along < 9) { ses.sfx('horn', tmpP.set(c.x, c.y + 1, c.z)); c.hornCd = 2.5 + Math.random() * 2; }
+          if (c.v < 0.5 && c.hornCd <= 0 && along < 9) { ses.sfx('horn', tmpP.set(c.x, c.y + 1, c.z)); c.hornCd = 2.5 + this.rnd() * 2; }
         }
       }
       if (c.braking > 0) {
         c.braking -= dt;
-        if (c.v > 3 && Math.random() < 0.5) {
+        if (c.v > 3 && this.rnd() < 0.5) {
           // tyre smoke off the rear wheels
           const hx = Math.sin(c.yaw), hz = Math.cos(c.yaw);
           ses.puffs.ring(tmpP.set(c.x - hx * c.type.len * 0.35, c.y, c.z - hz * c.type.len * 0.35), 2, 1, 0.5, 0.6);

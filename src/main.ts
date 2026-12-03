@@ -240,8 +240,35 @@ function teardown() {
   scene = null; city = null; session = null; traffic = null; crowd = null; sky = null;
 }
 
-async function startSkate(p: Pick) {
+// ---------------------------------------------------------------------------
+// shareable links: ?at=lat,lon (5 decimals ≈ 1 m) opens the same square for everyone
+// ---------------------------------------------------------------------------
+const round5 = (v: number) => Math.round(v * 1e5) / 1e5;
+/** a stable 32-bit seed for a location, so street life starts out the same for everyone */
+const seedFor = (lat: number, lon: number) => {
+  let h = 2166136261;
+  for (const ch of `${lat.toFixed(5)},${lon.toFixed(5)}`) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+};
+function setLink(lat: number | null, lon = 0, name = '') {
+  const u = new URL(location.href);
+  for (const k of ['at', 'name', 'time', 'go']) u.searchParams.delete(k);
+  if (lat !== null) {
+    u.searchParams.set('at', `${lat.toFixed(5)},${lon.toFixed(5)}`);
+    if (name) u.searchParams.set('name', name);
+    if (settings.time !== 'live') u.searchParams.set('time', settings.time);
+  }
+  history.replaceState(null, '', u.toString().replace(/%2C/g, ','));
+}
+async function copyLink() {
+  try { await navigator.clipboard.writeText(location.href); hud.announce('LINK COPIED', '#22e4ff', 'send it to a friend: same square, same city'); }
+  catch { prompt('Copy this link:', location.href); }
+}
+
+async function startSkate(p0: Pick) {
   if (mode === 'loading') return;
+  // everything downstream uses the rounded point, exactly what a shared link carries
+  const p: Pick = { ...p0, lat: round5(p0.lat), lon: round5(p0.lon) };
   audio?.resume();
   mode = 'loading';
   here = { lat: p.lat, lon: p.lon, name: pickName || p.name };
@@ -261,6 +288,9 @@ async function startSkate(p: Pick) {
     else osm = await fetchOsm(p.lat, p.lon, (m) => status(m), signal);
     status('reading the map…', 0.25);
     await new Promise((r) => setTimeout(r, 0));
+    if (q.has('shuffle')) for (let i = osm.elements.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [osm.elements[i], osm.elements[j]] = [osm.elements[j], osm.elements[i]]; }
+    // servers return elements in their own order: sort them so generation sees the same input everywhere
+    osm.elements.sort((a, b) => (a.type < b.type ? -1 : a.type > b.type ? 1 : a.id - b.id));
     const md = parseOsm(osm, p.lat, p.lon, HALF);
     if (md.buildings.length + md.roads.length < 3) throw new Error('Nothing much is mapped here — open water or wilderness. Try somewhere with streets!');
     if (!here.name) here.name = md.label || 'Somewhere';
@@ -278,8 +308,8 @@ async function startSkate(p: Pick) {
     sun = new THREE.DirectionalLight(0xffffff, 1.8);
     scene.add(hemi, sun);
     const dens = new DensityMap(md, c.buildings.infos);
-    traffic = new Traffic(md, c.world, c.el, dens, settings.quality ? 90 : 55);
-    crowd = new Crowd(md, c.world, c.el, dens, settings.quality ? 220 : 120);
+    traffic = new Traffic(md, c.world, c.el, dens, settings.quality ? 90 : 55, seedFor(p.lat, p.lon));
+    crowd = new Crowd(md, c.world, c.el, dens, settings.quality ? 220 : 120, seedFor(p.lat, p.lon) ^ 0x9e3779b9);
     session = new Session(c, CREW[settings.who], innerWidth / innerHeight, audio, {
       trick: (t, pts) => hud.trick(t, pts),
       combo: (names, pts) => hud.combo(names, pts),
@@ -292,9 +322,19 @@ async function startSkate(p: Pick) {
     // warm up shaders and the first few frames of street life
     for (let i = 0; i < 20; i++) session.update(1 / 60, null);
     renderer.compile(scene, session.camera.cam);
+    if (q.has('bot')) {
+      // test fingerprint: the generated city and the street life it starts with
+      let h = 0;
+      const mix = (v: number) => { h = Math.imul(h ^ Math.round(v * 100), 2654435761) >>> 0; };
+      for (const r of c.world.allRails) { mix(r.a.x); mix(r.a.y); mix(r.b.z); }
+      for (const pad of c.kit.pads) { mix(pad.x); mix(pad.z); mix(pad.vy); }
+      for (const car of (traffic as unknown as { cars: { active: boolean; x: number; z: number; colour: THREE.Color }[] }).cars) if (car.active) { mix(car.x); mix(car.z); mix(car.colour.r); }
+      (window as unknown as Record<string, unknown>).fp = { hash: h.toString(16), spawn: c.spawn.toArray().map((v) => +v.toFixed(2)), stats: c.stats, cars: traffic.activeCount, peds: crowd.activeCount };
+    }
     hud.setMap(md);
     hud.setPlace(here.name, p.lat, p.lon);
     mode = 'play';
+    setLink(p.lat, p.lon, here.name);
     gscreen.classList.add('hidden');
     globe.show(false);
     hud.show(true);
@@ -320,6 +360,7 @@ async function startSkate(p: Pick) {
 
 function backToGlobe() {
   teardown();
+  setLink(null);
   setPaused(false);
   mode = 'globe';
   hud.show(false);
@@ -370,11 +411,12 @@ function setPaused(on: boolean) {
     items = [
       { label: 'RESUME', act: () => setPaused(false) },
       { label: 'NEXT TUNE', value: () => walkman?.track.title ?? '—', act: () => walkman?.next() },
-      { label: 'TIME', value: () => (settings.time === 'live' ? 'LOCAL' : settings.time.toUpperCase()), change: (d) => { settings.time = TIMES[(TIMES.indexOf(settings.time) + d + TIMES.length) % TIMES.length]; save(); applyTime(); } },
+      { label: 'TIME', value: () => (settings.time === 'live' ? 'LOCAL' : settings.time.toUpperCase()), change: (d) => { settings.time = TIMES[(TIMES.indexOf(settings.time) + d + TIMES.length) % TIMES.length]; save(); applyTime(); setLink(here.lat, here.lon, here.name); } },
       { label: 'CAMERA', value: () => ['CLOSE', 'NORMAL', 'WIDE'][settings.cam], change: (d) => { settings.cam = (settings.cam + d + 3) % 3; save(); if (session) session.camera.zoom = [0.8, 1, 1.3][settings.cam]; } },
       { label: 'CONTROLS', value: () => input.layout.name, change: (d) => { settings.keys = (settings.keys + d + LAYOUTS.length) % LAYOUTS.length; input.layout = LAYOUTS[settings.keys]; save(); } },
       { label: 'MUSIC', value: () => '█'.repeat(settings.music) + '░'.repeat(10 - settings.music), change: vol('music') },
       { label: 'SFX', value: () => '█'.repeat(settings.sfx) + '░'.repeat(10 - settings.sfx), change: vol('sfx') },
+      { label: 'COPY LINK TO THIS SQUARE', act: () => { void copyLink(); setPaused(false); } },
       { label: 'BACK TO START', act: () => { if (session && city) { session.player.spawn(city.spawn, session.player.facing); session.camera.snapBehind(session.player); } setPaused(false); } },
       { label: 'NEW SQUARE MILE', act: backToGlobe },
     ];
@@ -406,8 +448,12 @@ async function startBoot() {
   globe.show(true);
   if (q.get('at')) {
     const [lat, lon] = q.get('at')!.split(',').map(Number);
-    globe.select(lat, lon, q.get('name') ?? '', false);
-    if (q.has('go')) void startSkate(globe.pick!);
+    if (isFinite(lat) && isFinite(lon) && Math.abs(lat) <= 85 && Math.abs(lon) <= 180) {
+      pickName = q.get('name') ?? '';
+      globe.select(lat, lon, pickName, true);
+      // a shared link drops you straight into the square (?go=0 just shows it on the globe)
+      if (q.get('go') !== '0') void startSkate(globe.pick!);
+    }
   }
 }
 boot.classList.add('ready');

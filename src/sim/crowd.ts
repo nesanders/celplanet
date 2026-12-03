@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mulberry32 } from '../core/math';
 import type { MapData, Road } from '../geo/mapdata';
 import { offsetLine } from '../geo/geom';
 import type { Elevation } from '../world/bridges';
@@ -29,7 +30,7 @@ class Ped {
   x = 0; y = 0; z = 0; yaw = 0;
   vx = 0; vy = 0; vz = 0;
   pitch = 0; roll = 0;
-  phase = Math.random() * 10;
+  phase = 0;
   scale = 1;
   hair = 0;
   shirt = new THREE.Color(); pants = new THREE.Color(); skin = new THREE.Color(); hairC = new THREE.Color();
@@ -48,6 +49,8 @@ const q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), e = new THREE.Eul
 const v = new THREE.Vector3(), sc = new THREE.Vector3();
 
 export class Crowd implements Actor {
+  /** seeded from the location, so everyone gets the same street life */
+  private rnd: () => number;
   readonly group = new THREE.Group();
   walks: Walk[] = [];
   peds: Ped[] = [];
@@ -57,7 +60,8 @@ export class Crowd implements Actor {
   private mesh: Record<'head' | 'torso' | 'arm' | 'leg', THREE.InstancedMesh>;
   private hairMesh: THREE.InstancedMesh[];
 
-  constructor(private md: MapData, private world: World, el: Elevation, private dens: DensityMap, public max = 220) {
+  constructor(private md: MapData, private world: World, el: Elevation, private dens: DensityMap, public max = 220, seed = 1) {
+    this.rnd = mulberry32(seed);
     this.group.name = 'crowd';
     this.buildWalks(el);
     const parts = personParts(), mat = personMaterial();
@@ -68,10 +72,11 @@ export class Crowd implements Actor {
     for (const m of [...Object.values(this.mesh), ...this.hairMesh]) m.setColorAt(0, white);
     for (let i = 0; i < max; i++) {
       const p = new Ped();
-      const pick = (a: number[]) => a[Math.floor(Math.random() * a.length)];
+      const pick = (a: number[]) => a[Math.floor(this.rnd() * a.length)];
       p.shirt.setHex(pick(SHIRTS)); p.pants.setHex(pick(PANTS)); p.skin.setHex(pick(SKINS)); p.hairC.setHex(pick(HAIRS));
-      p.hair = Math.floor(Math.random() * parts.hair.length);
-      p.scale = 0.9 + Math.random() * 0.18;
+      p.hair = Math.floor(this.rnd() * parts.hair.length);
+      p.scale = 0.9 + this.rnd() * 0.18;
+      p.phase = this.rnd() * 10;
       this.peds.push(p);
     }
   }
@@ -181,17 +186,17 @@ export class Crowd implements Actor {
       const k = w.len * w.rho; cand.push(w); wt.push(k); tot += k;
     }
     for (let tries = 0; tries < 10 && tot > 0; tries++) {
-      let r = Math.random() * tot, w = cand[0];
+      let r = this.rnd() * tot, w = cand[0];
       for (let i = 0; i < cand.length; i++) { r -= wt[i]; if (r <= 0) { w = cand[i]; break; } }
-      const s = Math.random() * w.len;
+      const s = this.rnd() * w.len;
       this.at(w, s, this.pt);
       const d = Math.hypot(this.pt.x - px, this.pt.z - pz);
       if (d > this.radius || d < minD) continue;
       if (minD > 0 && tries < 7 && (this.pt.x - px) * fx + (this.pt.z - pz) * fz > 0 && d < 70) continue;
-      p.active = true; p.walk = w; p.s = s; p.dir = Math.random() < 0.5 ? 1 : -1;
-      p.off = (Math.random() - 0.5) * 1.4;
-      p.speed = 1.05 + Math.random() * 0.6;
-      p.state = Math.random() < 0.12 ? 'idle' : 'walk'; p.t = 2 + Math.random() * 6;
+      p.active = true; p.walk = w; p.s = s; p.dir = this.rnd() < 0.5 ? 1 : -1;
+      p.off = (this.rnd() - 0.5) * 1.4;
+      p.speed = 1.05 + this.rnd() * 0.6;
+      p.state = this.rnd() < 0.12 ? 'idle' : 'walk'; p.t = 2 + this.rnd() * 6;
       p.pitch = 0; p.roll = 0; p.arms = 0;
       this.place(p);
       return true;
@@ -245,23 +250,23 @@ export class Crowd implements Actor {
         if (threat) {
           const sp = Math.sqrt(ps2) || 1;
           // dive sideways off the skater's line
-          let side = Math.sign(pvx * rz - pvz * rx) || (Math.random() < 0.5 ? 1 : -1);
+          let side = Math.sign(pvx * rz - pvz * rx) || (this.rnd() < 0.5 ? 1 : -1);
           let dx = (-pvz / sp) * side, dz = (pvx / sp) * side;
           if (ps2 <= 25) { dx = rx / (d || 1); dz = rz / (d || 1); side = 1; }
-          const k = 4.2 + Math.random() * 1.8;
-          p.vx = dx * k + (pvx / sp) * 1.2; p.vz = dz * k + (pvz / sp) * 1.2; p.vy = 3.6 + Math.random() * 1.2;
+          const k = 4.2 + this.rnd() * 1.8;
+          p.vx = dx * k + (pvx / sp) * 1.2; p.vz = dz * k + (pvz / sp) * 1.2; p.vy = 3.6 + this.rnd() * 1.2;
           p.yaw = Math.atan2(p.vx, p.vz);
           p.state = 'dive'; p.t = 0;
-          if (dives++ < 2 && Math.random() < 0.6) ses.sfx('yelp', v.set(p.x, p.y + 1.5, p.z), 0.8);
+          if (dives++ < 2 && this.rnd() < 0.6) ses.sfx('yelp', v.set(p.x, p.y + 1.5, p.z), 0.8);
           continue;
         }
       }
       switch (p.state) {
         case 'walk': case 'idle': {
-          if (p.state === 'idle') { p.t -= dt; if (p.t <= 0) { p.state = 'walk'; p.t = 8 + Math.random() * 20; } }
+          if (p.state === 'idle') { p.t -= dt; if (p.t <= 0) { p.state = 'walk'; p.t = 8 + this.rnd() * 20; } }
           else {
             p.t -= dt;
-            if (p.t <= 0) { if (Math.random() < 0.25) { p.state = 'idle'; p.t = 1.5 + Math.random() * 5; } else p.t = 8 + Math.random() * 20; }
+            if (p.t <= 0) { if (this.rnd() < 0.25) { p.state = 'idle'; p.t = 1.5 + this.rnd() * 5; } else p.t = 8 + this.rnd() * 20; }
             p.s += p.dir * p.speed * dt;
             p.phase += p.speed * dt * 4.2;
             if (p.s < 0 || p.s > p.walk.len) this.turnAtEnd(p);
@@ -282,7 +287,7 @@ export class Crowd implements Actor {
           p.phase += dt * 14;
           const gy = this.world.groundAt(p.x, p.z, p.y + 0.5);
           if (p.y <= gy && p.vy < 0) {
-            p.y = gy; p.state = 'down'; p.t = 0.7 + Math.random() * 0.9;
+            p.y = gy; p.state = 'down'; p.t = 0.7 + this.rnd() * 0.9;
             ses.puffs.ring(v.set(p.x, p.y, p.z), 4, 1.2, 0.5, 0.5);
           }
           break;
@@ -308,7 +313,7 @@ export class Crowd implements Actor {
           this.at(p.walk, p.s, this.pt);
           const tx = this.pt.x + -this.pt.dz * p.dir * p.off, tz = this.pt.z + this.pt.dx * p.dir * p.off;
           const dx = tx - p.x, dz = tz - p.z, l = Math.hypot(dx, dz);
-          if (l < 0.25) { p.state = 'walk'; p.t = 6 + Math.random() * 10; break; }
+          if (l < 0.25) { p.state = 'walk'; p.t = 6 + this.rnd() * 10; break; }
           const step = Math.min(l, p.speed * 1.2 * dt);
           const nx = p.x + (dx / l) * step, nz = p.z + (dz / l) * step;
           // stuck (dived into a corner)? just pop back
@@ -327,8 +332,8 @@ export class Crowd implements Actor {
   private turnAtEnd(p: Ped) {
     const atEnd = p.s > p.walk.len ? 1 : 0;
     const opts = p.walk.ends[atEnd];
-    if (opts.length && Math.random() < 0.85) {
-      const o = opts[Math.floor(Math.random() * opts.length)];
+    if (opts.length && this.rnd() < 0.85) {
+      const o = opts[Math.floor(this.rnd() * opts.length)];
       // enter from whichever of its ends is here
       const ex = p.walk.p[(atEnd ? p.walk.p.length / 3 - 1 : 0) * 3], ez = p.walk.p[(atEnd ? p.walk.p.length / 3 - 1 : 0) * 3 + 2];
       const d0 = Math.hypot(o.p[0] - ex, o.p[2] - ez), m = o.p.length / 3;
