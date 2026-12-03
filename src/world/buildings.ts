@@ -4,12 +4,13 @@ import { World, PolySurface, WallSeg, Rail } from './collision';
 import { pointInRing, ringCentroid } from '../geo/geom';
 import { toon, GRADIENT_3 } from '../render/toon';
 import { mulberry32 } from '../core/math';
+import { facadeTextures, storefrontTextures, roofTexture, STORE, type Facade } from '../render/streetart';
 
 // Buildings: real footprints extruded to their mapped height (or a height guessed from the
 // building type and how dense the neighbourhood is), with cel facades, flat roofs you can skate,
 // grindable roof edges and wall-rideable walls.
 
-export type Facade = 'glass' | 'flats' | 'house' | 'shed';
+export type { Facade };
 
 export interface BuildingInfo {
   b: Building;
@@ -20,57 +21,10 @@ export interface BuildingInfo {
   density: number;
 }
 
-const TINTS = ['#fbf3e6', '#efe1cf', '#dfe6f6', '#f6dbe2', '#d8efe5', '#fff2cc', '#d6d4ec', '#f1d6b8', '#c9dcf6', '#e9f0d0', '#f7e3f0'];
+// sunny, saturated pastels: the street-level palette of the genre
+const TINTS = ['#fff1c9', '#ffd9b0', '#c9e8ff', '#ffcfe0', '#cdf3d2', '#e2d4ff', '#fff6e0', '#ffc9a8', '#bff0e8', '#f6f0b8', '#d6e0ff', '#ffb8b8', '#ffe08a'];
 const GLASS_TINTS = ['#9fd8ff', '#c8ccdc', '#e6c7a0', '#c9b4ff', '#a8f0d8', '#8fb0ff', '#ffc4d8', '#7a9cff'];
 const ROOF_TINTS = ['#b9b3cf', '#a8a3c4', '#c9bfd3', '#9fb0c8', '#c3b49c'];
-
-/** Facade tile: 4 bays x 4 storeys (12 m x 12.8 m) with a matching lit-window map for the night. */
-function facadeTextures(kind: Facade, seed: number): { map: THREE.CanvasTexture; lit: THREE.CanvasTexture } {
-  const S = 256, B = 64;
-  const c = document.createElement('canvas'), e = document.createElement('canvas');
-  c.width = c.height = e.width = e.height = S;
-  const g = c.getContext('2d')!, h = e.getContext('2d')!;
-  const r = mulberry32(seed);
-  g.fillStyle = '#ffffff'; g.fillRect(0, 0, S, S);
-  h.fillStyle = '#000000'; h.fillRect(0, 0, S, S);
-  const litCol = () => (r() < 0.12 ? '#ff9ad8' : r() < 0.15 ? '#9af3ff' : '#ffd98a');
-  for (let fy = 0; fy < 4; fy++) for (let bx = 0; bx < 4; bx++) {
-    const x = bx * B, y = fy * B;
-    const lit = r() < 0.42;
-    if (kind === 'glass') {
-      g.fillStyle = '#7d8cb4'; g.fillRect(x + 2, y + 4, B - 4, B - 10);
-      g.fillStyle = '#b4c4ea'; g.beginPath(); g.moveTo(x + 6, y + B - 8); g.lineTo(x + 22, y + 6); g.lineTo(x + 30, y + 6); g.lineTo(x + 14, y + B - 8); g.fill();
-      g.fillStyle = '#c8d4f0'; g.fillRect(x, y + B - 6, B, 6);
-      if (lit) { h.fillStyle = litCol(); h.fillRect(x + 2, y + 4, B - 4, B - 10); }
-    } else if (kind === 'flats') {
-      g.fillStyle = '#3d4a7a'; g.fillRect(x + 12, y + 12, B - 24, B - 26);
-      g.fillStyle = '#7f97d8'; g.fillRect(x + 14, y + 14, 8, B - 30);
-      g.fillStyle = 'rgba(40,30,80,0.25)'; g.fillRect(x, y + B - 12, B, 4);
-      g.fillStyle = '#e8e0f4'; g.fillRect(x + 6, y + B - 10, B - 12, 8); // balcony slab
-      if (lit) { h.fillStyle = litCol(); h.fillRect(x + 12, y + 12, B - 24, B - 26); }
-    } else if (kind === 'house') {
-      if ((bx + fy) % 2 === 0) {
-        g.fillStyle = '#41507e'; g.fillRect(x + 18, y + 16, B - 36, B - 30);
-        g.strokeStyle = '#ffffff'; g.lineWidth = 3; g.strokeRect(x + 18, y + 16, B - 36, B - 30);
-        g.beginPath(); g.moveTo(x + B / 2, y + 16); g.lineTo(x + B / 2, y + B - 14); g.stroke();
-        if (lit) { h.fillStyle = litCol(); h.fillRect(x + 18, y + 16, B - 36, B - 30); }
-      }
-      g.fillStyle = 'rgba(60,40,90,0.15)'; g.fillRect(x, y, B, 3);
-    } else {
-      g.fillStyle = 'rgba(60,50,90,0.18)';
-      for (let k = 0; k < B; k += 6) g.fillRect(x + k, y, 2, B);
-      if (fy === 3 || r() < 0.2) { g.fillStyle = '#3d4a7a'; g.fillRect(x + 8, y + 8, B - 16, 12); if (lit) { h.fillStyle = litCol(); h.fillRect(x + 8, y + 8, B - 16, 12); } }
-    }
-  }
-  const mk = (cv: HTMLCanvasElement) => {
-    const t = new THREE.CanvasTexture(cv);
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.anisotropy = 4;
-    return t;
-  };
-  return { map: mk(c), lit: mk(e) };
-}
 
 interface Acc { pos: number[]; nor: number[]; uv: number[]; col: number[] }
 const acc = (): Acc => ({ pos: [], nor: [], uv: [], col: [] });
@@ -113,7 +67,11 @@ export function buildBuildings(md: MapData, world: World, chunks = 8): BuildingS
     const m = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRADIENT_3, map: tex[i].map, vertexColors: true, emissive: 0xffffff, emissiveMap: tex[i].lit, emissiveIntensity: 0 });
     return m;
   });
-  const roofMat = toon(0xffffff, { vertexColors: true, bands: 3, detail: true });
+  const roofMat = toon(0xffffff, { vertexColors: true, bands: 3, detail: true, map: roofTexture(77) });
+  // street level: shop fronts, shutters and tags under anything that isn't a house
+  const store = storefrontTextures(53);
+  const storeMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRADIENT_3, map: store.map, emissive: 0xffffff, emissiveMap: store.lit, emissiveIntensity: 0 });
+  const stores: Acc[] = Array.from({ length: chunks * chunks }, () => acc());
   const C = chunks, cs = (half * 2) / C;
   const walls: Acc[][] = Array.from({ length: C * C }, () => kinds.map(() => acc()));
   const roofs: Acc[] = Array.from({ length: C * C }, () => acc());
@@ -147,6 +105,9 @@ export function buildBuildings(md: MapData, world: World, chunks = 8): BuildingS
     col.set(hex ?? named ?? pal[Math.floor(rnd() * pal.length)]);
     if (b.colour) col.lerp(new THREE.Color(0xffffff), 0.35); // mapped colours, softened toward the cel palette
     const wr = col.r, wg = col.g, wb = col.b;
+    // shop fronts where the street is busy enough to have shops, on anything but houses
+    const hasShops = facade !== 'house' && height > STORE.height + 2 && (facade === 'shed' || density > 0.2 || /^(commercial|retail)$/.test(b.kind)) && b.minHeight < 1;
+    const shopOff = Math.floor(rnd() * STORE.bays) * STORE.bayW;
     for (const ring of [b.outer, ...b.holes]) {
       const n = ring.length / 2;
       let u = 0;
@@ -162,10 +123,21 @@ export function buildBuildings(md: MapData, world: World, chunks = 8): BuildingS
         const out: 1 | -1 = inside ? -1 : 1;
         const nx = -dz * out, nz = dx * out;
         const u0 = u / 12, u1 = (u + len) / 12;
-        const v0 = (bottom - base) / 12.8, v1 = (top - base) / 12.8;
-        const P = [[ax, bottom, az, u0, v0], [bx, bottom, bz, u1, v0], [bx, top, bz, u1, v1], [ax, top, az, u0, v1]];
+        const shopTop = base + STORE.height;
+        const shop = hasShops && ring === b.outer && len >= 2.5;
+        const lo = shop ? shopTop : bottom;
+        const v0 = (lo - base) / 12.8, v1 = (top - base) / 12.8;
+        const P = [[ax, lo, az, u0, v0], [bx, lo, bz, u1, v0], [bx, top, bz, u1, v1], [ax, top, az, u0, v1]];
         const tri = out > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
         for (const t of tri) { const q = P[t]; wa.pos.push(q[0], q[1], q[2]); wa.nor.push(nx, 0, nz); wa.uv.push(q[3], q[4]); wa.col.push(wr, wg, wb); }
+        if (shop) {
+          // a random starting bay per building, so neighbours don't repeat the same shops
+          const s0 = (u + shopOff) / STORE.bayW / STORE.bays, s1 = (u + shopOff + len) / STORE.bayW / STORE.bays;
+          const w0 = (bottom - base) / STORE.height;
+          const Q = [[ax, bottom, az, s0, w0], [bx, bottom, bz, s1, w0], [bx, shopTop, bz, s1, 1], [ax, shopTop, az, s0, 1]];
+          const sa = stores[ci];
+          for (const t of tri) { const q = Q[t]; sa.pos.push(q[0], q[1], q[2]); sa.nor.push(nx, 0, nz); sa.uv.push(q[3], q[4]); sa.col.push(1, 1, 1); }
+        }
         u += len;
         if (ring === b.outer && len >= 3.5 && height >= 3) world.addWall(new WallSeg(ax, az, bx, bz, base, top, out, 'wall'));
       }
@@ -254,9 +226,10 @@ export function buildBuildings(md: MapData, world: World, chunks = 8): BuildingS
   for (let i = 0; i < C * C; i++) {
     walls[i].forEach((a, k) => mk(a, wallMats[k]));
     mk(roofs[i], roofMat);
+    mk(stores[i], storeMat);
   }
   return {
-    infos, group, materials: wallMats,
-    setNight(k: number) { for (const m of wallMats) m.emissiveIntensity = k * 0.6; },
+    infos, group, materials: [...wallMats, storeMat],
+    setNight(k: number) { for (const m of wallMats) m.emissiveIntensity = k * 0.6; storeMat.emissiveIntensity = k * 0.9; },
   };
 }

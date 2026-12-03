@@ -45,6 +45,8 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   progress(0.05, 'filling the rivers…');
   carveWater(world, md, terrain);
   await frame();
+  // shop signs and tags are painted with the game's fonts: make sure they've arrived
+  try { await Promise.race([Promise.all(['40px "Bungee"', '40px "Permanent Marker"', '20px "Rubik Mono One"'].map((f) => document.fonts.load(f))), new Promise((r) => setTimeout(r, 3000))]); } catch { /* fall back to system fonts */ }
   progress(0.15, 'raising the buildings…');
   const buildings = buildBuildings(md, world);
   group.add(buildings.group);

@@ -4,6 +4,7 @@ import type { Terrain } from '../geo/elevation';
 import { pointInRing, bounds, Pts, segDist } from '../geo/geom';
 import { World } from './collision';
 import { toon } from '../render/toon';
+import { addGroundDetail } from '../render/streetart';
 import { mulberry32 } from '../core/math';
 
 // The ground: real terrain from the DEM, lakes and rivers cut into it, and one big painted map
@@ -278,6 +279,7 @@ export function terrainMeshes(world: World, tex: THREE.Texture, chunks = 8): THR
   const grp = new THREE.Group();
   grp.name = 'terrain';
   const mat = toon(0xffffff, { map: tex, bands: 3 });
+  addGroundDetail(mat);
   const per = Math.ceil((hf.n - 1) / chunks);
   for (let cj = 0; cj < chunks; cj++) for (let ci = 0; ci < chunks; ci++) {
     const i0 = ci * per, j0 = cj * per;
