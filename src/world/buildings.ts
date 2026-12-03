@@ -4,7 +4,8 @@ import { World, PolySurface, WallSeg, Rail, Oriented } from './collision';
 import { pointInRing, ringCentroid } from '../geo/geom';
 import { toon, GRADIENT_3 } from '../render/toon';
 import { mulberry32 } from '../core/math';
-import { facadeTextures, storefrontTextures, roofTexture, shingleTexture, STORE, type Facade } from '../render/streetart';
+import { facadeTextures, storefrontTextures, roofTexture, shingleTexture, tinTexture, STORE, type Facade } from '../render/streetart';
+import { regionAt, pickWeighted, type Region, type HouseStyle } from '../geo/region';
 
 // Buildings: real footprints extruded to their mapped height (or a height guessed from the
 // building type and how dense the neighbourhood is), with cel facades, flat roofs you can skate,
@@ -28,9 +29,8 @@ export interface BuildingInfo {
 const TINTS = ['#fff1c9', '#ffd9b0', '#c9e8ff', '#ffcfe0', '#cdf3d2', '#e2d4ff', '#fff6e0', '#ffc9a8', '#bff0e8', '#f6f0b8', '#d6e0ff', '#ffb8b8', '#ffe08a'];
 const GLASS_TINTS = ['#9fd8ff', '#c8ccdc', '#e6c7a0', '#c9b4ff', '#a8f0d8', '#8fb0ff', '#ffc4d8', '#7a9cff'];
 const ROOF_TINTS = ['#b9b3cf', '#a8a3c4', '#c9bfd3', '#9fb0c8', '#c3b49c'];
-// houses: painted weatherboard and render in soft colours, under tile, slate and painted tin roofs
-const HOUSE_TINTS = ['#fff6e6', '#f6ead0', '#cfe0f0', '#f6e7a8', '#d7e8c8', '#f2d0c4', '#ececf2', '#c9d8e8', '#f9d9a8', '#e6d6f0', '#ffffff'];
-const TILE_TINTS = ['#c8553d', '#b5442f', '#d0683f', '#a0522d', '#7a3b2e', '#6b4a3a', '#4a4e6e', '#3e6e5a', '#8a3a4a', '#2f5a8a', '#c86a4a'];
+// brick carries its own colour in the texture; the tint only shifts it a little
+const BRICK_TINTS = ['#ffffff', '#fff4ec', '#f4ecec', '#ffeedd', '#ece6f0'];
 
 /** The minimum-area rectangle around a ring, with u along its longer side. */
 function obb(ring: number[]) {
@@ -80,7 +80,7 @@ function guessLevels(b: Building, density: number, r: () => number) {
   return Math.max(1, Math.round(base * (0.5 + density) + r() * (2 + density * 10) * Math.min(1, b.area / 400)));
 }
 
-export function buildBuildings(md: MapData, world: World, chunks = 8): BuildingSet {
+export function buildBuildings(md: MapData, world: World, chunks = 8, region: Region = regionAt(md.proj.lat0, md.proj.lon0)): BuildingSet {
   const half = md.half, rnd = mulberry32(99);
   // neighbourhood density: footprint coverage on a 50 m grid, smoothed
   const G = Math.ceil((half * 2) / 50), cov = new Float32Array(G * G);
@@ -92,8 +92,9 @@ export function buildBuildings(md: MapData, world: World, chunks = 8): BuildingS
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= G || jj >= G) continue; s += cov[jj * G + ii]; w++; }
     dens[j * G + i] = Math.min(1, (s / w) * 1.6);
   }
-  const kinds: Facade[] = ['glass', 'flats', 'house', 'shed'];
-  const tex = kinds.map((k, i) => facadeTextures(k, 31 + i));
+  // houses come in the region's wall finishes, each its own texture
+  const kinds: string[] = ['glass', 'flats', 'shed', ...region.houseStyles.map(([st]) => 'house:' + st)];
+  const tex = kinds.map((k, i) => k.startsWith('house:') ? facadeTextures('house', 31 + i, k.slice(6) as HouseStyle) : facadeTextures(k as Facade, 31 + i));
   const wallMats = kinds.map((_, i) => {
     const m = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRADIENT_3, map: tex[i].map, vertexColors: true, emissive: 0xffffff, emissiveMap: tex[i].lit, emissiveIntensity: 0 });
     return m;
@@ -110,7 +111,9 @@ export function buildBuildings(md: MapData, world: World, chunks = 8): BuildingS
   const col = new THREE.Color();
 
   const tileMat = toon(0xffffff, { vertexColors: true, bands: 3, detail: false, map: shingleTexture(5) });
+  const tinMat = toon(0xffffff, { vertexColors: true, bands: 3, detail: false, map: tinTexture(6) });
   const tiles: Acc[] = Array.from({ length: C * C }, () => acc());
+  const tins: Acc[] = Array.from({ length: C * C }, () => acc());
   /** push a flat-shaded triangle, wound so its normal faces `up` (roughly) */
   const tri = (a: Acc, p: number[][], uvs: number[][], c: number[], up: number[]) => {
     const ux = p[1][0] - p[0][0], uy = p[1][1] - p[0][1], uz = p[1][2] - p[0][2];
@@ -128,17 +131,17 @@ export function buildBuildings(md: MapData, world: World, chunks = 8): BuildingS
    * undersides), wall-coloured gable ends, sometimes a chimney. It's skateable: the slopes are a
    * surface, the ridge and the gutters are grind rails.
    */
-  const pitchedRoof = (o: Box, eave: number, rise: number, ci: number, wall: number[], base: number, fill: number) => {
+  const pitchedRoof = (o: Box, eave: number, rise: number, ci: number, wall: number[], base: number, fill: number, wa: Acc, tin: boolean) => {
     const c = Math.cos(o.ang), s = Math.sin(o.ang);
     const W = (u: number, v: number, y: number) => [o.cx + u * c - v * s, y, o.cz + u * s + v * c];
     // gables only on true rectangles (an L-shape would leave a gable end hanging over its notch)
-    const gable = fill > 0.88 && (o.hl / o.hw > 1.25 ? rnd() < 0.75 : rnd() < 0.35);
+    const gable = fill > 0.88 && rnd() < (o.hl / o.hw > 1.25 ? region.gable : region.gable * 0.45);
     const { hl, hw } = o, ov = 0.45, slope = rise / hw;
     const ridgeH = hl - (gable ? 0 : hw); // half length of the ridge line
     const ridgeY = eave + rise, eY = eave - ov * slope;
-    const tc = new THREE.Color(TILE_TINTS[Math.floor(rnd() * TILE_TINTS.length)]);
+    const tc = new THREE.Color(region.roofTints[Math.floor(rnd() * region.roofTints.length)]);
     const t = [tc.r, tc.g, tc.b], under = [tc.r * 0.45, tc.g * 0.45, tc.b * 0.5];
-    const ta = tiles[ci], wa = walls[ci][kinds.indexOf('house')];
+    const ta = (tin ? tins : tiles)[ci];
     const run = Math.hypot(hw + ov, rise + ov * slope);
     // the two long slopes (trapezoids for a hip, rectangles for a gable)
     for (const sv of [1, -1]) {
@@ -225,10 +228,13 @@ export function buildBuildings(md: MapData, world: World, chunks = 8): BuildingS
     const raised = b.minHeight > 2.5 && b.minHeight < height - 1;
     // ordinary houses get a pitched roof when their footprint is close to a rectangle
     const box = facade === 'house' && !raised && !b.holes.length && b.area > 18 && b.area < 500 && height < 14 && !/^(church|chapel|cathedral)$/.test(b.kind) ? obb(b.outer) : null;
-    const pitch = box && b.area / box.area > 0.7 && box.hw > 1.6 ? box : null;
+    // some regions build houses flat-roofed (courtyard houses, concrete blocks you can sit on)
+    const pitch = box && b.area / box.area > 0.7 && box.hw > 1.6 && rnd() >= region.flatHouses ? box : null;
     let rise = 0;
+    const style = facade === 'house' ? pickWeighted(region.houseStyles, rnd()) : null;
     if (pitch) {
-      rise = Math.min(4.2, pitch.hw * (0.55 + rnd() * 0.25));
+      const [p0, p1] = region.pitch;
+      rise = Math.min(5.5, pitch.hw * (p0 + rnd() * (p1 - p0)));
       // a mapped height includes the roof; a guessed one is the walls
       if (isFinite(b.height)) { top = Math.max(base + 2.8, hi + 2.4, top - rise); height = top - base; }
     }
@@ -238,10 +244,10 @@ export function buildBuildings(md: MapData, world: World, chunks = 8): BuildingS
     world.add(new PolySurface(b.outer, b.holes, top, 'roof', raised));
 
     const ci = Math.min(C - 1, Math.max(0, Math.floor((cx + half) / cs))) + Math.min(C - 1, Math.max(0, Math.floor((cz + half) / cs))) * C;
-    const wa = walls[ci][kinds.indexOf(facade)];
+    const wa = walls[ci][kinds.indexOf(style ? 'house:' + style : facade)];
     const hex = b.colour && /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.test(b.colour) ? (b.colour.startsWith('#') ? b.colour : '#' + b.colour) : null;
     const named = b.colour && /^[a-z]+$/i.test(b.colour) && b.colour.toLowerCase() in THREE.Color.NAMES ? b.colour.toLowerCase() : null;
-    const pal = facade === 'glass' ? GLASS_TINTS : facade === 'house' ? HOUSE_TINTS : TINTS;
+    const pal = facade === 'glass' ? GLASS_TINTS : style === 'brick' ? BRICK_TINTS : facade === 'house' ? region.houseTints : facade === 'flats' ? region.flatTints : TINTS;
     col.set(hex ?? named ?? pal[Math.floor(rnd() * pal.length)]);
     if (b.colour) col.lerp(new THREE.Color(0xffffff), 0.35); // mapped colours, softened toward the cel palette
     const wr = col.r, wg = col.g, wb = col.b;
@@ -283,7 +289,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8): BuildingS
       }
     }
     if (pitch) {
-      pitchedRoof(pitch, top, rise, ci, [wr, wg, wb], base, b.area / pitch.area);
+      pitchedRoof(pitch, top, rise, ci, [wr, wg, wb], base, b.area / pitch.area, wa, pickWeighted(region.roofKinds, rnd()) === 'tin');
       continue;
     }
     // roof
@@ -372,6 +378,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8): BuildingS
     mk(roofs[i], roofMat);
     mk(stores[i], storeMat);
     mk(tiles[i], tileMat);
+    mk(tins[i], tinMat);
   }
   return {
     infos, group, materials: [...wallMats, storeMat],

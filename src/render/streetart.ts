@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mulberry32 } from '../core/math';
 import { FONT_BLOCK, FONT_TAG, PALETTES, graffitiTag, graffitiPiece, poster } from './textures';
 import { keepAlive } from './dispose';
+import type { HouseStyle } from '../geo/region';
 
 // Hand-painted street textures in the Jet Set Radio manner: inked window frames, cel highlights,
 // grime drips under every sill, shop fronts with loud signs, roll-down shutters covered in tags,
@@ -61,8 +62,124 @@ function pane(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: n
 const CURTAINS = ['#ff8fbc', '#ffd96a', '#7fe3e8', '#c2a3ff', '#ffa76a', '#a8f0b0', '#ffffff', '#ffffff'];
 const LIT = ['#ffd98a', '#ffd98a', '#ffd98a', '#ff9ad8', '#9af3ff', '#fff0c0'];
 
+const DOORS = ['#d9415c', '#2e7d8c', '#3b3a8c', '#e09a2b', '#2f6e4f', '#1a1030'];
+
+/**
+ * House walls in the local manner, same 4 x 4 bay grid (door at storey 3, bay 1):
+ * siding: painted weatherboard with shutters; render: stucco with louvred shutters and iron rails;
+ * brick: coursed brick (in its own colour; the tint stays near white) with stone sills and lintels;
+ * timber: vertical board-and-batten with white trim; panel: factory wall panels, aluminium sashes,
+ * an outdoor air-con unit and a little metal balcony.
+ */
+function houseFacade(g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, r: () => number, style: HouseStyle, litCol: () => string) {
+  const S = 512, B = 128;
+  if (style === 'siding') {
+    g.fillStyle = 'rgba(40,25,80,0.10)';
+    for (let y = 0; y < S; y += 12) g.fillRect(0, y, S, 2);
+  } else if (style === 'render') {
+    for (let i = 0; i < 900; i++) { g.fillStyle = r() < 0.5 ? 'rgba(40,25,80,0.06)' : 'rgba(255,255,255,0.6)'; g.fillRect(r() * S, r() * S, 2 + r() * 2, 2 + r() * 2); }
+    // a darker plinth at the foot of the wall
+    g.fillStyle = 'rgba(40,25,80,0.14)'; g.fillRect(0, S - 22, S, 22);
+  } else if (style === 'brick') {
+    const bricks = ['#b5543c', '#a84a34', '#c06a48', '#9a4232', '#c9a27a', '#b86a4a'];
+    const base = bricks[Math.floor(r() * bricks.length)];
+    g.fillStyle = '#e8e0d8'; g.fillRect(0, 0, S, S); // mortar
+    const bh = 8, bw = 26;
+    for (let y = 0, row = 0; y < S; y += bh, row++) for (let x = (row % 2) * -bw / 2; x < S; x += bw) {
+      g.fillStyle = base; g.fillRect(x + 1, y + 1, bw - 2, bh - 2);
+      const v = r();
+      if (v < 0.25) { g.fillStyle = 'rgba(40,20,40,0.18)'; g.fillRect(x + 1, y + 1, bw - 2, bh - 2); }
+      else if (v > 0.85) { g.fillStyle = 'rgba(255,230,200,0.18)'; g.fillRect(x + 1, y + 1, bw - 2, bh - 2); }
+    }
+  } else if (style === 'timber') {
+    for (let x = 0; x < S; x += 22) {
+      g.fillStyle = 'rgba(40,25,80,0.16)'; g.fillRect(x, 0, 6, S);
+      g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(x + 6, 0, 2, S);
+    }
+    // white corner boards at the tile edges
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, 10, S); g.fillRect(S - 10, 0, 10, S);
+    g.fillStyle = INK; g.fillRect(10, 0, 2, S); g.fillRect(S - 12, 0, 2, S);
+  } else {
+    // panel: big factory panels with fine grooves
+    g.fillStyle = 'rgba(40,25,80,0.07)'; for (let y = 0; y < S; y += 6) g.fillRect(0, y, S, 1);
+    g.fillStyle = 'rgba(40,25,80,0.22)';
+    for (let y = 0; y < S; y += 64) g.fillRect(0, y, S, 2);
+    for (let x = 0; x < S; x += 192) g.fillRect(x, 0, 2, S);
+  }
+  const sh = ['#3f8fa6', '#2f6e4f', '#c2475a', '#6b5fb4', '#e0a030', '#2f5a8a'][Math.floor(r() * 6)];
+  for (let fy = 0; fy < 4; fy++) for (let bx = 0; bx < 4; bx++) {
+    const x = bx * B, y = fy * B;
+    if (fy === 3 && bx === 1) {
+      const dc = style === 'panel' ? '#6a6e7a' : DOORS[Math.floor(r() * DOORS.length)];
+      if (style === 'brick') inkRect(g, x + 32, y + 22, 64, 10, '#f2ece0', 2); // stone lintel
+      inkRect(g, x + 38, y + 30, 52, B - 30, dc, 3);
+      if (style === 'panel') { g.fillStyle = 'rgba(255,255,255,0.3)'; g.fillRect(x + 62, y + 34, 4, B - 38); }
+      else { g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(x + 46, y + 40, 14, 40); }
+      g.fillStyle = INK; g.beginPath(); g.arc(x + 80, y + 76, 3, 0, 7); g.fill();
+      inkRect(g, x + 96, y + 34, 10, 14, '#fff2a8', 2);
+      h.fillStyle = '#ffe2a0'; h.fillRect(x + 96, y + 34, 10, 14);
+      continue;
+    }
+    if ((bx + fy) % 2) continue;
+    if (style === 'panel') {
+      // aluminium sash window, a shutter box over it, sometimes a rail or an AC unit
+      const wx = x + 24, wy = y + 30, ww = B - 48, wh = B - 70;
+      inkRect(g, wx - 4, wy - 16, ww + 8, 12, '#c9ccd6', 2);
+      inkRect(g, wx - 4, wy - 4, ww + 8, wh + 8, '#b8bcc8', 3);
+      pane(g, wx, wy, ww, wh, '#3a4470', '#8a9ad8');
+      g.fillStyle = '#b8bcc8'; g.fillRect(wx + ww / 2 - 2, wy, 4, wh);
+      if (fy < 3 && r() < 0.5) {
+        const ry = wy + wh + 6;
+        g.fillStyle = INK; g.fillRect(wx - 14, ry, ww + 28, 3); g.fillRect(wx - 14, ry + 26, ww + 28, 3);
+        for (let k = wx - 12; k < wx + ww + 14; k += 8) g.fillRect(k, ry, 2, 28);
+      } else if (r() < 0.6) {
+        const ax = x + B - 36;
+        inkRect(g, ax, y + B - 30, 30, 26, '#eceef2', 2);
+        g.strokeStyle = INK; g.lineWidth = 1.5; g.beginPath(); g.arc(ax + 12, y + B - 17, 8, 0, 7); g.stroke();
+      }
+      drips(g, r, wx, wy + wh + 4, ww, 14, 0.1);
+      if (r() < 0.45) { h.fillStyle = litCol(); h.fillRect(wx, wy, ww, wh); }
+      continue;
+    }
+    const tall = style === 'render';
+    const wx = x + 34, wy = y + (tall ? 18 : 26), ww = B - 68, wh = B - (tall ? 44 : 56);
+    if (style === 'siding' || (style === 'render' && r() < 0.6)) {
+      // shutters either side (louvred on render)
+      const sc = style === 'render' ? ['#2f7a5a', '#2f5a8a', '#6a8aa0', '#8a5a3c', '#3f8fa6'][Math.floor(r() * 5)] : sh;
+      for (const sx of [wx - 22, wx + ww + 4]) {
+        inkRect(g, sx, wy, 18, wh, sc, 2);
+        g.fillStyle = 'rgba(20,10,50,0.3)'; for (let k = 6; k < wh; k += 7) g.fillRect(sx + 3, wy + k, 12, 2);
+      }
+    }
+    if (style === 'brick') {
+      inkRect(g, wx - 10, wy - 14, ww + 20, 10, '#f2ece0', 2); // lintel
+      inkRect(g, wx - 10, wy + wh + 4, ww + 20, 8, '#f2ece0', 2); // sill
+    }
+    const trim = style === 'timber' ? 10 : 4;
+    inkRect(g, wx - trim, wy - trim, ww + trim * 2, wh + trim * 2, '#ffffff', 3);
+    pane(g, wx, wy, ww, wh, '#334078', '#7d8fd8');
+    g.strokeStyle = '#ffffff'; g.lineWidth = 4;
+    g.beginPath(); g.moveTo(wx + ww / 2, wy); g.lineTo(wx + ww / 2, wy + wh);
+    if (style !== 'render') { g.moveTo(wx, wy + wh / 2); g.lineTo(wx + ww, wy + wh / 2); }
+    g.stroke();
+    if (style === 'render' && fy < 3 && r() < 0.35) {
+      // a wrought-iron rail across the lower window
+      const ry = wy + wh - 26;
+      g.fillStyle = INK; g.fillRect(wx - 8, ry, ww + 16, 3);
+      for (let k = wx - 6; k < wx + ww + 8; k += 7) g.fillRect(k, ry, 2, 26);
+      g.fillRect(wx - 8, wy + wh - 2, ww + 16, 3);
+    } else if (style !== 'brick' && r() < 0.4) {
+      // flower box
+      inkRect(g, wx - 6, wy + wh + 4, ww + 12, 10, '#8a5a3c', 2);
+      for (let k = 0; k < 6; k++) { g.fillStyle = ['#ff5c8a', '#ffd23f', '#ffffff', '#ff8c42'][k % 4]; g.beginPath(); g.arc(wx + 2 + k * (ww / 5), wy + wh + 2, 4, 0, 7); g.fill(); }
+    }
+    drips(g, r, wx, wy + wh + 14, ww, 20, 0.12);
+    if (r() < 0.45) { h.fillStyle = litCol(); h.fillRect(wx, wy, ww, wh); }
+  }
+}
+
 /** Facade tile: 4 bays x 4 storeys (12 m x 12.8 m) plus a matching lit-window map for the night. */
-export function facadeTextures(kind: Facade, seed: number): { map: THREE.CanvasTexture; lit: THREE.CanvasTexture } {
+export function facadeTextures(kind: Facade, seed: number, style?: HouseStyle): { map: THREE.CanvasTexture; lit: THREE.CanvasTexture } {
   const S = 512, B = 128;
   const [c, g] = cv(S, S), [e, h] = cv(S, S);
   const r = mulberry32(seed);
@@ -134,40 +251,7 @@ export function facadeTextures(kind: Facade, seed: number): { map: THREE.CanvasT
       }
     }
   } else if (kind === 'house') {
-    // painted siding
-    g.fillStyle = 'rgba(40,25,80,0.10)';
-    for (let y = 0; y < S; y += 12) g.fillRect(0, y, S, 2);
-    for (let fy = 0; fy < 4; fy++) for (let bx = 0; bx < 4; bx++) {
-      const x = bx * B, y = fy * B;
-      if (fy === 3 && bx === 1) {
-        // front door with a step and a lamp
-        inkRect(g, x + 38, y + 30, 52, B - 30, ['#d9415c', '#2e7d8c', '#3b3a8c', '#e09a2b'][Math.floor(r() * 4)], 3);
-        g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(x + 46, y + 40, 14, 40);
-        g.fillStyle = INK; g.beginPath(); g.arc(x + 80, y + 76, 3, 0, 7); g.fill();
-        inkRect(g, x + 96, y + 34, 10, 14, '#fff2a8', 2);
-        h.fillStyle = '#ffe2a0'; h.fillRect(x + 96, y + 34, 10, 14);
-        continue;
-      }
-      if ((bx + fy) % 2) continue;
-      const wx = x + 34, wy = y + 26, ww = B - 68, wh = B - 56;
-      const sh = ['#3f8fa6', '#2f6e4f', '#c2475a', '#6b5fb4', '#e0a030'][Math.floor(r() * 5)];
-      // shutters either side
-      for (const sx of [wx - 22, wx + ww + 4]) {
-        inkRect(g, sx, wy, 18, wh, sh, 2);
-        g.fillStyle = 'rgba(20,10,50,0.3)'; for (let k = 6; k < wh; k += 7) g.fillRect(sx + 3, wy + k, 12, 2);
-      }
-      inkRect(g, wx - 4, wy - 4, ww + 8, wh + 8, '#ffffff', 3);
-      pane(g, wx, wy, ww, wh, '#334078', '#7d8fd8');
-      g.strokeStyle = '#ffffff'; g.lineWidth = 4;
-      g.beginPath(); g.moveTo(wx + ww / 2, wy); g.lineTo(wx + ww / 2, wy + wh); g.moveTo(wx, wy + wh / 2); g.lineTo(wx + ww, wy + wh / 2); g.stroke();
-      if (r() < 0.4) {
-        // flower box
-        inkRect(g, wx - 6, wy + wh + 4, ww + 12, 10, '#8a5a3c', 2);
-        for (let k = 0; k < 6; k++) { g.fillStyle = ['#ff5c8a', '#ffd23f', '#ffffff', '#ff8c42'][k % 4]; g.beginPath(); g.arc(wx + 2 + k * (ww / 5), wy + wh + 2, 4, 0, 7); g.fill(); }
-      }
-      drips(g, r, wx, wy + wh + 14, ww, 20, 0.12);
-      if (r() < 0.45) { h.fillStyle = litCol(); h.fillRect(wx, wy, ww, wh); }
-    }
+    houseFacade(g, h, r, style ?? 'siding', litCol);
   } else {
     // corrugated cladding: cel ribs, rust runs, a strip of high windows
     for (let x = 0; x < S; x += 16) {
@@ -373,6 +457,31 @@ export function shingleTexture(seed: number): THREE.CanvasTexture {
     g.fillStyle = 'rgba(255,255,255,0.5)'; g.fillRect(0, y, S, 2);
   }
   for (let i = 0; i < 5; i++) { g.fillStyle = 'rgba(60,90,40,0.12)'; g.beginPath(); g.arc(r() * S, r() * S, 6 + r() * 14, 0, 7); g.fill(); } // a little moss
+  return tex(c);
+}
+
+/**
+ * Corrugated tin, 2 m x 2 m to a tile: ribs running down the slope (canvas columns), screw rows
+ * and a little rust. White-based like the tiles.
+ */
+export function tinTexture(seed: number): THREE.CanvasTexture {
+  const S = 256;
+  const [c, g] = cv(S, S);
+  const r = mulberry32(seed);
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, S, S);
+  for (let x = 0; x < S; x += 16) {
+    g.fillStyle = 'rgba(255,255,255,0.9)'; g.fillRect(x, 0, 4, S);
+    g.fillStyle = 'rgba(40,25,80,0.2)'; g.fillRect(x + 9, 0, 6, S);
+  }
+  g.fillStyle = 'rgba(40,25,80,0.3)';
+  for (let y = 20; y < S; y += 128) for (let x = 6; x < S; x += 32) g.fillRect(x, y, 3, 3);
+  g.fillStyle = 'rgba(40,25,80,0.25)'; g.fillRect(0, 126, S, 2); // sheet overlap
+  for (let i = 0; i < 4; i++) {
+    const x = r() * S, y = r() * S, l = 30 + r() * 60;
+    const gr = g.createLinearGradient(0, y, 0, y + l);
+    gr.addColorStop(0, 'rgba(170,80,30,0.25)'); gr.addColorStop(1, 'rgba(170,80,30,0)');
+    g.fillStyle = gr; g.fillRect(x, y, 4 + r() * 6, l);
+  }
   return tex(c);
 }
 
