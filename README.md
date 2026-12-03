@@ -1,0 +1,121 @@
+# CEL PLANET
+
+Skate any square mile on Earth. Spin the globe, drop a pin, and the real streets, buildings, bridges,
+rivers and hills of that spot — straight from OpenStreetMap and open elevation data — become a
+cel-shaded skate city full of rails, pipes, ramps and spring pads. Traffic and pedestrians flow
+through it at the density the neighbourhood suggests: people dive out of your way, and cars screech
+to a halt when you cut in front of them. A Walkman plays a tape of original breakbeat funk.
+
+There are no goals yet: just skate, trick, chain combos and explore.
+
+Built on the engine from Tokyo Sky Riot (three.js + TypeScript + Vite): the same toon renderer and
+ink-edge post pipeline, skater physics (grinds, wall rides, vert airs, trick system), procedural
+character animation, tracker/sequencer and synthesized + CC0 sample bank.
+
+## Run it
+
+```bash
+npm install
+npm run dev        # http://localhost:5173
+npm run build      # static site in dist/ (relative paths; deployable to GitHub Pages)
+npm run typecheck
+```
+
+Needs a WebGL2 browser and network access to the map services below.
+
+## Playing
+
+1. Click / tap to start (unlocks audio).
+2. **Pick a square mile**: drag to spin the globe, scroll or pinch to zoom, click to drop a pin — or
+   use the search box or a preset. Slide the OpenStreetMap detail map to put the yellow square
+   exactly where you want it. Choose a skater and a time of day (*local time* uses the real
+   solar time at that spot), then **SKATE IT!**
+3. Building a city takes a few seconds (fetching map data and terrain, then generating).
+
+| | Keys + mouse (default) | Gamepad | Touch |
+|---|---|---|---|
+| Skate | WASD / arrows | left stick | left-side stick |
+| Jump (near a rail = grind) | Space | A | JUMP |
+| Trick (in the air) | Q, E or left click | X / Y / LB | TRICK |
+| Boost | Shift or right click | triggers | BOOST |
+| Camera | mouse (click to lock) | right stick | drag on the right |
+| Recentre camera | R | stick click | ⟲ |
+| Next Walkman tune | T | RB | ⏭ on the Walkman |
+| Pause / menu | Esc or P | Start | II |
+
+Other keyboard layouts (two-hand, arrows) are in the pause menu.
+
+**Things to try:** jump onto handrails, roof edges, bridge railings and the long train-track rails;
+skate fast alongside a building to wall-ride it, then jump to kick off; hit vert quarter pipes for
+big airs; ride the yellow spring pads onto rooftops and grind the wires strung between them; land
+on a car roof to surf it; skate past pedestrians at speed. Falling in the water fishes you out at
+the last dry spot.
+
+## How a square mile is made
+
+- **Map data** (`src/geo/overpass.ts`, `mapdata.ts`): one Overpass query for the 1609 m square
+  (buildings with heights/levels, roads with lanes/one-way/bridge/layer, railways, water, land
+  use, barriers, trees, lamps, shops, stations…), cached in the browser's Cache API. The data is
+  projected to local metres (x east, z south) and clipped to the square.
+- **Terrain** (`src/geo/elevation.ts`): Terrarium-encoded elevation tiles (AWS Open Data) sampled
+  onto a 4 m grid, smoothed; rivers and lakes are carved in and filled with animated water.
+- **City** (`src/world/`): buildings are extruded with procedural facades (glass towers, flats,
+  houses, sheds) and lit windows at night; heights come from OSM tags or are estimated from building
+  type and neighbourhood density. Bridges become decks you can skate over *and under*. The ground is
+  a painted texture with roads, lane markings, zebra crossings, parking stalls and cel cast shadows.
+  Collision is a height field over a spatial grid, as in the original engine, extended with decks,
+  arbitrary-angle walls and moving car roofs.
+- **Skate kit** (`src/world/skatekit.ts`): procedurally placed on top of the real layout — handrails
+  on stairs, guard rails along sidewalks, ledges and rails on pedestrian streets, funboxes and
+  kickers in plazas and car parks, mini bowls in parks, quarter pipes against long blank walls,
+  bank ramps to low roofs, spring pads to taller ones, rooftop kickers and wires across streets, and
+  every train line as one very long rail. Facade edges are wall-rideable; roof edges are grindable.
+- **Density** (`src/sim/density.ts`): no head counts exist in OSM, so busyness is estimated per 50 m
+  cell from floor area (footprint × storeys) and nearby shops, food, stations and bus stops.
+- **Traffic** (`src/sim/traffic.ts`): every drivable way becomes lanes (two per direction on big
+  roads) on the correct side of the road for the country, joined into a graph at shared OSM nodes.
+  Cars keep their distance, slow for corners, take turns at junctions, follow the terrain, and brake
+  hard (screech, tyre smoke, horn) for a skater in their path. Only the neighbourhood around the
+  player is simulated, at a density from road class × the density map.
+- **Crowds** (`src/sim/crowd.ts`): pedestrians walk sidewalks, footways, shopping streets and park
+  paths, thickest where the density map says. Skate at them and they dive aside, land in a heap, get
+  up and carry on.
+- **Walkman** (`src/audio/tracks.ts`, `src/ui/walkman.ts`): six original tunes hand-written in the
+  engine's grid tracker notation — breakbeat funk, street-parade samba funk, electro funk, dusty
+  hip-hop, taiko-and-koto breaks, big beat — played through the synthesized instruments and the CC0
+  vocal / scratch / break samples.
+
+## Data sources and attribution
+
+- Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL), via the
+  public [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) instances (several are
+  tried in turn).
+- Place search and names: [Nominatim](https://nominatim.org/) (one request per search / pin drop).
+- Detail map: OpenStreetMap standard tiles. These public services have usage policies meant for
+  light, interactive use; for a busy deployment, point `src/geo/overpass.ts`, the Nominatim calls in
+  `src/main.ts` and the tile URL in `src/ui/globe.ts` at your own or a commercial provider.
+- Elevation: [Terrarium tiles](https://registry.opendata.aws/terrain-tiles/) on AWS Open Data
+  (sources include SRTM, GMTED, ETOPO1, NED and others; see the registry page for full credits).
+- Globe: [Natural Earth](https://www.naturalearthdata.com/) land and country outlines (public
+  domain), simplified into `public/globe/earth.json`.
+- Audio samples: CC0 recordings, see `public/samples/CREDITS.md`. All music is original.
+
+## Layout
+
+```
+src/geo/      Overpass fetch + cache, OSM parsing, projection, elevation, geometry helpers
+src/world/    collision world, ground painter, buildings, bridges, props, skate kit, city builder
+src/sim/      density estimate, traffic, crowds, vehicle and people meshes
+src/game/     skater, chase camera, crew, play session
+src/audio/    synth engine, sequencer, Walkman tape
+src/ui/       globe picker + detail map, HUD + minimap, Walkman deck, touch controls
+src/render/   toon materials, post-processing, sky, effects (from the original engine)
+```
+
+## Known limitations
+
+- Overpass servers can be slow or busy; the loader retries other servers, and fetched squares are
+  cached for the next visit. Very dense squares (central Tokyo, Manhattan) take longer to build.
+- Building interiors, tunnels and underground roads are skipped. Untagged building heights are
+  estimates.
+- Traffic doesn't model signals; junctions are first-come, first-served.
