@@ -2,6 +2,10 @@ import type { MapData } from '../geo/mapdata';
 import type { Session } from '../game/session';
 import { CAN_MAX, type Graffiti } from '../game/graffiti';
 
+/** map colours, shared with the legend */
+export const MAP_COLS = { water: '#2fb0ff', park: '#3e8a5a', grass: '#3e8a5a', wood: '#3e8a5a', pitch: '#3e8a5a', plaza: '#4a3a7a', parking: '#4a3a7a', building: '#7a5ad8', can: '#5cff6a' };
+export const SPOT_COLS = { tag: '#ff2e88', piece: '#ffd400', roof: '#1ee3ff' };
+
 const el = (tag: string, cls: string, parent?: HTMLElement, html = '') => {
   const e = document.createElement(tag);
   e.className = cls;
@@ -71,33 +75,48 @@ export class HUD {
     this.coords.textContent = `${Math.abs(lat).toFixed(4)}°${lat >= 0 ? 'N' : 'S'}  ${Math.abs(lon).toFixed(4)}°${lon >= 0 ? 'E' : 'W'}`;
   }
 
+  private md: MapData | null = null;
+
+  /** water, parks, roads and buildings through a projection (k = pixels per metre) */
+  private paintBase(g: CanvasRenderingContext2D, P: (x: number, z: number) => [number, number], k: number, view?: { x0: number; z0: number; x1: number; z1: number }) {
+    const md = this.md!;
+    const poly = (r: number[]) => { g.beginPath(); for (let i = 0; i < r.length; i += 2) { const [x, y] = P(r[i], r[i + 1]); if (i) g.lineTo(x, y); else g.moveTo(x, y); } g.closePath(); };
+    const line = (p: number[]) => { g.beginPath(); for (let i = 0; i < p.length; i += 2) { const [x, y] = P(p[i], p[i + 1]); if (i) g.lineTo(x, y); else g.moveTo(x, y); } };
+    // skip what's off screen when zoomed in (rings are checked by their first point plus a margin)
+    const near = (r: number[]) => {
+      if (!view) return true;
+      let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+      for (let i = 0; i < r.length; i += 2) { x0 = Math.min(x0, r[i]); x1 = Math.max(x1, r[i]); z0 = Math.min(z0, r[i + 1]); z1 = Math.max(z1, r[i + 1]); }
+      return x1 >= view.x0 && x0 <= view.x1 && z1 >= view.z0 && z0 <= view.z1;
+    };
+    for (const a of md.areas) {
+      const col = MAP_COLS[a.kind as keyof typeof MAP_COLS];
+      if (!col || !near(a.outer)) continue;
+      g.fillStyle = col;
+      poly(a.outer); g.fill();
+    }
+    g.strokeStyle = MAP_COLS.water; g.lineCap = 'round'; g.lineJoin = 'round';
+    for (const w of md.waterlines) { if (!near(w.pts)) continue; g.lineWidth = Math.max(2, w.width * k); line(w.pts); g.stroke(); }
+    for (const r of md.roads) {
+      if (!near(r.pts)) continue;
+      g.strokeStyle = r.car ? (/motorway|trunk|primary|secondary/.test(r.cls) ? '#ffe680' : '#fffbe0') : 'rgba(255,251,224,0.45)';
+      g.lineWidth = Math.max(1.2, r.width * k * (r.car ? 1 : 0.8));
+      line(r.pts); g.stroke();
+    }
+    g.fillStyle = MAP_COLS.building;
+    for (const b of md.buildings) { if (!near(b.outer)) continue; poly(b.outer); g.fill(); }
+  }
+
   /** draw the whole square once: water, parks, roads, buildings */
   setMap(md: MapData) {
     this.half = md.half;
+    this.md = md;
     const S = 1024, c = document.createElement('canvas');
     c.width = c.height = S;
     const g = c.getContext('2d')!;
     const k = S / (md.half * 2);
-    const P = (x: number, z: number): [number, number] => [(x + md.half) * k, (z + md.half) * k];
     g.fillStyle = '#2a1d5c'; g.fillRect(0, 0, S, S);
-    const poly = (r: number[]) => { g.beginPath(); for (let i = 0; i < r.length; i += 2) { const [x, y] = P(r[i], r[i + 1]); if (i) g.lineTo(x, y); else g.moveTo(x, y); } g.closePath(); };
-    for (const a of md.areas) {
-      const col = a.kind === 'water' ? '#2fb0ff' : /^(park|grass|wood|pitch)$/.test(a.kind) ? '#3e8a5a' : /^(plaza|parking)$/.test(a.kind) ? '#4a3a7a' : '';
-      if (!col) continue;
-      g.fillStyle = col;
-      poly(a.outer); g.fill();
-    }
-    g.strokeStyle = '#2fb0ff'; g.lineCap = 'round';
-    for (const w of md.waterlines) { g.lineWidth = Math.max(2, w.width * k); g.beginPath(); for (let i = 0; i < w.pts.length; i += 2) { const [x, y] = P(w.pts[i], w.pts[i + 1]); if (i) g.lineTo(x, y); else g.moveTo(x, y); } g.stroke(); }
-    for (const r of md.roads) {
-      g.strokeStyle = r.car ? '#fffbe0' : 'rgba(255,251,224,0.45)';
-      g.lineWidth = Math.max(1.2, r.width * k * (r.car ? 1 : 0.8));
-      g.beginPath();
-      for (let i = 0; i < r.pts.length; i += 2) { const [x, y] = P(r.pts[i], r.pts[i + 1]); if (i) g.lineTo(x, y); else g.moveTo(x, y); }
-      g.stroke();
-    }
-    g.fillStyle = '#7a5ad8';
-    for (const b of md.buildings) { poly(b.outer); g.fill(); }
+    this.paintBase(g, (x, z) => [(x + md.half) * k, (z + md.half) * k], k);
     this.mapBase = c;
     // street names: the longest-running names first, each placed on its longest straight stretch
     const byName = new Map<string, { len: number; best: number; x: number; z: number; a: number; major: boolean }>();
@@ -117,29 +136,44 @@ export class HUD {
       e.major ||= r.car && /motorway|trunk|primary|secondary/.test(r.cls);
       byName.set(r.name, e);
     }
-    const placed: { x: number; z: number }[] = [];
     this.labels = [];
     for (const [text, e] of [...byName].sort((a, b) => b[1].len - a[1].len)) {
-      if (e.best < 30 || placed.some((p) => Math.hypot(p.x - e.x, p.z - e.z) < 150)) continue;
-      placed.push(e);
+      if (e.best < 18) continue;
       this.labels.push({ text, x: e.x, z: e.z, a: e.a, major: e.major });
-      if (this.labels.length >= 60) break;
     }
   }
 
-  /** The whole square, north up, with street names and where you are (pause menu). */
-  drawBigMap(c: HTMLCanvasElement, s: Session) {
+  get mapHalf() { return this.half; }
+
+  /**
+   * The square, north up, at any zoom (pause menu): streets and their names, tag spots, cans and
+   * you. `view` is the centre in world metres and the zoom (1 = the whole square fills the canvas).
+   */
+  drawBigMap(c: HTMLCanvasElement, s: Session, view = { cx: 0, cz: 0, zoom: 1 }) {
     const W = c.width, g = c.getContext('2d')!;
+    if (!this.md) return;
+    const k = (W / (this.half * 2)) * view.zoom, f = W / 1000; // markers and type stay the same size on screen
+    const P = (x: number, z: number): [number, number] => [(x - view.cx) * k + W / 2, (z - view.cz) * k + W / 2];
+    const span = W / 2 / k;
+    const vb = { x0: view.cx - span - 20, z0: view.cz - span - 20, x1: view.cx + span + 20, z1: view.cz + span + 20 };
     g.fillStyle = '#140b33'; g.fillRect(0, 0, W, W);
-    if (this.mapBase) g.drawImage(this.mapBase, 0, 0, W, W);
-    const k = W / (this.half * 2), f = W / 1000; // type scales with the canvas
-    const P = (x: number, z: number): [number, number] => [(x + this.half) * k, (z + this.half) * k];
-    g.textAlign = 'center'; g.textBaseline = 'middle';
+    // the square itself, then everything on it
+    const [sx0, sy0] = P(-this.half, -this.half);
+    g.fillStyle = '#2a1d5c'; g.fillRect(sx0, sy0, this.half * 2 * k, this.half * 2 * k);
+    this.paintBase(g, P, k, vb);
+    // street names: denser as you zoom in
+    const gap = Math.max(40, 150 / view.zoom);
+    const placed: { x: number; z: number }[] = [];
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
     for (const l of this.labels) {
+      if (placed.length >= 140) break;
+      if (l.x < vb.x0 || l.x > vb.x1 || l.z < vb.z0 || l.z > vb.z1) continue;
+      if (placed.some((p) => Math.hypot(p.x - l.x, p.z - l.z) < gap)) continue;
+      placed.push(l);
       const [x, y] = P(l.x, l.z);
       g.save(); g.translate(x, y); g.rotate(l.a);
       g.font = `${l.major ? 'bold ' : ''}${Math.round((l.major ? 22 : 18) * f)}px "Rubik Mono One", "Arial Black", sans-serif`;
-      g.lineWidth = 6 * f; g.strokeStyle = '#140b33'; g.lineJoin = 'round';
+      g.lineWidth = 6 * f; g.strokeStyle = '#140b33';
       g.strokeText(l.text.toUpperCase(), 0, 0);
       g.fillStyle = l.major ? '#ffd400' : '#fffbe0';
       g.fillText(l.text.toUpperCase(), 0, 0);
@@ -147,14 +181,15 @@ export class HUD {
     }
     // tag spots: open ones as pins, yours filled in
     const gr = this.graffiti;
+    const z = Math.min(1.5, 0.85 + view.zoom * 0.15);
     if (gr) {
-      for (const c of gr.cans) { if (c.away > 0) continue; const [x, y] = P(c.pos.x, c.pos.z); g.fillStyle = '#5cff6a'; g.strokeStyle = '#140b33'; g.lineWidth = 3 * f; g.beginPath(); g.arc(x, y, 6 * f, 0, 7); g.fill(); g.stroke(); }
+      for (const cn of gr.cans) { if (cn.away > 0) continue; const [x, y] = P(cn.pos.x, cn.pos.z); g.fillStyle = MAP_COLS.can; g.strokeStyle = '#140b33'; g.lineWidth = 3 * f; g.beginPath(); g.arc(x, y, 6 * f * z, 0, 7); g.fill(); g.stroke(); }
       for (const sp of gr.spots) {
-        const [x, y] = P(sp.c.x, sp.c.z), r = (sp.kind === 'tag' ? 11 : 15) * f;
+        const [x, y] = P(sp.c.x, sp.c.z), r = (sp.kind === 'tag' ? 11 : 15) * f * z;
         g.save(); g.translate(x, y); g.rotate(Math.PI / 4);
-        g.fillStyle = sp.tagged ? '#ffd400' : sp.kind === 'tag' ? '#ff2e88' : sp.kind === 'piece' ? '#ffd400' : '#1ee3ff';
+        g.fillStyle = SPOT_COLS[sp.kind];
         g.strokeStyle = '#140b33'; g.lineWidth = 4 * f;
-        if (sp.tagged) { g.globalAlpha = 0.55; }
+        if (sp.tagged) g.globalAlpha = 0.45;
         g.fillRect(-r, -r, r * 2, r * 2); g.strokeRect(-r, -r, r * 2, r * 2);
         g.restore(); g.globalAlpha = 1;
         if (sp.tagged) { g.strokeStyle = '#140b33'; g.lineWidth = 4 * f; g.beginPath(); g.moveTo(x - r * 0.6, y); g.lineTo(x - r * 0.1, y + r * 0.5); g.lineTo(x + r * 0.7, y - r * 0.5); g.stroke(); }
@@ -171,14 +206,15 @@ export class HUD {
     g.fillStyle = '#ffd400'; g.strokeStyle = '#14082b'; g.lineWidth = 4;
     g.beginPath(); g.moveTo(0, -20); g.lineTo(13, 15); g.lineTo(0, 8); g.lineTo(-13, 15); g.closePath(); g.fill(); g.stroke();
     g.restore();
-    // north and a 200 m scale bar
+    // north, and a scale bar of a round length about a sixth of the map across
     g.font = `bold ${Math.round(42 * f)}px Bungee, sans-serif`; g.fillStyle = '#ff2e88'; g.lineWidth = 8 * f; g.strokeStyle = '#140b33';
     g.strokeText('N', W - 40 * f, 44 * f); g.fillText('N', W - 40 * f, 44 * f);
-    const bar = 200 * k;
+    const want = (W / 6) / k, metres = [10, 20, 25, 50, 100, 200, 250, 500].reduce((b, m) => (Math.abs(m - want) < Math.abs(b - want) ? m : b), 200);
+    const bar = metres * k;
     g.fillStyle = '#fffbe0'; g.fillRect(30 * f, W - 40 * f, bar, 10 * f);
     g.strokeStyle = '#140b33'; g.lineWidth = 4 * f; g.strokeRect(30 * f, W - 40 * f, bar, 10 * f);
     g.font = `${Math.round(22 * f)}px "Rubik Mono One", sans-serif`; g.textAlign = 'left'; g.lineWidth = 6 * f;
-    g.strokeText('200 M', 30 * f, W - 62 * f); g.fillText('200 M', 30 * f, W - 62 * f);
+    g.strokeText(`${metres} M`, 30 * f, W - 62 * f); g.fillText(`${metres} M`, 30 * f, W - 62 * f);
   }
 
   private updatePaint() {

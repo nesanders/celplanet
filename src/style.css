@@ -159,10 +159,38 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* big street map from the pause menu */
 .bigmap { position: absolute; inset: 0; z-index: 35; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
-  background: rgba(20, 11, 51, 0.88); cursor: pointer; }
-.bigmap canvas { width: min(92vw, 84vh); height: min(92vw, 84vh); border: 5px solid #14082b; border-radius: 14px;
-  box-shadow: 0 0 0 4px #ffd400, 10px 12px 0 rgba(0,0,0,0.45); image-rendering: auto; }
-.bigmap .bmhint { font-family: 'Rubik Mono One', sans-serif; color: #fffbe0; font-size: 13px; letter-spacing: 2px; opacity: 0.8; }
+  background: rgba(20, 11, 51, 0.88); }
+.bigmap .bmwrap { display: flex; align-items: center; gap: 16px; max-width: 98vw; }
+.bigmap .bmframe { position: relative; flex: none; }
+.bigmap canvas { display: block; width: min(76vw, 84vh); height: min(76vw, 84vh); border: 5px solid #14082b; border-radius: 14px;
+  box-shadow: 0 0 0 4px #ffd400, 10px 12px 0 rgba(0,0,0,0.45); cursor: grab; touch-action: none; }
+.bigmap canvas:active { cursor: grabbing; }
+.bigmap button { font-family: Bungee, sans-serif; font-size: 22px; line-height: 1; width: 42px; height: 42px; border-radius: 10px;
+  border: 3px solid #14082b; background: #fffbe0; color: #14082b; box-shadow: 3px 3px 0 #14082b; cursor: pointer; padding: 0; }
+.bigmap button:hover { background: #ffd400; }
+.bigmap button:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #14082b; }
+.bigmap .bmzoom { position: absolute; left: 14px; top: 14px; display: flex; flex-direction: column; gap: 8px; }
+.bigmap .bmclose { position: absolute; right: 18px; top: 18px; background: #ff2e88; color: #fffbe0; }
+.bigmap .bmlegend { font-family: 'Rubik Mono One', sans-serif; font-size: 11px; color: #fffbe0; letter-spacing: 1px;
+  background: #241650; border: 4px solid #14082b; border-radius: 12px; box-shadow: 6px 6px 0 rgba(0,0,0,0.45); padding: 12px 14px;
+  display: flex; flex-direction: column; gap: 7px; }
+.bigmap .lgtitle { font-family: Bungee, sans-serif; font-size: 16px; color: #ffd400; margin-bottom: 2px; }
+.bigmap .lgrow { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+.bigmap .lg { display: inline-block; flex: none; width: 18px; height: 14px; border: 2px solid #14082b; border-radius: 3px; }
+.bigmap .lgpin { width: 12px; height: 12px; transform: rotate(45deg); margin: 0 3px; border-radius: 1px; }
+.bigmap .lgpin.done { opacity: 0.45; }
+.bigmap .lgdot { width: 11px; height: 11px; border-radius: 50%; margin: 0 3px; }
+.bigmap .lgline { height: 6px; border-width: 1px; }
+.bigmap .lgline.thin { height: 3px; }
+.bigmap .lgyou { width: 0; height: 0; border: 9px solid transparent; border-bottom: 18px solid #ffd400; border-top: 0; border-radius: 0;
+  filter: drop-shadow(0 0 1px #14082b) drop-shadow(0 0 1px #14082b); }
+.bigmap .bmhint { font-family: 'Rubik Mono One', sans-serif; color: #fffbe0; font-size: 13px; letter-spacing: 2px; opacity: 0.8; text-align: center; }
+@media (max-aspect-ratio: 4/3) {
+  .bigmap .bmwrap { flex-direction: column; }
+  .bigmap canvas { width: min(92vw, 62vh); height: min(92vw, 62vh); }
+  .bigmap .bmlegend { flex-direction: row; flex-wrap: wrap; justify-content: center; max-width: 92vw; gap: 6px 14px; font-size: 10px; }
+  .bigmap .lgtitle { display: none; }
+}
 
 /* ---------------------------------------------------------------- paint: cans, walls, spray prompt, beat bar */
 .paint { position: absolute; right: 18px; top: clamp(52px, 7vw, 66px); display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }

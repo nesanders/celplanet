@@ -268,7 +268,10 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
         const inside = pointInRing(mx - dz * 0.05, mz + dx * 0.05, b.outer) && !b.holes.some((h) => pointInRing(mx - dz * 0.05, mz + dx * 0.05, h));
         const out: 1 | -1 = inside ? -1 : 1;
         const nx = -dz * out, nz = dx * out;
-        const u0 = u / 12, u1 = (u + len) / 12;
+        // texture u must run left to right as seen from outside; edges wound the other way read
+        // mirrored (backwards shop signs), so their u runs negative instead (both textures repeat in u)
+        const fu = out > 0 ? 1 : -1;
+        const u0 = (fu * u) / 12, u1 = (fu * (u + len)) / 12;
         const shopTop = base + STORE.height;
         const shop = hasShops && ring === b.outer && len >= 2.5;
         const lo = shop ? shopTop : bottom;
@@ -278,7 +281,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
         for (const t of tri) { const q = P[t]; wa.pos.push(q[0], q[1], q[2]); wa.nor.push(nx, 0, nz); wa.uv.push(q[3], q[4]); wa.col.push(wr, wg, wb); }
         if (shop) {
           // a random starting bay per building, so neighbours don't repeat the same shops
-          const s0 = (u + shopOff) / STORE.bayW / STORE.bays, s1 = (u + shopOff + len) / STORE.bayW / STORE.bays;
+          const s0 = (fu * (u + shopOff)) / STORE.bayW / STORE.bays, s1 = (fu * (u + shopOff + len)) / STORE.bayW / STORE.bays;
           const w0 = (bottom - base) / STORE.height;
           const Q = [[ax, bottom, az, s0, w0], [bx, bottom, bz, s1, w0], [bx, shopTop, bz, s1, 1], [ax, shopTop, az, s0, 1]];
           const sa = stores[ci];

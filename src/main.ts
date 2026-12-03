@@ -25,7 +25,7 @@ import { TagMaker } from './ui/tagmaker';
 import { regionAt } from './geo/region';
 import { GlobeView, DetailMap, type Pick } from './ui/globe';
 import { PLACES } from './ui/places';
-import { HUD } from './ui/hud';
+import { HUD, MAP_COLS, SPOT_COLS } from './ui/hud';
 import { Walkman } from './ui/walkman';
 import { TouchControls } from './ui/touch';
 
@@ -90,17 +90,91 @@ const hud = new HUD(app);
 const touch = new TouchControls(app, input, () => setPaused(true));
 const menu = h('<div class="menu hidden"><div class="mpanel"><div class="mtitle">PAUSED</div><div class="msub"></div><div class="mlist"></div><div class="mfoot"></div></div></div>');
 app.appendChild(menu);
-// the big street map, opened from the pause menu
-const bigMap = h('<div class="bigmap hidden"><canvas width="1400" height="1400"></canvas><div class="bmhint">ANY BUTTON TO CLOSE</div></div>');
+// the big street map, opened from the pause menu: drag to pan, wheel / pinch / buttons to zoom
+const legendRow = (sw: string, t: string) => `<div class="lgrow">${sw}<span>${t}</span></div>`;
+const pin = (c: string, extra = '') => `<i class="lg lgpin ${extra}" style="background:${c}"></i>`;
+const bigMap = h(`<div class="bigmap hidden"><div class="bmwrap">
+  <div class="bmframe"><canvas width="1400" height="1400"></canvas>
+    <div class="bmzoom"><button data-z="in">+</button><button data-z="out">−</button><button data-z="me" title="Centre on me">⌖</button></div>
+</div>
+  <div class="bmlegend"><div class="lgtitle">LEGEND</div>
+    ${legendRow('<i class="lg lgyou"></i>', 'YOU')}
+    ${legendRow(pin(SPOT_COLS.tag), 'TAG SPOT · 1 CAN')}
+    ${legendRow(pin(SPOT_COLS.piece), 'PIECE · 3 CANS')}
+    ${legendRow(pin(SPOT_COLS.roof), 'ROOFTOP PIECE')}
+    ${legendRow(pin(SPOT_COLS.tag, 'done'), 'PAINTED')}
+    ${legendRow(`<i class="lg lgdot" style="background:${MAP_COLS.can}"></i>`, 'PAINT CAN')}
+    ${legendRow('<i class="lg lgline" style="background:#ffe680"></i>', 'MAJOR ROAD')}
+    ${legendRow('<i class="lg lgline" style="background:#fffbe0"></i>', 'STREET')}
+    ${legendRow('<i class="lg lgline thin" style="background:rgba(255,251,224,0.45)"></i>', 'PATH')}
+    ${legendRow(`<i class="lg" style="background:${MAP_COLS.building}"></i>`, 'BUILDING')}
+    ${legendRow(`<i class="lg" style="background:${MAP_COLS.park}"></i>`, 'PARK')}
+    ${legendRow(`<i class="lg" style="background:${MAP_COLS.water}"></i>`, 'WATER')}
+    ${legendRow(`<i class="lg" style="background:${MAP_COLS.plaza}"></i>`, 'PLAZA · PARKING')}
+  </div></div>
+  <button class="bmclose" title="Close">✕</button>
+  <div class="bmhint">DRAG TO PAN · SCROLL OR PINCH TO ZOOM · ESC TO CLOSE</div></div>`);
 app.appendChild(bigMap);
+const bmCanvas = bigMap.querySelector('canvas')!;
 let mapOpen = false;
+const mapView = { cx: 0, cz: 0, zoom: 1 };
+let mapDirty = false;
+const MAP_ZMAX = 8;
+function clampView() {
+  mapView.zoom = Math.min(MAP_ZMAX, Math.max(1, mapView.zoom));
+  const lim = hud.mapHalf * (1 - 1 / mapView.zoom);
+  mapView.cx = Math.min(lim, Math.max(-lim, mapView.cx));
+  mapView.cz = Math.min(lim, Math.max(-lim, mapView.cz));
+  mapDirty = true;
+}
+/** zoom by a factor, keeping the world point under (px, py) (canvas fractions 0..1) still */
+function zoomMap(by: number, px = 0.5, py = 0.5) {
+  const span = hud.mapHalf * 2;
+  const wx = mapView.cx + (px - 0.5) * span / mapView.zoom, wz = mapView.cz + (py - 0.5) * span / mapView.zoom;
+  mapView.zoom = Math.min(MAP_ZMAX, Math.max(1, mapView.zoom * by));
+  mapView.cx = wx - (px - 0.5) * span / mapView.zoom; mapView.cz = wz - (py - 0.5) * span / mapView.zoom;
+  clampView();
+}
+function centreMapOnMe() { if (session) { mapView.cx = session.player.pos.x; mapView.cz = session.player.pos.z; clampView(); } }
+function redrawMap() { if (mapOpen && session) { hud.drawBigMap(bmCanvas, session, mapView); mapDirty = false; } }
 function showMap(on: boolean) {
   mapOpen = on;
   bigMap.classList.toggle('hidden', !on);
   menu.classList.toggle('hidden', on || !paused);
-  if (on && session) hud.drawBigMap(bigMap.querySelector('canvas')!, session);
+  if (on) { mapView.zoom = 1; mapView.cx = mapView.cz = 0; clampView(); redrawMap(); }
 }
-bigMap.addEventListener('click', () => showMap(false));
+{
+  const frac = (e: { clientX: number; clientY: number }) => { const r = bmCanvas.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, r.width] as const; };
+  bmCanvas.addEventListener('wheel', (e) => { e.preventDefault(); const [x, y] = frac(e); zoomMap(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0018)), x, y); }, { passive: false });
+  const ptrs = new Map<number, { x: number; y: number }>();
+  let pinch = 0;
+  bmCanvas.addEventListener('pointerdown', (e) => { bmCanvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); pinch = 0; });
+  bmCanvas.addEventListener('pointermove', (e) => {
+    const p = ptrs.get(e.pointerId);
+    if (!p) return;
+    const [, , w] = frac(e);
+    if (ptrs.size === 1) {
+      const mpp = (hud.mapHalf * 2) / mapView.zoom / w; // metres per css pixel
+      mapView.cx -= (e.clientX - p.x) * mpp; mapView.cz -= (e.clientY - p.y) * mpp; clampView();
+    }
+    p.x = e.clientX; p.y = e.clientY;
+    if (ptrs.size === 2) {
+      const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinch) { const [x, y] = frac({ clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2 }); zoomMap(d / pinch, x, y); }
+      pinch = d;
+    }
+  });
+  const up = (e: PointerEvent) => { ptrs.delete(e.pointerId); pinch = 0; };
+  bmCanvas.addEventListener('pointerup', up); bmCanvas.addEventListener('pointercancel', up);
+  bmCanvas.addEventListener('dblclick', (e) => { const [x, y] = frac(e); zoomMap(2, x, y); });
+  bigMap.querySelector('.bmzoom')!.addEventListener('click', (e) => {
+    const z = (e.target as HTMLElement).dataset.z;
+    if (z === 'in') zoomMap(1.6); else if (z === 'out') zoomMap(1 / 1.6); else if (z === 'me') { if (mapView.zoom < 3) mapView.zoom = 3; centreMapOnMe(); }
+  });
+  bigMap.querySelector('.bmclose')!.addEventListener('click', () => showMap(false));
+  // a click on the dark backdrop (not the map or legend) closes it
+  bigMap.addEventListener('click', (e) => { if (e.target === bigMap) showMap(false); });
+}
 // the tag maker: from the pause menu or the globe screen
 const maker = new TagMaker(app);
 function openMaker() {
@@ -594,7 +668,16 @@ function frame(now: number) {
   if (maker.isOpen) {
     if (f.pressed.pause) maker.close(true);
   } else if (mapOpen) {
-    if (f.pressed.pause || f.pressed.back || f.pressed.confirm || f.pressed.jump) showMap(false);
+    if (f.pressed.pause || f.pressed.back) showMap(false);
+    else {
+      // stick / keys pan, trick and boost zoom, camera reset centres on you
+      const pan = (hud.mapHalf / mapView.zoom) * 1.2 * dt;
+      if (Math.abs(f.moveX) > 0.15 || Math.abs(f.moveY) > 0.15) { mapView.cx += f.moveX * pan; mapView.cz -= f.moveY * pan; clampView(); }
+      if (f.down.trick || f.down.confirm) zoomMap(Math.exp(1.6 * dt));
+      if (f.down.boost) zoomMap(Math.exp(-1.6 * dt));
+      if (f.pressed.camReset) { if (mapView.zoom < 3) mapView.zoom = 3; centreMapOnMe(); }
+      if (mapDirty) redrawMap();
+    }
   } else if (f.pressed.pause) setPaused(!paused);
   if (paused && wasMap) { /* the map is up (or just closed): nothing else moves */ } else if (paused) {
     // keyboard / pad menu navigation
