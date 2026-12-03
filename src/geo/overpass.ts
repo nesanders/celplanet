@@ -87,8 +87,12 @@ export async function fetchOsm(lat: number, lon: number, status: (msg: string) =
   if (cached) { status('map data from cache'); return cached; }
   const q = overpassQuery(lat, lon);
   const errors: string[] = [];
-  for (const url of OVERPASS_SERVERS) {
+  // two passes: busy public servers often free up within a few seconds
+  for (let pass = 0; pass < 2; pass++) for (const url of OVERPASS_SERVERS) {
     const host = new URL(url).host;
+    if (pass && errors.some((e) => e.startsWith(host) && /CORS|Failed to fetch/i.test(e))) continue;
+    if (pass && url === OVERPASS_SERVERS[0]) { status('map servers are busy — trying again…'); await new Promise((r) => setTimeout(r, 4000)); }
+    if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
     status(`asking ${host} for the map…`);
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), 150_000);
@@ -113,5 +117,5 @@ export async function fetchOsm(lat: number, lon: number, status: (msg: string) =
       signal?.removeEventListener('abort', abort);
     }
   }
-  throw new Error(`No map server answered.\n${errors.join('\n')}`);
+  throw new Error(`The public OpenStreetMap servers are busy right now (${errors.length} attempts). Try again in a minute, or pick another spot.`);
 }

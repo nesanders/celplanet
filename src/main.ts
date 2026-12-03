@@ -116,7 +116,7 @@ async function reverse(lat: number, lon: number) {
   }, 900);
 }
 globe.onPick = (p: Pick) => {
-  pickBox.classList.remove('hidden');
+  if (mode !== 'loading') pickBox.classList.remove('hidden');
   pickName = p.name;
   pname.textContent = p.name || 'Somewhere…';
   showLL(p.lat, p.lon);
@@ -309,8 +309,11 @@ async function startSkate(p: Pick) {
     if (signal.aborted) return;
     console.error(e);
     mode = 'globe';
-    loadErr.innerHTML = `${(e as Error).message || 'Something went wrong loading this square.'}<br/><button class="chip">BACK TO THE GLOBE</button>`;
-    loadErr.querySelector('button')!.addEventListener('click', backToGlobe);
+    loadMsg.textContent = 'COULD NOT BUILD THIS SQUARE';
+    loadFill.style.transform = 'scaleX(0)';
+    loadErr.innerHTML = `${(e as Error).message || 'Something went wrong loading this square.'}<br/><button class="chip retry">TRY AGAIN</button><button class="chip back">BACK TO THE GLOBE</button>`;
+    loadErr.querySelector('.back')!.addEventListener('click', backToGlobe);
+    loadErr.querySelector('.retry')!.addEventListener('click', () => void startSkate(p));
     teardown();
   }
 }
