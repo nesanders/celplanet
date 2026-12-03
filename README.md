@@ -6,6 +6,9 @@ cel-shaded skate city full of rails, pipes, ramps and spring pads. Traffic and p
 through it at the density the neighbourhood suggests: people dive out of your way, and cars screech
 to a halt when you cut in front of them. A Walkman plays a tape of original breakbeat funk.
 
+Play it at **https://nsanders.me/celplanet/**. Once you've picked a square, the address bar holds
+its coordinates, so you can send the link to a friend and they'll drop into the same city.
+
 There are no goals yet: just skate, trick, chain combos and explore.
 
 Built on the engine from Tokyo Sky Riot (three.js + TypeScript + Vite): the same toon renderer and
