@@ -36,6 +36,10 @@ export class Session implements SkateCtx {
   time = 0;
   timeScale = 1;
   paused = false;
+  /** hold the skater still (spraying a piece): movement and jumps are ignored */
+  lock = false;
+  /** this step's input, for actors that read buttons */
+  frame: Frame | null = null;
   styleTotal = 0;
   bestCombo = 0;
   private respawnT = 0;
@@ -148,7 +152,8 @@ export class Session implements SkateCtx {
     this.time += dt;
     const p = this.player, it = p.intent;
     const cam = this.camera;
-    if (f) {
+    this.frame = f;
+    if (f && !this.lock) {
       const b = cam.basis();
       it.moveX = b.fx * f.moveY + b.rx * f.moveX;
       it.moveZ = b.fz * f.moveY + b.rz * f.moveX;

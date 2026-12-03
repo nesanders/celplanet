@@ -3,7 +3,7 @@ import '@fontsource/permanent-marker';
 import '@fontsource/rubik-mono-one';
 import './style.css';
 import * as THREE from 'three';
-import { Input, LAYOUTS } from './core/input';
+import { Input, LAYOUTS, keysFor } from './core/input';
 import { AudioEngine } from './audio/engine';
 import { HALF, GAME_TITLE } from './config';
 import { fetchOsm, type OsmData } from './geo/overpass';
@@ -19,6 +19,9 @@ import { DensityMap } from './sim/density';
 import { Traffic } from './sim/traffic';
 import { Crowd } from './sim/crowd';
 import { Fauna } from './sim/fauna';
+import { Graffiti } from './game/graffiti';
+import { fontReady, loadDesign, saveDesign, type TagDesign } from './game/tagdesign';
+import { TagMaker } from './ui/tagmaker';
 import { regionAt } from './geo/region';
 import { GlobeView, DetailMap, type Pick } from './ui/globe';
 import { PLACES } from './ui/places';
@@ -98,6 +101,19 @@ function showMap(on: boolean) {
   if (on && session) hud.drawBigMap(bigMap.querySelector('canvas')!, session);
 }
 bigMap.addEventListener('click', () => showMap(false));
+// the tag maker: from the pause menu or the globe screen
+const maker = new TagMaker(app);
+function openMaker() {
+  menu.classList.add('hidden');
+  input.exitPointerLock();
+  void maker.open(design, (d) => {
+    design = d;
+    saveDesign(d);
+    void graffiti?.setDesign(d);
+    if (paused) { menu.classList.remove('hidden'); drawMenu(); }
+    hud.announce(d.text, d.fill, 'your new tag');
+  });
+}
 
 let audio: AudioEngine | null = null;
 let walkman: Walkman | null = null;
@@ -156,6 +172,24 @@ globe.onPick = (p: Pick) => {
 dmap.onMove = (lat, lon) => { globe.movePick(lat, lon); showLL(lat, lon); pname.textContent = 'Somewhere…'; pickName = ''; reverse(lat, lon); };
 // presets
 const presets = gscreen.querySelector<HTMLElement>('.gpresets')!;
+// your tag, and the squares you've been painting
+const tmChip = h('<div class="chip tmbtn">✎ TAG MAKER</div>');
+tmChip.addEventListener('click', openMaker);
+const gwalls = h('<div class="gwalls"></div>');
+gscreen.querySelector('.gside')!.insertBefore(gwalls, gscreen.querySelector('.ghelp'));
+function renderWalls() {
+  const list = Graffiti.progress().slice(0, 6);
+  gwalls.innerHTML = `<div class="gw-h"><span>YOUR WALLS</span></div>`;
+  gwalls.querySelector('.gw-h')!.appendChild(tmChip);
+  if (!list.length) gwalls.insertAdjacentHTML('beforeend', '<div class="gw"><span>tag a wall and it shows up here</span></div>');
+  for (const w of list) {
+    const row = h(`<div class="gw"><span></span><b>${w.done}/${w.total}</b></div>`);
+    row.querySelector('span')!.textContent = (w.done === w.total ? '★ ' : '') + w.name;
+    row.addEventListener('click', () => { pickName = w.name; globe.select(w.lat, w.lon, w.name, true); });
+    gwalls.appendChild(row);
+  }
+}
+renderWalls();
 const rand = h('<div class="chip rand">🎲 RANDOM</div>');
 rand.addEventListener('click', () => { const p = PLACES[Math.floor(Math.random() * PLACES.length)]; globe.select(p.lat, p.lon, `${p.name}, ${p.sub}`, true); });
 presets.appendChild(rand);
@@ -229,6 +263,8 @@ let session: Session | null = null;
 let traffic: Traffic | null = null;
 let crowd: Crowd | null = null;
 let fauna: Fauna | null = null;
+let graffiti: Graffiti | null = null;
+let design: TagDesign = loadDesign();
 let sky: THREE.Mesh | null = null;
 let hemi: THREE.HemisphereLight | null = null, sun: THREE.DirectionalLight | null = null;
 let abort: AbortController | null = null;
@@ -268,7 +304,7 @@ function applyTime() {
 function teardown() {
   abort?.abort();
   if (scene) disposeTree(scene);
-  scene = null; city = null; session = null; traffic = null; crowd = null; fauna = null; sky = null;
+  scene = null; city = null; session = null; traffic = null; crowd = null; fauna = null; graffiti = null; hud.graffiti = null; sky = null;
 }
 
 // ---------------------------------------------------------------------------
@@ -351,8 +387,14 @@ async function startSkate(p0: Pick) {
     });
     session.camera.zoom = [0.8, 1, 1.3][settings.cam] ?? 1;
     fauna = new Fauna(md, c.world, region, settings.quality ? 130 : 70, seedFor(p.lat, p.lon) ^ 0x51ed27);
-    session.actors.push(traffic, crowd, fauna);
-    scene.add(session.group, traffic.group, crowd.group, fauna.group);
+    graffiti = new Graffiti(c, design, { lat: p.lat, lon: p.lon, name: here.name, seed: seedFor(p.lat, p.lon) });
+    // pieces are sprayed to the Walkman's beat (or a metronome of our own when it's off)
+    graffiti.beat = () => (walkman?.playing && walkman.seq ? { beats: walkman.seq.beats, bpm: walkman.track.bpm } : null);
+    graffiti.announce = (t, col, sub) => hud.announce(t, col, sub);
+    hud.graffiti = graffiti;
+    session.actors.push(traffic, crowd, fauna, graffiti);
+    scene.add(session.group, traffic.group, crowd.group, fauna.group, graffiti.group);
+    await fontReady(design); await graffiti.setDesign(design);
     applyTime();
     // warm up shaders and the first few frames of street life
     for (let i = 0; i < 20; i++) session.update(1 / 60, null);
@@ -364,7 +406,7 @@ async function startSkate(p0: Pick) {
       for (const r of c.world.allRails) { mix(r.a.x); mix(r.a.y); mix(r.b.z); }
       for (const pad of c.kit.pads) { mix(pad.x); mix(pad.z); mix(pad.vy); }
       for (const car of (traffic as unknown as { cars: { active: boolean; x: number; z: number; colour: THREE.Color }[] }).cars) if (car.active) { mix(car.x); mix(car.z); mix(car.colour.r); }
-      (window as unknown as Record<string, unknown>).fp = { hash: h.toString(16), spawn: c.spawn.toArray().map((v) => +v.toFixed(2)), stats: c.stats, cars: traffic.activeCount, peds: crowd.activeCount, region: region.id, animals: fauna.species };
+      (window as unknown as Record<string, unknown>).fp = { hash: h.toString(16), spawn: c.spawn.toArray().map((v) => +v.toFixed(2)), stats: c.stats, cars: traffic.activeCount, peds: crowd.activeCount, region: region.id, animals: fauna.species, walls: graffiti.spots.length, cans: graffiti.cans.length };
     }
     hud.setMap(md);
     hud.setPlace(here.name, p.lat, p.lon);
@@ -379,7 +421,7 @@ async function startSkate(p0: Pick) {
     hud.announce(here.name.split(',')[0].toUpperCase(), '#ffd400', `${md.buildings.length.toLocaleString()} buildings · ${c.stats.rails.toLocaleString()} rails · ${traffic.left ? 'traffic keeps left' : 'traffic keeps right'}`);
     hud.hint(input.lastDevice === 'touch'
       ? '<b>STICK</b> skate · <b>JUMP</b> near rails to grind · <b>TRICK</b> in the air · <b>BOOST</b> to fly · ride along walls · yellow pads launch you up'
-      : '<b>WASD</b> skate · <b>SPACE</b> jump (near rails to grind) · <b>SHIFT</b> boost · <b>Q</b>/click trick · ride along walls at speed · yellow pads launch you onto roofs · <b>T</b> next tune · <b>ESC</b> menu', 12);
+      : `<b>WASD</b> skate · <b>SPACE</b> jump (near rails to grind) · <b>SHIFT</b> boost · <b>Q</b>/click trick · <b>${keysFor(input.layout, 'spray')[0] ?? 'F'}</b> spray paint at the pink and yellow pins · grab cans off rails and roofs · <b>T</b> next tune · <b>ESC</b> menu`, 14);
   } catch (e) {
     if (signal.aborted) return;
     console.error(e);
@@ -405,6 +447,7 @@ function backToGlobe() {
   loadBox.classList.add('hidden');
   gscreen.querySelector('.gside')!.classList.remove('hidden');
   if (globe.pick) pickBox.classList.remove('hidden');
+  renderWalls();
   globe.show(true);
   globe.zoomTo(1.6);
   input.exitPointerLock();
@@ -431,7 +474,7 @@ function drawMenu() {
   });
   menu.querySelector<HTMLElement>('.msub')!.textContent = here.name;
   const s = session;
-  menu.querySelector<HTMLElement>('.mfoot')!.innerHTML = `${s ? `STYLE <b>${s.styleTotal.toLocaleString()}</b> · BEST COMBO <b>${s.bestCombo.toLocaleString()}</b><br/>` : ''}${input.layout.blurb}`;
+  menu.querySelector<HTMLElement>('.mfoot')!.innerHTML = `${s ? `STYLE <b>${s.styleTotal.toLocaleString()}</b> · BEST COMBO <b>${s.bestCombo.toLocaleString()}</b>${graffiti ? ` · WALLS <b>${graffiti.done}/${graffiti.spots.length}</b>` : ''}<br/>` : ''}${input.layout.blurb}`;
 }
 function setPaused(on: boolean) {
   if (!on && mapOpen) showMap(false);
@@ -447,6 +490,7 @@ function setPaused(on: boolean) {
     items = [
       { label: 'RESUME', act: () => setPaused(false) },
       { label: 'STREET MAP', act: () => showMap(true) },
+      { label: 'TAG MAKER', value: () => design.text, act: () => openMaker() },
       { label: 'NEXT TUNE', value: () => walkman?.track.title ?? '—', act: () => walkman?.next() },
       { label: 'TIME', value: () => (settings.time === 'live' ? 'LOCAL' : settings.time.toUpperCase()), change: (d) => { settings.time = TIMES[(TIMES.indexOf(settings.time) + d + TIMES.length) % TIMES.length]; save(); applyTime(); setLink(here.lat, here.lon, here.name); } },
       { label: 'CAMERA', value: () => ['CLOSE', 'NORMAL', 'WIDE'][settings.cam], change: (d) => { settings.cam = (settings.cam + d + 3) % 3; save(); if (session) session.camera.zoom = [0.8, 1, 1.3][settings.cam]; } },
@@ -512,6 +556,8 @@ addEventListener('resize', () => {
 // a test pilot for headless runs: skate forward, weave, jump and trick
 let botT = 0;
 function bot(dt: number) {
+  // tests can park the pilot and drive the keys themselves
+  if ((window as unknown as { botIdle?: boolean }).botIdle) { input.setTouchMove(0, 0); for (const b of ['boost', 'jump', 'trick'] as const) input.setTouchButton(b, false); return; }
   botT += dt;
   input.setTouchMove(Math.sin(botT * 0.6) * 0.5, 1);
   input.setTouchButton('boost', botT % 6 > 2);
@@ -535,7 +581,7 @@ function frame(now: number) {
       input.poll();
       const f = input.frame;
       if (Math.abs(f.moveX) + Math.abs(f.moveY) > 0.1) globe.rotate(f.moveX * dt * 40, f.moveY * dt * 30);
-      if (f.pressed.confirm && globe.pick) void startSkate(globe.pick);
+      if (f.pressed.confirm && globe.pick && !maker.isOpen) void startSkate(globe.pick);
       input.consumeEdges();
     }
     return;
@@ -544,8 +590,10 @@ function frame(now: number) {
   input.poll();
   const f = input.frame;
   menuCd -= dt;
-  const wasMap = mapOpen;
-  if (mapOpen) {
+  const wasMap = mapOpen || maker.isOpen;
+  if (maker.isOpen) {
+    if (f.pressed.pause) maker.close(true);
+  } else if (mapOpen) {
     if (f.pressed.pause || f.pressed.back || f.pressed.confirm || f.pressed.jump) showMap(false);
   } else if (f.pressed.pause) setPaused(!paused);
   if (paused && wasMap) { /* the map is up (or just closed): nothing else moves */ } else if (paused) {
@@ -565,6 +613,7 @@ function frame(now: number) {
   }
   input.consumeEdges();
   walkman?.update();
+  hud.sprayKey = input.lastDevice === 'touch' ? 'SPRAY' : input.lastDevice === 'gamepad' ? 'B' : (keysFor(input.layout, 'spray')[0] ?? 'F');
   hud.update(dt, session);
   if (sky) sky.position.copy(session.camera.cam.position);
   post.render(scene, session.camera.cam, session.time);
@@ -574,4 +623,4 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get traffic() { return traffic; }, globe, startSkate };
+(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, maker, get traffic() { return traffic; }, globe, startSkate };

@@ -1,6 +1,6 @@
 // Unified input: keyboard + mouse, gamepad and touch all feed the same action state.
 
-export type Action = 'jump' | 'shoot' | 'pass' | 'boost' | 'trick' | 'pause' | 'confirm' | 'back' | 'camReset' | 'track';
+export type Action = 'jump' | 'shoot' | 'pass' | 'boost' | 'trick' | 'spray' | 'pause' | 'confirm' | 'back' | 'camReset' | 'track';
 
 export interface Frame {
   moveX: number; moveY: number; // -1..1, y = forward
@@ -10,7 +10,7 @@ export interface Frame {
   released: Record<Action, boolean>;
 }
 
-const ACTIONS: Action[] = ['jump', 'shoot', 'pass', 'boost', 'trick', 'pause', 'confirm', 'back', 'camReset', 'track'];
+const ACTIONS: Action[] = ['jump', 'shoot', 'pass', 'boost', 'trick', 'spray', 'pause', 'confirm', 'back', 'camReset', 'track'];
 const blank = (): Record<Action, boolean> => Object.fromEntries(ACTIONS.map((a) => [a, false])) as Record<Action, boolean>;
 
 // ---------------------------------------------------------------------------
@@ -31,27 +31,27 @@ export interface KeyLayout {
 export const LAYOUTS: KeyLayout[] = [
   {
     id: 'mouse', name: 'KEYS + MOUSE', mouse: true,
-    blurb: 'WASD skate, Space jump, Shift boost, left click or Q trick, mouse looks, R recentres the camera, T skips to the next tune on the Walkman.',
+    blurb: 'WASD skate, Space jump, Shift boost, left click or Q trick, F or middle click spray paint, mouse looks, R recentres the camera, T skips to the next tune on the Walkman.',
     move: { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'] },
     keys: {
-      Space: ['jump', 'confirm'], ShiftLeft: ['boost'], KeyQ: ['trick'], KeyR: ['camReset'], KeyT: ['track'], KeyE: ['trick'], KeyP: ['pause'],
+      Space: ['jump', 'confirm'], ShiftLeft: ['boost'], KeyQ: ['trick'], KeyR: ['camReset'], KeyT: ['track'], KeyE: ['trick'], KeyF: ['spray'], KeyP: ['pause'],
     },
   },
   {
     id: 'twohand', name: 'TWO-HAND', mouse: false,
-    blurb: 'Both hands on the keys. Left: WASD skate, Space jump, Shift boost. Right: J or I trick, U / O turn the camera, ; recentres, T next tune.',
+    blurb: 'Both hands on the keys. Left: WASD skate, Space jump, Shift boost. Right: J or I trick, K or L spray paint, U / O turn the camera, ; recentres, T next tune.',
     move: { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'] },
     keys: {
-      Space: ['jump', 'confirm'], ShiftLeft: ['boost'], KeyJ: ['trick'], KeyI: ['trick'], KeyT: ['track'],
+      Space: ['jump', 'confirm'], ShiftLeft: ['boost'], KeyJ: ['trick'], KeyI: ['trick'], KeyK: ['spray'], KeyL: ['spray'], KeyT: ['track'],
       KeyU: ['camLeft'], KeyO: ['camRight'], Semicolon: ['camReset'], KeyP: ['pause'],
     },
   },
   {
     id: 'arrows', name: 'ARROWS', mouse: false,
-    blurb: 'Classic arcade. Arrow keys skate; Space jump, Shift boost, Z or A trick, Q / E turn the camera, W recentres, T next tune.',
+    blurb: 'Classic arcade. Arrow keys skate; Space jump, Shift boost, Z or A trick, C or S spray paint, Q / E turn the camera, W recentres, T next tune.',
     move: { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'] },
     keys: {
-      KeyZ: ['trick'], KeyA: ['trick'], KeyX: ['trick'], Space: ['jump', 'confirm'], ShiftLeft: ['boost'], KeyT: ['track'],
+      KeyZ: ['trick'], KeyA: ['trick'], KeyX: ['trick'], KeyC: ['spray'], KeyS: ['spray'], Space: ['jump', 'confirm'], ShiftLeft: ['boost'], KeyT: ['track'],
       KeyQ: ['camLeft'], KeyE: ['camRight'], KeyW: ['camReset'], KeyP: ['pause'],
     },
   },
@@ -101,8 +101,9 @@ export class Input {
   touchUI: HTMLElement | null = null;
 
   constructor(private canvas: HTMLElement) {
+    const typing = (e: Event) => { const t = e.target as HTMLElement | null; return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT'); };
     window.addEventListener('keydown', (e) => {
-      if (e.repeat) return;
+      if (e.repeat || typing(e)) return;
       this.keys.add(e.code);
       this.taps.add(e.code);
       this.lastDevice = 'keyboard';
@@ -159,6 +160,7 @@ export class Input {
     this.mouseTaps.clear();
     if (mb.has(0) && this.pointerLocked) down.trick = true;
     if (mb.has(2) && this.pointerLocked) down.boost = true;
+    if (mb.has(1) && this.pointerLocked) down.spray = true;
     
     let cx = this.mouseDX * this.mouseSensitivity;
     let cy = this.mouseDY * this.mouseSensitivity * (this.invertY ? -1 : 1);
@@ -182,7 +184,7 @@ export class Input {
       cx += rx * 0.055; cy += ry * 0.04 * (this.invertY ? -1 : 1);
       if (b(0)) { down.jump = true; down.confirm = true; }
       if (b(2)) down.trick = true;
-      if (b(1)) { down.pass = true; down.back = true; }
+      if (b(1)) { down.spray = true; down.back = true; }
       if (b(3)) down.trick = true; // Y doubles LB
       if (b(6) || b(7)) down.boost = true;
       if (b(4)) down.trick = true;

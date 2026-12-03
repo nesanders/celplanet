@@ -41,6 +41,7 @@ Needs a WebGL2 browser and network access to the map services below.
 | Jump (near a rail = grind) | Space | A | JUMP |
 | Trick (in the air) | Q, E or left click | X / Y / LB | TRICK |
 | Boost | Shift or right click | triggers | BOOST |
+| Spray paint | F or middle click | B | SPRAY |
 | Camera | mouse (click to lock) | right stick | drag on the right |
 | Recentre camera | R | stick click | ⟲ |
 | Next Walkman tune | T | RB | ⏭ on the Walkman |
@@ -53,6 +54,28 @@ skate fast alongside a building to wall-ride it, then jump to kick off; hit vert
 big airs; ride the yellow spring pads onto rooftops and grind the wires strung between them; land
 on a car roof to surf it; skate past pedestrians at speed. Falling in the water fishes you out at
 the last dry spot.
+
+### Graffiti
+
+Every square mile has about 40 tag spots on its real walls and flat roofs, the same for everyone,
+marked with pins and chalk outlines (and on the minimap and the pause-menu street map):
+
+- **Pink pins: tags.** One can. Press spray as you roll past and your tag goes up in half a
+  second, mid-combo.
+- **Yellow pins: pieces**, and **cyan pins: rooftop pieces.** Three cans. You stop and spray to the
+  beat of whatever's playing on the Walkman (a metronome counts it in when the music's off): four
+  notes slide into the ring, press on each. All four fresh is a *burner*; miss them all and it gets
+  buffed.
+- **Cans** sit on handrails, rooftop wires, roofs and street corners; you carry up to ten, and
+  they come back a while after you take them.
+
+What you've tagged is saved in your browser per square mile; the globe screen lists your walls.
+Tag every spot for *ALL CITY*.
+
+**Tag maker** (pause menu or globe screen): start from twelve ready-made tags or build your own:
+the word, ten graffiti letterings, four styles (throw-up, 3D block, wild style, hand style), fill,
+fade, outline, shine and 3D colours, depth, lean and tilt, drips, sparkles, spray haze, a swoosh and
+an icon. Every wall you've hit shows your current tag.
 
 ## How a square mile is made
 
@@ -96,6 +119,10 @@ the last dry spot.
   in Australia, cows and monkeys in Delhi, capybaras in South America). They graze and wander;
   skate at them and birds take off and land elsewhere, ducks paddle off, deer bound away and dogs
   chase you for a bit.
+- **Graffiti** (`src/game/graffiti.ts`, `tagdesign.ts`, `src/ui/tagmaker.ts`): spots are picked
+  from building walls that face open, reachable ground near a street, and from flat roofs, spaced
+  out and seeded by the location. Tags and pieces are drawn on canvases from your design and
+  revealed on the wall by a spray-wipe shader as you paint.
 - **Walkman** (`src/audio/tracks.ts`, `src/ui/walkman.ts`): six original tunes hand-written in the
   engine's grid tracker notation — breakbeat funk, street-parade samba funk, electro funk, dusty
   hip-hop, taiko-and-koto breaks, big beat — played through the synthesized instruments and the CC0
@@ -114,6 +141,9 @@ the last dry spot.
   (sources include SRTM, GMTED, ETOPO1, NED and others; see the registry page for full credits).
 - Globe: [Natural Earth](https://www.naturalearthdata.com/) land and country outlines (public
   domain), simplified into `public/globe/earth.json`.
+- Fonts via [Fontsource](https://fontsource.org/): Bungee, Bungee Shade, Rubik Mono One, Rubik Wet
+  Paint, Sedgwick Ave Display, Bangers, Londrina Solid and Monoton (SIL Open Font License);
+  Permanent Marker and Rock Salt (Apache License 2.0).
 - Audio samples: CC0 recordings, see `public/samples/CREDITS.md`. All music is original.
 
 ## Layout

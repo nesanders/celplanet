@@ -1,5 +1,6 @@
 import type { MapData } from '../geo/mapdata';
 import type { Session } from '../game/session';
+import { CAN_MAX, type Graffiti } from '../game/graffiti';
 
 const el = (tag: string, cls: string, parent?: HTMLElement, html = '') => {
   const e = document.createElement(tag);
@@ -27,6 +28,16 @@ export class HUD {
   private half = 804;
   private shownScore = 0;
   private hintT = 0;
+  private paint: HTMLElement;
+  private cansEl: HTMLElement;
+  private wallsEl: HTMLElement;
+  private promptEl: HTMLElement;
+  private beatBar: HTMLCanvasElement;
+  private shownCans = -1;
+  /** the graffiti layer of the current square */
+  graffiti: Graffiti | null = null;
+  /** what to call the spray button on the current device */
+  sprayKey = 'F';
 
   constructor(parent: HTMLElement) {
     this.root = el('div', 'hud hidden', parent);
@@ -45,6 +56,12 @@ export class HUD {
     this.hintEl = el('div', 'hint', this.root);
     this.map = el('canvas', 'minimap', this.root) as HTMLCanvasElement;
     this.map.width = this.map.height = 320;
+    this.paint = el('div', 'paint', this.root);
+    this.cansEl = el('div', 'cans', this.paint);
+    this.wallsEl = el('div', 'walls', this.paint);
+    this.promptEl = el('div', 'sprayprompt', this.root);
+    this.beatBar = el('canvas', 'beatbar', this.root) as HTMLCanvasElement;
+    this.beatBar.width = 640; this.beatBar.height = 150;
   }
 
   show(on: boolean) { this.root.classList.toggle('hidden', !on); }
@@ -128,6 +145,25 @@ export class HUD {
       g.fillText(l.text.toUpperCase(), 0, 0);
       g.restore();
     }
+    // tag spots: open ones as pins, yours filled in
+    const gr = this.graffiti;
+    if (gr) {
+      for (const c of gr.cans) { if (c.away > 0) continue; const [x, y] = P(c.pos.x, c.pos.z); g.fillStyle = '#5cff6a'; g.strokeStyle = '#140b33'; g.lineWidth = 3 * f; g.beginPath(); g.arc(x, y, 6 * f, 0, 7); g.fill(); g.stroke(); }
+      for (const sp of gr.spots) {
+        const [x, y] = P(sp.c.x, sp.c.z), r = (sp.kind === 'tag' ? 11 : 15) * f;
+        g.save(); g.translate(x, y); g.rotate(Math.PI / 4);
+        g.fillStyle = sp.tagged ? '#ffd400' : sp.kind === 'tag' ? '#ff2e88' : sp.kind === 'piece' ? '#ffd400' : '#1ee3ff';
+        g.strokeStyle = '#140b33'; g.lineWidth = 4 * f;
+        if (sp.tagged) { g.globalAlpha = 0.55; }
+        g.fillRect(-r, -r, r * 2, r * 2); g.strokeRect(-r, -r, r * 2, r * 2);
+        g.restore(); g.globalAlpha = 1;
+        if (sp.tagged) { g.strokeStyle = '#140b33'; g.lineWidth = 4 * f; g.beginPath(); g.moveTo(x - r * 0.6, y); g.lineTo(x - r * 0.1, y + r * 0.5); g.lineTo(x + r * 0.7, y - r * 0.5); g.stroke(); }
+      }
+      g.font = `${Math.round(24 * f)}px "Rubik Mono One", sans-serif`; g.textAlign = 'right'; g.fillStyle = '#fffbe0'; g.strokeStyle = '#140b33'; g.lineWidth = 6 * f;
+      const txt = `WALLS ${gr.done}/${gr.spots.length}`;
+      g.strokeText(txt, W - 30 * f, W - 40 * f); g.fillText(txt, W - 30 * f, W - 40 * f);
+      g.textAlign = 'center';
+    }
     // you
     const p = s.player, [px, py] = P(p.pos.x, p.pos.z);
     g.fillStyle = 'rgba(255,46,136,0.3)'; g.beginPath(); g.arc(px, py, 34 * f, 0, Math.PI * 2); g.fill();
@@ -143,6 +179,50 @@ export class HUD {
     g.strokeStyle = '#140b33'; g.lineWidth = 4 * f; g.strokeRect(30 * f, W - 40 * f, bar, 10 * f);
     g.font = `${Math.round(22 * f)}px "Rubik Mono One", sans-serif`; g.textAlign = 'left'; g.lineWidth = 6 * f;
     g.strokeText('200 M', 30 * f, W - 62 * f); g.fillText('200 M', 30 * f, W - 62 * f);
+  }
+
+  private updatePaint() {
+    const gr = this.graffiti;
+    this.paint.classList.toggle('hidden', !gr);
+    if (!gr) { this.promptEl.classList.remove('show'); this.beatBar.classList.remove('show'); return; }
+    if (gr.held !== this.shownCans) {
+      this.cansEl.innerHTML = Array.from({ length: CAN_MAX }, (_, i) => `<i class="${i < gr.held ? 'on' : ''}"></i>`).join('');
+      if (this.shownCans >= 0 && gr.held > this.shownCans) { this.cansEl.classList.remove('pop'); void this.cansEl.offsetWidth; this.cansEl.classList.add('pop'); }
+      this.shownCans = gr.held;
+    }
+    this.wallsEl.innerHTML = `WALLS <b>${gr.done}</b>/${gr.spots.length}`;
+    // the prompt when a spot is in reach
+    const n = gr.near;
+    if (n && !gr.rhythm) {
+      const cost = n.kind === 'tag' ? 1 : 3, ok = gr.held >= cost;
+      this.promptEl.innerHTML = `<kbd>${this.sprayKey}</kbd> ${n.kind === 'tag' ? 'TAG IT' : n.kind === 'roof' ? 'ROOFTOP PIECE' : 'PIECE'} <small class="${ok ? '' : 'short'}">${cost} CAN${cost > 1 ? 'S' : ''}${ok ? '' : ' · NEED MORE PAINT'}</small>`;
+      this.promptEl.classList.add('show');
+    } else this.promptEl.classList.remove('show');
+    // the beat bar while spraying a piece: notes slide in from the right to the line
+    const r = gr.rhythm;
+    this.beatBar.classList.toggle('show', !!r);
+    if (!r) return;
+    const c = this.beatBar, g = c.getContext('2d')!, W = c.width, H = c.height;
+    g.clearRect(0, 0, W, H);
+    g.fillStyle = 'rgba(20,11,51,0.85)'; g.strokeStyle = '#fffbe0'; g.lineWidth = 5;
+    g.beginPath(); g.roundRect(6, 40, W - 12, 80, 16); g.fill(); g.stroke();
+    const lineX = 110, px = 120; // pixels per beat
+    g.font = '22px "Rubik Mono One", sans-serif'; g.textAlign = 'center'; g.fillStyle = '#ffd400';
+    g.fillText(r.label, W / 2, 28);
+    g.save(); g.beginPath(); g.roundRect(9, 43, W - 18, 74, 14); g.clip();
+    for (const nt of r.notes) {
+      const x = lineX + nt.d * px;
+      if (x < 0 || x > W + 30) continue;
+      const col = nt.j === 2 ? '#5cff6a' : nt.j === 1 ? '#1ee3ff' : nt.j === 0 ? '#6a5a8a' : '#ffd400';
+      g.fillStyle = col; g.strokeStyle = '#140b33'; g.lineWidth = 5;
+      g.beginPath(); g.arc(x, 80, nt.j < 0 ? 24 : 18, 0, 7); g.fill(); g.stroke();
+      // a spray can on the open notes
+      if (nt.j < 0) { g.fillStyle = '#140b33'; g.fillRect(x - 6, 70, 12, 20); g.fillRect(x - 3, 64, 6, 6); }
+    }
+    g.restore();
+    // the target: notes slot into this ring
+    g.strokeStyle = '#14082b'; g.lineWidth = 10; g.beginPath(); g.arc(lineX, 80, 31, 0, 7); g.stroke();
+    g.strokeStyle = '#ff2e88'; g.lineWidth = 5; g.beginPath(); g.arc(lineX, 80, 31, 0, 7); g.stroke();
   }
 
   trick(text: string, pts: number) {
@@ -175,6 +255,7 @@ export class HUD {
     this.scoreEl.textContent = Math.round(this.shownScore).toLocaleString();
     this.scoreEl.classList.toggle('live', p.combo.active);
     if (this.hintT > 0) { this.hintT -= dt; if (this.hintT <= 0) this.hintEl.classList.remove('show'); }
+    this.updatePaint();
     // minimap: ~360 m across, rotated so the camera looks up the screen
     const c = this.map, g = c.getContext('2d')!, W = c.width;
     g.clearRect(0, 0, W, W);
@@ -188,6 +269,23 @@ export class HUD {
       g.rotate(-(Math.PI - s.camera.yaw));
       g.scale(scale, scale);
       g.drawImage(this.mapBase, -(p.pos.x + this.half) * k, -(p.pos.z + this.half) * k);
+      const gr = this.graffiti;
+      if (gr) {
+        const u = 1 / scale, lim = span * 0.6;
+        for (const c of gr.cans) {
+          if (c.away > 0 || Math.abs(c.pos.x - p.pos.x) > lim || Math.abs(c.pos.z - p.pos.z) > lim) continue;
+          g.fillStyle = '#5cff6a'; g.strokeStyle = '#140b33'; g.lineWidth = 2.5 * u;
+          g.beginPath(); g.arc((c.pos.x - p.pos.x) * k, (c.pos.z - p.pos.z) * k, 5 * u, 0, 7); g.fill(); g.stroke();
+        }
+        for (const sp of gr.spots) {
+          if (sp.tagged || Math.abs(sp.c.x - p.pos.x) > lim || Math.abs(sp.c.z - p.pos.z) > lim) continue;
+          const r = (sp.kind === 'tag' ? 7 : 10) * u;
+          g.save(); g.translate((sp.c.x - p.pos.x) * k, (sp.c.z - p.pos.z) * k); g.rotate(Math.PI / 4);
+          g.fillStyle = sp.kind === 'tag' ? '#ff2e88' : sp.kind === 'piece' ? '#ffd400' : '#1ee3ff'; g.strokeStyle = '#140b33'; g.lineWidth = 3 * u;
+          g.fillRect(-r, -r, r * 2, r * 2); g.strokeRect(-r, -r, r * 2, r * 2);
+          g.restore();
+        }
+      }
     }
     g.restore();
     // the edge of the world
