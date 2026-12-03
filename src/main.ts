@@ -286,7 +286,7 @@ async function startSkate(p0: Pick) {
     // test fixtures only: a shared link can't point the game at someone else's map file
     const fixture = /^dev\/[\w-]+\.json$/.test(q.get('osm') ?? '') ? q.get('osm') : null;
     if (fixture) osm = await (await fetch(fixture, { signal })).json();
-    else osm = await fetchOsm(p.lat, p.lon, (m) => status(m), signal);
+    else osm = await fetchOsm(p.lat, p.lon, (m) => status(m), signal, q.get('src') === 'tiles' ? 'tiles' : 'auto');
     status('reading the map…', 0.25);
     await new Promise((r) => setTimeout(r, 0));
     if (q.has('shuffle')) for (let i = osm.elements.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [osm.elements[i], osm.elements[j]] = [osm.elements[j], osm.elements[i]]; }

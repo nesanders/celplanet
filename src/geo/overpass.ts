@@ -3,6 +3,7 @@
 
 import { Proj } from './project';
 import { HALF } from '../config';
+import { fetchVectorOsm } from './vectortiles';
 
 export interface OsmNode { type: 'node'; id: number; lat: number; lon: number; tags?: Record<string, string> }
 export interface OsmWay { type: 'way'; id: number; nodes?: number[]; geometry?: ({ lat: number; lon: number } | null)[]; tags?: Record<string, string> }
@@ -15,9 +16,10 @@ export interface OsmData { elements: OsmElement[] }
 
 export const OVERPASS_SERVERS = [
   'https://overpass-api.de/api/interpreter',
-  'https://overpass.private.coffee/api/interpreter',
-  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  // often blocked by ad blockers, so it goes last
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
 ];
 
 /** the map margin around the square, in metres (roads leaving the square still connect) */
@@ -26,7 +28,7 @@ const MARGIN = 40;
 export function overpassQuery(lat: number, lon: number) {
   const b = new Proj(lat, lon).bbox(HALF + MARGIN);
   const bb = `${b.s.toFixed(6)},${b.w.toFixed(6)},${b.n.toFixed(6)},${b.e.toFixed(6)}`;
-  return `[out:json][timeout:120][maxsize:536870912];
+  return `[out:json][timeout:90][maxsize:268435456];
 (
   way["building"](${bb});
   way["highway"](${bb});
@@ -82,7 +84,8 @@ async function toCache(lat: number, lon: number, text: string) {
   } catch { /* storage full or private mode */ }
 }
 
-export async function fetchOsm(lat: number, lon: number, status: (msg: string) => void, signal?: AbortSignal): Promise<OsmData> {
+export async function fetchOsm(lat: number, lon: number, status: (msg: string) => void, signal?: AbortSignal, source: 'auto' | 'tiles' = 'auto'): Promise<OsmData> {
+  if (source === 'tiles') return fetchVectorOsm(lat, lon, HALF + MARGIN, status, signal);
   const cached = await fromCache(lat, lon);
   if (cached) { status('map data from cache'); return cached; }
   const q = overpassQuery(lat, lon);
@@ -95,7 +98,7 @@ export async function fetchOsm(lat: number, lon: number, status: (msg: string) =
     if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
     status(`asking ${host} for the map…`);
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 150_000);
+    const timer = setTimeout(() => ctl.abort(), 100_000);
     const abort = () => ctl.abort();
     signal?.addEventListener('abort', abort);
     try {
@@ -116,6 +119,16 @@ export async function fetchOsm(lat: number, lon: number, status: (msg: string) =
       clearTimeout(timer);
       signal?.removeEventListener('abort', abort);
     }
+  }
+  // every live server failed: build the square from pre-made vector tiles instead (less detail,
+  // but served from a CDN). Not cached, so the next visit tries for the full data again.
+  console.warn('Overpass unavailable, falling back to vector tiles:', errors);
+  try {
+    status('map servers are busy — using the simpler tile map…');
+    return await fetchVectorOsm(lat, lon, HALF + MARGIN, status, signal);
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    errors.push(`tiles: ${(e as Error).message}`);
   }
   throw new Error(`The public OpenStreetMap servers are busy right now (${errors.length} attempts). Try again in a minute, or pick another spot.`);
 }

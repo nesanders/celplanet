@@ -60,6 +60,9 @@ the last dry spot.
   (buildings with heights/levels, roads with lanes/one-way/bridge/layer, railways, water, land
   use, barriers, trees, lamps, shops, stations…), cached in the browser's Cache API. The data is
   projected to local metres (x east, z south) and clipped to the square.
+  If every Overpass server is busy, the square is built from OpenFreeMap's vector tiles instead
+  (`src/geo/vectortiles.ts`): the same streets and buildings, with less detail (no trees, lamps or
+  crossings, simplified shapes).
 - **Terrain** (`src/geo/elevation.ts`): Terrarium-encoded elevation tiles (AWS Open Data) sampled
   onto a 4 m grid, smoothed; rivers and lakes are carved in and filled with animated water.
 - **City** (`src/world/`): buildings are extruded with procedural facades (glass towers, flats,
