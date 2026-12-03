@@ -26,6 +26,7 @@ export class Walkman {
         <div class="wm-window"><b class="reel"></b><div class="wm-label"><span></span></div><b class="reel"></b></div>
         <div class="wm-btns"><button data-a="prev" aria-label="previous">⏮</button><button data-a="play" aria-label="play or pause">⏯</button><button data-a="next" aria-label="next">⏭</button></div>
       </div>
+      <button class="wm-mini" aria-label="Walkman"><b class="reel"></b><span>♪</span><b class="reel"></b></button>
       <div class="wm-flash"></div>`;
     parent.appendChild(this.root);
     this.titleEl = this.root.querySelector('.wm-label span')!;
@@ -39,6 +40,18 @@ export class Walkman {
         else if (a === 'prev') this.prev();
         else this.toggle();
       });
+    });
+    // on touch screens the deck folds into a little cassette button: tap it to open, it folds itself away again
+    let fold = 0;
+    this.root.querySelector('.wm-mini')!.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      clearTimeout(fold);
+      this.root.classList.toggle('open');
+      if (this.root.classList.contains('open')) fold = window.setTimeout(() => this.root.classList.remove('open'), 4500);
+    });
+    this.root.querySelector('.wm-btns')!.addEventListener('pointerdown', () => {
+      clearTimeout(fold);
+      fold = window.setTimeout(() => this.root.classList.remove('open'), 4500);
     });
     this.label();
   }

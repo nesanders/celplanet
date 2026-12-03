@@ -99,6 +99,9 @@ an icon. Every wall you've hit shows your current tag.
   kickers in plazas and car parks, mini bowls in parks, quarter pipes against long blank walls,
   bank ramps to low roofs, spring pads to taller ones, rooftop kickers and wires across streets, and
   every train line as one very long rail. Facade edges are wall-rideable; roof edges are grindable.
+  A flood fill over the square then finds ground you can drop into but not climb out of (stadium
+  bowls, walled courtyards) and puts green escape pads there, each aimed to throw you over the
+  lowest way out.
 - **Density** (`src/sim/density.ts`): no head counts exist in OSM, so busyness is estimated per 50 m
   cell from floor area (footprint × storeys) and nearby shops, food, stations and bus stops.
 - **Traffic** (`src/sim/traffic.ts`): every drivable way becomes lanes (two per direction on big

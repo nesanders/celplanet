@@ -148,7 +148,19 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .b-boost { right: 40px; bottom: 150px; width: 70px; height: 70px; background: var(--cya); }
 .b-cam { right: 130px; bottom: 128px; width: 46px; height: 46px; background: var(--cream); font-size: 20px; }
 .tpause { position: absolute; right: 50%; top: 10px; transform: translateX(50%); width: 44px; height: 36px; display: flex; align-items: center; justify-content: center; background: rgba(20,8,43,.7); border: 2px solid var(--ink); font-size: 16px; }
-.touch:not(.hidden) ~ .hud .minimap { bottom: auto; top: 70px; }
+.touch-on .minimap { bottom: auto; right: auto; left: 12px; top: 122px; width: clamp(80px, 11vw, 120px); pointer-events: none; }
+/* the resting stick: a faint ring shows where your thumb goes */
+.tstick { opacity: .35; transition: opacity .15s; }
+.tstick.on { opacity: 1; }
+/* touch: the Walkman folds into a cassette button under the place name */
+.walkman .wm-mini { display: none; }
+.touch-on .walkman { left: 12px; bottom: auto; top: 74px; transform: none; z-index: 13; display: flex; align-items: flex-start; gap: 8px; }
+.touch-on .walkman .wm-mini { display: flex; align-items: center; justify-content: center; gap: 4px; width: 64px; height: 38px; padding: 0;
+  background: linear-gradient(160deg, #ffd400, #ffb000); border: 3px solid var(--ink); border-radius: 8px; box-shadow: 3px 3px 0 var(--ink); color: var(--ink); font-size: 14px; }
+.touch-on .walkman .wm-mini .reel { width: 14px; height: 14px; }
+.touch-on .walkman:not(.open) .wm-body { display: none; }
+.touch-on .walkman .wm-body { order: 2; }
+.touch-on .walkman .wm-flash { top: 44px; left: 0; bottom: auto; }
 
 @media (max-width: 760px) {
   .gside { width: calc(100% - 36px); top: 78px; max-height: 38%; }

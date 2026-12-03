@@ -10,7 +10,7 @@ export class TouchControls {
   private origin = { x: 0, y: 0 };
   private camLast = { x: 0, y: 0 };
 
-  constructor(parent: HTMLElement, private input: Input, onPause: () => void) {
+  constructor(private parent: HTMLElement, private input: Input, onPause: () => void) {
     this.root = document.createElement('div');
     this.root.className = 'touch hidden';
     parent.appendChild(this.root);
@@ -88,5 +88,5 @@ export class TouchControls {
     zone.addEventListener('touchcancel', end);
   }
 
-  show(on: boolean) { this.root.classList.toggle('hidden', !on); }
+  show(on: boolean) { this.root.classList.toggle('hidden', !on); this.parent.classList.toggle('touch-on', on); }
 }

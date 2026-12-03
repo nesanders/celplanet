@@ -212,7 +212,11 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     for (const sv of [1, -1]) world.addRail(new Rail(new THREE.Vector3(...W(-hl + 0.3, sv * hw, eave + 0.06)), new THREE.Vector3(...W(hl - 0.3, sv * hw, eave + 0.06)), 'gutter', 'coping'));
   };
 
+  let bIdx = 0;
   for (const b of md.buildings) {
+    // walls sit a few centimetres in from the footprint, by a different amount per building, so
+    // neighbours that share a wall line never draw on the same plane (which flickers)
+    const wallInset = 0.04 + (bIdx++ % 4) * 0.035;
     const [cx, cz] = ringCentroid(b.outer);
     const density = dens[cell(cx, cz)];
     let base = Infinity, hi = -Infinity;
@@ -256,6 +260,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     const shopOff = Math.floor(rnd() * STORE.bays) * STORE.bayW;
     for (const ring of [b.outer, ...b.holes]) {
       const n = ring.length / 2;
+      const R = insetRing(ring, ring === b.outer ? wallInset : -wallInset);
       let u = 0;
       for (let e = 0; e < n; e++) {
         const f = (e + 1) % n;
@@ -276,14 +281,15 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
         const shop = hasShops && ring === b.outer && len >= 2.5;
         const lo = shop ? shopTop : bottom;
         const v0 = (lo - base) / 12.8, v1 = (top - base) / 12.8;
-        const P = [[ax, lo, az, u0, v0], [bx, lo, bz, u1, v0], [bx, top, bz, u1, v1], [ax, top, az, u0, v1]];
+        const [ix, iz, jx, jz] = [R[e * 2], R[e * 2 + 1], R[f * 2], R[f * 2 + 1]];
+        const P = [[ix, lo, iz, u0, v0], [jx, lo, jz, u1, v0], [jx, top, jz, u1, v1], [ix, top, iz, u0, v1]];
         const tri = out > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
         for (const t of tri) { const q = P[t]; wa.pos.push(q[0], q[1], q[2]); wa.nor.push(nx, 0, nz); wa.uv.push(q[3], q[4]); wa.col.push(wr, wg, wb); }
         if (shop) {
           // a random starting bay per building, so neighbours don't repeat the same shops
           const s0 = (fu * (u + shopOff)) / STORE.bayW / STORE.bays, s1 = (fu * (u + shopOff + len)) / STORE.bayW / STORE.bays;
           const w0 = (bottom - base) / STORE.height;
-          const Q = [[ax, bottom, az, s0, w0], [bx, bottom, bz, s1, w0], [bx, shopTop, bz, s1, 1], [ax, shopTop, az, s0, 1]];
+          const Q = [[ix, bottom, iz, s0, w0], [jx, bottom, jz, s1, w0], [jx, shopTop, jz, s1, 1], [ix, shopTop, iz, s0, 1]];
           const sa = stores[ci];
           for (const t of tri) { const q = Q[t]; sa.pos.push(q[0], q[1], q[2]); sa.nor.push(nx, 0, nz); sa.uv.push(q[3], q[4]); sa.col.push(1, 1, 1); }
         }
@@ -387,4 +393,30 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     infos, group, materials: [...wallMats, storeMat],
     setNight(k: number) { for (const m of wallMats) m.emissiveIntensity = k * 0.6; storeMat.emissiveIntensity = k * 0.9; },
   };
+}
+
+/**
+ * A ring moved `d` metres toward its own inside (negative: outward), mitred at the corners.
+ * Orientation-independent: the inside is found from the ring's signed area.
+ */
+function insetRing(r: number[], d: number): number[] {
+  const n = r.length / 2;
+  let A = 0;
+  for (let i = 0; i < n; i++) { const j = (i + 1) % n; A += r[i * 2] * r[j * 2 + 1] - r[j * 2] * r[i * 2 + 1]; }
+  const s = A > 0 ? 1 : -1;
+  // inward normal of edge i -> i+1 (left of travel for a positive-area ring)
+  const nrm = (i: number) => {
+    const j = (i + 1) % n, dx = r[j * 2] - r[i * 2], dz = r[j * 2 + 1] - r[i * 2 + 1], l = Math.hypot(dx, dz) || 1;
+    return [(-dz / l) * s, (dx / l) * s];
+  };
+  const out = new Array<number>(r.length);
+  for (let i = 0; i < n; i++) {
+    const [ax, az] = nrm((i + n - 1) % n), [bx, bz] = nrm(i);
+    let mx = ax + bx, mz = az + bz;
+    const ml = Math.hypot(mx, mz);
+    if (ml < 1e-3) { mx = bx; mz = bz; } else { mx /= ml; mz /= ml; }
+    const k = d / Math.max(0.35, mx * bx + mz * bz);
+    out[i * 2] = r[i * 2] + mx * k; out[i * 2 + 1] = r[i * 2 + 1] + mz * k;
+  }
+  return out;
 }

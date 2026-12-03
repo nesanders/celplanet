@@ -684,11 +684,11 @@ export class Skater {
   }
 
   /** spring pad: straight up, keeping (or giving) some forward speed */
-  launch(ctx: SkateCtx, vy: number, minHoriz: number, dirX?: number, dirZ?: number) {
+  launch(ctx: SkateCtx, vy: number, minHoriz: number, dirX?: number, dirZ?: number, exact = false) {
     if (this.state === 'grind' || this.state === 'wall') return false;
     const hs = hLen(this.vel);
     if (dirX !== undefined && dirZ !== undefined) {
-      const sp = Math.max(minHoriz, Math.min(hs, 9));
+      const sp = exact ? minHoriz : Math.max(minHoriz, Math.min(hs, 9));
       this.vel.x = dirX * sp; this.vel.z = dirZ * sp;
     } else if (hs < minHoriz) {
       const fx = hs > 0.5 ? this.vel.x / hs : Math.sin(this.facing), fz = hs > 0.5 ? this.vel.z / hs : Math.cos(this.facing);

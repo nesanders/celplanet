@@ -3,7 +3,7 @@
 
 import type { OsmData, OsmWay, OsmRel } from './overpass';
 import { Proj } from './project';
-import { Pts, assembleRings, clipRing, clipLine, ringArea, orient, simplifyRing, bounds, lineLength } from './geom';
+import { Pts, assembleRings, clipRing, clipLine, ringArea, orient, simplifyRing, bounds, lineLength, pointInRing } from './geom';
 
 export interface Building {
   id: number;
@@ -225,5 +225,47 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
   let best = '', bestN = 0;
   for (const [k, v] of placeCounts) if (v > bestN) { best = k; bestN = v; }
   md.label = best;
+  dedupeBuildings(md);
   return md;
+}
+
+/**
+ * The same building is sometimes mapped twice (a way and a multipolygon, an import over a hand-drawn
+ * outline, or a vector-tile edge). Two copies get two different facades on the same plane, which
+ * flicker through each other, so of any two footprints that mostly cover each other keep one: the
+ * one with real height data, else the taller.
+ */
+function dedupeBuildings(md: MapData) {
+  const bs = md.buildings;
+  const bb = bs.map((b) => bounds(b.outer));
+  const order = bs.map((_, i) => i).sort((a, b) => bb[a].minX - bb[b].minX);
+  const gone = new Set<number>();
+  // share of a's footprint inside b, sampled on a grid of ~200 points
+  const cover = (a: number, b: number) => {
+    const A = bb[a], st = Math.max(0.4, Math.sqrt(((A.maxX - A.minX) * (A.maxZ - A.minZ)) / 200));
+    let n = 0, k = 0;
+    for (let x = A.minX + st / 2; x < A.maxX; x += st) for (let z = A.minZ + st / 2; z < A.maxZ; z += st) {
+      if (!pointInRing(x, z, bs[a].outer)) continue;
+      n++;
+      if (pointInRing(x, z, bs[b].outer)) k++;
+    }
+    return n ? k / n : 0;
+  };
+  const score = (i: number) => (bs[i].tagged ? 1e6 : 0) + (isFinite(bs[i].height) ? bs[i].height : 0) + bs[i].area * 1e-3;
+  for (let oi = 0; oi < order.length; oi++) {
+    const a = order[oi];
+    if (gone.has(a)) continue;
+    for (let oj = oi + 1; oj < order.length; oj++) {
+      const b = order[oj];
+      if (bb[b].minX > bb[a].maxX) break;
+      if (gone.has(b) || bb[b].maxZ < bb[a].minZ || bb[b].minZ > bb[a].maxZ) continue;
+      const ra = bs[a].area / bs[b].area;
+      if (ra < 0.6 || ra > 1.67) continue;
+      if (cover(a, b) < 0.8 || cover(b, a) < 0.8) continue;
+      const drop = score(a) >= score(b) ? b : a;
+      gone.add(drop);
+      if (drop === a) break;
+    }
+  }
+  if (gone.size) md.buildings = bs.filter((_, i) => !gone.has(i));
 }

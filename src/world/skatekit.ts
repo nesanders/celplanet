@@ -10,13 +10,18 @@ import { mulberry32 } from '../core/math';
 import { pointInRing, bounds, offsetLine, ringCentroid } from '../geo/geom';
 import { RoadIndex, openGround } from './props';
 import { cylinderBetween } from './shapes';
+import { PHYS } from '../config';
 
 // The skate layer: real places get the street furniture a Jet Set crew would want. Stairs get
 // handrails, sidewalks get guard rails, plazas and car parks become skate spots, long blank walls
 // get quarter pipes, low roofs get bank ramps and spring pads, rooftops get kickers and wires
 // strung across the street, and train tracks become very long rails.
 
-export interface SpringPad { x: number; z: number; y: number; yaw: number; vy: number; r: number; mesh: THREE.Object3D; cd: number }
+export interface SpringPad {
+  x: number; z: number; y: number; yaw: number; vy: number; r: number; mesh: THREE.Object3D; cd: number;
+  /** exact horizontal launch speed (escape pads aim at a landing spot); otherwise at least 3 m/s */
+  h?: number;
+}
 
 export interface SkateKit {
   group: THREE.Group;
@@ -156,6 +161,21 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
     const w = (u: number, v: number, y: number) => new THREE.Vector3(cx + u * c - v * s, base + y, cz + u * s + v * c);
     addRail(w(-hx + 0.2, 0, H + 0.2), w(hx - 0.2, 0, H + 0.2), 'funbox rail', railMat2, false);
     count('funboxes');
+  };
+  const padMats = [toon(0xff2e88, { emissive: 0xff2e88, emissiveIntensity: 0.35 }), toon(0xffd400, { emissive: 0xffd400, emissiveIntensity: 0.8 }), toon(0xffffff, { emissive: 0xffffff, emissiveIntensity: 0.6 }), toon(0x5cff6a, { emissive: 0x5cff6a, emissiveIntensity: 0.45 })];
+  const addPad = (px: number, pz: number, py: number, yaw: number, vy: number, h?: number) => {
+    const pad = new THREE.Group();
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.25, 0.25, 16), h !== undefined ? padMats[3] : padMats[0]);
+    plate.position.y = 0.12;
+    const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.08, 6, 20), padMats[1]);
+    ring2.rotation.x = Math.PI / 2; ring2.position.y = 0.28;
+    const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.6, 4), padMats[2]);
+    arrow.position.y = 1.2;
+    pad.add(plate, ring2, arrow);
+    pad.position.set(px, py, pz);
+    group.add(pad);
+    world.add(new Oriented(px, pz, 0, py, -1.1, 1.1, -1.1, 1.1, () => 0.22, 'pad'));
+    pads.push({ x: px, z: pz, y: py + 0.22, yaw, vy, r: 1.25, mesh: pad, cd: 0, h });
   };
   const addLedge = (cx: number, cz: number, ang: number, len: number, H = 0.5, wd = 0.7) => {
     const base = world.terrainAt(cx, cz);
@@ -313,18 +333,7 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
         const py = world.terrainAt(px, pz);
         const rise = info.top - py + 2.2;
         const vy = Math.sqrt(2 * 18 * rise);
-        const pad = new THREE.Group();
-        const plate = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.25, 0.25, 16), toon(0xff2e88, { emissive: 0xff2e88, emissiveIntensity: 0.35 }));
-        plate.position.y = 0.12;
-        const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.08, 6, 20), toon(0xffd400, { emissive: 0xffd400, emissiveIntensity: 0.8 }));
-        ring2.rotation.x = Math.PI / 2; ring2.position.y = 0.28;
-        const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.6, 4), toon(0xffffff, { emissive: 0xffffff, emissiveIntensity: 0.6 }));
-        arrow.position.y = 1.2;
-        pad.add(plate, ring2, arrow);
-        pad.position.set(px, py, pz);
-        group.add(pad);
-        world.add(new Oriented(px, pz, 0, py, -1.1, 1.1, -1.1, 1.1, () => 0.22, 'pad'));
-        pads.push({ x: px, z: pz, y: py + 0.22, yaw: into, vy, r: 1.25, mesh: pad, cd: 0 });
+        addPad(px, pz, py, into, vy);
         claim(px, pz, 2.5);
         wallBudget.pad--; count('spring pads');
         break;
@@ -471,6 +480,10 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
     count('train tracks');
   }
 
+  // ---- 7. ways out: stadium bowls, courtyards and other pits walled in higher than a jump get
+  // escape pads (green) that throw you over the wall onto somewhere you can skate off from
+  escapePits(world, md.half, pads, addPad, count);
+
   // starting spots: skate spots first, else the middle of the biggest open plaza or the square's centre
   if (!spots.length) {
     for (const a of md.areas) if (a.kind === 'plaza' || a.kind === 'park') { const [x, z] = ringCentroid(a.outer); if (openGround(world, x, z)) spots.push(new THREE.Vector3(x, world.terrainAt(x, z), z)); }
@@ -487,4 +500,104 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
       }
     },
   };
+}
+
+/**
+ * Find ground you can fall into but not climb out of, and put launch pads there. A grid over the
+ * square is flood-filled backwards from its edges: a cell can get out if it can step, jump or drop
+ * onto a neighbour that can. Whatever is left over (walled courtyards, stadium pitches) is a pit.
+ */
+function escapePits(world: World, half: number, pads: SpringPad[], addPad: (x: number, z: number, y: number, yaw: number, vy: number, h?: number) => void, count: (k: string) => void) {
+  const C = 2.5, N = Math.floor((half * 2) / C), g = PHYS.gravity;
+  const climb = (PHYS.jumpSpeed * PHYS.jumpSpeed) / (2 * g) - 0.25; // what a jump gets you up onto
+  const X = (i: number) => -half + (i + 0.5) * C;
+  const H = new Float32Array(N * N), wet = new Uint8Array(N * N);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const x = X(i), z = X(j), k = j * N + i;
+    H[k] = world.groundAt(x, z);
+    wet[k] = isNaN(world.waterAt(x, z)) ? 0 : 1;
+  }
+  const out = new Uint8Array(N * N), q = new Int32Array(N * N);
+  let qh = 0, qt = 0;
+  const seed = (k: number) => { if (!out[k]) { out[k] = 1; q[qt++] = k; } };
+  for (let i = 0; i < N; i++) { seed(i); seed((N - 1) * N + i); seed(i * N); seed(i * N + N - 1); }
+  // existing launch pads already lead out
+  for (const p of pads) seed(Math.min(N - 1, Math.max(0, Math.floor((p.z + half) / C))) * N + Math.min(N - 1, Math.max(0, Math.floor((p.x + half) / C))));
+  const nb = [1, -1, N, -N];
+  while (qh < qt) {
+    const a = q[qh++], ai = a % N;
+    for (const d of nb) {
+      const b = a + d;
+      if (b < 0 || b >= N * N || (d === 1 && ai === N - 1) || (d === -1 && ai === 0) || out[b]) continue;
+      // from b you can reach a if a is no higher than a jump above b (water carries you anywhere)
+      if (H[a] - H[b] <= climb || wet[b]) { out[b] = 1; q[qt++] = b; }
+    }
+  }
+  // group what's left into pits
+  const comp = new Int32Array(N * N).fill(-1);
+  const pits: number[][] = [];
+  for (let k = 0; k < N * N; k++) {
+    if (out[k] || comp[k] >= 0) continue;
+    const cells: number[] = [k];
+    comp[k] = pits.length;
+    for (let h = 0; h < cells.length; h++) {
+      const a = cells[h], ai = a % N;
+      for (const d of nb) {
+        const b = a + d;
+        if (b < 0 || b >= N * N || (d === 1 && ai === N - 1) || (d === -1 && ai === 0) || out[b] || comp[b] >= 0) continue;
+        comp[b] = pits.length; cells.push(b);
+      }
+    }
+    pits.push(cells);
+  }
+  let budget = 60;
+  pits.sort((a, b) => b.length - a.length);
+  for (const cells of pits) {
+    const area = cells.length * C * C;
+    if (area < 30 || budget <= 0) continue;
+    const want = Math.min(4, 1 + Math.floor(area / 5000));
+    // candidates: the pit floor (lowest cells), well clear of walls; spread them out
+    const floorH = Math.min(...cells.map((k) => H[k]));
+    const cand = cells.filter((k) => H[k] - floorH < 1 && !wet[k]);
+    const placed: [number, number][] = [];
+    for (let tries = 0; tries < cand.length && placed.length < want; tries++) {
+      const k = cand[Math.floor(((tries * 0.618034) % 1) * cand.length)];
+      const px = X(k % N), pz = X(Math.floor(k / N));
+      if (placed.some(([x, z]) => Math.hypot(x - px, z - pz) < 30)) continue;
+      const py = world.groundAt(px, pz);
+      // flat enough for a pad
+      let flat = true;
+      for (const [dx, dz] of [[1.3, 0], [-1.3, 0], [0, 1.3], [0, -1.3]]) if (Math.abs(world.groundAt(px + dx, pz + dz) - py) > 0.15) flat = false;
+      if (!flat) continue;
+      // the shortest way out: march rays until they reach a cell that can get out
+      let best: { yaw: number; d: number; land: number; top: number } | null = null;
+      for (let r = 0; r < 16; r++) {
+        const yaw = (r / 16) * Math.PI * 2, sx = Math.sin(yaw), sz = Math.cos(yaw);
+        let top = py;
+        for (let d = 1; d < 90; d += 1) {
+          const x = px + sx * d, z = pz + sz * d;
+          if (Math.abs(x) > half - 1 || Math.abs(z) > half - 1) break;
+          const ci = Math.floor((x + half) / C), cj = Math.floor((z + half) / C);
+          const y = world.groundAt(x, z);
+          top = Math.max(top, y);
+          if (out[cj * N + ci] && !wet[cj * N + ci]) {
+            // land a little past the edge, on ground that's at least as high as where we touched down
+            const ld = d + 2, land = world.groundAt(px + sx * ld, pz + sz * ld);
+            if (!best || d < best.d) best = { yaw, d: ld, land, top: Math.max(top, land) };
+            break;
+          }
+        }
+      }
+      if (!best) continue;
+      const apex = best.top - py + 2.5;
+      const vy = Math.sqrt(2 * g * apex);
+      const fall = Math.max(0.1, best.top + 2.5 - best.land);
+      const t = vy / g + Math.sqrt((2 * fall) / g);
+      const h = Math.min(16, best.d / t);
+      addPad(px, pz, py, best.yaw, vy, h);
+      placed.push([px, pz]);
+      count('escape pads');
+      if (--budget <= 0) break;
+    }
+  }
 }

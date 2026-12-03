@@ -171,7 +171,7 @@ export class Session implements SkateCtx {
       if (pad.cd > 0) continue;
       const dx = p.pos.x - pad.x, dz = p.pos.z - pad.z;
       if (dx * dx + dz * dz > pad.r * pad.r || Math.abs(p.pos.y - pad.y) > 0.7) continue;
-      if (p.launch(this, pad.vy, 3, Math.sin(pad.yaw), Math.cos(pad.yaw))) {
+      if (p.launch(this, pad.vy, pad.h ?? 3, Math.sin(pad.yaw), Math.cos(pad.yaw), pad.h !== undefined)) {
         pad.cd = 1;
         this.sfx('pad', p.pos);
         this.puffs.ring(p.pos, 10, 3, 0.8, 0.6);

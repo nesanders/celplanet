@@ -218,6 +218,24 @@ function clipLine(pts: number[][], e: number): number[][][] {
   return out;
 }
 
+/** Sutherland-Hodgman: a closed ring cut to the square 0..e (returned closed, or empty) */
+function clipSquare(ring: number[][], e: number): number[][] {
+  let pts = ring.slice(0, -1);
+  const edges: [(p: number[]) => boolean, (a: number[], b: number[]) => number[]][] = [];
+  const at = (k: 0 | 1, v: number) => (a: number[], b: number[]) => { const t = (v - a[k]) / (b[k] - a[k]); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; };
+  edges.push([(p) => p[0] >= 0, at(0, 0)], [(p) => p[0] <= e, at(0, e)], [(p) => p[1] >= 0, at(1, 0)], [(p) => p[1] <= e, at(1, e)]);
+  for (const [inside, cut] of edges) {
+    if (!pts.length) break;
+    const out: number[][] = [];
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[(i + pts.length - 1) % pts.length], b = pts[i];
+      if (inside(b)) { if (!inside(a)) out.push(cut(a, b)); out.push(b); } else if (inside(a)) out.push(cut(a, b));
+    }
+    pts = out;
+  }
+  return pts.length >= 3 ? [...pts, pts[0]] : [];
+}
+
 const ringArea = (r: number[][]) => { let a = 0; for (let i = 0; i < r.length - 1; i++) a += r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1]; return a / 2; };
 
 export async function fetchVectorOsm(lat: number, lon: number, halfMetres: number, status: (m: string) => void, signal?: AbortSignal): Promise<OsmData> {
@@ -276,13 +294,13 @@ export async function fetchVectorOsm(lat: number, lon: number, halfMetres: numbe
             if (ring.length < 4) continue;
             if (ringArea(ring) > 0 || !polys.length) polys.push([ring]); else polys[polys.length - 1].push(ring);
           }
-          for (const [outer, ...holes] of polys) {
+          for (let [outer, ...holes] of polys) {
             if (tags.building) {
-              // a building belongs to the tile its middle is in (tiles overlap a little at the edges)
-              let cx = 0, cy = 0;
-              for (const p of outer) { cx += p[0]; cy += p[1]; }
-              cx /= outer.length; cy /= outer.length;
-              if (cx < 0 || cy < 0 || cx >= e || cy >= e) continue;
+              // tiles overlap a little at the edges, so a building across a tile edge comes in twice:
+              // cut each copy at the tile's own edge and the halves meet instead of overlapping
+              outer = clipSquare(outer, e);
+              if (outer.length < 4) continue;
+              holes = holes.map((h) => clipSquare(h, e)).filter((h) => h.length >= 4);
             }
             if (!holes.length) elements.push({ type: 'way', id: nextId++, geometry: outer.map(ll), tags });
             else elements.push({
