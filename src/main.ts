@@ -112,10 +112,26 @@ const pname = pickBox.querySelector<HTMLElement>('.pname')!, pll = pickBox.query
 let reverseTimer = 0;
 let pickName = '';
 const showLL = (lat: number, lon: number) => { pll.textContent = `${Math.abs(lat).toFixed(4)}°${lat >= 0 ? 'N' : 'S'}  ${Math.abs(lon).toFixed(4)}°${lon >= 0 ? 'E' : 'W'}`; };
+// Take the game's folder out from under any caching service worker the hosting site runs (see
+// public/sw.js): ours has no fetch handler, so map downloads go straight to the network.
+const swReady: Promise<void> = (async () => {
+  if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
+  const url = new URL('sw.js', location.href).href;
+  try {
+    await navigator.serviceWorker.register(url, { scope: './' });
+    if (navigator.serviceWorker.controller?.scriptURL === url) return;
+    await Promise.race([
+      new Promise<void>((r) => navigator.serviceWorker.addEventListener('controllerchange', () => r(), { once: true })),
+      new Promise<void>((r) => setTimeout(r, 2500)),
+    ]);
+  } catch { /* not allowed here (private mode, file://): carry on */ }
+})();
+
 async function reverse(lat: number, lon: number) {
   clearTimeout(reverseTimer);
   reverseTimer = window.setTimeout(async () => {
     try {
+      await swReady;
       const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&accept-language=${encodeURIComponent(navigator.language || "en")}&lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`);
       const j = await r.json();
       const a = j.address ?? {};
@@ -156,6 +172,7 @@ form.addEventListener('submit', async (e) => {
   results.classList.remove('hidden');
   results.innerHTML = '<div>searching…</div>';
   try {
+    await swReady;
     const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q=${encodeURIComponent(v)}`);
     const list = (await r.json()) as { lat: string; lon: string; display_name: string; name?: string }[];
     results.innerHTML = '';
@@ -275,21 +292,6 @@ async function copyLink() {
   try { await navigator.clipboard.writeText(location.href); hud.announce('LINK COPIED', '#22e4ff', 'send it to a friend: same square, same city'); }
   catch { prompt('Copy this link:', location.href); }
 }
-
-// Take the game's folder out from under any caching service worker the hosting site runs (see
-// public/sw.js): ours has no fetch handler, so map downloads go straight to the network.
-const swReady: Promise<void> = (async () => {
-  if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
-  const url = new URL('sw.js', location.href).href;
-  try {
-    await navigator.serviceWorker.register(url, { scope: './' });
-    if (navigator.serviceWorker.controller?.scriptURL === url) return;
-    await Promise.race([
-      new Promise<void>((r) => navigator.serviceWorker.addEventListener('controllerchange', () => r(), { once: true })),
-      new Promise<void>((r) => setTimeout(r, 2500)),
-    ]);
-  } catch { /* not allowed here (private mode, file://): carry on */ }
-})();
 
 async function startSkate(p0: Pick) {
   if (mode === 'loading') return;
