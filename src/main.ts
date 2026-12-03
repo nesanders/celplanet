@@ -36,6 +36,27 @@ const cam = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.5, 3000)
   else { const [x, y, z, lx, ly, lz] = view.split(',').map(Number); cam.position.set(x, y, z); cam.lookAt(lx, ly, lz); }
   for (const n of (q.get('hide') ?? '').split(',').filter(Boolean)) { const o = scene.getObjectByName(n); if (o) o.visible = false; else city.group.children.forEach((c, i) => { if (String(i) === n) c.visible = false; }); }
   console.log(city.group.children.map((c, i) => i + ':' + c.name + ':' + c.type).join(' '));
+  if (q.get('play')) {
+    const { Session } = await import('./game/session');
+    const { CREW } = await import('./game/crew');
+    const ses = new Session(city, CREW[+(q.get('who') ?? 0)], innerWidth / innerHeight, null);
+    scene.add(ses.group);
+    const secs = +(q.get('play') ?? 3);
+    const blank = () => ({ jump: false, shoot: false, pass: false, boost: false, trick: false, pause: false, confirm: false, back: false, camReset: false, track: false });
+    const log: string[] = [];
+    for (let i = 0; i < secs * 60; i++) {
+      const t = i / 60;
+      const f = { moveX: Math.sin(t * 0.7) * 0.4, moveY: 1, camX: 0, camY: 0, down: blank(), pressed: blank(), released: blank() };
+      f.down.boost = t > 1;
+      if (i % 90 === 45) { f.pressed.jump = true; f.down.jump = true; }
+      if (i % 90 === 60) f.pressed.trick = true;
+      ses.update(1 / 60, f);
+      if (i % 30 === 0) log.push(`${t.toFixed(1)} ${ses.player.state} ${ses.player.pos.toArray().map((v) => v.toFixed(1))} v${ses.player.vel.length().toFixed(1)}`);
+    }
+    console.log(log.join('\n'));
+    ses.camera.cam.aspect = innerWidth / innerHeight; ses.camera.cam.updateProjectionMatrix();
+    cam.copy(ses.camera.cam);
+  }
   if (q.get('nopost')) renderer.render(scene, cam); else post.render(scene, cam, 0);
   (window as unknown as { done: boolean }).done = true;
   (window as unknown as { city: unknown }).city = city;

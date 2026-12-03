@@ -1,0 +1,174 @@
+import * as THREE from 'three';
+import { clamp, hLen } from '../core/math';
+import type { Frame } from '../core/input';
+import type { AudioEngine } from '../audio/engine';
+import { Particles, Puffs, Trail } from '../render/fx';
+import { SEE_THROUGH } from '../render/toon';
+import type { City } from '../world/city';
+import { ChaseCamera } from './camera';
+import { Skater, SkaterDef } from './skater';
+import type { SkateCtx } from './types';
+
+/** Things that live in the city and react to the skater (traffic, crowds). */
+export interface Actor {
+  update(dt: number, s: Session): void;
+}
+
+export interface SessionHooks {
+  trick?(name: string, pts: number): void;
+  combo?(names: string[], pts: number): void;
+  splash?(): void;
+}
+
+const SPARK = [new THREE.Color(0xfff2a0), new THREE.Color(0xffa040), new THREE.Color(0xffffff)];
+const WATER = [new THREE.Color(0xbfefff), new THREE.Color(0xffffff), new THREE.Color(0x6fd0ff)];
+const tmp = new THREE.Vector3();
+
+/** One skater loose in one square mile. No goals, no clock: skate, trick, bank combos. */
+export class Session implements SkateCtx {
+  readonly player: Skater;
+  readonly camera: ChaseCamera;
+  readonly particles = new Particles(700);
+  readonly puffs = new Puffs(200);
+  readonly trail: Trail;
+  readonly actors: Actor[] = [];
+  readonly group = new THREE.Group();
+  time = 0;
+  timeScale = 1;
+  paused = false;
+  styleTotal = 0;
+  bestCombo = 0;
+  private respawnT = 0;
+
+  constructor(public city: City, def: SkaterDef, aspect: number, public audio: AudioEngine | null, public hooks: SessionHooks = {}) {
+    this.camera = new ChaseCamera(aspect);
+    this.player = new Skater(def);
+    this.group.add(this.player.model.root, this.player.shadow, this.particles.points, this.puffs.points);
+    this.trail = new Trail(def.look.wheel ?? 0x22e4ff, 22, 0.16);
+    this.group.add(this.trail.mesh);
+    const sp = city.spawn;
+    this.player.spawn(sp, Math.atan2(-sp.x, -sp.z));
+    this.camera.snapBehind(this.player);
+  }
+
+  get world() { return this.city.world; }
+
+  canAct() { return !this.paused && this.respawnT <= 0; }
+
+  styleEvent(text: string, points: number) { this.hooks.trick?.(text, points); }
+
+  comboBanked(points: number, names: string[]) {
+    this.styleTotal += points;
+    this.bestCombo = Math.max(this.bestCombo, points);
+    this.hooks.combo?.(names, points);
+    if (points > 0) this.audio?.fx('ding', 0.4, 1 + Math.min(1, names.length * 0.12));
+  }
+
+  sparks(pos: THREE.Vector3, dir: THREE.Vector3, n: number) {
+    for (let i = 0; i < n; i++) this.particles.emit(pos, dir.clone().multiplyScalar(3), 1.5, SPARK[(Math.random() * 3) | 0], 0.35, 14);
+  }
+
+  splash(at: THREE.Vector3) {
+    if (this.respawnT > 0) return;
+    this.respawnT = 1.1;
+    this.particles.burst(at, 40, WATER, 6, 1.1, 12);
+    this.audio?.fx('whoosh', 0.7, 0.5);
+    this.audio?.fx('thump', 0.6, 0.5);
+    this.hooks.splash?.();
+    this.player.combo = { names: [], points: 0, timer: 0, active: false };
+  }
+
+  sfx(name: string, pos?: THREE.Vector3, vol = 1) {
+    if (pos && (name === 'land' || name === 'bail')) this.puffs.ring(pos, name === 'bail' ? 9 : Math.round(3 + vol * 6), 1.4 + vol * 2, 0.55 + vol * 0.35);
+    const a = this.audio;
+    if (!a || !a.ready) return;
+    let v = vol, pan = 0;
+    if (pos) {
+      const cam = this.camera.cam;
+      const d = cam.position.distanceTo(pos);
+      v *= clamp(1.25 - d / 45, 0.08, 1.1);
+      tmp.copy(pos).applyMatrix4(cam.matrixWorldInverse);
+      pan = clamp(tmp.x / 12, -0.8, 0.8);
+    }
+    switch (name) {
+      case 'jump': a.fx('sfxPop', 0.6 * v, 1, pan); a.fx('thump', 0.15 * v, 1.4, pan); break;
+      case 'land': a.fx('sfxWheels', 0.75 * v, 1.1 - vol * 0.2, pan); a.fx('land', 0.3 * v, 1, pan); break;
+      case 'bonk': a.fx('clank', 0.35 * v, 0.7, pan); a.fx('thump', 0.5 * v, 0.8, pan); break;
+      case 'bail': a.fx('scr4', 0.6 * v, 1, pan); a.fx('land', 0.8 * v, 0.8, pan); break;
+      case 'trick': a.fx('whoosh', 0.45 * v, 1.2, pan); break;
+      case 'grindStart': a.fx('clank', 0.45 * v, 1.4, pan); break;
+      case 'grindEnd': a.fx('tick', 0.3 * v, 1, pan); break;
+      case 'boost': a.fx('sfxJet', 0.45 * v, 1, pan); break;
+      case 'skid': a.fx('sfxSqueak', 0.35 * v, 1, pan); break;
+      case 'stroke': a.fx('sfxStroke', 0.22 * v, 1, pan); break;
+      case 'pad': a.fx('thump', 0.7 * v, 1.8, pan); a.fx('whoosh', 0.6 * v, 1.3, pan); break;
+      // street life
+      case 'screech': a.fx('sfxSqueak', 0.7 * v, 0.55, pan); a.fx('scr2', 0.25 * v, 0.7, pan); break;
+      case 'horn': a.fx('brass', 0.32 * v, 0.84, pan); a.fx('brass', 0.22 * v, 1.06, pan); break;
+      case 'hit': a.fx('thump', 1 * v, 0.6, pan); a.fx('clank', 0.6 * v, 0.8, pan); break;
+      case 'yelp': a.fx(Math.random() < 0.5 ? 'heyF' : 'heyF2', 0.35 * v, 0.95 + Math.random() * 0.2, pan); break;
+      default: a.fx(name, 0.5 * v, 1, pan);
+    }
+  }
+
+  /** feed one frame of input (null = nobody at the controls) */
+  update(dt: number, f: Frame | null) {
+    if (this.paused) return;
+    dt = Math.min(dt, 1 / 20) * this.timeScale;
+    this.time += dt;
+    const p = this.player, it = p.intent;
+    const cam = this.camera;
+    if (f) {
+      const b = cam.basis();
+      it.moveX = b.fx * f.moveY + b.rx * -f.moveX;
+      it.moveZ = b.fz * f.moveY + b.rz * -f.moveX;
+      const m = Math.hypot(it.moveX, it.moveZ);
+      if (m > 1) { it.moveX /= m; it.moveZ /= m; }
+      it.jump = f.down.jump; it.jumpPressed = f.pressed.jump;
+      it.boost = f.down.boost; it.trickPressed = f.pressed.trick;
+    } else { it.moveX = it.moveZ = 0; it.jump = it.jumpPressed = it.boost = it.trickPressed = false; }
+
+    this.world.focus(p.pos.x, p.pos.z, 26);
+    p.update(dt, this);
+
+    // spring pads
+    for (const pad of this.city.kit.pads) {
+      if (pad.cd > 0) continue;
+      const dx = p.pos.x - pad.x, dz = p.pos.z - pad.z;
+      if (dx * dx + dz * dz > pad.r * pad.r || Math.abs(p.pos.y - pad.y) > 0.7) continue;
+      if (p.launch(this, pad.vy, 3, Math.sin(pad.yaw), Math.cos(pad.yaw))) {
+        pad.cd = 1;
+        this.sfx('pad', p.pos);
+        this.puffs.ring(p.pos, 10, 3, 0.8, 0.6);
+        cam.punch(0.6);
+      }
+    }
+
+    for (const a of this.actors) a.update(dt, this);
+
+    if (this.respawnT > 0) {
+      this.respawnT -= dt;
+      if (this.respawnT <= 0) {
+        p.vel.set(0, 0, 0);
+        p.placeNear(this, p.safe.x, p.safe.z, p.safe.y + 1);
+        p.state = 'skate';
+        p.stun = 0;
+        cam.snapBehind(p);
+      }
+    }
+
+    p.syncVisual(dt, this);
+    p.model.root.visible = this.respawnT <= 0.05 || this.respawnT > 0.9;
+    this.city.update(dt, this.time);
+    cam.fovKick = p.boosting ? 1 : Math.max(0, cam.fovKick - dt * 2);
+    cam.update(dt, p, this.world, f?.camX ?? 0, f?.camY ?? 0, f?.pressed.camReset ?? false);
+    this.particles.update(dt);
+    this.puffs.update(dt);
+    // wheel trail while going fast
+    tmp.set(Math.cos(p.facing), 0, -Math.sin(p.facing));
+    this.trail.update(p.pos, tmp);
+    this.trail.mesh.visible = hLen(p.vel) > 12 || p.state === 'grind';
+    SEE_THROUGH.uSeeP.value.set(p.pos.x, p.pos.y + 1.0, p.pos.z).applyMatrix4(cam.cam.matrixWorldInverse);
+    SEE_THROUGH.uSeeR.value = 1.35;
+  }
+}

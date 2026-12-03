@@ -21,6 +21,7 @@ export interface BuildingInfo {
 }
 
 const TINTS = ['#fbf3e6', '#efe1cf', '#dfe6f6', '#f6dbe2', '#d8efe5', '#fff2cc', '#d6d4ec', '#f1d6b8', '#c9dcf6', '#e9f0d0', '#f7e3f0'];
+const GLASS_TINTS = ['#9fd8ff', '#c8ccdc', '#e6c7a0', '#c9b4ff', '#a8f0d8', '#8fb0ff', '#ffc4d8', '#7a9cff'];
 const ROOF_TINTS = ['#b9b3cf', '#a8a3c4', '#c9bfd3', '#9fb0c8', '#c3b49c'];
 
 /** Facade tile: 4 bays x 4 storeys (12 m x 12.8 m) with a matching lit-window map for the night. */
@@ -37,8 +38,8 @@ function facadeTextures(kind: Facade, seed: number): { map: THREE.CanvasTexture;
     const x = bx * B, y = fy * B;
     const lit = r() < 0.42;
     if (kind === 'glass') {
-      g.fillStyle = '#5a78d8'; g.fillRect(x + 2, y + 4, B - 4, B - 10);
-      g.fillStyle = '#8fb0ff'; g.beginPath(); g.moveTo(x + 6, y + B - 8); g.lineTo(x + 22, y + 6); g.lineTo(x + 30, y + 6); g.lineTo(x + 14, y + B - 8); g.fill();
+      g.fillStyle = '#7d8cb4'; g.fillRect(x + 2, y + 4, B - 4, B - 10);
+      g.fillStyle = '#b4c4ea'; g.beginPath(); g.moveTo(x + 6, y + B - 8); g.lineTo(x + 22, y + 6); g.lineTo(x + 30, y + 6); g.lineTo(x + 14, y + B - 8); g.fill();
       g.fillStyle = '#c8d4f0'; g.fillRect(x, y + B - 6, B, 6);
       if (lit) { h.fillStyle = litCol(); h.fillRect(x + 2, y + 4, B - 4, B - 10); }
     } else if (kind === 'flats') {
@@ -140,7 +141,10 @@ export function buildBuildings(md: MapData, world: World, chunks = 8): BuildingS
 
     const ci = Math.min(C - 1, Math.max(0, Math.floor((cx + half) / cs))) + Math.min(C - 1, Math.max(0, Math.floor((cz + half) / cs))) * C;
     const wa = walls[ci][kinds.indexOf(facade)];
-    col.set(b.colour && /^#?[0-9a-f]{3,6}$|^[a-z]+$/i.test(b.colour) ? b.colour : TINTS[Math.floor(rnd() * TINTS.length)]);
+    const hex = b.colour && /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.test(b.colour) ? (b.colour.startsWith('#') ? b.colour : '#' + b.colour) : null;
+    const named = b.colour && /^[a-z]+$/i.test(b.colour) && b.colour.toLowerCase() in THREE.Color.NAMES ? b.colour.toLowerCase() : null;
+    const pal = facade === 'glass' ? GLASS_TINTS : TINTS;
+    col.set(hex ?? named ?? pal[Math.floor(rnd() * pal.length)]);
     if (b.colour) col.lerp(new THREE.Color(0xffffff), 0.35); // mapped colours, softened toward the cel palette
     const wr = col.r, wg = col.g, wb = col.b;
     for (const ring of [b.outer, ...b.holes]) {
