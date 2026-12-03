@@ -1,0 +1,230 @@
+import * as THREE from 'three';
+import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
+
+// Lightweight post pipeline tuned for integrated GPUs:
+//   scene -> (MSAA) target with depth texture
+//   bright pass + blur at 1/4 res -> bloom
+//   composite: depth-based ink edges (comic outlines on everything), bloom, colour grade, vignette.
+//   FXAA on the composited frame (smooths the ink edges, which MSAA can't reach)
+
+const FS_VERT = /* glsl */ `
+  varying vec2 vUv;
+  void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+
+export interface PostSettings { msaa: number; bloom: boolean; edges: boolean; fxaa?: boolean; }
+
+export class Post {
+  private target: THREE.WebGLRenderTarget;
+  private bloomA: THREE.WebGLRenderTarget;
+  private bloomB: THREE.WebGLRenderTarget;
+  private quad: THREE.Mesh;
+  private camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private scene = new THREE.Scene();
+  private brightMat: THREE.ShaderMaterial;
+  private blurMat: THREE.ShaderMaterial;
+  private compMat: THREE.ShaderMaterial;
+  private fxaaMat: THREE.ShaderMaterial;
+  private ldr: THREE.WebGLRenderTarget;
+  enabled = true;
+  settings: PostSettings = { msaa: 0, bloom: true, edges: true };
+  /** 0..1 extra punch on big moments (dunks, funk) */
+  hype = 0;
+  /** photo-mode filter: 0 none, 1 manga, 2 film, 3 vivid, 4 neon night */
+  filter = 0;
+
+  constructor(private renderer: THREE.WebGLRenderer) {
+    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+    this.target = this.makeTarget(size.x, size.y, 0);
+    this.bloomA = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    this.bloomB = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    this.ldr = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }); // linear values: half float avoids banding
+    this.fxaaMat = new THREE.ShaderMaterial({
+      uniforms: THREE.UniformsUtils.clone(FXAAShader.uniforms),
+      vertexShader: FXAAShader.vertexShader,
+      // the composite writes linear values into the LDR target; encode to the screen's colour space here
+      fragmentShader: FXAAShader.fragmentShader.replace(/gl_FragColor = ApplyFXAA\( tDiffuse, resolution.xy, vUv \);/, 'gl_FragColor = ApplyFXAA( tDiffuse, resolution.xy, vUv );\n#include <colorspace_fragment>'),
+      depthTest: false, depthWrite: false,
+    });
+    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
+    this.quad.frustumCulled = false;
+    this.scene.add(this.quad);
+
+    this.brightMat = new THREE.ShaderMaterial({
+      uniforms: { tDiffuse: { value: null }, uThreshold: { value: 0.92 }, uTexel: { value: new THREE.Vector2() } },
+      vertexShader: FS_VERT,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D tDiffuse; uniform float uThreshold; uniform vec2 uTexel;
+        varying vec2 vUv;
+        void main() {
+          // 4-tap box downsample + soft threshold
+          vec3 c = texture2D(tDiffuse, vUv + uTexel * vec2(-1.0, -1.0)).rgb + texture2D(tDiffuse, vUv + uTexel * vec2(1.0, -1.0)).rgb
+                 + texture2D(tDiffuse, vUv + uTexel * vec2(-1.0, 1.0)).rgb + texture2D(tDiffuse, vUv + uTexel * vec2(1.0, 1.0)).rgb;
+          c *= 0.25;
+          float l = max(c.r, max(c.g, c.b));
+          float k = smoothstep(uThreshold, uThreshold + 0.3, l);
+          gl_FragColor = vec4(c * k, 1.0);
+        }`,
+      depthTest: false, depthWrite: false,
+    });
+    this.blurMat = new THREE.ShaderMaterial({
+      uniforms: { tDiffuse: { value: null }, uDir: { value: new THREE.Vector2() } },
+      vertexShader: FS_VERT,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D tDiffuse; uniform vec2 uDir;
+        varying vec2 vUv;
+        void main() {
+          vec3 c = texture2D(tDiffuse, vUv).rgb * 0.227;
+          c += (texture2D(tDiffuse, vUv + uDir * 1.385).rgb + texture2D(tDiffuse, vUv - uDir * 1.385).rgb) * 0.316;
+          c += (texture2D(tDiffuse, vUv + uDir * 3.231).rgb + texture2D(tDiffuse, vUv - uDir * 3.231).rgb) * 0.070;
+          gl_FragColor = vec4(c, 1.0);
+        }`,
+      depthTest: false, depthWrite: false,
+    });
+    this.compMat = new THREE.ShaderMaterial({
+      uniforms: {
+        tDiffuse: { value: null }, tDepth: { value: null }, tBloom: { value: null },
+        uTexel: { value: new THREE.Vector2() }, uNear: { value: 0.1 }, uFar: { value: 1500 },
+        uBloom: { value: 0.6 }, uEdges: { value: 1 }, uFilter: { value: 0 }, uUseBloom: { value: 1 }, uHype: { value: 0 }, uTime: { value: 0 }, uDebug: { value: 0 },
+      },
+      vertexShader: FS_VERT,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D tDiffuse, tDepth, tBloom;
+        uniform vec2 uTexel; uniform float uNear, uFar, uBloom, uEdges, uUseBloom, uHype, uTime, uDebug, uFilter;
+        varying vec2 vUv;
+        float lin(float d) { float z = d * 2.0 - 1.0; return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear)); }
+        vec3 sat(vec3 c, float s) { float l = dot(c, vec3(0.299, 0.587, 0.114)); return mix(vec3(l), c, s); }
+        void main() {
+          vec3 col = texture2D(tDiffuse, vUv).rgb;
+          // --- ink edges from depth discontinuities (relative, so far objects still get lines)
+          if (uEdges > 0.5) {
+            float d0 = lin(texture2D(tDepth, vUv).r);
+            float dl = lin(texture2D(tDepth, vUv - vec2(uTexel.x, 0.0)).r);
+            float dr = lin(texture2D(tDepth, vUv + vec2(uTexel.x, 0.0)).r);
+            float du = lin(texture2D(tDepth, vUv + vec2(0.0, uTexel.y)).r);
+            float dd = lin(texture2D(tDepth, vUv - vec2(0.0, uTexel.y)).r);
+            // second derivative catches creases as well as silhouettes
+            float lap = abs(dl + dr + du + dd - 4.0 * d0) / max(d0, 0.5);
+            float sil = max(max(d0 - dl, d0 - dr), max(d0 - du, d0 - dd)) / max(d0, 0.5);
+            float e = smoothstep(0.035, 0.07, lap) * 0.85 + smoothstep(0.05, 0.12, sil);
+            e *= 1.0 - smoothstep(180.0, 420.0, d0); // fade lines into the haze
+            e *= smoothstep(1.9, 3.0, d0); // no lines on geometry dissolving right in front of the lens
+            col = mix(col, vec3(0.078, 0.031, 0.169), clamp(e, 0.0, 0.92));
+            if (uDebug > 0.5) { gl_FragColor = vec4(vec3(e, fract(d0 * 0.05), lap * 10.0), 1.0); return; }
+          }
+          // --- bloom
+          if (uUseBloom > 0.5) {
+            vec3 b = texture2D(tBloom, vUv).rgb;
+            col += b * (uBloom + uHype * 0.8);
+          }
+          // --- grade: punchy saturation, gentle S-curve, magenta-tinted shadows, warm highlights
+          col = sat(col, 1.12 + uHype * 0.25);
+          col = mix(col, col * col * (3.0 - 2.0 * col), 0.35); // gentle S-curve contrast
+          float l = dot(col, vec3(0.299, 0.587, 0.114));
+          col += vec3(0.025, -0.01, 0.045) * (1.0 - smoothstep(0.0, 0.3, l));
+          col += vec3(0.02, 0.01, -0.015) * smoothstep(0.6, 1.0, l);
+          // --- photo-mode filters
+          if (uFilter > 0.5) {
+            float lf = dot(col, vec3(0.299, 0.587, 0.114));
+            vec2 fc = gl_FragCoord.xy;
+            if (uFilter < 1.5) {          // MANGA: posterised ink on paper with screen-tone dots
+              float dots = 0.5 + 0.5 * sin(fc.x * 0.9) * sin(fc.y * 0.9);
+              float tone = lf < 0.1 ? 0.0 : lf < 0.26 ? step(0.72, dots) : lf < 0.45 ? step(0.3, dots) : 1.0;
+              col = mix(vec3(0.08, 0.05, 0.12), vec3(0.97, 0.95, 0.9), tone);
+            } else if (uFilter < 2.5) {   // FILM: warm sepia, lifted blacks, grain
+              vec3 sep = vec3(lf * 1.07 + 0.04, lf * 0.92 + 0.03, lf * 0.72 + 0.02);
+              col = mix(col, sep, 0.75);
+              col = col * 0.88 + 0.06;
+              col += (fract(sin(dot(fc + uTime * 61.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.07;
+            } else if (uFilter < 3.5) {   // VIVID: big saturation and contrast
+              col = sat(col, 1.55);
+              col = mix(col, col * col * (3.0 - 2.0 * col), 0.6);
+            } else {                      // NEON NIGHT: split-tone indigo shadows, magenta highlights
+              col = mix(vec3(0.05, 0.04, 0.22), vec3(1.0, 0.35, 0.85), smoothstep(0.0, 0.9, lf)) * 0.55 + col * 0.65;
+              col += vec3(0.1, 0.9, 1.0) * smoothstep(0.75, 1.0, lf) * 0.25;
+            }
+          }
+          // --- vignette
+          vec2 q = vUv - 0.5;
+          float v = smoothstep(0.85, 0.25, length(q * vec2(1.0, 0.8)));
+          col *= mix(0.72, 1.0, v);
+          gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+          #include <colorspace_fragment>
+        }`,
+      depthTest: false, depthWrite: false,
+    });
+  }
+
+  private makeTarget(w: number, h: number, samples: number) {
+    const depth = new THREE.DepthTexture(w, h);
+    depth.type = THREE.UnsignedIntType;
+    const t = new THREE.WebGLRenderTarget(w, h, { samples, depthTexture: depth, type: THREE.HalfFloatType });
+    t.texture.colorSpace = THREE.LinearSRGBColorSpace;
+    return t;
+  }
+
+  configure(s: PostSettings) {
+    const changed = s.msaa !== this.settings.msaa;
+    this.settings = { ...s };
+    if (changed) {
+      const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+      this.target.dispose();
+      this.target = this.makeTarget(size.x, size.y, s.msaa);
+    }
+  }
+
+  setSize() {
+    const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    this.target.setSize(size.x, size.y);
+    this.ldr.setSize(size.x, size.y);
+    const bw = Math.max(1, Math.floor(size.x / 4)), bh = Math.max(1, Math.floor(size.y / 4));
+    this.bloomA.setSize(bw, bh);
+    this.bloomB.setSize(bw, bh);
+  }
+
+  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, t: number) {
+    const r = this.renderer;
+    if (!this.enabled) { r.setRenderTarget(null); r.render(scene, camera); return; }
+    const size = r.getDrawingBufferSize(new THREE.Vector2());
+    if (this.target.width !== size.x || this.target.height !== size.y) this.setSize();
+    r.setRenderTarget(this.target);
+    r.render(scene, camera);
+
+    if (this.settings.bloom) {
+      this.quad.material = this.brightMat;
+      this.brightMat.uniforms.tDiffuse.value = this.target.texture;
+      this.brightMat.uniforms.uTexel.value.set(1 / this.target.width, 1 / this.target.height);
+      r.setRenderTarget(this.bloomA); r.render(this.scene, this.camera);
+      this.quad.material = this.blurMat;
+      for (let i = 0; i < 2; i++) {
+        this.blurMat.uniforms.tDiffuse.value = this.bloomA.texture;
+        this.blurMat.uniforms.uDir.value.set((1 + i) / this.bloomA.width, 0);
+        r.setRenderTarget(this.bloomB); r.render(this.scene, this.camera);
+        this.blurMat.uniforms.tDiffuse.value = this.bloomB.texture;
+        this.blurMat.uniforms.uDir.value.set(0, (1 + i) / this.bloomA.height);
+        r.setRenderTarget(this.bloomA); r.render(this.scene, this.camera);
+      }
+    }
+    const u = this.compMat.uniforms;
+    u.tDiffuse.value = this.target.texture;
+    u.tDepth.value = this.target.depthTexture;
+    u.tBloom.value = this.bloomA.texture;
+    u.uTexel.value.set(1 / this.target.width, 1 / this.target.height);
+    u.uNear.value = camera.near; u.uFar.value = camera.far;
+    u.uEdges.value = this.settings.edges ? 1 : 0;
+    u.uUseBloom.value = this.settings.bloom ? 1 : 0;
+    u.uHype.value = this.hype;
+    u.uFilter.value = this.filter;
+    u.uTime.value = t;
+    this.quad.material = this.compMat;
+    const fxaa = this.settings.fxaa ?? true;
+    r.setRenderTarget(fxaa ? this.ldr : null);
+    r.render(this.scene, this.camera);
+    if (fxaa) {
+      this.fxaaMat.uniforms.tDiffuse.value = this.ldr.texture;
+      this.fxaaMat.uniforms.resolution.value.set(1 / this.ldr.width, 1 / this.ldr.height);
+      this.quad.material = this.fxaaMat;
+      r.setRenderTarget(null);
+      r.render(this.scene, this.camera);
+    }
+  }
+}

@@ -1,0 +1,490 @@
+import * as THREE from 'three';
+import type { MapData, Road } from '../geo/mapdata';
+import type { BuildingInfo } from './buildings';
+import type { Elevation } from './bridges';
+import { World, Oriented, Rail, qpProfile } from './collision';
+import { Batcher } from './batcher';
+import { toon } from '../render/toon';
+import { graffitiPiece } from '../render/textures';
+import { mulberry32 } from '../core/math';
+import { pointInRing, bounds, offsetLine, ringCentroid } from '../geo/geom';
+import { RoadIndex, openGround } from './props';
+import { cylinderBetween } from './shapes';
+
+// The skate layer: real places get the street furniture a Jet Set crew would want. Stairs get
+// handrails, sidewalks get guard rails, plazas and car parks become skate spots, long blank walls
+// get quarter pipes, low roofs get bank ramps and spring pads, rooftops get kickers and wires
+// strung across the street, and train tracks become very long rails.
+
+export interface SpringPad { x: number; z: number; y: number; yaw: number; vy: number; r: number; mesh: THREE.Object3D; cd: number }
+
+export interface SkateKit {
+  group: THREE.Group;
+  pads: SpringPad[];
+  counts: Record<string, number>;
+  /** good places to start: skate spots */
+  spots: THREE.Vector3[];
+  update(dt: number, t: number): void;
+}
+
+type Prof = (u: number) => number;
+
+/** surface strip + side caps + back face for a ramp profile in its local frame (u along the climb, v across) */
+function rampGeo(prof: Prof, len: number, v0: number, v1: number, segs: number, back = true) {
+  const pos: number[] = [], uv: number[] = [];
+  const cap: number[] = [];
+  for (let i = 0; i < segs; i++) {
+    const ua = (i / segs) * len, ub = ((i + 1) / segs) * len;
+    const ya = prof(ua), yb = prof(ub);
+    // surface (two tris), normal up/back
+    pos.push(ua, ya, v1, ub, yb, v1, ua, ya, v0, ub, yb, v1, ub, yb, v0, ua, ya, v0);
+    uv.push(1, i / segs, 1, (i + 1) / segs, 0, i / segs, 1, (i + 1) / segs, 0, (i + 1) / segs, 0, i / segs);
+    // caps (fill under the profile)
+    cap.push(ua, 0, v0, ua, ya, v0, ub, yb, v0, ua, 0, v0, ub, yb, v0, ub, 0, v0);
+    cap.push(ua, 0, v1, ub, yb, v1, ua, ya, v1, ua, 0, v1, ub, 0, v1, ub, yb, v1);
+  }
+  if (back) {
+    const h = prof(len);
+    cap.push(len, 0, v0, len, h, v0, len, h, v1, len, 0, v0, len, h, v1, len, 0, v1);
+  }
+  const s = new THREE.BufferGeometry();
+  s.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  s.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  s.computeVertexNormals();
+  const c = new THREE.BufferGeometry();
+  c.setAttribute('position', new THREE.Float32BufferAttribute(cap, 3));
+  c.computeVertexNormals();
+  return { surface: s, caps: c };
+}
+
+export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], el: Elevation, roads: RoadIndex, B: Batcher, detail: number): SkateKit {
+  const group = new THREE.Group();
+  group.name = 'skatekit';
+  const rnd = mulberry32(md.buildings.length * 7 + md.roads.length);
+  const counts: Record<string, number> = {};
+  const count = (k: string) => { counts[k] = (counts[k] ?? 0) + 1; };
+  const spots: THREE.Vector3[] = [];
+  const pads: SpringPad[] = [];
+
+  // ---- materials
+  const words = [...new Set(['CEL', 'PLANET', 'SKATE', 'FUNK', 'GO!', 'RIOT', 'WILD', ...md.label.toUpperCase().split(/[\s-]+/).filter((w) => /^[A-Z0-9!]{2,9}$/.test(w))])];
+  const artMats = Array.from({ length: 6 }, (_, i) => {
+    const c = graffitiPiece(words[i % words.length], 900 + i * 13, 512, 256, i % 2 ? 'block' : 'tag');
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return toon(0xffffff, { map: t, bands: 3 });
+  });
+  const rampBody = toon(0x7a5ad8, { bands: 3 });
+  const capMat = toon(0x4a3a8a);
+  const steel = toon(0xe8ecff, { rim: 0.5 });
+  const railMat = toon(0xffd400, { rim: 0.35 });
+  const railMat2 = toon(0xff2e88, { rim: 0.35 });
+  const postMat = toon(0x3a2a6a);
+  const boxMat = toon(0xf2eadf, { bands: 3 });
+  const wireMat = toon(0x1ee3ff, { emissive: 0x1ee3ff, emissiveIntensity: 0.4 });
+
+  // ---- placement bookkeeping
+  const used: [number, number, number][] = [];
+  const freeOf = (x: number, z: number, r: number) => used.every(([ux, uz, ur]) => Math.hypot(ux - x, uz - z) > ur + r);
+  const claim = (x: number, z: number, r: number) => used.push([x, z, r]);
+  const inSquare = (x: number, z: number, m = 4) => Math.abs(x) < md.half - m && Math.abs(z) < md.half - m;
+  /** footprint of a ramp in its local frame is all open ground, off the roads */
+  const clearRect = (cx: number, cz: number, ang: number, u0: number, u1: number, v0: number, v1: number, roadGap = 0.5) => {
+    const c = Math.cos(ang), s = Math.sin(ang);
+    for (let u = u0; u <= u1 + 1e-6; u += Math.max(0.8, (u1 - u0) / 5)) for (let v = v0; v <= v1 + 1e-6; v += Math.max(0.8, (v1 - v0) / 4)) {
+      const x = cx + u * c - v * s, z = cz + u * s + v * c;
+      if (!inSquare(x, z) || !openGround(world, x, z) || roads.clearance(x, z, true) < roadGap) return false;
+    }
+    return true;
+  };
+  const place = (geo: THREE.BufferGeometry, mat: THREE.Material, cx: number, cz: number, ang: number, base: number, outline = 0.03) =>
+    B.add(geo, mat, new THREE.Matrix4().makeRotationY(-ang).setPosition(cx, base, cz), outline);
+
+  const addRail = (a: THREE.Vector3, b: THREE.Vector3, name: string, mat = railMat, posts = true, kind: Rail['kind'] = 'rail') => {
+    world.addRail(new Rail(a, b, name, kind));
+    B.add(cylinderBetween(a, b, 0.06, 8), mat, undefined, 0.02);
+    if (!posts) return;
+    const len = a.distanceTo(b), n = Math.max(1, Math.ceil(len / 3));
+    for (let i = 0; i <= n; i++) {
+      const p = new THREE.Vector3().lerpVectors(a, b, 0.03 + (i / n) * 0.94);
+      const g = world.terrainAt(p.x, p.z);
+      if (p.y - g < 0.15 || p.y - g > 3) continue;
+      B.add(cylinderBetween(new THREE.Vector3(p.x, g, p.z), new THREE.Vector3(p.x, p.y - 0.04, p.z), 0.04, 5), postMat, undefined, 0.015);
+    }
+  };
+
+  const addQP = (cx: number, cz: number, ang: number, width: number, H: number, R: number, deck: number, art: THREE.Material) => {
+    const base = world.terrainAt(cx, cz);
+    const q = qpProfile(R, H, deck);
+    world.add(new Oriented(cx, cz, ang, base, 0, q.len, -width / 2, width / 2, (u) => q.f(u), 'qp', true));
+    const { surface, caps } = rampGeo(q.f, q.dmax, -width / 2, width / 2, 18, false);
+    place(surface, art, cx, cz, ang, base, 0);
+    place(caps, rampBody, cx, cz, ang, base);
+    if (deck > 0.05) place(new THREE.BoxGeometry(deck, H, width).translate(q.dmax + deck / 2, H / 2, 0), capMat, cx, cz, ang, base);
+    const c = Math.cos(ang), s = Math.sin(ang);
+    const lip = (v: number) => new THREE.Vector3(cx + q.dmax * c - v * s, base + H + 0.05, cz + q.dmax * s + v * c);
+    const a = lip(-width / 2 + 0.4), b = lip(width / 2 - 0.4);
+    world.addRail(new Rail(a, b, 'coping', 'coping'));
+    B.add(cylinderBetween(a, b, 0.07, 8), steel, undefined, 0.02);
+    count('quarter pipes');
+  };
+  const addKicker = (cx: number, cz: number, ang: number, width: number, H: number, len: number, art: THREE.Material, base = world.terrainAt(cx, cz)) => {
+    const f = (u: number) => H * Math.pow(Math.max(0, u) / len, 1.6);
+    world.add(new Oriented(cx, cz, ang, base, 0, len, -width / 2, width / 2, f, 'kicker'));
+    const { surface, caps } = rampGeo(f, len, -width / 2, width / 2, 10);
+    place(surface, art, cx, cz, ang, base, 0);
+    place(caps, rampBody, cx, cz, ang, base);
+    const c = Math.cos(ang), s = Math.sin(ang);
+    B.add(cylinderBetween(new THREE.Vector3(cx + len * c + width / 2 * s, base + H, cz + len * s - width / 2 * c), new THREE.Vector3(cx + len * c - width / 2 * s, base + H, cz + len * s + width / 2 * c), 0.05), steel);
+    count('kickers');
+  };
+  const addFunbox = (cx: number, cz: number, ang: number, hx: number, hz: number, sl: number, H: number) => {
+    const base = world.terrainAt(cx, cz);
+    const f = (u: number, v: number) => {
+      const e = Math.max(Math.abs(u) - hx, Math.abs(v) - hz);
+      return e <= 0 ? H : e < sl ? H * (1 - e / sl) : -Infinity;
+    };
+    world.add(new Oriented(cx, cz, ang, base, -hx - sl, hx + sl, -hz - sl, hz + sl, f, 'funbox'));
+    const g = new THREE.BoxGeometry((hx + sl) * 2, H, (hz + sl) * 2);
+    const p = g.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) p.setXYZ(i, Math.sign(p.getX(i)) * hx, H / 2, Math.sign(p.getZ(i)) * hz);
+    g.computeVertexNormals();
+    g.translate(0, H / 2, 0);
+    place(g, rampBody, cx, cz, ang, base);
+    place(new THREE.BoxGeometry(hx * 2, 0.02, hz * 2).translate(0, H + 0.01, 0), artMats[Math.floor(rnd() * artMats.length)], cx, cz, ang, base, 0);
+    const c = Math.cos(ang), s = Math.sin(ang);
+    const w = (u: number, v: number, y: number) => new THREE.Vector3(cx + u * c - v * s, base + y, cz + u * s + v * c);
+    addRail(w(-hx + 0.2, 0, H + 0.2), w(hx - 0.2, 0, H + 0.2), 'funbox rail', railMat2, false);
+    count('funboxes');
+  };
+  const addLedge = (cx: number, cz: number, ang: number, len: number, H = 0.5, wd = 0.7) => {
+    const base = world.terrainAt(cx, cz);
+    world.add(new Oriented(cx, cz, ang, base, -len / 2, len / 2, -wd / 2, wd / 2, () => H, 'ledge'));
+    place(new THREE.BoxGeometry(len, H, wd).translate(0, H / 2, 0), boxMat, cx, cz, ang, base);
+    const c = Math.cos(ang), s = Math.sin(ang);
+    for (const v of [-wd / 2 + 0.05, wd / 2 - 0.05]) {
+      const a = new THREE.Vector3(cx - len / 2 * c - v * s, base + H + 0.03, cz - len / 2 * s + v * c);
+      const b = new THREE.Vector3(cx + len / 2 * c - v * s, base + H + 0.03, cz + len / 2 * s + v * c);
+      world.addRail(new Rail(a, b, 'ledge', 'coping'));
+    }
+    B.add(cylinderBetween(new THREE.Vector3(cx - len / 2 * c, base + H, cz - len / 2 * s), new THREE.Vector3(cx + len / 2 * c, base + H, cz + len / 2 * s), 0.04), steel);
+    count('ledges');
+  };
+
+  // ---- 1. handrails on every flight of steps (decks already have theirs)
+  for (const r of md.roads) {
+    if (r.cls !== 'steps' || el.decks.has(r)) continue;
+    const p = r.pts;
+    for (const sgn of [1, -1]) {
+      const line = offsetLine(p, sgn * (r.width / 2 - 0.15));
+      for (let i = 0; i < line.length / 2 - 1; i++) {
+        const a = new THREE.Vector3(line[i * 2], 0, line[i * 2 + 1]), b = new THREE.Vector3(line[i * 2 + 2], 0, line[i * 2 + 3]);
+        if (a.distanceTo(b) < 1 || !inSquare(a.x, a.z, 1) || !inSquare(b.x, b.z, 1)) continue;
+        a.y = world.terrainAt(a.x, a.z) + 0.85; b.y = world.terrainAt(b.x, b.z) + 0.85;
+        addRail(a, b, 'stair rail', railMat, true);
+      }
+    }
+    count('stair handrails');
+  }
+
+  // ---- 2. guard rails along sidewalks, on straight stretches
+  for (const r of md.roads) {
+    if (!r.car || !r.sidewalk || el.decks.has(r) || r.width < 6) continue;
+    const p = r.pts;
+    for (let i = 0; i < p.length / 2 - 1; i++) {
+      const ax = p[i * 2], az = p[i * 2 + 1], bx = p[i * 2 + 2], bz = p[i * 2 + 3];
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 22 || rnd() > 0.35 * detail) continue;
+      const dx = (bx - ax) / len, dz = (bz - az) / len;
+      const sgn = rnd() < 0.5 ? 1 : -1;
+      const off = (r.width / 2 + 0.45) * sgn;
+      const L = Math.min(len - 10, 8 + rnd() * 14);
+      const t0 = 5 + rnd() * (len - 10 - L);
+      const a = new THREE.Vector3(ax + dx * t0 - dz * off, 0, az + dz * t0 + dx * off);
+      const b = new THREE.Vector3(ax + dx * (t0 + L) - dz * off, 0, az + dz * (t0 + L) + dx * off);
+      if (!inSquare(a.x, a.z) || !inSquare(b.x, b.z) || !openGround(world, a.x, a.z) || !openGround(world, b.x, b.z)) continue;
+      if (!freeOf((a.x + b.x) / 2, (a.z + b.z) / 2, L / 2)) continue;
+      a.y = world.terrainAt(a.x, a.z) + 0.8; b.y = world.terrainAt(b.x, b.z) + 0.8;
+      addRail(a, b, 'guard rail', railMat, true);
+      claim((a.x + b.x) / 2, (a.z + b.z) / 2, L / 2);
+      count('guard rails');
+    }
+  }
+
+  // ---- 3. skate spots in plazas, car parks, pedestrian streets and parks
+  const openAreas = md.areas.filter((a) => a.kind === 'plaza' || a.kind === 'parking' || a.kind === 'park' || a.kind === 'school' || a.kind === 'pitch')
+    .map((a) => ({ a, b: bounds(a.outer) }))
+    .filter(({ b }) => (b.maxX - b.minX) * (b.maxZ - b.minZ) > 500)
+    .sort((x, y) => (x.a.kind === 'plaza' ? -1 : 0) - (y.a.kind === 'plaza' ? -1 : 0));
+  const spotAt = (x: number, z: number, ang: number) => {
+    // a little cluster: funbox in the middle, kickers and a flat rail around it
+    const R = 9;
+    if (!freeOf(x, z, R) || !clearRect(x, z, ang, -R, R, -R * 0.7, R * 0.7, 1)) return false;
+    claim(x, z, R);
+    const c = Math.cos(ang), s = Math.sin(ang);
+    const at = (u: number, v: number) => [x + u * c - v * s, z + u * s + v * c] as const;
+    const kind = rnd();
+    if (kind < 0.45) {
+      addFunbox(x, z, ang, 2.2, 1.2, 1.6, 0.9);
+      const [kx, kz] = at(-8, 0); addKicker(kx, kz, ang, 2.6, 1.1, 2.6, artMats[0]);
+      const [jx, jz] = at(8, 0); addKicker(jx, jz, ang + Math.PI, 2.6, 1.1, 2.6, artMats[1]);
+    } else if (kind < 0.75) {
+      const [lx, lz] = at(0, -3); addLedge(lx, lz, ang, 7);
+      const [mx, mz] = at(0, 3);
+      const g = world.terrainAt(mx, mz);
+      addRail(new THREE.Vector3(mx - 4.5 * c, g + 0.65, mz - 4.5 * s), new THREE.Vector3(mx + 4.5 * c, g + 0.65, mz + 4.5 * s), 'flat rail', railMat2);
+      count('flat rails');
+      const [kx, kz] = at(-9, 3); addKicker(kx, kz, ang, 2.2, 0.8, 2.2, artMats[2]);
+    } else {
+      // mini bowl: two quarter pipes facing each other
+      const [ax, az] = at(-7, 0); addQP(ax, az, ang + Math.PI, 7, 1.8, 2.4, 1.2, artMats[3]);
+      const [bx, bz] = at(7, 0); addQP(bx, bz, ang, 7, 1.8, 2.4, 1.2, artMats[4]);
+      const [lx, lz] = at(0, 0); addLedge(lx, lz, ang + Math.PI / 2, 4, 0.45);
+    }
+    spots.push(new THREE.Vector3(x, world.terrainAt(x, z), z));
+    count('skate spots');
+    return true;
+  };
+  let budget = Math.round(26 * detail);
+  for (const { a, b } of openAreas) {
+    if (budget <= 0) break;
+    for (let tries = 0; tries < 10; tries++) {
+      const x = b.minX + rnd() * (b.maxX - b.minX), z = b.minZ + rnd() * (b.maxZ - b.minZ);
+      if (!pointInRing(x, z, a.outer)) continue;
+      if (spotAt(x, z, rnd() * Math.PI)) { budget--; break; }
+    }
+  }
+  // pedestrian streets: ledges and rails down the middle
+  for (const r of md.roads) {
+    if (r.cls !== 'pedestrian' || el.decks.has(r) || r.width < 5) continue;
+    const p = r.pts;
+    for (let i = 0; i < p.length / 2 - 1; i++) {
+      const ax = p[i * 2], az = p[i * 2 + 1], bx = p[i * 2 + 2], bz = p[i * 2 + 3];
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 16 || rnd() > 0.5) continue;
+      const ang = Math.atan2(bz - az, bx - ax);
+      const t = 0.3 + rnd() * 0.4, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+      if (!freeOf(x, z, 5) || !openGround(world, x, z, 1)) continue;
+      claim(x, z, 5);
+      if (rnd() < 0.5) addLedge(x, z, ang, Math.min(10, len * 0.4), 0.5, 0.8);
+      else { const g = world.terrainAt(x, z); addRail(new THREE.Vector3(x - Math.cos(ang) * 5, g + 0.7, z - Math.sin(ang) * 5), new THREE.Vector3(x + Math.cos(ang) * 5, g + 0.7, z + Math.sin(ang) * 5), 'flat rail', railMat2); count('flat rails'); }
+    }
+  }
+
+  // ---- 4. buildings: quarter pipes on long blank walls, bank ramps and spring pads up to roofs
+  const wallBudget = { qp: Math.round(30 * detail), bank: Math.round(30 * detail), pad: Math.round(40 * detail) };
+  const order = infos.slice().sort(() => rnd() - 0.5);
+  for (const info of order) {
+    const ring = info.b.outer, n = ring.length / 2;
+    for (let e = 0; e < n; e++) {
+      const f = (e + 1) % n;
+      const ax = ring[e * 2], az = ring[e * 2 + 1], bx = ring[f * 2], bz = ring[f * 2 + 1];
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 9) continue;
+      const dx = (bx - ax) / len, dz = (bz - az) / len;
+      // outward normal
+      let nx = -dz, nz = dx;
+      if (pointInRing((ax + bx) / 2 + nx * 0.3, (az + bz) / 2 + nz * 0.3, ring)) { nx = -nx; nz = -nz; }
+      const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+      const into = Math.atan2(-nz, -nx); // climb direction: toward the wall
+      const h = info.height;
+      const roll = rnd();
+      if (h >= 2.6 && h <= 5.2 && wallBudget.bank > 0 && roll < 0.35) {
+        // bank ramp straight up onto the roof
+        const H = info.top - world.terrainAt(mx + nx * 2, mz + nz * 2) - 0.02;
+        const L = H * 2.6, W = Math.min(len - 2, 4);
+        const cx = mx + nx * (L + 0.02), cz = mz + nz * (L + 0.02);
+        if (H < 2 || !freeOf(mx + nx * L / 2, mz + nz * L / 2, L / 2 + 1) || !clearRect(cx, cz, into, 0, L - 0.1, -W / 2, W / 2)) continue;
+        const base = world.terrainAt(cx, cz);
+        const prof = (u: number) => (H * Math.max(0, Math.min(1, u / L)));
+        world.add(new Oriented(cx, cz, into, base, 0, L + 0.05, -W / 2, W / 2, prof, 'bank'));
+        const { surface, caps } = rampGeo(prof, L, -W / 2, W / 2, 4);
+        place(surface, artMats[Math.floor(rnd() * 6)], cx, cz, into, base, 0);
+        place(caps, rampBody, cx, cz, into, base);
+        claim(mx + nx * L / 2, mz + nz * L / 2, L / 2 + 1);
+        wallBudget.bank--; count('roof ramps');
+        break;
+      }
+      if (h > 5.2 && h < 32 && wallBudget.pad > 0 && roll < 0.55) {
+        // spring pad: launches you high enough to land on the roof
+        const d = 3.2;
+        const px = mx + nx * d, pz = mz + nz * d;
+        if (!freeOf(px, pz, 2.5) || !clearRect(px, pz, into, -1.2, 1.2, -1.2, 1.2, 1)) continue;
+        const py = world.terrainAt(px, pz);
+        const rise = info.top - py + 2.2;
+        const vy = Math.sqrt(2 * 18 * rise);
+        const pad = new THREE.Group();
+        const plate = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.25, 0.25, 16), toon(0xff2e88, { emissive: 0xff2e88, emissiveIntensity: 0.35 }));
+        plate.position.y = 0.12;
+        const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.08, 6, 20), toon(0xffd400, { emissive: 0xffd400, emissiveIntensity: 0.8 }));
+        ring2.rotation.x = Math.PI / 2; ring2.position.y = 0.28;
+        const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.6, 4), toon(0xffffff, { emissive: 0xffffff, emissiveIntensity: 0.6 }));
+        arrow.position.y = 1.2;
+        pad.add(plate, ring2, arrow);
+        pad.position.set(px, py, pz);
+        group.add(pad);
+        world.add(new Oriented(px, pz, 0, py, -1.1, 1.1, -1.1, 1.1, () => 0.22, 'pad'));
+        pads.push({ x: px, z: pz, y: py + 0.22, yaw: into, vy, r: 1.25, mesh: pad, cd: 0 });
+        claim(px, pz, 2.5);
+        wallBudget.pad--; count('spring pads');
+        break;
+      }
+      if (len >= 14 && h >= 6 && wallBudget.qp > 0 && roll > 0.75) {
+        // quarter pipe hugging a long wall: ride up and air out along the facade
+        const H = 2.4, R = 3, deck = 0.6;
+        const q = qpProfile(R, H, deck);
+        const W = Math.min(len - 3, 12);
+        const cx = mx + nx * (q.len + 0.02), cz = mz + nz * (q.len + 0.02);
+        if (!freeOf(mx + nx * 3, mz + nz * 3, W / 2 + 1) || !clearRect(cx, cz, into, -6, q.len - 0.1, -W / 2, W / 2, 1)) continue;
+        addQP(cx, cz, into, W, H, R, deck, artMats[Math.floor(rnd() * 6)]);
+        claim(mx + nx * 3, mz + nz * 3, W / 2 + 1);
+        wallBudget.qp--;
+        break;
+      }
+    }
+  }
+
+  // ---- 5. rooftops: kickers pointing at a neighbouring roof, and wires strung across the street
+  const roofTops = infos.filter((i) => i.height > 4 && i.b.area > 250);
+  let roofK = Math.round(40 * detail);
+  for (const info of roofTops.sort(() => rnd() - 0.5)) {
+    if (roofK <= 0) break;
+    // nearest other roof of similar height within 8-20 m
+    let best: BuildingInfo | null = null, bd = 22;
+    for (const o of infos) {
+      if (o === info || Math.abs(o.top - info.top) > 3.5 || o.top > info.top + 1) continue;
+      const d = Math.hypot(o.cx - info.cx, o.cz - info.cz);
+      if (d < bd && d > 6) { bd = d; best = o; }
+    }
+    if (!best) continue;
+    const ang = Math.atan2(best.cz - info.cz, best.cx - info.cx);
+    // kicker on this roof, a few metres in from the edge facing the other roof
+    let ex = info.cx, ez = info.cz;
+    for (let s = 0; s < 60; s += 0.5) {
+      const x = info.cx + Math.cos(ang) * s, z = info.cz + Math.sin(ang) * s;
+      if (!pointInRing(x, z, info.b.outer)) break;
+      ex = x; ez = z;
+    }
+    const kx = ex - Math.cos(ang) * 5.5, kz = ez - Math.sin(ang) * 5.5;
+    const c = Math.cos(ang), s = Math.sin(ang);
+    let ok = true;
+    for (const [u, v] of [[0, -1.3], [0, 1.3], [2.5, -1.3], [2.5, 1.3], [-6, 0]]) if (!pointInRing(kx + u * c - v * s, kz + u * s + v * c, info.b.outer)) ok = false;
+    if (!ok || !freeOf(kx, kz, 3)) continue;
+    addKicker(kx, kz, ang, 2.6, 1.0, 2.5, artMats[Math.floor(rnd() * 6)], info.top);
+    claim(kx, kz, 3);
+    roofK--; counts['roof kickers'] = (counts['roof kickers'] ?? 0) + 1; counts.kickers--;
+  }
+  // wires: rooftop to rooftop across a street
+  let wires = Math.round(45 * detail);
+  const tall = infos.filter((i) => i.height >= 7 && i.height <= 45);
+  for (const info of tall.sort(() => rnd() - 0.5)) {
+    if (wires <= 0) break;
+    let best: BuildingInfo | null = null, bd = 48;
+    for (const o of tall) {
+      if (o === info || Math.abs(o.top - info.top) > 7) continue;
+      const d = Math.hypot(o.cx - info.cx, o.cz - info.cz);
+      if (d < 16 || d > bd) continue;
+      // must cross a road
+      const mx = (o.cx + info.cx) / 2, mz = (o.cz + info.cz) / 2;
+      if (roads.clearance(mx, mz, true) > 1) continue;
+      bd = d; best = o;
+    }
+    if (!best) continue;
+    const ang = Math.atan2(best.cz - info.cz, best.cx - info.cx);
+    const edge = (b: BuildingInfo, dir: number) => {
+      let ex = b.cx, ez = b.cz;
+      for (let s = 0; s < 80; s += 0.5) {
+        const x = b.cx + Math.cos(dir) * s, z = b.cz + Math.sin(dir) * s;
+        if (!pointInRing(x, z, b.b.outer)) break;
+        ex = x; ez = z;
+      }
+      return new THREE.Vector3(ex - Math.cos(dir) * 1.2, b.top + 0.9, ez - Math.sin(dir) * 1.2);
+    };
+    const a = edge(info, ang), b = edge(best, ang + Math.PI);
+    if (a.distanceTo(b) < 10 || !freeOf((a.x + b.x) / 2, (a.z + b.z) / 2, 1)) continue;
+    // a gentle sag in three straight pieces
+    const sag = Math.min(2.5, a.distanceTo(b) * 0.05);
+    const p1 = new THREE.Vector3().lerpVectors(a, b, 1 / 3), p2 = new THREE.Vector3().lerpVectors(a, b, 2 / 3);
+    p1.y -= sag; p2.y -= sag;
+    let prev = a;
+    for (const q of [p1, p2, b]) { world.addRail(new Rail(prev, q, 'wire', 'wire')); B.add(cylinderBetween(prev, q, 0.045, 5), wireMat); prev = q; }
+    // poles at each end
+    for (const e of [a, b]) {
+      B.add(cylinderBetween(new THREE.Vector3(e.x, e.y - 0.95, e.z), new THREE.Vector3(e.x, e.y + 0.3, e.z), 0.07, 5), postMat);
+      world.add(new Oriented(e.x, e.z, 0, e.y - 0.95, -0.12, 0.12, -0.12, 0.12, () => 1.25, 'pole'));
+    }
+    claim((a.x + b.x) / 2, (a.z + b.z) / 2, 1);
+    wires--; count('rooftop wires');
+  }
+
+  // ---- 6. train tracks: rails you can ride for blocks
+  const ballast = toon(0x8a7f88, { bands: 3 });
+  const sleeper = toon(0x5a4438);
+  for (const rw of md.railways) {
+    const ys = el.railY.get(rw)!;
+    const p = rw.pts, n = p.length / 2;
+    let prev: THREE.Vector3 | null = null;
+    for (let i = 0; i < n - 1; i++) {
+      const ax = p[i * 2], az = p[i * 2 + 1], bx = p[i * 2 + 2], bz = p[i * 2 + 3];
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 0.2) continue;
+      const ang = Math.atan2(bz - az, bx - ax);
+      const ya = ys[i], yb = ys[i + 1];
+      const elevated = rw.bridge && Math.max(ya - world.terrainAt(ax, az), yb - world.terrainAt(bx, bz)) > 1.2;
+      if (elevated) {
+        const dy = yb - ya;
+        world.add(new Oriented(ax, az, ang, ya, -0.3, len + 0.3, -3, 3, (u) => dy * Math.max(0, Math.min(1, u / len)), 'rail bridge', false, true));
+        const g = new THREE.BoxGeometry(len + 0.6, 1.4, 6);
+        g.translate((len) / 2, -0.7, 0);
+        const m = new THREE.Matrix4().makeRotationY(-ang).multiply(new THREE.Matrix4().makeRotationZ(Math.atan2(dy, len)));
+        m.setPosition(ax, ya, az);
+        B.add(g, toon(0xc8bedc, { bands: 3 }), m, 0.03);
+        const mid = Math.max(1, Math.floor(len / 24));
+        for (let k = 0; k < mid; k++) {
+          const t = (k + 0.5) / mid, px = ax + (bx - ax) * t, pz = az + (bz - az) * t, py = ya + dy * t - 1.4, g0 = world.terrainAt(px, pz);
+          if (py - g0 < 2) continue;
+          B.add(new THREE.BoxGeometry(1.6, py - g0, 1.6), toon(0xb8aed0), new THREE.Matrix4().makeRotationY(-ang).setPosition(px, (py + g0) / 2, pz));
+          world.add(new Oriented(px, pz, ang, g0, -0.8, 0.8, -0.8, 0.8, () => py - g0, 'pier'));
+        }
+      } else {
+        // ballast bed + sleepers (visual only, the painted map has the gravel)
+        const g = new THREE.BoxGeometry(len, 0.18, 3.0);
+        g.translate(len / 2, 0.05, 0);
+        const m = new THREE.Matrix4().makeRotationY(-ang).multiply(new THREE.Matrix4().makeRotationZ(Math.atan2(yb - ya, len))).setPosition(ax, ya, az);
+        B.add(g, ballast, m);
+        const sl = Math.floor(len / 1.4);
+        for (let k = 0; k < sl; k += 2) {
+          const t = (k + 0.5) / sl;
+          B.add(new THREE.BoxGeometry(0.3, 0.12, 2.5), sleeper, new THREE.Matrix4().makeRotationY(-ang).setPosition(ax + (bx - ax) * t, ya + (yb - ya) * t + 0.16, az + (bz - az) * t));
+        }
+      }
+      for (const off of [-0.72, 0.72]) {
+        const ox = -Math.sin(ang) * off, oz = Math.cos(ang) * off;
+        B.add(cylinderBetween(new THREE.Vector3(ax + ox, ya + 0.22, az + oz), new THREE.Vector3(bx + ox, yb + 0.22, bz + oz), 0.06, 4), steel);
+      }
+      // one grindable line down the middle of the track
+      const a = prev ?? new THREE.Vector3(ax, ya + 0.3, az);
+      const b = new THREE.Vector3(bx, yb + 0.3, bz);
+      if (Math.abs(ax) < md.half && Math.abs(az) < md.half && Math.abs(bx) < md.half && Math.abs(bz) < md.half) world.addRail(new Rail(a, b, 'train track', 'coping'));
+      prev = b;
+    }
+    count('train tracks');
+  }
+
+  // starting spots: skate spots first, else the middle of the biggest open plaza or the square's centre
+  if (!spots.length) {
+    for (const a of md.areas) if (a.kind === 'plaza' || a.kind === 'park') { const [x, z] = ringCentroid(a.outer); if (openGround(world, x, z)) spots.push(new THREE.Vector3(x, world.terrainAt(x, z), z)); }
+  }
+  void sleeper;
+  return {
+    group, pads, counts, spots,
+    update(dt, t) {
+      for (const p of pads) {
+        p.cd -= dt;
+        const arrow = p.mesh.children[2];
+        arrow.position.y = 1.2 + Math.sin(t * 4 + p.x) * 0.2;
+        arrow.rotation.y += dt * 2;
+      }
+    },
+  };
+}

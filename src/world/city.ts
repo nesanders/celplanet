@@ -1,0 +1,103 @@
+import * as THREE from 'three';
+import type { MapData } from '../geo/mapdata';
+import type { Terrain } from '../geo/elevation';
+import { World } from './collision';
+import { Batcher } from './batcher';
+import { carveWater, paintGround, terrainMeshes, dioramaEdge, cloudSea, PAINT } from './ground';
+import { buildBuildings, BuildingSet } from './buildings';
+import { elevate, buildDecks, Elevation } from './bridges';
+import { buildProps, RoadIndex, Props, openGround } from './props';
+import { buildSkateKit, SkateKit } from './skatekit';
+import { toon } from '../render/toon';
+
+export interface City {
+  md: MapData;
+  world: World;
+  group: THREE.Group;
+  el: Elevation;
+  buildings: BuildingSet;
+  props: Props;
+  kit: SkateKit;
+  roads: RoadIndex;
+  spawn: THREE.Vector3;
+  update(dt: number, t: number): void;
+  setNight(k: number): void;
+  stats: Record<string, number>;
+}
+
+const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+
+function stripeTex(draw: (g: CanvasRenderingContext2D) => void, w = 64, h = 64) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d')!);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 4;
+  return t;
+}
+
+export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: number; texSize: number; sunDir: THREE.Vector3 }, progress: (p: number, msg: string) => void): Promise<City> {
+  const world = new World(md.half, terrain.hf);
+  const group = new THREE.Group();
+  group.name = 'city';
+  progress(0.05, 'filling the rivers…');
+  carveWater(world, md, terrain);
+  await frame();
+  progress(0.15, 'raising the buildings…');
+  const buildings = buildBuildings(md, world);
+  group.add(buildings.group);
+  await frame();
+  progress(0.35, 'lifting the bridges…');
+  const el = elevate(md, world);
+  const groundRoads = md.roads.filter((r) => !el.decks.has(r));
+  const B = new Batcher();
+  const asphalt = toon(0xffffff, { map: stripeTex((g) => { g.fillStyle = PAINT.asphalt; g.fillRect(0, 0, 64, 64); g.fillStyle = PAINT.marking; g.fillRect(31, 0, 2, 32); g.fillRect(0, 0, 3, 64); g.fillRect(61, 0, 3, 64); }), bands: 3 });
+  const walk = toon(0xffffff, { map: stripeTex((g) => { g.fillStyle = PAINT.footway; g.fillRect(0, 0, 64, 64); g.strokeStyle = 'rgba(120,100,80,0.3)'; g.strokeRect(0, 0, 32, 32); g.strokeRect(32, 32, 32, 32); }), bands: 3 });
+  const stairs = toon(0xffffff, { map: stripeTex((g) => { g.fillStyle = PAINT.steps; g.fillRect(0, 0, 64, 64); g.fillStyle = 'rgba(90,70,120,0.45)'; g.fillRect(0, 0, 64, 10); }), bands: 3 });
+  buildDecks(md, world, el, B, { asphalt, walk, stairs });
+  await frame();
+  progress(0.45, 'painting the streets…');
+  const tex = paintGround(md, groundRoads, { sunDir: opts.sunDir, roofOf: (i) => buildings.infos[i].height, size: opts.texSize });
+  await frame();
+  progress(0.6, 'shaping the hills…');
+  group.add(terrainMeshes(world, tex));
+  group.add(dioramaEdge(world));
+  let minY = Infinity;
+  for (const v of terrain.hf.data) minY = Math.min(minY, v);
+  group.add(cloudSea(minY - 160));
+  await frame();
+  progress(0.7, 'planting trees…');
+  const roads = new RoadIndex(md.roads);
+  const props = buildProps(md, world, roads, groundRoads, B, opts.detail);
+  group.add(props.group);
+  await frame();
+  progress(0.8, 'building the skate spots…');
+  const kit = buildSkateKit(md, world, buildings.infos, el, roads, B, opts.detail);
+  group.add(kit.group);
+  B.build(group);
+  await frame();
+
+  // spawn: a skate spot near the middle, else open ground near the centre
+  let spawn = new THREE.Vector3();
+  const near = kit.spots.slice().sort((a, b) => a.length() - b.length())[0];
+  if (near && near.length() < 500) spawn.copy(near).add(new THREE.Vector3(0, 0, 11));
+  if (!near || !openGround(world, spawn.x, spawn.z, 1)) {
+    let found = false;
+    for (let r = 0; r < 600 && !found; r += 6) for (let a = 0; a < 12 && !found; a++) {
+      const x = Math.cos(a / 12 * Math.PI * 2) * r, z = Math.sin(a / 12 * Math.PI * 2) * r;
+      if (openGround(world, x, z, 1.5) && roads.clearance(x, z, true) > 1) { spawn.set(x, 0, z); found = true; }
+    }
+  }
+  spawn.y = world.groundAt(spawn.x, spawn.z);
+  const stats: Record<string, number> = {
+    buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts,
+  };
+  progress(0.9, 'ready');
+  return {
+    md, world, group, el, buildings, props, kit, roads, spawn, stats,
+    update(dt, t) { props.update(dt, t); kit.update(dt, t); },
+    setNight(k) { buildings.setNight(k); props.setNight(k); },
+  };
+}

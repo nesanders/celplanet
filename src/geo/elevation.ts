@@ -1,0 +1,133 @@
+// Real topography from the open Terrarium elevation tiles (Mapzen / AWS Open Data: SRTM, NED,
+// GMTED and others). Tiles are decoded through a canvas and resampled onto a regular grid in local
+// metres. Ocean bathymetry comes through as negative heights, which the map uses to find the sea.
+
+import { Proj } from './project';
+
+const TILE_URL = (z: number, x: number, y: number) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
+
+/** A regular height grid over [x0, x0 + (n-1)*step] x [z0, ...] in local metres. */
+export class Heightfield {
+  readonly data: Float32Array;
+  constructor(public n: number, public x0: number, public z0: number, public step: number, data?: Float32Array) {
+    this.data = data ?? new Float32Array(n * n);
+  }
+  get(i: number, j: number) {
+    i = i < 0 ? 0 : i >= this.n ? this.n - 1 : i;
+    j = j < 0 ? 0 : j >= this.n ? this.n - 1 : j;
+    return this.data[j * this.n + i];
+  }
+  /** bilinear sample */
+  at(x: number, z: number) {
+    const fx = (x - this.x0) / this.step, fz = (z - this.z0) / this.step;
+    const i = Math.floor(fx), j = Math.floor(fz);
+    const tx = fx - i, tz = fz - j;
+    const a = this.get(i, j), b = this.get(i + 1, j), c = this.get(i, j + 1), d = this.get(i + 1, j + 1);
+    return (a + (b - a) * tx) * (1 - tz) + (c + (d - c) * tx) * tz;
+  }
+  blur(passes = 1) {
+    const n = this.n, src = this.data, tmp = new Float32Array(src.length);
+    for (let p = 0; p < passes; p++) {
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+        let s = 0, w = 0;
+        for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+          const ii = i + di, jj = j + dj;
+          if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue;
+          const k = di === 0 && dj === 0 ? 4 : di === 0 || dj === 0 ? 2 : 1;
+          s += src[jj * n + ii] * k; w += k;
+        }
+        tmp[j * n + i] = s / w;
+      }
+      src.set(tmp);
+    }
+  }
+}
+
+function lon2tile(lon: number, z: number) { return ((lon + 180) / 360) * 2 ** z; }
+function lat2tile(lat: number, z: number) {
+  const r = (lat * Math.PI) / 180;
+  return ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** z;
+}
+
+async function loadTile(z: number, x: number, y: number, signal?: AbortSignal): Promise<ImageData> {
+  const res = await fetch(TILE_URL(z, x, y), { signal, mode: 'cors' });
+  if (!res.ok) throw new Error(`elevation tile HTTP ${res.status}`);
+  const bmp = await createImageBitmap(await res.blob());
+  const c = document.createElement('canvas');
+  c.width = bmp.width; c.height = bmp.height;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
+  ctx.drawImage(bmp, 0, 0);
+  return ctx.getImageData(0, 0, c.width, c.height);
+}
+
+export interface Terrain {
+  /** heights relative to `base` (the lowest land in the square sits near 0) */
+  hf: Heightfield;
+  /** absolute height above sea level of y = 0 */
+  base: number;
+  /** raw DEM heights above sea level, same grid (negative = sea) */
+  raw: Heightfield;
+  ok: boolean;
+}
+
+/**
+ * Elevation over a square of side 2*half around the projection centre, on a grid with the given
+ * spacing. Falls back to flat ground if the tiles can't be fetched.
+ */
+export async function fetchTerrain(proj: Proj, half: number, step: number, status: (m: string) => void, signal?: AbortSignal): Promise<Terrain> {
+  const n = Math.ceil((half * 2) / step) + 1;
+  const raw = new Heightfield(n, -half, -half, step);
+  const bb = proj.bbox(half);
+  let z = 15;
+  // keep to a handful of tiles even near the poles
+  while (z > 10 && (Math.floor(lon2tile(bb.e, z)) - Math.floor(lon2tile(bb.w, z)) + 1) * (Math.floor(lat2tile(bb.s, z)) - Math.floor(lat2tile(bb.n, z)) + 1) > 12) z--;
+  const tx0 = Math.floor(lon2tile(bb.w, z)), tx1 = Math.floor(lon2tile(bb.e, z));
+  const ty0 = Math.floor(lat2tile(bb.n, z)), ty1 = Math.floor(lat2tile(bb.s, z));
+  const tiles = new Map<string, ImageData>();
+  try {
+    status('reading the topography…');
+    const jobs: Promise<void>[] = [];
+    for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
+      jobs.push(loadTile(z, tx, ty, signal).then((img) => { tiles.set(`${tx},${ty}`, img); }));
+    }
+    await Promise.all(jobs);
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    console.warn('terrain unavailable, using flat ground', e);
+    return { hf: new Heightfield(n, -half, -half, step), raw, base: 0, ok: false };
+  }
+  const px = (tx: number, ty: number, ix: number, iy: number) => {
+    // pixel (ix, iy) of the global pixel grid at zoom z, clamped into the loaded tiles
+    const img = tiles.get(`${tx},${ty}`);
+    if (!img) return 0;
+    const w = img.width;
+    ix = Math.max(0, Math.min(w - 1, ix)); iy = Math.max(0, Math.min(w - 1, iy));
+    const o = (iy * w + ix) * 4, d = img.data;
+    return d[o] * 256 + d[o + 1] + d[o + 2] / 256 - 32768;
+  };
+  const sample = (lat: number, lon: number) => {
+    const size = 256;
+    const gx = lon2tile(lon, z) * size - 0.5, gy = lat2tile(lat, z) * size - 0.5;
+    const ix = Math.floor(gx), iy = Math.floor(gy), fx = gx - ix, fy = gy - iy;
+    const v = (x: number, y: number) => {
+      const tx = Math.max(tx0, Math.min(tx1, Math.floor(x / size))), ty = Math.max(ty0, Math.min(ty1, Math.floor(y / size)));
+      return px(tx, ty, x - tx * size, y - ty * size);
+    };
+    const a = v(ix, iy), b = v(ix + 1, iy), c = v(ix, iy + 1), d = v(ix + 1, iy + 1);
+    return (a + (b - a) * fx) * (1 - fy) + (c + (d - c) * fx) * fy;
+  };
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = -half + i * step, zz = -half + j * step;
+    raw.data[j * n + i] = sample(proj.lat(zz), proj.lon(x));
+  }
+  const hf = new Heightfield(n, -half, -half, step, raw.data.slice());
+  // DEM noise (trees, buildings baked into some sources) makes streets bumpy: smooth it out
+  hf.blur(3);
+  // y = 0 is the lowest land (sea floor is clamped to it)
+  const land: number[] = [];
+  for (const v of hf.data) if (v > 0.5) land.push(v);
+  land.sort((a, b) => a - b);
+  const base = land.length ? land[Math.floor(land.length * 0.01)] : 0;
+  for (let k = 0; k < hf.data.length; k++) hf.data[k] = Math.max(0, hf.data[k] - base);
+  return { hf, raw, base, ok: true };
+}

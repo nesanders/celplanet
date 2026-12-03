@@ -1,0 +1,259 @@
+import * as THREE from 'three';
+import { clamp } from '../core/math';
+import { pointInRing, Pts, bounds } from '../geo/geom';
+import type { Heightfield } from '../geo/elevation';
+
+// The city is a height field, as in Tokyo Sky Riot: the ground at (x, z) is the highest surface
+// covering that point, and vertical jumps in it are walls. A square mile holds thousands of
+// surfaces, so they live in a uniform grid and only the cell under a point is searched.
+// Decks (bridges, raised walkways) only count when you're on or above them, so you can skate under.
+
+export interface Surface {
+  height(x: number, z: number): number; // -Infinity when not covering the point
+  minX: number; maxX: number; minZ: number; maxZ: number;
+  /** vert ramps launch skaters straight up at the lip */
+  vert?: boolean;
+  /** world-space climb direction for vert ramps */
+  climb?: THREE.Vector2;
+  /** only solid for things at or above (top - DECK_REACH) */
+  deck?: boolean;
+  name?: string;
+}
+
+/** how far below a deck's top you can be and still stand on it (ramps up to bridges) */
+export const DECK_REACH = 1.25;
+
+/** Flat-topped prism over a polygon (building roofs, platforms). */
+export class PolySurface implements Surface {
+  minX: number; maxX: number; minZ: number; maxZ: number;
+  constructor(public outer: Pts, public holes: Pts[], public top: number, public name = 'roof', public deck = false) {
+    const b = bounds(outer);
+    this.minX = b.minX; this.maxX = b.maxX; this.minZ = b.minZ; this.maxZ = b.maxZ;
+  }
+  height(x: number, z: number) {
+    if (x < this.minX || x > this.maxX || z < this.minZ || z > this.maxZ) return -Infinity;
+    if (!pointInRing(x, z, this.outer)) return -Infinity;
+    for (const h of this.holes) if (pointInRing(x, z, h)) return -Infinity;
+    return this.top;
+  }
+}
+
+/**
+ * A surface defined in its own frame: u along `angle` (the climb direction for ramps), v across.
+ * `prof(u, v)` returns the height above `base`, or -Infinity off the surface.
+ */
+export class Oriented implements Surface {
+  minX = Infinity; maxX = -Infinity; minZ = Infinity; maxZ = -Infinity;
+  readonly c: number; readonly s: number;
+  climb?: THREE.Vector2;
+  constructor(
+    public cx: number, public cz: number, public angle: number, public base: number,
+    public u0: number, public u1: number, public v0: number, public v1: number,
+    public prof: (u: number, v: number) => number, public name = 'ramp', public vert = false, public deck = false,
+  ) {
+    this.c = Math.cos(angle); this.s = Math.sin(angle);
+    for (const [u, v] of [[u0, v0], [u1, v0], [u0, v1], [u1, v1]]) {
+      const [x, z] = this.toWorld(u, v);
+      this.minX = Math.min(this.minX, x); this.maxX = Math.max(this.maxX, x);
+      this.minZ = Math.min(this.minZ, z); this.maxZ = Math.max(this.maxZ, z);
+    }
+    if (vert) this.climb = new THREE.Vector2(this.c, this.s);
+  }
+  toWorld(u: number, v: number): [number, number] { return [this.cx + u * this.c - v * this.s, this.cz + u * this.s + v * this.c]; }
+  local(x: number, z: number): [number, number] {
+    const dx = x - this.cx, dz = z - this.cz;
+    return [dx * this.c + dz * this.s, -dx * this.s + dz * this.c];
+  }
+  height(x: number, z: number) {
+    if (x < this.minX || x > this.maxX || z < this.minZ || z > this.maxZ) return -Infinity;
+    const dx = x - this.cx, dz = z - this.cz;
+    const u = dx * this.c + dz * this.s, v = -dx * this.s + dz * this.c;
+    if (u < this.u0 || u > this.u1 || v < this.v0 || v > this.v1) return -Infinity;
+    const h = this.prof(u, v);
+    return h === -Infinity ? h : this.base + h;
+  }
+}
+
+/** quarter-pipe profile: circle of radius R up to height H, then a flat deck */
+export function qpProfile(R: number, H: number, deck: number) {
+  const dmax = Math.sqrt(R * R - (R - H) * (R - H));
+  return { dmax, len: dmax + deck, f: (u: number) => (u < 0 ? -Infinity : u <= dmax ? R - Math.sqrt(Math.max(0, R * R - u * u)) : u <= dmax + deck ? H : -Infinity) };
+}
+
+export class Rail {
+  readonly dir = new THREE.Vector3();
+  readonly len: number;
+  constructor(public a: THREE.Vector3, public b: THREE.Vector3, public name = 'rail', public kind: 'rail' | 'coping' | 'wire' = 'rail') {
+    this.dir.subVectors(b, a);
+    this.len = this.dir.length();
+    this.dir.normalize();
+  }
+  pointAt(t: number, out: THREE.Vector3) {
+    return out.copy(this.a).addScaledVector(this.dir, t * this.len);
+  }
+}
+
+/** A vertical face you can wall-ride: segment a->b, outward normal n, from `base` up to `top`. */
+export class WallSeg {
+  readonly dx: number; readonly dz: number; readonly nx: number; readonly nz: number; readonly len: number;
+  constructor(public ax: number, public az: number, public bx: number, public bz: number, public base: number, public top: number, outward: 1 | -1, public name = 'wall') {
+    this.len = Math.hypot(bx - ax, bz - az);
+    this.dx = (bx - ax) / this.len; this.dz = (bz - az) / this.len;
+    // right-hand normal (-dz, dx) times the outward sign
+    this.nx = -this.dz * outward; this.nz = this.dx * outward;
+  }
+  along(p: THREE.Vector3) { return (p.x - this.ax) * this.dx + (p.z - this.az) * this.dz; }
+  across(p: THREE.Vector3) { return (p.x - this.ax) * this.nx + (p.z - this.az) * this.nz; }
+}
+
+/** Uniform bucket grid over the square. */
+export class Grid<T> {
+  readonly n: number;
+  readonly cells: T[][];
+  constructor(public x0: number, public size: number, public cell: number) {
+    this.n = Math.ceil(size / cell);
+    this.cells = Array.from({ length: this.n * this.n }, () => []);
+  }
+  private ci(v: number) { return clamp(Math.floor((v - this.x0) / this.cell), 0, this.n - 1); }
+  add(item: T, minX: number, minZ: number, maxX: number, maxZ: number) {
+    const i0 = this.ci(minX), i1 = this.ci(maxX), j0 = this.ci(minZ), j1 = this.ci(maxZ);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) this.cells[j * this.n + i].push(item);
+  }
+  at(x: number, z: number): T[] { return this.cells[this.ci(z) * this.n + this.ci(x)]; }
+  /** unique items in cells overlapping the rectangle */
+  query(minX: number, minZ: number, maxX: number, maxZ: number, out: T[] = [], seen = new Set<T>()): T[] {
+    const i0 = this.ci(minX), i1 = this.ci(maxX), j0 = this.ci(minZ), j1 = this.ci(maxZ);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      for (const it of this.cells[j * this.n + i]) if (!seen.has(it)) { seen.add(it); out.push(it); }
+    }
+    return out;
+  }
+}
+
+export class World {
+  readonly surfaces: Grid<Surface>;
+  readonly railGrid: Grid<Rail>;
+  readonly wallGrid: Grid<WallSeg>;
+  /** rails and walls near the focus point (what the skater checks each step) */
+  rails: Rail[] = [];
+  walls: WallSeg[] = [];
+  /** moving surfaces (car roofs), rebuilt each frame */
+  dynamic: Surface[] = [];
+  allRails: Rail[] = [];
+  /** water: surface height per terrain grid sample (NaN = dry) */
+  waterY: Float32Array;
+
+  constructor(public half: number, public terrain: Heightfield) {
+    const size = half * 2 + 2;
+    this.surfaces = new Grid<Surface>(-half - 1, size, 12);
+    this.railGrid = new Grid<Rail>(-half - 1, size, 24);
+    this.wallGrid = new Grid<WallSeg>(-half - 1, size, 24);
+    this.waterY = new Float32Array(terrain.n * terrain.n).fill(NaN);
+  }
+
+  get minX() { return -this.half; } get maxX() { return this.half; }
+  get minZ() { return -this.half; } get maxZ() { return this.half; }
+
+  add<T extends Surface>(s: T): T { this.surfaces.add(s, s.minX, s.minZ, s.maxX, s.maxZ); return s; }
+  addRail(r: Rail) {
+    this.railGrid.add(r, Math.min(r.a.x, r.b.x), Math.min(r.a.z, r.b.z), Math.max(r.a.x, r.b.x), Math.max(r.a.z, r.b.z));
+    this.allRails.push(r);
+    return r;
+  }
+  addWall(w: WallSeg) { this.wallGrid.add(w, Math.min(w.ax, w.bx), Math.min(w.az, w.bz), Math.max(w.ax, w.bx), Math.max(w.az, w.bz)); return w; }
+
+  /** gather the rails and walls around a point (call once per frame, before the skater steps) */
+  focus(x: number, z: number, r = 40) {
+    this.rails.length = 0; this.walls.length = 0;
+    this.railGrid.query(x - r, z - r, x + r, z + r, this.rails);
+    this.wallGrid.query(x - r, z - r, x + r, z + r, this.walls);
+  }
+
+  /** A rail whose end touches point p (for chained grinds), other than `not`. */
+  railAt(p: THREE.Vector3, not: Rail | null, eps = 0.35): { rail: Rail; atStart: boolean } | null {
+    for (const r of this.railGrid.at(p.x, p.z)) {
+      if (r === not) continue;
+      if (r.a.distanceTo(p) < eps) return { rail: r, atStart: true };
+      if (r.b.distanceTo(p) < eps) return { rail: r, atStart: false };
+    }
+    return null;
+  }
+
+  terrainAt(x: number, z: number) { return this.terrain.at(x, z); }
+
+  /** water surface height at (x, z), or NaN */
+  waterAt(x: number, z: number) {
+    const t = this.terrain;
+    const i = Math.round((x - t.x0) / t.step), j = Math.round((z - t.z0) / t.step);
+    if (i < 0 || j < 0 || i >= t.n || j >= t.n) return NaN;
+    return this.waterY[j * t.n + i];
+  }
+
+  /**
+   * Ground height under (x, z) for something whose feet are at `y` (decks above y + reach are
+   * ignored, so you can pass under bridges). Outside the square the ground is a tall wall.
+   */
+  groundAt(x: number, z: number, y = Infinity): number {
+    const hw = this.half;
+    if (x < -hw || x > hw || z < -hw || z > hw) return this.terrain.at(x, z) + 80;
+    let h = this.terrain.at(x, z);
+    const cell = this.surfaces.at(x, z);
+    for (let i = 0; i < cell.length; i++) {
+      const s = cell[i];
+      const v = s.height(x, z);
+      if (v > h && (!s.deck || y >= v - DECK_REACH)) h = v;
+    }
+    const dyn = this.dynamic;
+    for (let i = 0; i < dyn.length; i++) {
+      const v = dyn[i].height(x, z);
+      if (v > h && (!dyn[i].deck || y >= v - DECK_REACH)) h = v;
+    }
+    return h;
+  }
+
+  /** the topmost surface at a point (null = terrain) */
+  surfaceAt(x: number, z: number, y = Infinity): Surface | null {
+    let best: Surface | null = null;
+    let h = this.terrain.at(x, z) + 0.0001;
+    for (const s of this.surfaces.at(x, z)) {
+      const v = s.height(x, z);
+      if (v >= h && (!s.deck || y >= v - DECK_REACH)) { h = v; best = s; }
+    }
+    for (const s of this.dynamic) {
+      const v = s.height(x, z);
+      if (v >= h && (!s.deck || y >= v - DECK_REACH)) { h = v; best = s; }
+    }
+    return best;
+  }
+
+  /** Surface normal using one-sided differences that avoid stepping across walls. */
+  normalAt(x: number, z: number, out: THREE.Vector3, y = Infinity): THREE.Vector3 {
+    const e = 0.04;
+    const h0 = this.groundAt(x, z, y);
+    const hxp = this.groundAt(x + e, z, y) - h0;
+    const hxm = h0 - this.groundAt(x - e, z, y);
+    const hzp = this.groundAt(x, z + e, y) - h0;
+    const hzm = h0 - this.groundAt(x, z - e, y);
+    const gx = Math.abs(hxp) < Math.abs(hxm) ? hxp : hxm;
+    const gz = Math.abs(hzp) < Math.abs(hzm) ? hzp : hzm;
+    const sx = clamp(gx / e, -6, 6), sz = clamp(gz / e, -6, 6);
+    return out.set(-sx, 1, -sz).normalize();
+  }
+
+  /**
+   * Direction (x, z) pointing out of the wall the point (x, z) is pushing into, found by probing
+   * the ground around it. Used to slide along facades at any angle.
+   */
+  wallNormal(x: number, z: number, y: number, out: THREE.Vector2, r = 0.5, step = 0.5): boolean {
+    let sx = 0, sz = 0, n = 0;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2, dx = Math.cos(a), dz = Math.sin(a);
+      if (this.groundAt(x + dx * r, z + dz * r, y) - y > step) { sx -= dx; sz -= dz; n++; }
+    }
+    if (!n || Math.hypot(sx, sz) < 1e-3) return false;
+    out.set(sx, sz).normalize();
+    return true;
+  }
+}
+
+export { bounds };

@@ -1,0 +1,44 @@
+// Central tuning values. Skating physics are inherited from Tokyo Sky Riot so the feel is the same.
+
+export const GAME_TITLE = 'CEL PLANET';
+export const GAME_SUBTITLE = 'SKATE ANY SQUARE MILE ON EARTH';
+
+/** one statute mile in metres: the side of every playable square */
+export const MILE = 1609.344;
+export const HALF = MILE / 2;
+
+export const PHYS = {
+  gravity: 18,
+  skaterRadius: 0.42,
+  maxSpeed: 12.5,
+  boostSpeed: 19,
+  accel: 16,
+  boostAccel: 30,
+  coastDecel: 2.2,
+  brakeDecel: 22,
+  turnRate: 7.6, // rad/s at low speed
+  turnRateFast: 4.8, // rad/s at max speed
+  airControl: 5,
+  jumpSpeed: 8.6,
+  stepHeight: 0.5,
+  groundSnap: 0.18,
+  maxSubstep: 0.1, // metres of horizontal travel per physics substep
+  grindMinSpeed: 7,
+  grindAccelSlope: 14,
+  grindFriction: 0.4,
+  railCatchRadius: 0.55,
+  railMagnet: 1.4,
+  boostDrain: 0.38, // per second
+  boostRegen: 0.03, // passive per second
+};
+
+export const STYLE = {
+  comboWindow: 1.1, // seconds on the ground before a combo banks
+  grindPerSec: 120,
+  airPerSec: 90,
+  boostPerPoint: 1 / 1800,
+};
+
+export const COLORS = {
+  ink: 0x14082b,
+};

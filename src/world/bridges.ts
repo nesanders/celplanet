@@ -1,0 +1,221 @@
+import * as THREE from 'three';
+import type { MapData, Road, Railway } from '../geo/mapdata';
+import { World, Oriented, Rail } from './collision';
+import { Batcher } from './batcher';
+import { toon } from '../render/toon';
+import { cylinderBetween } from './shapes';
+import { lineLength } from '../geo/geom';
+
+// Heights for everything that leaves the ground: bridges and flyovers ramp up from where they
+// meet ground-level streets, stairs that lead onto a footbridge climb to its deck, and bridges
+// over water stay level across it. Decks are one-way solids: you can skate on them or under them.
+
+export interface Elevation {
+  /** height of each point of each road (ground roads follow the terrain) */
+  roadY: Map<Road, Float32Array>;
+  railY: Map<Railway, Float32Array>;
+  /** roads drawn as decks rather than painted on the ground */
+  decks: Set<Road>;
+}
+
+const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+
+function cumLen(p: number[]) {
+  const s = [0];
+  for (let i = 2; i < p.length; i += 2) s.push(s[s.length - 1] + Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]));
+  return s;
+}
+
+export function elevate(md: MapData, world: World): Elevation {
+  const roadY = new Map<Road, Float32Array>();
+  const decks = new Set<Road>();
+  const ground = (x: number, z: number) => world.terrainAt(x, z);
+  // node -> roads touching it
+  const at = new Map<number, Road[]>();
+  for (const r of md.roads) for (const n of r.nodes) if (n) { let l = at.get(n); if (!l) at.set(n, l = []); if (!l.includes(r)) l.push(r); }
+  const endsOf = (r: Road) => [r.nodes[0], r.nodes[r.nodes.length - 1]];
+  const anchored = (r: Road, node: number) => !node || (at.get(node) ?? []).some((o) => o !== r && !o.bridge && o.cls !== 'steps');
+  for (const r of md.roads) {
+    const p = r.pts, n = p.length / 2;
+    const ys = new Float32Array(n);
+    if (!r.bridge) { for (let i = 0; i < n; i++) ys[i] = ground(p[i * 2], p[i * 2 + 1]); roadY.set(r, ys); continue; }
+    decks.add(r);
+    const s = cumLen(p), L = s[n - 1];
+    let wet = false;
+    for (let i = 0; i < n && !wet; i++) wet = !isNaN(world.waterAt(p[i * 2], p[i * 2 + 1]));
+    for (let i = 0; i < n - 1 && !wet; i++) wet = !isNaN(world.waterAt((p[i * 2] + p[i * 2 + 2]) / 2, (p[i * 2 + 1] + p[i * 2 + 3]) / 2));
+    const [na, nb] = endsOf(r);
+    // clipped at the square's edge (node 0): keep it elevated
+    const aAnch = na !== 0 && anchored(r, na), bAnch = nb !== 0 && anchored(r, nb);
+    const ta = ground(p[0], p[1]), tb = ground(p[(n - 1) * 2], p[(n - 1) * 2 + 1]);
+    if (wet) {
+      let wl = -Infinity;
+      for (let i = 0; i < n; i++) { const w = world.waterAt(p[i * 2], p[i * 2 + 1]); if (!isNaN(w)) wl = Math.max(wl, w); }
+      for (let i = 0; i < n; i++) {
+        const t = L > 0 ? s[i] / L : 0;
+        ys[i] = Math.max(ta + (tb - ta) * t + 0.3, wl + 2.5);
+      }
+      // ramp the ends that meet the bank
+      for (let i = 0; i < n; i++) {
+        const g = ground(p[i * 2], p[i * 2 + 1]);
+        const fa = aAnch ? smooth(s[i] / 25) : 1, fb = bAnch ? smooth((L - s[i]) / 25) : 1;
+        ys[i] = g + (ys[i] - g) * Math.min(fa, fb);
+        ys[i] = Math.max(ys[i], g + 0.05);
+      }
+    } else {
+      const C = Math.min(18, Math.max(5, 5.8 * Math.max(1, r.layer)));
+      const R = Math.min(r.car ? 90 : 30, L * 0.45);
+      for (let i = 0; i < n; i++) {
+        const g = ground(p[i * 2], p[i * 2 + 1]);
+        const fa = aAnch ? smooth(s[i] / R) : 1, fb = bAnch ? smooth((L - s[i]) / R) : 1;
+        ys[i] = g + C * Math.min(fa, fb);
+      }
+    }
+    roadY.set(r, ys);
+  }
+  // stairs (and short paths) that end on a footbridge climb to its deck
+  for (const r of md.roads) {
+    if (r.bridge || r.car) continue;
+    const ends = endsOf(r);
+    const p = r.pts, n = p.length / 2;
+    let hit = -1, deckH = 0;
+    ends.forEach((nd, e) => {
+      if (!nd || hit >= 0) return;
+      for (const o of at.get(nd) ?? []) {
+        if (!o.bridge) continue;
+        const k = o.nodes.indexOf(nd);
+        const oy = roadY.get(o)!;
+        if (k >= 0 && oy[k] - ground(p[e ? (n - 1) * 2 : 0], p[e ? (n - 1) * 2 + 1 : 1]) > 1.5) { hit = e; deckH = oy[k]; }
+      }
+    });
+    if (hit < 0) continue;
+    const L = lineLength(p);
+    if (r.cls !== 'steps' && L > 40) continue;
+    const s = cumLen(p), ys = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const g = ground(p[i * 2], p[i * 2 + 1]);
+      const t = hit === 1 ? s[i] / L : 1 - s[i] / L;
+      ys[i] = Math.max(g, g + (deckH - g) * t);
+    }
+    roadY.set(r, ys);
+    decks.add(r);
+  }
+  const railY = new Map<Railway, Float32Array>();
+  for (const rw of md.railways) {
+    const p = rw.pts, n = p.length / 2, ys = new Float32Array(n);
+    const s = cumLen(p), L = s[n - 1];
+    for (let i = 0; i < n; i++) {
+      const g = ground(p[i * 2], p[i * 2 + 1]);
+      ys[i] = rw.bridge ? g + Math.min(14, 6.5 * Math.max(1, rw.layer)) * Math.min(1, smooth(s[i] / 40), smooth((L - s[i]) / 40), 1) : g;
+    }
+    // a bridge that starts at the square's edge is already up: don't ramp there
+    if (rw.bridge) for (let i = 0; i < n; i++) ys[i] = Math.max(ys[i], ground(p[i * 2], p[i * 2 + 1]) + (i === 0 || i === n - 1 ? 0 : 0));
+    railY.set(rw, ys);
+  }
+  return { roadY, railY, decks };
+}
+
+/** Deck slabs, railings, pillars and collision for every elevated road. */
+export function buildDecks(md: MapData, world: World, el: Elevation, B: Batcher, roadTex: { asphalt: THREE.Material; walk: THREE.Material; stairs: THREE.Material }) {
+  const side = toon(0xd8d0e8, { bands: 3 });
+  const under = toon(0x8a7fa8, { bands: 2 });
+  const pillar = toon(0xc8c0dc, { bands: 3 });
+  const railMat = toon(0xfff2a8, { rim: 0.3 });
+  const postMat = toon(0x6a5a90);
+  const up = new THREE.Vector3(0, 1, 0);
+  void up;
+  for (const r of el.decks) {
+    const p = r.pts, ys = el.roadY.get(r)!, n = p.length / 2;
+    const w = r.width + (r.sidewalk ? 3 : 0) + (r.car ? 1 : 0.6);
+    const surf = r.car ? roadTex.asphalt : r.cls === 'steps' ? roadTex.stairs : roadTex.walk;
+    const thick = r.car ? 1.3 : 0.6;
+    for (let i = 0; i < n - 1; i++) {
+      const ax = p[i * 2], az = p[i * 2 + 1], bx = p[i * 2 + 2], bz = p[i * 2 + 3];
+      const ay = ys[i], by = ys[i + 1];
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 0.05) continue;
+      const ang = Math.atan2(bz - az, bx - ax);
+      // collision: a sloped one-way slab
+      const dy = by - ay;
+      world.add(new Oriented(ax, az, ang, ay, -0.3, len + 0.3, -w / 2, w / 2, (u) => dy * Math.max(0, Math.min(1, u / len)), r.car ? 'bridge' : 'walkway', false, true));
+      // visual: top, sides, underside (overlap a little at joints)
+      const cx = Math.cos(ang), sz = Math.sin(ang);
+      const nx = -sz, nz = cx; // across
+      const ext = 0.25;
+      const A = [ax - cx * ext, az - sz * ext], Bp = [bx + cx * ext, bz + sz * ext];
+      const ya = ay - dy * (ext / len), yb = by + dy * (ext / len);
+      const top = new THREE.BufferGeometry();
+      const v = (x: number, y: number, z: number) => [x, y, z];
+      const L0 = v(A[0] + nx * w / 2, ya + 0.02, A[1] + nz * w / 2), R0 = v(A[0] - nx * w / 2, ya + 0.02, A[1] - nz * w / 2);
+      const L1 = v(Bp[0] + nx * w / 2, yb + 0.02, Bp[1] + nz * w / 2), R1 = v(Bp[0] - nx * w / 2, yb + 0.02, Bp[1] - nz * w / 2);
+      const segLen = len + ext * 2;
+      top.setAttribute('position', new THREE.Float32BufferAttribute([...R0, ...L0, ...R1, ...L0, ...L1, ...R1], 3));
+      const vs = r.cls === 'steps' ? segLen / 0.3 : segLen / 8;
+      top.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, vs, 1, 0, 1, vs, 0, vs], 2));
+      top.computeVertexNormals();
+      // make sure the top faces up
+      if (top.getAttribute('normal').getY(0) < 0) {
+        top.setAttribute('position', new THREE.Float32BufferAttribute([...R0, ...R1, ...L0, ...L0, ...R1, ...L1], 3));
+        top.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 0, vs, 1, 0, 1, 0, 0, vs, 1, vs], 2));
+        top.computeVertexNormals();
+      }
+      B.add(top, surf);
+      for (const sgn of [1, -1]) {
+        const x0 = A[0] + nx * w / 2 * sgn, z0 = A[1] + nz * w / 2 * sgn, x1 = Bp[0] + nx * w / 2 * sgn, z1 = Bp[1] + nz * w / 2 * sgn;
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute([x0, ya, z0, x1, yb, z1, x0, ya - thick, z0, x1, yb, z1, x1, yb - thick, z1, x0, ya - thick, z0], 3));
+        g.computeVertexNormals();
+        B.add(g, side, undefined, 0);
+        const bg = new THREE.BufferGeometry();
+        const ux0 = A[0] + nx * w / 2, uz0 = A[1] + nz * w / 2, ux1 = A[0] - nx * w / 2, uz1 = A[1] - nz * w / 2;
+        const vx0 = Bp[0] + nx * w / 2, vz0 = Bp[1] + nz * w / 2, vx1 = Bp[0] - nx * w / 2, vz1 = Bp[1] - nz * w / 2;
+        if (sgn > 0) {
+          bg.setAttribute('position', new THREE.Float32BufferAttribute([ux0, ya - thick, uz0, ux1, ya - thick, uz1, vx0, yb - thick, vz0, ux1, ya - thick, uz1, vx1, yb - thick, vz1, vx0, yb - thick, vz0], 3));
+          bg.computeVertexNormals();
+          B.add(bg, under);
+        }
+      }
+      // pillars
+      const mid = Math.max(1, Math.floor(len / 26));
+      for (let k = 0; k < mid; k++) {
+        const t = (k + 0.5) / mid;
+        const px = ax + (bx - ax) * t, pz = az + (bz - az) * t, py = ay + dy * t;
+        const g0 = world.terrainAt(px, pz);
+        if (py - thick - g0 < 2.6 || !isNaN(world.waterAt(px, pz)) && r.car === false) continue;
+        const pw = r.car ? Math.min(2.4, w * 0.18) : 0.5;
+        B.add(new THREE.BoxGeometry(pw, py - thick - g0 + 0.5, pw), pillar, new THREE.Matrix4().makeRotationY(-ang).setPosition(px, (py - thick + g0) / 2 - 0.25, pz));
+        const half = pw / 2 + 0.05;
+        world.add(new Oriented(px, pz, ang, g0, -half, half, -half, half, () => py - thick - g0, 'pillar'));
+      }
+    }
+    // railings on both sides, grindable, chained along the deck
+    if (r.cls !== 'steps' || lineLength(p) > 2) {
+      const H = r.car ? 0.95 : 1.0;
+      for (const sgn of [1, -1]) {
+        const off = (w / 2 - 0.18) * sgn;
+        let prev: THREE.Vector3 | null = null;
+        for (let i = 0; i < n; i++) {
+          // offset point (average of adjacent segment normals)
+          let nx2 = 0, nz2 = 0;
+          for (const [a, b] of [[i - 1, i], [i, i + 1]]) {
+            if (a < 0 || b >= n) continue;
+            const dx = p[b * 2] - p[a * 2], dz = p[b * 2 + 1] - p[a * 2 + 1], l = Math.hypot(dx, dz) || 1;
+            nx2 += -dz / l; nz2 += dx / l;
+          }
+          const l = Math.hypot(nx2, nz2) || 1;
+          const q = new THREE.Vector3(p[i * 2] + (nx2 / l) * off, ys[i] + H, p[i * 2 + 1] + (nz2 / l) * off);
+          if (prev && prev.distanceTo(q) > 0.3) {
+            world.addRail(new Rail(prev, q, r.cls === 'steps' ? 'stair rail' : 'bridge rail'));
+            B.add(cylinderBetween(prev, q, 0.055, 6), railMat);
+            const segs = Math.max(1, Math.round(prev.distanceTo(q) / 2.2));
+            for (let k = 0; k <= segs; k++) {
+              const pp = new THREE.Vector3().lerpVectors(prev, q, k / segs);
+              B.add(cylinderBetween(new THREE.Vector3(pp.x, pp.y - H, pp.z), new THREE.Vector3(pp.x, pp.y - 0.04, pp.z), 0.035, 4), postMat);
+            }
+            prev = q;
+          } else if (!prev) prev = q;
+        }
+      }
+    }
+  }
+}

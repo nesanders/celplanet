@@ -1,0 +1,23 @@
+{
+  "name": "cel-planet",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource/bungee": "^5.2.6",
+    "@fontsource/permanent-marker": "^5.2.6",
+    "@fontsource/rubik-mono-one": "^5.2.6",
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.180.0",
+    "typescript": "^5.9.0",
+    "vite": "^7.0.0"
+  }
+}
