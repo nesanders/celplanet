@@ -254,8 +254,19 @@ an icon. Every wall you've hit shows your current tag.
   one colour. Up to 1,500 are shown, taken a 60 m cell at a time across the whole square.
 - **Roofs** (`src/world/buildings.ts`): `roof:shape` is honoured: gabled and hipped (and mansard,
   gambrel, saltbox…) roofs go on any building whose footprint is close to a rectangle, pyramids,
-  cones, domes and onions rise over rounder ones, all skateable. `roof:colour` and `roof:height`
-  are used where mapped (a mapped `height` counts the roof, so Giza's pyramids are all roof).
+  cones, domes and onions rise over rounder ones, all skateable. `roof:colour`, `roof:height` and
+  `roof:levels` are used where mapped: a mapped `height` counts the roof, so the walls stop where
+  it starts (Giza's pyramids are all roof), while a height worked out from `building:levels` is the
+  walls alone. `roof:direction` and `roof:orientation=across` turn the ridge. With no colour mapped,
+  `building:material` and `roof:material` pick one (brick, sandstone, copper green, slate, gold…).
+- **3D buildings** (`src/geo/mapdata.ts`): landmarks mapped as `building:part`s (a nave, towers, a
+  drum and dome, setbacks, the Colosseum's tiers) are built part by part, each with its own floor
+  range (`min_height`), height and roof; the outline gives way to them where they cover it and
+  hands down its colour, name and landmark look. The 4,000 biggest parts are kept (Times Square
+  maps about 3,000: about 130 KB more to download and a third more vertices, about 10% more build
+  time). Buildings run up to 850 m (Burj Khalifa). Masses with no floors inside (pyramids, tombs,
+  obelisks, columns) get plain walls without windows, and `building=roof` canopies (petrol
+  stations, market halls) are raised slabs you can skate on and under.
 - **Trees** (`src/world/props.ts`): mapped trees and woods follow `leaf_type` (conifers are stacked
   cones) and `leaf_cycle`; in the temperate belts, deciduous trees turn gold and red in autumn
   (September to November up north, March to May down south).
@@ -271,7 +282,10 @@ an icon. Every wall you've hit shows your current tag.
   with a sweeping beam at night, lattice and TV towers, guyed masts (the guy wires grind), windmills
   with turning sails, and cooling towers. Rooftop antennas stay small. A spring pad at the foot of
   each crane, water tower, lighthouse and windmill launches you onto its jib or gallery. Statues
-  and busts (bronze or stone) and abstract sculptures stand on plinths with grindable coping;
+  and busts (bronze or stone) and abstract sculptures stand on plinths with grindable coping, as do
+  obelisks (`man_made=obelisk`, at their mapped height: the Washington Monument, Buenos Aires'
+  Obelisco), memorial stones, crosses and columns topped with a figure (`historic=monument` and
+  `memorial` points);
   mapped murals are painted on the nearest wall, and the walls around them are favoured for
   graffiti. `?features=demo` plants one of each structure near the start.
 - **Load profile** (`src/core/prof.ts`): add `?prof` to the URL to print how long each stage of

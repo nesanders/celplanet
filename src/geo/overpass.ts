@@ -49,6 +49,8 @@ export function overpassQuery(lat: number, lon: number) {
   relation["type"="multipolygon"]["natural"~"^(water|wood|beach|sand)$"](${bb});
   relation["type"="multipolygon"]["water"](${bb});
   relation["type"="multipolygon"]["building"](${bb});
+  way["building:part"](${bb});
+  relation["type"="multipolygon"]["building:part"](${bb});
   relation["type"="multipolygon"]["landuse"](${bb});
   relation["type"="multipolygon"]["leisure"](${bb});
   relation["type"="multipolygon"]["place"="square"](${bb});
@@ -66,13 +68,17 @@ export function overpassQuery(lat: number, lon: number) {
   node["man_made"~"^(crane|water_tower|chimney|lighthouse|tower|mast|windmill)$"](${bb});
   way["man_made"~"^(crane|water_tower|chimney|lighthouse|tower|windmill)$"](${bb});
   way["tourism"="artwork"](${bb});
+  nwr["man_made"="obelisk"](${bb});
+  node["historic"="monument"](${bb});
+  node["historic"="memorial"]["memorial"~"^(obelisk|war_memorial|stele|monument|column|statue|cross)$"](${bb});
 );
 out geom(${bb}) qt;
 node["place"~"^(neighbourhood|suburb|quarter|borough|village|hamlet)$"]["name"](${wide});
 out qt;`;
 }
 
-const CACHE = 'celplanet-osm-v2';
+// v3: 3D building parts, obelisks and monuments joined the query
+const CACHE = 'celplanet-osm-v3';
 const cacheKey = (lat: number, lon: number) => `https://cache.celplanet.local/osm/${lat.toFixed(5)},${lon.toFixed(5)}.json`;
 
 async function fromCache(lat: number, lon: number): Promise<OsmData | null> {

@@ -22,6 +22,18 @@ export interface Building {
   colour?: string;
   /** a monument, temple, museum, palace…: built in stone, dressed for show */
   landmark?: boolean;
+  /** one piece of a building mapped in 3D (building:part): drawn instead of the outline it sits in */
+  part?: boolean;
+  /** a mass with no floors inside (a pyramid, an obelisk's base, a tomb, a canopy's fascia): no windows */
+  solid?: boolean;
+  /** whether a mapped height runs to the top of the roof (an explicit height tag, or levels with roof levels) */
+  roofIncluded?: boolean;
+  /** building:material / roof:material as mapped */
+  material?: string; roofMaterial?: string;
+  /** which way the ridge of a pitched roof runs, in radians on the map (roof:direction), or across the long side */
+  ridge?: number; across?: boolean;
+  /** the outline of an obelisk (drawn as one, unless it's mapped in parts) */
+  obelisk?: boolean;
 }
 
 export type RoadClass =
@@ -95,6 +107,8 @@ export interface Poi {
   sub?: string;
   /** trees: needle- or broad-leaved, and evergreen or not, when mapped */
   leaf?: 'needle' | 'broad'; evergreen?: boolean;
+  /** obelisks and monuments: their mapped height and base width, in metres */
+  h?: number; w?: number;
   /** artworks: artwork_type (mural, statue, sculpture…) */
   art?: string;
 }
@@ -138,6 +152,29 @@ export const ROAD_WIDTH: Record<RoadClass, number> = {
   pedestrian: 6, footway: 2.6, path: 2.2, cycleway: 2.5, steps: 3, track: 3,
 };
 const LANES: Partial<Record<RoadClass, number>> = { motorway: 4, trunk: 4, primary: 4, secondary: 2, tertiary: 2 };
+
+// masses with no floors inside: no windows on these
+const SOLID = /^(pyramid|monument|tomb|mausoleum|obelisk|column|pillar|bunker|ruins|stupa|shrine|wall|dome|spire|chimney|roof|balcony|steps|base|plinth)$/;
+const COMPASS: Record<string, number> = { N: 0, NNE: 22.5, NE: 45, ENE: 67.5, E: 90, ESE: 112.5, SE: 135, SSE: 157.5, S: 180, SSW: 202.5, SW: 225, WSW: 247.5, W: 270, WNW: 292.5, NW: 315, NNW: 337.5 };
+/**
+ * roof:direction (a bearing, or N/NE/…) is the way a roof slope faces, so the ridge runs square to
+ * it. On the map +z is south: a bearing b points along (sin b, -cos b), and the ridge along (cos b, sin b),
+ * which is the angle b itself.
+ */
+function compass(v: string | undefined) {
+  if (!v) return undefined;
+  const d = COMPASS[v.trim().toUpperCase()] ?? parseFloat(v);
+  return isFinite(d) ? (d * Math.PI) / 180 : undefined;
+}
+
+/** free-standing monuments mapped as points: what to put up for one, or null */
+function monument(t: Record<string, string>): string | null {
+  if (t.man_made === 'obelisk' || t.memorial === 'obelisk') return 'obelisk';
+  if (t.historic !== 'monument' && t.historic !== 'memorial') return null;
+  if (t.building && t.building !== 'no') return null;
+  const m = t.memorial ?? '';
+  return m === 'statue' ? 'statue' : m === 'cross' ? 'cross' : m === 'column' ? 'column' : 'monument';
+}
 
 const num = (s: string | undefined) => {
   if (!s) return NaN;
@@ -284,7 +321,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
     const kind = t.man_made === 'tower' && /^(communication|observation|lighting|radar|television|radio)$/.test(t['tower:type'] ?? '') ? 'tower' : t.man_made;
     const h = num(t.height);
     const radius = ring ? Math.min(30, Math.sqrt(Math.abs(ringArea(ring)) / Math.PI)) : 0;
-    md.structures.push({ x, z, kind, height: isFinite(h) ? Math.min(h, 640) : STRUCT_H[kind] ?? 30, name: t.name, sub: t['crane:type'] ?? t['tower:type'], outer: ring, radius });
+    md.structures.push({ x, z, kind, height: isFinite(h) ? Math.min(h, 850) : STRUCT_H[kind] ?? 30, name: t.name, sub: t['crane:type'] ?? t['tower:type'], outer: ring, radius });
   };
   const addPolygon = (t: Record<string, string>, outers: Pts[], inners: Pts[], id: number) => {
     for (let outer of outers) {
@@ -297,19 +334,46 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
       const ch = holes.map((h) => clipRing(simplifyRing(h), half)).filter((h) => h.length >= 6).map((h) => orient(h, false));
       const ring = orient(co, true);
       if (STRUCT.test(t.man_made ?? '') && structOk(t)) { addStructure(t, ring); continue; }
-      if (t.building && t.building !== 'no' && !t['building:part'] && t.building !== 'roof' && t.location !== 'underground' && !(num(t.layer) < 0)) {
+      if (t.man_made === 'obelisk') {
+        // drawn as an obelisk, however its footprint is tagged (the Washington Monument is also a building)
+        const [x, z] = ringCentroid(ring);
+        md.pois.push({ x, z, kind: 'tourism', name: t.name, sub: 'artwork', art: 'obelisk', h: num(t.height) || undefined, w: Math.sqrt(Math.abs(ringArea(ring))) });
+        // its outline still matters when it's mapped in 3D parts: they take their look from it
+        if (!t.building || t.building === 'no') continue;
+      }
+      const part = !!t['building:part'] && t['building:part'] !== 'no';
+      const usable = t.location !== 'underground' && !(num(t.layer) < 0) && t.building !== 'no';
+      // a canopy: a roof on posts (a petrol station, a market hall, a platform), skateable on top and under
+      const canopy = !part && t.building === 'roof';
+      if (usable && (part || canopy || !!t.building)) {
         const levels = num(t['building:levels']);
         const minLevel = num(t['building:min_level']);
+        const roofLevels = num(t['roof:levels']);
         let height = num(t.height);
         const tagged = isFinite(height) || isFinite(levels);
-        if (!isFinite(height) && isFinite(levels)) height = levels * 3.2 + (t['roof:levels'] ? num(t['roof:levels']) * 2 : 0.8);
+        let roofHeight = isFinite(num(t['roof:height'])) ? num(t['roof:height']) : undefined;
+        if (roofHeight === undefined && isFinite(roofLevels) && roofLevels > 0 && t['roof:shape'] && t['roof:shape'] !== 'flat') roofHeight = roofLevels * 2.8;
+        const roofIncluded = isFinite(height) || (isFinite(levels) && roofHeight !== undefined);
+        if (!isFinite(height) && isFinite(levels)) height = levels * 3.2 + (roofHeight !== undefined ? roofHeight : 0.8);
         let minHeight = num(t.min_height);
         if (!isFinite(minHeight) && isFinite(minLevel)) minHeight = minLevel * 3.2;
+        if (canopy) {
+          // the roof sits at its mapped height (or a storey and a bit up), a slab about a metre thick
+          if (!isFinite(height)) height = Math.max(4.5, (num(t.layer) || 0) * 4 + 4.5);
+          if (!isFinite(minHeight) || minHeight > height - 0.4) minHeight = Math.max(2.6, height - 1);
+        }
+        const kind = canopy ? 'roof' : part ? (t.building && t.building !== 'yes' ? t.building : t['building:part']) : t.building;
+        const mat = (t['building:material'] ?? t.material)?.split(';')[0];
         md.buildings.push({
-          id, outer: ring, holes: ch, height: isFinite(height) ? Math.max(2.5, Math.min(height, 400)) : NaN, minHeight: isFinite(minHeight) ? minHeight : 0,
-          tagged, kind: t.building, area: Math.abs(ringArea(ring)), name: t.name, colour: t['building:colour'], landmark: isLandmark(t) || undefined,
+          id, outer: ring, holes: ch, height: isFinite(height) ? Math.max(canopy ? 3.6 : part ? 0.5 : 2.5, Math.min(height, 850)) : NaN, minHeight: isFinite(minHeight) ? minHeight : 0,
+          tagged, kind, area: Math.abs(ringArea(ring)), name: t.name, colour: t['building:colour'] ?? t.colour, landmark: isLandmark(t) || undefined,
           arena: t.building === 'stadium' || t.leisure === 'stadium' || undefined, sport: t.sport,
-          roofShape: t['roof:shape'], roofColour: t['roof:colour'], roofHeight: isFinite(num(t['roof:height'])) ? num(t['roof:height']) : undefined,
+          roofShape: t['roof:shape'], roofColour: t['roof:colour'], roofHeight,
+          part: part || undefined, roofIncluded,
+          solid: canopy || SOLID.test(t.building ?? '') || SOLID.test(t['building:part'] ?? '') || /^(tomb|monument|memorial)$/.test(t.historic ?? '') || !!t.tomb || undefined,
+          material: mat, roofMaterial: t['roof:material']?.split(';')[0],
+          ridge: compass(t['roof:direction']), across: t['roof:orientation'] === 'across' || undefined,
+          obelisk: t.man_made === 'obelisk' || undefined,
         });
         // a shop or café mapped on the building itself
         const pk = (t.shop || t.amenity) && t.name ? poiKind(t) : null;
@@ -334,6 +398,12 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
       const x = proj.x(e.lon), z = proj.z(e.lat);
       if (t.place && PLACE.test(t.place) && t.name) { md.places.push({ x, z, name: t.name, kind: t.place }); continue; }
       if (STRUCT.test(t.man_made ?? '') && structOk(t)) { addStructure(t, undefined, [x, z]); continue; }
+      const mono = monument(t);
+      if (mono && Math.abs(x) <= half && Math.abs(z) <= half) {
+        md.pois.push({ x, z, kind: 'tourism', name: t.name, sub: 'artwork', art: mono, h: num(t.height) || undefined });
+        marks.push({ x, z, strong: true });
+        continue;
+      }
       if (k && Math.abs(x) <= half && Math.abs(z) <= half && (k === 'tree' || t.tourism === 'artwork')) {
         md.pois.push({
           x, z, kind: k, name: t.name, sub: k === 'tree' ? undefined : 'artwork', art: t.artwork_type,
@@ -418,6 +488,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
   let best = '', bestN = 0;
   for (const [k, v] of placeCounts) if (v > bestN) { best = k; bestN = v; }
   md.label = best;
+  mergeParts(md);
   dedupeBuildings(md);
   markLandmarks(md, marks);
   return md;
@@ -429,6 +500,80 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
  * flicker through each other, so of any two footprints that mostly cover each other keep one: the
  * one with real height data, else the taller.
  */
+/** how many 3D building parts a square keeps: the biggest, which carry the shape (Times Square maps ~3,000) */
+const MAX_PARTS = 4000;
+
+/**
+ * Buildings mapped in 3D come as an outline (the footprint, with the building's tags) and parts
+ * (each a piece of it with its own floor range and roof: a nave, a tower, a spire). Where the parts
+ * cover the outline it gives way to them, handing down what they don't say themselves; where they
+ * only cover a corner (a spire mapped on a plain block) the outline stays and the parts rise from
+ * its roof. Slivers and specks go, and past the budget so do the smallest.
+ */
+function mergeParts(md: MapData) {
+  const all = md.buildings;
+  let parts = all.filter((b) => b.part && b.area >= 1.5);
+  if (!parts.length) { md.buildings = all.filter((b) => !b.part && !b.obelisk); return; }
+  const size = (b: Building) => b.area * Math.max(3, isFinite(b.height) ? b.height - b.minHeight : 6);
+  if (parts.length > MAX_PARTS) parts = parts.sort((a, b) => size(b) - size(a)).slice(0, MAX_PARTS);
+  const outlines = all.filter((b) => !b.part);
+  // outlines on a 40 m grid, so each part finds the one it sits in quickly
+  const G = 40, grid = new Map<number, number[]>();
+  const key = (i: number, j: number) => i * 100003 + j;
+  const ob = outlines.map((b) => bounds(b.outer));
+  ob.forEach((bb, i) => {
+    for (let gi = Math.floor(bb.minX / G); gi <= Math.floor(bb.maxX / G); gi++) for (let gj = Math.floor(bb.minZ / G); gj <= Math.floor(bb.maxZ / G); gj++) {
+      const k = key(gi, gj); let l = grid.get(k); if (!l) grid.set(k, (l = [])); l.push(i);
+    }
+  });
+  const byOutline = new Map<number, Building[]>();
+  for (const p of parts) {
+    const [x, z] = ringCentroid(p.outer);
+    let best = -1;
+    for (const i of grid.get(key(Math.floor(x / G), Math.floor(z / G))) ?? []) {
+      const bb = ob[i];
+      if (x < bb.minX || x > bb.maxX || z < bb.minZ || z > bb.maxZ || !pointInRing(x, z, outlines[i].outer)) continue;
+      if (best < 0 || outlines[i].area < outlines[best].area) best = i;
+    }
+    if (best < 0) continue;
+    let l = byOutline.get(best); if (!l) byOutline.set(best, (l = [])); l.push(p);
+  }
+  const drop = new Set<number>();
+  const keep = new Set<Building>(parts);
+  for (const [i, ps] of byOutline) {
+    const o = outlines[i], bb = ob[i];
+    // share of the outline the parts cover from the ground up, sampled on a grid
+    const ground = ps.filter((p) => p.minHeight <= 3);
+    const pb = ground.map((p) => bounds(p.outer));
+    const st = Math.max(0.5, Math.sqrt(((bb.maxX - bb.minX) * (bb.maxZ - bb.minZ)) / 150));
+    let n = 0, k = 0;
+    for (let x = bb.minX + st / 2; x < bb.maxX; x += st) for (let z = bb.minZ + st / 2; z < bb.maxZ; z += st) {
+      if (!pointInRing(x, z, o.outer)) continue;
+      n++;
+      if (ground.some((p, j) => x >= pb[j].minX && x <= pb[j].maxX && z >= pb[j].minZ && z <= pb[j].maxZ && pointInRing(x, z, p.outer))) k++;
+    }
+    const covered = n > 0 && k / n >= 0.5;
+    if (covered) drop.add(i);
+    for (const p of ps) {
+      // what the parts don't say, the outline does
+      if (!isFinite(p.height) && isFinite(o.height)) { p.height = o.height; p.tagged = o.tagged; p.roofIncluded = o.roofIncluded; }
+      p.landmark ||= o.landmark;
+      p.name ??= o.name;
+      p.colour ??= o.colour; p.roofColour ??= o.roofColour;
+      p.material ??= o.material; p.roofMaterial ??= o.roofMaterial;
+      p.solid ||= o.solid;
+      if (p.kind === 'yes') p.kind = o.kind;
+      if (covered) continue;
+      // the outline stays: parts below its roof are hidden inside it, the rest stand on top
+      const top = isFinite(o.height) ? o.height : NaN;
+      if (!isFinite(top)) continue;
+      if (isFinite(p.height) && p.height <= top + 0.5) keep.delete(p);
+      else if (p.minHeight < top) p.minHeight = top;
+    }
+  }
+  md.buildings = [...outlines.filter((o, i) => !drop.has(i) && !o.obelisk), ...parts.filter((p) => keep.has(p))];
+}
+
 function dedupeBuildings(md: MapData) {
   const bs = md.buildings;
   const bb = bs.map((b) => bounds(b.outer));

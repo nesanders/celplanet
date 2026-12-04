@@ -296,7 +296,8 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
 
   // ---- 4. buildings: quarter pipes on long blank walls, bank ramps and spring pads up to roofs
   const wallBudget = { qp: Math.round(30 * detail), bank: Math.round(30 * detail), pad: Math.round(40 * detail) };
-  const order = infos.slice().sort(() => rnd() - 0.5);
+  // (not raised parts or canopies: there's open air under their walls)
+  const order = infos.filter((i) => i.b.minHeight <= 1).sort(() => rnd() - 0.5);
   for (const info of order) {
     const ring = info.b.outer, n = ring.length / 2;
     for (let e = 0; e < n; e++) {

@@ -437,8 +437,8 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
   }
 
   // ---- public art ---------------------------------------------------------------------------
-  type ArtSpot = { x: number; z: number; art: string; name?: string };
-  const pieces: ArtSpot[] = md.pois.filter((p) => p.sub === 'artwork').map((p) => ({ x: p.x, z: p.z, art: p.art ?? 'sculpture', name: p.name }));
+  type ArtSpot = { x: number; z: number; art: string; name?: string; h?: number; w?: number };
+  const pieces: ArtSpot[] = md.pois.filter((p) => p.sub === 'artwork').map((p) => ({ x: p.x, z: p.z, art: p.art ?? 'sculpture', name: p.name, h: p.h, w: p.w }));
   pieces.unshift(...demoArt);
   for (const l of md.artLines) {
     const closed = l.pts.length >= 8 && Math.hypot(l.pts[0] - l.pts[l.pts.length - 2], l.pts[1] - l.pts[l.pts.length - 1]) < 0.1;
@@ -455,14 +455,74 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
   const STATUE = /statue|bust|sculpture|stone|installation|artwork|relief/;
   let statues = 0, sculpts = 0;
   const muralTex: THREE.CanvasTexture[] = [];
+  let monuments = 0;
+  const placed: { x: number; z: number }[] = [];
   for (const p of pieces) {
     if (!inside(p.x, p.z, 3)) continue;
     if (/mural|graffiti|painting/.test(p.art)) { if (murals.length < 40) mural(p); continue; }
+    if (/^(obelisk|monument|cross|column)$/.test(p.art)) {
+      // the same monument mapped as a footprint and a point, or twice over: once is enough
+      if (monuments >= 40 || placed.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < Math.max(4, (p.w ?? 0) * 0.7))) continue;
+      const big = p.art === 'obelisk' && (p.h ?? 0) > 25;
+      if (!openGround(world, p.x, p.z, big ? 0.5 : 1.2) || (!big && roads.clearance(p.x, p.z) < 1)) continue;
+      placed.push(p);
+      monuments++;
+      if (p.art === 'obelisk') obelisk(p); else if (p.art === 'column') victoryColumn(p); else if (p.art === 'cross') cross(p); else stele(p);
+      continue;
+    }
     if (!STATUE.test(p.art) || statues + sculpts >= 70) continue;
     if (!openGround(world, p.x, p.z, 1.6) || roads.clearance(p.x, p.z) < 1) continue;
     if (/statue|bust/.test(p.art) || (p.art === 'artwork' && rnd() < 0.5)) { statue(p, /bust/.test(p.art)); statues++; } else { sculpture(p); sculpts++; }
   }
-  counts.statues = statues; counts.sculptures = sculpts;
+  counts.statues = statues; counts.sculptures = sculpts; counts.monuments = monuments;
+
+  /** a tapering four-sided shaft and its pyramidion, on a stepped base you can grind */
+  function obelisk(p: ArtSpot) {
+    const h = clamp(p.h ?? 9 + rnd() * 8, 3, 180);
+    const w = clamp(p.w ? p.w * 0.95 : h / 10, 0.6, h / 6);
+    const yaw = rnd() * TAU;
+    const baseH = Math.min(3, 0.4 + h * 0.03), bw = w * 1.7 + 0.6;
+    const top = plinth(p.x, p.z, yaw, bw, bw, baseH);
+    const shaft = h - baseH, cap = w * 0.9;
+    const m = at(p.x, top, p.z, -yaw + Math.PI / 4);
+    const r0 = w / Math.SQRT2, r1 = r0 * 0.68;
+    add(new THREE.CylinderGeometry(r1, r0, shaft - cap, 4, 1).translate(0, (shaft - cap) / 2, 0), mats.stone, m);
+    add(new THREE.ConeGeometry(r1, cap, 4).translate(0, shaft - cap / 2, 0), mats.bronze, m);
+    world.add(column(p.x, p.z, top, w * 0.5, shaft, p.name ?? 'obelisk'));
+  }
+
+  /** a memorial stone: a slab on a low step */
+  function stele(p: ArtSpot) {
+    const yaw = rnd() * TAU, h = clamp(p.h ?? 2.2 + rnd() * 1.5, 1, 12);
+    const top = plinth(p.x, p.z, yaw, 2.4, 1.6, 0.4);
+    const sw = Math.min(1.8, 0.8 + h * 0.2);
+    add(new THREE.BoxGeometry(sw, h, 0.45).translate(0, h / 2, 0), mats.stone, at(p.x, top, p.z, -yaw));
+    add(new THREE.BoxGeometry(sw + 0.16, 0.18, 0.6).translate(0, h + 0.09, 0), mats.stone, at(p.x, top, p.z, -yaw));
+    world.add(new Oriented(p.x, p.z, yaw, top, -sw / 2, sw / 2, -0.25, 0.25, () => h + 0.18, p.name ?? 'memorial'));
+  }
+
+  /** a stone cross on a stepped base */
+  function cross(p: ArtSpot) {
+    const yaw = rnd() * TAU, h = clamp(p.h ?? 3.5, 1.5, 15);
+    const top = plinth(p.x, p.z, yaw, 1.8, 1.8, 0.5);
+    const m = at(p.x, top, p.z, -yaw), t = 0.16 + h * 0.03;
+    add(new THREE.BoxGeometry(t, h, t).translate(0, h / 2, 0), mats.stone, m);
+    add(new THREE.BoxGeometry(h * 0.45, t, t).translate(0, h * 0.72, 0), mats.stone, m);
+    world.add(column(p.x, p.z, top, t, h, p.name ?? 'cross'));
+  }
+
+  /** a column with a figure on top */
+  function victoryColumn(p: ArtSpot) {
+    const yaw = rnd() * TAU, h = clamp(p.h ?? 12 + rnd() * 10, 5, 60), r = 0.35 + h * 0.025;
+    const top = plinth(p.x, p.z, yaw, r * 4 + 0.8, r * 4 + 0.8, Math.min(2.5, 0.6 + h * 0.04));
+    const m = at(p.x, top, p.z, -yaw), shaft = h * 0.88;
+    add(new THREE.CylinderGeometry(r * 0.88, r, shaft, 12).translate(0, shaft / 2, 0), mats.stone, m);
+    add(new THREE.BoxGeometry(r * 2.6, r * 0.5, r * 2.6).translate(0, shaft + r * 0.25, 0), mats.stone, m);
+    const fh = h - shaft - r * 0.5;
+    add(new THREE.CylinderGeometry(r * 0.35, r * 0.55, fh * 0.75, 8).translate(0, shaft + r * 0.5 + fh * 0.375, 0), mats.bronze, m);
+    add(new THREE.SphereGeometry(r * 0.3, 8, 6).translate(0, shaft + r * 0.5 + fh * 0.88, 0), mats.bronze, m);
+    world.add(column(p.x, p.z, top, r, h, p.name ?? 'column'));
+  }
 
   function plinth(x: number, z: number, yaw: number, w: number, d: number, h: number) {
     const base = world.terrainAt(x, z);
