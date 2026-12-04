@@ -355,7 +355,8 @@ export class HUD {
     this.comboEl.classList.remove('show'); void this.comboEl.offsetWidth; this.comboEl.classList.add('show');
   }
 
-  announce(text: string, color = '#ffd400', sub = '') {
+  announce(text: string, color = '#ffd400', sub = '', secs = 1.4) {
+    this.announceEl.style.animationDuration = `${secs}s`;
     this.announceEl.innerHTML = `<span style="color:${color}">${text}</span>${sub ? `<small>${sub}</small>` : ''}`;
     this.announceEl.classList.remove('show'); void this.announceEl.offsetWidth; this.announceEl.classList.add('show');
   }

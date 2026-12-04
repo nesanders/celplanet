@@ -21,6 +21,7 @@ import { CREW } from './game/crew';
 import { DensityMap } from './sim/density';
 import { Traffic } from './sim/traffic';
 import { Crowd } from './sim/crowd';
+import { Locals, CHARACTERS } from './sim/locals';
 import { Fauna } from './sim/fauna';
 import { Clutter } from './sim/clutter';
 import { Graffiti } from './game/graffiti';
@@ -439,6 +440,7 @@ let city: City | null = null;
 let session: Session | null = null;
 let traffic: Traffic | null = null;
 let crowd: Crowd | null = null;
+let locals: Locals | null = null;
 let fauna: Fauna | null = null;
 let clutter: Clutter | null = null;
 let graffiti: Graffiti | null = null;
@@ -485,7 +487,7 @@ function teardown() {
   abort?.abort();
   city?.near.dispose();
   if (scene) disposeTree(scene);
-  scene = null; city = null; session = null; traffic = null; crowd = null; fauna = null; clutter = null; graffiti = null; hud.graffiti = null; sky = null;
+  scene = null; city = null; session = null; traffic = null; crowd = null; locals = null; fauna = null; clutter = null; graffiti = null; hud.graffiti = null; sky = null;
 }
 
 // ---------------------------------------------------------------------------
@@ -610,8 +612,12 @@ async function startSkate(p0: Pick, bare = false) {
     prof.mark('graffiti');
     clutter = new Clutter(md, c.world, c.roads, region.id, settings.quality ? 1 : 0.6, seedFor(p.lat, p.lon) ^ 0x2c1b3c6d, c.spawn);
     prof.mark('clutter');
-    session.actors.push(traffic, crowd, fauna, graffiti, clutter);
-    scene.add(session.group, traffic.group, crowd.group, fauna.group, graffiti.group, clutter.group);
+    // one-of-a-kind characters: a few per square, never the same one twice in it
+    locals = new Locals(md, c.world, region.id, themeFor(settings.time, p.lon).night, seedFor(p.lat, p.lon), c.spawn, (def, first, total) =>
+      hud.announce(def.name.toUpperCase(), '#b4ff3a', `${def.blurb} · ${first ? 'new local! ' : ''}${total}/${CHARACTERS.length} met`, 3.6), q.get('locals')?.split(',') ?? []);
+    prof.mark('locals');
+    session.actors.push(traffic, crowd, fauna, graffiti, clutter, locals);
+    scene.add(session.group, traffic.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group);
     await fontReady(design); await graffiti.setDesign(design);
     prof.mark('tag design');
     applyTime();
@@ -630,7 +636,7 @@ async function startSkate(p0: Pick, bare = false) {
       for (const r of c.world.allRails) { mix(r.a.x); mix(r.a.y); mix(r.b.z); }
       for (const pad of c.kit.pads) { mix(pad.x); mix(pad.z); mix(pad.vy); }
       for (const car of (traffic as unknown as { cars: { active: boolean; x: number; z: number; colour: THREE.Color }[] }).cars) if (car.active) { mix(car.x); mix(car.z); mix(car.colour.r); }
-      (window as unknown as Record<string, unknown>).fp = { hash: h.toString(16), spawn: c.spawn.toArray().map((v) => +v.toFixed(2)), stats: c.stats, cars: traffic.activeCount, peds: crowd.activeCount, region: region.id, animals: fauna.species, walls: graffiti.spots.length, cans: graffiti.cans.length, clutter: clutter.items.length + clutter.fixed.length, signals: traffic.signals.count, gatherings: crowd.gatherings.map((g) => g.g.kind) };
+      (window as unknown as Record<string, unknown>).fp = { hash: h.toString(16), spawn: c.spawn.toArray().map((v) => +v.toFixed(2)), stats: c.stats, cars: traffic.activeCount, peds: crowd.activeCount, region: region.id, animals: fauna.species, walls: graffiti.spots.length, cans: graffiti.cans.length, clutter: clutter.items.length + clutter.fixed.length, signals: traffic.signals.count, gatherings: crowd.gatherings.map((g) => g.g.kind), locals: locals.ids };
     }
     hud.setMap(md, (x, z) => c.world.groundAt(x, z));
     prof.mark('minimap');
@@ -975,4 +981,4 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, input, globe, startSkate };
+(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, input, globe, startSkate };
