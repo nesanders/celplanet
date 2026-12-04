@@ -87,6 +87,19 @@ export class ChaseCamera {
       }
     }
     py = Math.max(py, world.groundAt(px, pz, py) + 0.45);
+    // walls squeezed the boom right up against the skater (a narrow slot between buildings): if the
+    // sky is open overhead, rise above them and look down instead of staring into the back of a head
+    const boom = Math.hypot(px - s.pos.x, pz - s.pos.z);
+    if (boom < 1.8 && world.groundAt(s.pos.x, s.pos.z, s.pos.y + 5) <= s.pos.y + 0.6) {
+      const k = clamp((1.8 - boom) / 1.2, 0, 1);
+      const bx = s.pos.x - Math.sin(this.yaw) * 0.6, bz = s.pos.z - Math.cos(this.yaw) * 0.6;
+      const free = world.groundAt(bx, bz, s.pos.y + 5) <= s.pos.y + 0.6;
+      const lift = this.look.y + 3.6;
+      if (lift > py) {
+        const nx = free ? px + (bx - px) * k : px, nz = free ? pz + (bz - pz) * k : pz, ny = py + (lift - py) * k;
+        if (world.groundAt(nx, nz, ny + 0.3) < ny - 0.35) { px = nx; py = ny; pz = nz; }
+      }
+    }
     if (this.pos.lengthSq() === 0) this.pos.set(px, py, pz);
     this.pos.set(damp(this.pos.x, px, 18, dt), damp(this.pos.y, py, 10, dt), damp(this.pos.z, pz, 18, dt));
     this.cam.position.copy(this.pos);

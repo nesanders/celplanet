@@ -186,6 +186,10 @@ an icon. Every wall you've hit shows your current tag.
   A flood fill over the square then finds ground you can drop into but not climb out of (stadium
   bowls, walled courtyards) and puts green escape pads there, each aimed to throw you over the
   lowest way out.
+  Mapped buildings still overlap and leave slivers between walls, so the skater is also watched
+  (`src/game/skater.ts`): steer for 2.5 s without getting anywhere with hardly a way out, and you're
+  lifted to the nearest roomy open ground. When walls squeeze the chase camera against your back
+  and the sky is open, it rises and looks down over them (`src/game/camera.ts`).
 - **Mending** (`src/geo/mend.ts`): OSM splits viaducts and skywalks into many pieces whose tags
   don't always agree. Before decks are lifted, connectors between decks become decks, dangling
   deck ends facing each other across a small gap get joined, rail viaduct ends stay up where
@@ -251,7 +255,7 @@ an icon. Every wall you've hit shows your current tag.
 - **Roofs** (`src/world/buildings.ts`): `roof:shape` is honoured: gabled and hipped (and mansard,
   gambrel, saltbox…) roofs go on any building whose footprint is close to a rectangle, pyramids,
   cones, domes and onions rise over rounder ones, all skateable. `roof:colour` and `roof:height`
-  are used where mapped.
+  are used where mapped (a mapped `height` counts the roof, so Giza's pyramids are all roof).
 - **Trees** (`src/world/props.ts`): mapped trees and woods follow `leaf_type` (conifers are stacked
   cones) and `leaf_cycle`; in the temperate belts, deciduous trees turn gold and red in autumn
   (September to November up north, March to May down south).

@@ -47,6 +47,9 @@ export class Skater {
   /** last place with solid footing (for respawning out of water) */
   readonly safe = new THREE.Vector3();
   private safeT = 0;
+  /** time spent steering without getting anywhere, and where that started */
+  private stuckT = 0;
+  private readonly stuckAt = new THREE.Vector3();
 
   rail: Rail | null = null;
   railS = 0;
@@ -237,6 +240,52 @@ export class Skater {
     // remember solid footing
     this.safeT -= dt;
     if (this.grounded && this.state === 'skate' && this.safeT <= 0 && isNaN(wy)) { this.safe.copy(this.pos); this.safeT = 0.5; }
+    this.watchdog(dt, ctx);
+  }
+
+  /** how many of n directions at radius r lead somewhere a skater can roll (no wall in the way) */
+  private openings(w: SkateCtx['world'], x: number, z: number, y: number, r: number, n = 16) {
+    let k = 0;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      let ok = true;
+      for (const f of [0.5, 1]) {
+        const px = x + Math.cos(a) * r * f, pz = z + Math.sin(a) * r * f;
+        if (w.groundAt(px, pz, y + PHYS.stepHeight) - y > PHYS.stepHeight) { ok = false; break; }
+      }
+      if (ok) k++;
+    }
+    return k;
+  }
+
+  /**
+   * The map's buildings are rough (overlapping footprints, slivers between walls), so a skater can
+   * still end up boxed into a pocket the unstick check doesn't see. If they keep steering for a
+   * couple of seconds without getting anywhere and there's hardly a way out, lift them out to the
+   * nearest roomy open ground.
+   */
+  private watchdog(dt: number, ctx: SkateCtx) {
+    const it = this.intent, p = this.pos;
+    const trying = this.state === 'skate' && this.grounded && Math.hypot(it.moveX, it.moveZ) > 0.5 && Math.hypot(this.vel.x, this.vel.z) < 1.5;
+    if (!trying || p.distanceTo(this.stuckAt) > 1.5) { this.stuckAt.copy(p); this.stuckT = 0; return; }
+    this.stuckT += dt;
+    if (this.stuckT < 2.5) return;
+    this.stuckAt.copy(p); this.stuckT = 0;
+    const w = ctx.world;
+    if (this.openings(w, p.x, p.z, p.y, 2.5) > 4) return; // just pushing into a wall: there's a way out
+    for (const r of [3, 4.5, 6, 8, 11, 15, 20, 26, 33, 40]) {
+      const n = r < 8 ? 16 : 32;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2, px = p.x + Math.cos(a) * r, pz = p.z + Math.sin(a) * r;
+        if (Math.abs(px) > w.half - 2 || Math.abs(pz) > w.half - 2 || !isNaN(w.waterAt(px, pz))) continue;
+        const g = w.groundAt(px, pz, p.y + 3); // street level, or a low step up: not a rooftop
+        if (g < w.groundAt(px, pz) - 0.05 || this.tight(w, px, pz, g) || this.openings(w, px, pz, g, 2) < 12) continue;
+        p.set(px, g, pz); this.vel.set(0, 0, 0);
+        this.safe.copy(p);
+        ctx.sfx('land', p, 0.6);
+        return;
+      }
+    }
   }
 
   // -------------------------------------------------------------------------

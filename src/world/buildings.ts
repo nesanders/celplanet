@@ -362,6 +362,11 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     const shapeTag = (b.roofShape ?? '').toLowerCase();
     const mappedPitch = /^(gabled|hipped|half-hipped|side_hipped|gambrel|mansard|saltbox)$/.test(shapeTag) ? (shapeTag === 'gabled' || shapeTag === 'saltbox' || shapeTag === 'gambrel' ? 'gable' as const : 'hip' as const) : undefined;
     const apex = /^(pyramidal|cone|conical)$/.test(shapeTag) ? 'pyramid' as const : /^(dome|round)$/.test(shapeTag) ? 'dome' as const : shapeTag === 'onion' ? 'onion' as const : undefined;
+    // a mapped height includes the roof: a pyramid tagged 138.8 m with a 138 m roof is all roof
+    if (apex && isFinite(b.height) && b.roofHeight && !b.holes.length && b.area > 6 && pointInRing(cx, cz, b.outer) && convexish(b.outer)) {
+      top = base + Math.max(hi - base + 0.3, b.height - b.roofHeight);
+      height = top - base;
+    }
     const roofTint = mappedColour(b.roofColour);
     const box = !raised && !b.holes.length && b.area > 18 && (mappedPitch ? b.area < 3000 && height < 60 : facade === 'house' && b.area < 500 && height < 14 && !/^(church|chapel|cathedral)$/.test(b.kind)) ? obb(b.outer) : null;
     // some regions build houses flat-roofed (courtyard houses, concrete blocks you can sit on)
