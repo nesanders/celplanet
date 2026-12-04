@@ -26,9 +26,9 @@ import { Clutter } from './sim/clutter';
 import { Graffiti } from './game/graffiti';
 import { fontReady, loadDesign, saveDesign, type TagDesign } from './game/tagdesign';
 import { TagMaker } from './ui/tagmaker';
-import { regionAt } from './geo/region';
+import { regionAt, regionOf } from './geo/region';
 import { GlobeView, DetailMap, type Pick } from './ui/globe';
-import { PLACES } from './ui/places';
+import { PLACES, PLACE_TYPES, REGION_LABELS, presetAt, type Place } from './ui/places';
 import { Overlay } from './render/fx';
 import { CrewPreview } from './ui/crewpreview';
 import { HUD, MAP_COLS, SPOT_COLS, HELP_NAMES } from './ui/hud';
@@ -344,15 +344,35 @@ function renderWalls() {
   }
 }
 renderWalls();
-const rand = h('<div class="chip rand">🎲 RANDOM</div>');
-rand.addEventListener('click', () => { const p = PLACES[Math.floor(Math.random() * PLACES.length)]; globe.select(p.lat, p.lon, `${p.name}, ${p.sub}`, true); });
-presets.appendChild(rand);
-for (const p of PLACES) {
-  const c = h(`<div class="chip">${p.name}</div>`);
-  c.title = p.sub;
-  c.addEventListener('click', () => globe.select(p.lat, p.lon, `${p.name}, ${p.sub}`, true));
-  presets.appendChild(c);
+// the presets, grouped by what kind of place they are or by where on Earth they are
+const pickPlace = (p: Place) => globe.select(p.lat, p.lon, `${p.name}, ${p.sub}`, true);
+let groupBy: 'type' | 'region' = localStorage.getItem('celplanet.presetGroups') === 'region' ? 'region' : 'type';
+function renderPresets() {
+  presets.innerHTML = '';
+  const bar = h(`<div class="gp-bar"><div class="chip rand">🎲 RANDOM</div><span class="gp-tog"><b data-g="type">BY TYPE</b><b data-g="region">BY REGION</b></span></div>`);
+  bar.querySelector('.rand')!.addEventListener('click', () => pickPlace(PLACES[Math.floor(Math.random() * PLACES.length)]));
+  for (const b of bar.querySelectorAll<HTMLElement>('[data-g]')) {
+    b.classList.toggle('on', b.dataset.g === groupBy);
+    b.addEventListener('click', () => { groupBy = b.dataset.g as typeof groupBy; localStorage.setItem('celplanet.presetGroups', groupBy); renderPresets(); });
+  }
+  presets.appendChild(bar);
+  const groups: [string, Place[]][] = groupBy === 'type'
+    ? PLACE_TYPES.map((t) => [t.label, PLACES.filter((p) => p.types.includes(t.id))])
+    : REGION_LABELS.map(([id, label]) => [label, PLACES.filter((p) => regionOf(p).id === id)]);
+  for (const [label, list] of groups) {
+    if (!list.length) continue;
+    const g = h(`<div class="gp-group"><div class="gp-h"></div><div class="gp-chips"></div></div>`);
+    g.querySelector('.gp-h')!.textContent = label;
+    for (const p of list) {
+      const c = h('<div class="chip"></div>');
+      c.textContent = p.name; c.title = p.sub;
+      c.addEventListener('click', () => pickPlace(p));
+      g.querySelector('.gp-chips')!.appendChild(c);
+    }
+    presets.appendChild(g);
+  }
 }
+renderPresets();
 // search (OpenStreetMap Nominatim; one request per submit)
 const form = gscreen.querySelector<HTMLFormElement>('.gsearch')!, results = gscreen.querySelector<HTMLElement>('.gresults')!;
 form.addEventListener('submit', async (e) => {
@@ -510,6 +530,8 @@ async function startSkate(p0: Pick, bare = false) {
   if (mode === 'loading') return;
   // everything downstream uses the rounded point, exactly what a shared link carries
   const p: Pick = { ...p0, lat: round5(p0.lat), lon: round5(p0.lon) };
+  // presets with nothing much mapped (Everest) go straight to the bare hills
+  bare ||= !!presetAt(p.lat, p.lon)?.bare;
   audio?.resume();
   mode = 'loading';
   globe.locked = true;

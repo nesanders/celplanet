@@ -4,6 +4,7 @@
 import { Proj } from './project';
 import { HALF } from '../config';
 import { fetchVectorOsm } from './vectortiles';
+import { presetAt } from '../ui/places';
 
 export interface OsmNode { type: 'node'; id: number; lat: number; lon: number; tags?: Record<string, string> }
 export interface OsmWay { type: 'way'; id: number; nodes?: number[]; geometry?: ({ lat: number; lon: number } | null)[]; tags?: Record<string, string> }
@@ -86,6 +87,25 @@ async function toCache(lat: number, lon: number, text: string) {
   } catch { /* storage full or private mode */ }
 }
 
+/** The menu's presets ship with their maps (public/presets, made by tools/fetch_presets.ts). */
+async function fromPreset(lat: number, lon: number, signal?: AbortSignal): Promise<OsmData | null> {
+  const p = presetAt(lat, lon);
+  if (!p || typeof DecompressionStream === 'undefined') return null;
+  try {
+    const r = await fetch(`presets/${p.slug}.json.gz`, { signal });
+    if (!r.ok || !r.body) return null;
+    // some servers send .gz with Content-Encoding: gzip, so the browser has already unpacked it
+    const buf = new Uint8Array(await r.arrayBuffer());
+    const gz = buf[0] === 0x1f && buf[1] === 0x8b;
+    const text = gz ? await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text() : new TextDecoder().decode(buf);
+    const d = JSON.parse(text) as OsmData;
+    return Array.isArray(d.elements) ? d : null;
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    return null; // missing or damaged: fetch it live
+  }
+}
+
 /** how long to wait for a live Overpass answer before the tile map may take over */
 const PATIENCE = 25_000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -94,6 +114,8 @@ export async function fetchOsm(lat: number, lon: number, status: (msg: string) =
   if (source === 'tiles') return fetchVectorOsm(lat, lon, HALF + MARGIN, status, signal);
   const cached = await fromCache(lat, lon);
   if (cached) { status('map data from cache'); return cached; }
+  const bundled = await fromPreset(lat, lon, signal);
+  if (bundled) { status('map data bundled with the game'); return bundled; }
   const errors: string[] = [];
   // Overpass and the tile map run side by side: the live query (full detail) is preferred, but
   // once it has kept us waiting PATIENCE ms, whichever arrives first wins.

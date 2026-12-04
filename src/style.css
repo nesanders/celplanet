@@ -46,7 +46,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .gresults { background: rgba(20,8,43,.9); border: 3px solid var(--ink); max-height: 200px; overflow: auto; }
 .gresults div { padding: 7px 10px; font-family: sans-serif; font-size: 13px; cursor: pointer; border-bottom: 1px solid rgba(255,255,255,.08); }
 .gresults div:hover { background: var(--vio); }
-.gpresets { display: flex; flex-wrap: wrap; gap: 6px; overflow: auto; padding: 2px 6px 6px 2px; }
+.gpresets { display: flex; flex-direction: column; gap: 7px; overflow: auto; padding: 2px 6px 6px 2px; }
+.gp-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.gp-tog { display: inline-flex; border: 2px solid var(--ink); transform: skewX(-10deg); }
+.gp-tog b { font-family: var(--block); font-weight: normal; font-size: 11px; padding: 4px 9px; cursor: pointer; background: rgba(20,8,43,.75); color: var(--cream); opacity: .7; }
+.gp-tog b.on { background: var(--cya); color: var(--ink); opacity: 1; }
+.gp-h { font-family: var(--block); font-size: 10px; letter-spacing: .12em; color: var(--yel); text-transform: uppercase; margin: 0 0 4px 2px; text-shadow: 0 1px 0 var(--ink); }
+.gp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { font-family: var(--block); font-size: 12px; padding: 5px 10px; background: rgba(20,8,43,.75); border: 2px solid var(--ink); transform: skewX(-10deg); cursor: pointer; color: var(--cream); }
 .chip:hover, .chip.sel { background: var(--mag); color: var(--yel); }
 .chip.rand { background: var(--yel); color: var(--ink); }
@@ -190,7 +196,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 @media (max-width: 760px) {
   .gside { width: calc(100% - 36px); top: 78px; max-height: 38%; }
   .gpick { left: 12px; right: 12px; width: auto; top: auto; bottom: 12px; max-height: 58%; }
-  .gpresets { max-height: 90px; }
+  .gpresets { max-height: 130px; }
   .ghelp { display: none; }
 }
 

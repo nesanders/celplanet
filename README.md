@@ -30,7 +30,8 @@ Needs a WebGL2 browser and network access to the map services below.
 
 1. Click / tap to start (unlocks audio).
 2. **Pick a square mile**: drag to spin the globe, scroll or pinch to zoom, click to drop a pin — or
-   use the search box or a preset. Slide the OpenStreetMap detail map to put the yellow square
+   use the search box or a preset (grouped **by type** — downtown, landmarks, waterfronts, skate
+   spots, wild places — or **by region**; the toggle remembers your choice). Slide the OpenStreetMap detail map to put the yellow square
    exactly where you want it. Choose a skater and a time of day (*local time* uses the real
    solar time at that spot), then **SKATE IT!**
 3. Building a city takes a few seconds (fetching map data and terrain, then generating).
@@ -114,6 +115,11 @@ an icon. Every wall you've hit shows your current tag.
   (buildings with heights/levels, roads with lanes/one-way/bridge/layer, railways, water, land
   use, barriers, trees, lamps, shops, stations…), cached in the browser's Cache API. The data is
   projected to local metres (x east, z south) and clipped to the square.
+  The menu's presets ship with their maps: `tools/fetch_presets.ts` downloads each one from an
+  Overpass mirror (one request at a time, with pauses), keeps only the tags the game reads, and
+  writes `public/presets/<slug>.json.gz` (about 0.2–0.5 MB each). Picking a preset loads that file
+  instead of waiting on a map server; re-run the tool (`npx tsx tools/fetch_presets.ts <slug>…`)
+  to refresh them. Mount Everest is flagged as bare land and goes straight to the bare hills.
   If every Overpass server is busy, the square is built from OpenFreeMap's vector tiles instead
   (`src/geo/vectortiles.ts`): the same streets and buildings, with less detail (no trees, lamps or
   crossings, simplified shapes).
@@ -244,19 +250,20 @@ until you ask.
 ## Layout
 
 ```
-src/geo/      Overpass fetch + cache, OSM parsing, projection, elevation, geometry helpers
+src/geo/      Overpass fetch + cache + bundled presets, OSM parsing, projection, elevation, geometry helpers
 src/world/    collision world, ground painter, buildings, bridges, props, skate kit, city builder
 src/sim/      density estimate, traffic, crowds, vehicle and people meshes
 src/game/     skater, chase camera, crew, play session
 src/audio/    synth engine, sequencer, Walkman tape
 src/ui/       globe picker + detail map, HUD + minimap, Walkman deck, touch controls
 src/render/   toon materials, post-processing, sky, effects (from the original engine)
+tools/        fetch_presets.ts: bundles the menu presets' map data into public/presets
 ```
 
 ## Known limitations
 
 - Overpass servers can be slow or busy; the loader retries other servers, and fetched squares are
-  cached for the next visit. Very dense squares (central Tokyo, Manhattan) take longer to build.
+  cached for the next visit. The bundled preset maps are a snapshot from when they were fetched. Very dense squares (central Tokyo, Manhattan) take longer to build.
 - Building interiors, tunnels and underground roads are skipped. Untagged building heights are
   estimates.
 - Turning traffic doesn't yield to oncoming cars on green; unsignalised junctions are
