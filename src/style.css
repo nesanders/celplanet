@@ -131,7 +131,21 @@ button { font: inherit; color: inherit; cursor: pointer; }
   background: linear-gradient(90deg, rgba(18,10,46,.85) 0%, rgba(18,10,46,.4) 55%, transparent 80%); }
 .mtitle { font-size: clamp(40px, 7vw, 86px); color: var(--yel); -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; text-shadow: 5px 5px 0 var(--mag), 9px 9px 0 var(--ink); transform: rotate(-3deg) skewX(-8deg); line-height: 1; }
 .msub { font-family: var(--tag); color: var(--cya); font-size: clamp(16px, 2.4vw, 26px); margin: 4px 0 16px 10px; text-shadow: 2px 2px 0 var(--ink); transform: rotate(-2deg); }
-.mlist { display: flex; flex-direction: column; gap: 8px; }
+.mpanel { max-height: 96vh; overflow-y: auto; padding: 8px 24px 8px 4px; scrollbar-width: thin; }
+.mlist { display: flex; flex-direction: column; gap: 6px; }
+/* section headings: a small cyan label with a rule */
+.mhead { font-family: var(--mono); font-size: 11px; letter-spacing: 3px; color: var(--cya); text-shadow: 1px 1px 0 var(--ink); margin: 10px 0 0 8px;
+  display: flex; align-items: center; gap: 10px; min-height: 4px; }
+.mhead::after { content: ''; flex: 1; height: 2px; background: linear-gradient(90deg, rgba(30,227,255,.6), transparent); max-width: 300px; }
+.mhead:first-child { margin-top: 0; }
+.mitem small { display: block; font-family: var(--mono); font-size: 9px; letter-spacing: .5px; opacity: .7; margin-top: 2px; }
+.mitem.opt { font-size: clamp(13px, 1.6vw, 18px); padding: 4px 18px; }
+.menu.settings .mtitle { font-size: clamp(32px, 5vw, 60px); }
+.menu.settings .msub { margin-bottom: 8px; }
+.menu.settings .mlist { gap: 4px; }
+.menu.settings .mhead { margin-top: 6px; }
+/* while paused, the in-game hint, tips and Walkman get out of the menu's way */
+.app-paused .hud .hint, .app-paused .hud .helper, .app-paused .hud .sprayprompt, .app-paused .walkman, .app-paused .touch { opacity: 0 !important; pointer-events: none !important; }
 .mitem { font-size: clamp(16px, 2.3vw, 24px); padding: 7px 20px; color: var(--cream); background: rgba(20,8,43,.75); border: 3px solid var(--ink); transform: skewX(-12deg); cursor: pointer;
   display: flex; justify-content: space-between; gap: 30px; min-width: min(420px, 86vw); transition: transform .08s, background .08s; }
 .mitem.sel, .mitem:hover { background: var(--mag); color: var(--yel); transform: skewX(-12deg) translateX(12px); box-shadow: 6px 6px 0 var(--ink); }

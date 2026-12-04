@@ -547,53 +547,94 @@ function backToGlobe() {
 // ---------------------------------------------------------------------------
 // pause menu
 // ---------------------------------------------------------------------------
-interface Item { label: string; value?: () => string; act?: () => void; change?: (d: number) => void }
+interface Item { label: string; value?: () => string; act?: () => void; change?: (d: number) => void; head?: boolean; note?: string }
 let items: Item[] = [];
 let sel = 0;
+let menuPage: 'main' | 'settings' = 'main';
+const selectable = (i: number) => !!items[i] && !items[i].head;
+/** move the selection by d, skipping section headings */
+function stepSel(d: number) {
+  for (let k = 0; k < items.length; k++) { sel = (sel + d + items.length) % items.length; if (selectable(sel)) return; }
+}
 function drawMenu() {
   const list = menu.querySelector<HTMLElement>('.mlist')!;
   list.innerHTML = '';
+  if (!selectable(sel)) stepSel(1);
   items.forEach((it, i) => {
-    const d = h(`<div class="mitem${i === sel ? ' sel' : ''}"><span>${it.label}</span>${it.value ? `<span class="mv">${it.change ? '◀ ' : ''}${it.value()}${it.change ? ' ▶' : ''}</span>` : ''}</div>`);
+    if (it.head) { list.appendChild(h(`<div class="mhead">${it.label}</div>`)); return; }
+    const d = h(`<div class="mitem${i === sel ? ' sel' : ''}${it.change ? ' opt' : ''}"><span>${it.label}${it.note ? `<small>${it.note}</small>` : ''}</span>${it.value ? `<span class="mv">${it.change ? '◀ ' : ''}${it.value()}${it.change ? ' ▶' : ''}</span>` : ''}</div>`);
     d.addEventListener('click', (e) => {
       sel = i;
       if (it.act) it.act();
       else if (it.change) { const r = d.getBoundingClientRect(); it.change((e as MouseEvent).clientX < r.left + r.width * 0.5 ? -1 : 1); }
-      drawMenu();
+      if (paused) drawMenu();
     });
     list.appendChild(d);
   });
+  menu.querySelector<HTMLElement>('.mtitle')!.textContent = menuPage === 'settings' ? 'SETTINGS' : 'PAUSED';
+  menu.classList.toggle('settings', menuPage === 'settings');
   menu.querySelector<HTMLElement>('.msub')!.textContent = here.name;
   const s = session;
-  menu.querySelector<HTMLElement>('.mfoot')!.innerHTML = `${s ? `STYLE <b>${s.styleTotal.toLocaleString()}</b> · BEST COMBO <b>${s.bestCombo.toLocaleString()}</b>${graffiti ? ` · WALLS <b>${graffiti.done}/${graffiti.spots.length}</b>` : ''}<br/>` : ''}${input.layout.blurb}`;
+  menu.querySelector<HTMLElement>('.mfoot')!.innerHTML = menuPage === 'settings'
+    ? `◀ ▶ (or click either side) to change · settings save as you go<br/>${input.layout.blurb}`
+    : `${s ? `STYLE <b>${s.styleTotal.toLocaleString()}</b> · BEST COMBO <b>${s.bestCombo.toLocaleString()}</b>${graffiti ? ` · WALLS <b>${graffiti.done}/${graffiti.spots.length}</b>` : ''}` : ''}`;
+}
+function cycle(n: number, i: number, d: number) { return (i + d + n) % n; }
+function buildMenu(page: 'main' | 'settings') {
+  menuPage = page;
+  const vol = (k: 'music' | 'sfx') => (d: number) => { settings[k] = Math.max(0, Math.min(10, settings[k] + d)); save(); applyVolumes(); };
+  const bar = (v: number) => '█'.repeat(v) + '░'.repeat(10 - v);
+  if (page === 'main') {
+    items = [
+      { label: 'RESUME', act: () => setPaused(false) },
+      { label: 'SKATE', head: true },
+      { label: 'STREET MAP', act: () => showMap(true) },
+      { label: 'TAG MAKER', value: () => design.text, act: () => openMaker() },
+      { label: 'NEXT TUNE', value: () => walkman?.track.title ?? '—', act: () => walkman?.next() },
+      { label: 'BACK TO START', act: () => { if (session && city) { session.player.spawn(city.spawn, session.player.facing); session.camera.snapBehind(session.player); } setPaused(false); } },
+      { label: 'THIS SQUARE', head: true },
+      { label: 'COPY LINK TO THIS SQUARE', act: () => { void copyLink(); setPaused(false); } },
+      { label: 'NEW SQUARE MILE', act: backToGlobe },
+      { label: ' ', head: true },
+      { label: 'SETTINGS ▸', act: () => { buildMenu('settings'); sel = 0; drawMenu(); } },
+    ];
+  } else {
+    items = [
+      { label: 'GAMEPLAY', head: true },
+      { label: 'BOOST', value: () => (TUNE.boost === 1 ? 'CLASSIC' : `${TUNE.boost}× LONGER`), change: (d) => { settings.boost = cycle(BOOST_LEVELS.length, settings.boost, d); TUNE.boost = BOOST_LEVELS[settings.boost]; save(); } },
+      { label: 'HELP TIPS', value: () => HELP_NAMES[settings.helpers] ?? 'ON', change: (d) => { settings.helpers = cycle(HELP_NAMES.length, settings.helpers, d); hud.helpers = settings.helpers; save(); } },
+      { label: 'VIEW', head: true },
+      { label: 'TIME OF DAY', value: () => (settings.time === 'live' ? 'LOCAL' : settings.time.toUpperCase()), change: (d) => { settings.time = TIMES[cycle(TIMES.length, TIMES.indexOf(settings.time), d)]; save(); applyTime(); setLink(here.lat, here.lon, here.name); } },
+      { label: 'CAMERA', value: () => ['CLOSE', 'NORMAL', 'WIDE'][settings.cam], change: (d) => { settings.cam = cycle(3, settings.cam, d); save(); if (session) session.camera.zoom = [0.8, 1, 1.3][settings.cam]; } },
+      { label: 'QUALITY', note: 'crowds and detail apply to the next square', value: () => (settings.quality ? 'HIGH' : 'LOW'), change: () => { settings.quality = settings.quality ? 0 : 1; save(); renderer.setPixelRatio(basePR()); post.setSize(); } },
+      { label: 'CONTROLS', head: true },
+      { label: 'LAYOUT', value: () => input.layout.name, change: (d) => { settings.keys = cycle(LAYOUTS.length, settings.keys, d); input.layout = LAYOUTS[settings.keys]; save(); } },
+      { label: 'INVERT CAMERA Y', value: () => (settings.invertY ? 'ON' : 'OFF'), change: () => { settings.invertY = !settings.invertY; input.invertY = settings.invertY; save(); } },
+      { label: 'AUDIO', head: true },
+      { label: 'MUSIC', value: () => bar(settings.music), change: vol('music') },
+      { label: 'SFX', value: () => bar(settings.sfx), change: vol('sfx') },
+      { label: ' ', head: true },
+      { label: '◂ BACK', act: () => menuBack() },
+    ];
+  }
+}
+/** back out of a sub-page, or resume from the main page */
+function menuBack() {
+  if (menuPage === 'settings') { buildMenu('main'); sel = items.findIndex((it) => it.label.startsWith('SETTINGS')); drawMenu(); }
+  else setPaused(false);
 }
 function setPaused(on: boolean) {
   if (!on && mapOpen) showMap(false);
-  if (mode !== 'play') { paused = false; menu.classList.add('hidden'); return; }
+  if (mode !== 'play') { paused = false; menu.classList.add('hidden'); app.classList.remove('app-paused'); return; }
   paused = on;
   if (session) session.paused = on;
   menu.classList.toggle('hidden', !on);
+  app.classList.toggle('app-paused', on);
   if (on) {
     input.exitPointerLock();
     audio?.muffle(0.7);
     sel = 0;
-    const vol = (k: 'music' | 'sfx') => (d: number) => { settings[k] = Math.max(0, Math.min(10, settings[k] + d)); save(); applyVolumes(); };
-    items = [
-      { label: 'RESUME', act: () => setPaused(false) },
-      { label: 'STREET MAP', act: () => showMap(true) },
-      { label: 'TAG MAKER', value: () => design.text, act: () => openMaker() },
-      { label: 'NEXT TUNE', value: () => walkman?.track.title ?? '—', act: () => walkman?.next() },
-      { label: 'TIME', value: () => (settings.time === 'live' ? 'LOCAL' : settings.time.toUpperCase()), change: (d) => { settings.time = TIMES[(TIMES.indexOf(settings.time) + d + TIMES.length) % TIMES.length]; save(); applyTime(); setLink(here.lat, here.lon, here.name); } },
-      { label: 'BOOST', value: () => (TUNE.boost === 1 ? 'CLASSIC' : `${TUNE.boost}× LONGER`), change: (d) => { settings.boost = (settings.boost + d + BOOST_LEVELS.length) % BOOST_LEVELS.length; TUNE.boost = BOOST_LEVELS[settings.boost]; save(); } },
-      { label: 'HELP TIPS', value: () => HELP_NAMES[settings.helpers] ?? 'ON', change: (d) => { settings.helpers = (settings.helpers + d + HELP_NAMES.length) % HELP_NAMES.length; hud.helpers = settings.helpers; save(); } },
-      { label: 'CAMERA', value: () => ['CLOSE', 'NORMAL', 'WIDE'][settings.cam], change: (d) => { settings.cam = (settings.cam + d + 3) % 3; save(); if (session) session.camera.zoom = [0.8, 1, 1.3][settings.cam]; } },
-      { label: 'CONTROLS', value: () => input.layout.name, change: (d) => { settings.keys = (settings.keys + d + LAYOUTS.length) % LAYOUTS.length; input.layout = LAYOUTS[settings.keys]; save(); } },
-      { label: 'MUSIC', value: () => '█'.repeat(settings.music) + '░'.repeat(10 - settings.music), change: vol('music') },
-      { label: 'SFX', value: () => '█'.repeat(settings.sfx) + '░'.repeat(10 - settings.sfx), change: vol('sfx') },
-      { label: 'COPY LINK TO THIS SQUARE', act: () => { void copyLink(); setPaused(false); } },
-      { label: 'BACK TO START', act: () => { if (session && city) { session.player.spawn(city.spawn, session.player.facing); session.camera.snapBehind(session.player); } setPaused(false); } },
-      { label: 'NEW SQUARE MILE', act: backToGlobe },
-    ];
+    buildMenu('main');
     drawMenu();
   } else audio?.muffle(0);
 }
@@ -699,13 +740,13 @@ function frame(now: number) {
       if (f.pressed.camReset) { if (mapView.zoom < 3) mapView.zoom = 3; centreMapOnMe(); }
       if (mapDirty) redrawMap();
     }
-  } else if (f.pressed.pause) setPaused(!paused);
+  } else if (f.pressed.pause) { if (paused && menuPage === 'settings') menuBack(); else setPaused(!paused); }
   if (paused && wasMap) { /* the map is up (or just closed): nothing else moves */ } else if (paused) {
     // keyboard / pad menu navigation
-    if (menuCd <= 0 && Math.abs(f.moveY) > 0.5) { sel = (sel + (f.moveY > 0 ? -1 : 1) + items.length) % items.length; menuCd = 0.18; drawMenu(); }
+    if (menuCd <= 0 && Math.abs(f.moveY) > 0.5) { stepSel(f.moveY > 0 ? -1 : 1); menuCd = 0.18; drawMenu(); }
     if (menuCd <= 0 && Math.abs(f.moveX) > 0.5 && items[sel].change) { items[sel].change!(f.moveX > 0 ? 1 : -1); menuCd = 0.2; drawMenu(); }
     if (f.pressed.confirm || f.pressed.jump) { const it = items[sel]; if (it.act) it.act(); else it.change?.(1); if (paused) drawMenu(); }
-    if (f.pressed.back && !f.pressed.pause) setPaused(false);
+    if (f.pressed.back && !f.pressed.pause) menuBack();
   } else {
     if (f.pressed.track) walkman?.next();
     // two half steps when the frame was long, so fast skaters don't tunnel
