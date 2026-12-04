@@ -47,7 +47,9 @@ export interface Area { kind: AreaKind; outer: Pts; holes: Pts[]; name?: string 
 
 export interface Waterline { pts: Pts; width: number }
 export interface Railway {
-  pts: Pts; bridge: boolean; layer: number; tunnel: boolean; kind: string;
+  pts: Pts; bridge: boolean; layer: number; tunnel: boolean; kind: string; name?: string;
+  /** station floor the tracks are on (level=2), when that's the only hint they're raised */
+  level?: number;
   /** a bridge end that carries on up (onto another viaduct, or off the square) rather than coming down */
   upA?: boolean; upB?: boolean;
 }
@@ -251,7 +253,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
     if (e.type === 'node') {
       const k = poiKind(t);
       const x = proj.x(e.lon), z = proj.z(e.lat);
-      if (k && Math.abs(x) <= half && Math.abs(z) <= half) md.pois.push({ x, z, kind: k, name: t.name, sub: t.amenity ?? t.shop ?? (t.emergency === 'fire_hydrant' ? 'fire_hydrant' : t.barrier === 'bollard' ? 'bollard' : undefined) });
+      if (k && Math.abs(x) <= half && Math.abs(z) <= half) md.pois.push({ x, z, kind: k, name: t.name, sub: t.amenity ?? t.shop ?? (t.emergency === 'fire_hydrant' ? 'fire_hydrant' : t.barrier === 'bollard' ? 'bollard' : t.railway) });
       if (isLandmark(t) && Math.abs(x) <= half + 50 && Math.abs(z) <= half + 50) marks.push({ x, z, strong: !/^(attraction)$/.test(t.amenity ?? t.tourism ?? '') });
       if (k === 'station' && t.name) placeCounts.set(t.name, (placeCounts.get(t.name) ?? 0) + 5);
       continue;
@@ -292,9 +294,17 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
       continue;
     }
     if (t.railway && /^(rail|light_rail|subway|tram|narrow_gauge|monorail)$/.test(t.railway)) {
-      const tunnel = t.tunnel === 'yes' || num(t.layer) < 0 || t.railway === 'subway' && t.bridge !== 'yes';
+      // up in the air: a bridge of any kind (yes, viaduct…), a positive layer, or tracks on an
+      // upper floor of a station (level=2: Shibuya's Yamanote line is tagged only that way). A
+      // subway line is underground unless it says otherwise (Tokyo's Ginza line runs on a viaduct)
+      const layer = num(t.layer) || 0, level = Math.max(0, ...String(t.level ?? '').split(';').map(Number).filter(Number.isFinite));
+      const bridge = !!t.bridge && t.bridge !== 'no';
+      const up = t.tunnel !== 'yes' && (bridge || layer >= 1);
+      // a floor level alone is trusted only near a station (see mendNetwork): some lines carry it end to end
+      const upstairs = t.tunnel !== 'yes' && level >= 1 && layer >= -1 ? level : 0;
+      const tunnel = !up && !upstairs && (t.tunnel === 'yes' || layer < 0 || t.railway === 'subway');
       if (tunnel) continue;
-      for (const piece of clipLine(pts, half + 30)) md.railways.push({ pts: piece.pts, bridge: !!t.bridge && t.bridge !== 'no', layer: num(t.layer) || (t.bridge ? 1 : 0), tunnel, kind: t.railway });
+      for (const piece of clipLine(pts, half + 30)) md.railways.push({ pts: piece.pts, bridge: up, layer: up ? Math.max(1, layer) : Math.max(0, layer), tunnel, kind: t.railway, name: t.name, level: upstairs || undefined });
       continue;
     }
     if (t.waterway && /^(river|canal|stream)$/.test(t.waterway) && t.tunnel !== 'yes' && t.tunnel !== 'culvert') {

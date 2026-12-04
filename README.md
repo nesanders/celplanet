@@ -62,7 +62,8 @@ roofs are grindable; hydrants, mailboxes, vending machines, phone boxes and mark
 when you slam into them.
 
 **No streets?** Pick somewhere unmapped but hilly (mountains, moors, dunes) and the loader offers
-to let you skate the bare terrain instead.
+to let you skate the bare terrain instead; the minimap shows contour lines. Light clutter knocked
+into a river floats off downstream-ish; metal furniture sinks.
 
 **BOOST** (pause menu › Settings › Gameplay) sets how long the boost tank lasts and how fast it refills: classic, or
 2×, 3× (the default) or 5× longer and faster.
@@ -140,7 +141,9 @@ an icon. Every wall you've hit shows your current tag.
   don't always agree. Before decks are lifted, connectors between decks become decks, dangling
   deck ends facing each other across a small gap get joined, rail viaduct ends stay up where
   parallel viaduct track carries on, and short rail bridges between ground-level track span level
-  instead of humping up and down.
+  instead of humping up and down. Track tagged only with a station floor (`level=2`, as on
+  Shibuya's Yamanote line) is raised where it runs through a station, and subway lines on a
+  viaduct (`bridge=viaduct`, Tokyo's Ginza line) are no longer mistaken for tunnels.
 - **Sharp ground** (`NearGround` in `src/world/ground.ts`): the whole square is painted once into
   one texture, and a 3×3 ring of 120 m tiles around the skater is repainted at about 10 px/m a
   slice at a time as you move, so kerbs, markings and paving stay crisp underfoot.
@@ -156,6 +159,11 @@ an icon. Every wall you've hit shows your current tag.
   Cars keep their distance, slow for corners, take turns at junctions, follow the terrain, and brake
   hard (screech, tyre smoke, horn) for a skater in their path. Only the neighbourhood around the
   player is simulated, at a density from road class × the density map.
+- **Traffic lights** (`src/sim/signals.ts`): mapped signal nodes are matched to the junctions they
+  guard (in vector-tile squares, which carry none, junctions of two main roads get lights); nearby
+  junction nodes of one crossing share a controller that cycles green, amber and all-red for the
+  main road's axis and then the cross street. Cars stop at the line on red (and on amber if they
+  can), and the heads stand on poles at the kerb facing the traffic they hold.
 - **Crowds** (`src/sim/crowd.ts`): pedestrians walk sidewalks, footways, shopping streets and park
   paths, thickest where the density map says. Skate at them and they dive aside, land in a heap, get
   up and carry on.
@@ -226,4 +234,5 @@ src/render/   toon materials, post-processing, sky, effects (from the original e
   cached for the next visit. Very dense squares (central Tokyo, Manhattan) take longer to build.
 - Building interiors, tunnels and underground roads are skipped. Untagged building heights are
   estimates.
-- Traffic doesn't model signals; junctions are first-come, first-served.
+- Turning traffic doesn't yield to oncoming cars on green; unsignalised junctions are
+  first-come, first-served.

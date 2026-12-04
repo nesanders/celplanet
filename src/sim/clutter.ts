@@ -309,7 +309,12 @@ interface Item {
   /** hit cooldown */
   cd: number;
   dirty: boolean;
+  /** afloat on a river or lake */
+  wet?: boolean;
 }
+
+/** light things bob on the water; metal furniture, plant pots and the like go to the bottom */
+const floats = (d: { id: string; mat: Mat }) => d.id !== 'plant' && (d.mat === 'plastic' || d.mat === 'wood' || d.mat === 'paper' || d.id === 'can' || d.id === 'bottle');
 
 interface Fixed { k: number; x: number; y: number; z: number; ang: number; r: number; cd: number; spray: number }
 
@@ -645,6 +650,29 @@ export class Clutter implements Actor {
     return m;
   }
 
+  /** bobbing and drifting on the water; false once it has washed up somewhere dry */
+  private swim(it: Item, dt: number, ses: Session) {
+    const world = this.world, wy = world.waterAt(it.x, it.z), sup = this.support(it);
+    if (isNaN(wy) || world.groundAt(it.x, it.z, wy + 0.5) > wy + 0.05) { it.wet = false; return false; }
+    // ride low in the water, bobbing, with a lazy rocking
+    const target = wy + sup * 0.25 + Math.sin(ses.time * 1.7 + it.idx) * 0.05;
+    it.vy += ((target - it.y) * 18 - it.vy * 5) * dt;
+    const k = Math.exp(-0.7 * dt);
+    it.vx *= k; it.vz *= k;
+    // a slow current of its own, so nothing sits dead still
+    it.vx += Math.sin(it.idx * 1.3) * 0.15 * dt; it.vz += Math.cos(it.idx * 0.7) * 0.15 * dt;
+    const nx = it.x + it.vx * dt, nz = it.z + it.vz * dt;
+    // banks and walls turn it round
+    if (world.groundAt(nx, nz, wy + 0.5) > wy + 0.05 || isNaN(world.waterAt(nx, nz))) { it.vx *= -0.4; it.vz *= -0.4; }
+    else { it.x = nx; it.z = nz; }
+    it.y += it.vy * dt;
+    it.w.multiplyScalar(Math.exp(-1.5 * dt));
+    it.w.x += Math.sin(ses.time * 1.3 + it.idx) * 0.3 * dt; it.w.z += Math.cos(ses.time * 1.1 + it.idx * 2) * 0.3 * dt;
+    const wl = it.w.length();
+    if (wl > 1e-3) { qa.setFromAxisAngle(v2.copy(it.w).divideScalar(wl), wl * dt); it.q.premultiply(qa).normalize(); }
+    return true;
+  }
+
   private sound(ses: Session, mat: Mat, pos: THREE.Vector3, power: number) {
     if (ses.time - this.lastSfx < 0.05) return;
     this.lastSfx = ses.time;
@@ -743,6 +771,9 @@ export class Clutter implements Actor {
     if (def.label) P.addTrick(ses, def.label, def.pts ?? 30);
   }
 
+  /** which kind an item is (tests and debugging) */
+  kindId(it: Item) { return KINDS[it.k].id; }
+
   update(dt: number, ses: Session) {
     const P = ses.player, px = P.pos.x, py = P.pos.y, pz = P.pos.z;
     const world = this.world;
@@ -799,6 +830,7 @@ export class Clutter implements Actor {
       const it = this.active[a], def = KINDS[it.k];
       if (it.cd > 0) it.cd -= dt;
       if (it.st === 3) { this.active.splice(a, 1); this.write(it); continue; }
+      if (it.wet && this.swim(it, dt, ses)) { this.write(it); continue; }
       const paper = def.behave === 'paper';
       const rolls = (def.behave === 'roll' && !it.tipped) || def.behave === 'ball';
       it.vy -= (paper ? 4 : g) * dt;
@@ -837,7 +869,10 @@ export class Clutter implements Actor {
       }
       // water swallows it
       const wy = world.waterAt(it.x, it.z);
-      if (!isNaN(wy) && it.y - sup < wy) {
+      if (!isNaN(wy) && it.y - sup < wy && floats(def)) {
+        if (!it.wet) ses.particles.burst(v1.set(it.x, wy, it.z), 8, WATER, 2.5, 0.6, 10);
+        it.wet = true; it.vy *= 0.3; it.vx *= 0.5; it.vz *= 0.5;
+      } else if (!isNaN(wy) && it.y - sup < wy) {
         it.st = 3; ses.particles.burst(v1.set(it.x, wy, it.z), 10, WATER, 3, 0.7, 10); this.active.splice(a, 1); this.write(it); continue;
       }
       // orientation: free spin; balls roll; bins and carts swing round to the way they're rolling
@@ -880,11 +915,12 @@ export class Clutter implements Actor {
     if (this.resetT <= 0) {
       this.resetT = 2;
       for (const it of this.displaced) {
-        if (it.st === 1) continue;
+        if (it.st === 1 && !it.wet) continue;
         if (Math.hypot(it.home[0] - px, it.home[2] - pz) < 110 || Math.hypot(it.x - px, it.z - pz) < 110) continue;
         if (this.spares.includes(it)) { it.st = 3; this.write(it); this.displaced.delete(it); continue; }
         it.x = it.home[0]; it.y = it.home[1]; it.z = it.home[2];
         it.q.setFromAxisAngle(v2.set(0, 1, 0), it.home[3]);
+        if (it.wet) { it.wet = false; const ai = this.active.indexOf(it); if (ai >= 0) this.active.splice(ai, 1); }
         it.sy = 1; it.st = 0; it.scored = false; it.tipped = false; it.vx = it.vy = it.vz = 0; it.w.set(0, 0, 0);
         this.write(it);
         this.displaced.delete(it);

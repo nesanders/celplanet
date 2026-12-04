@@ -97,6 +97,15 @@ export function mendNetwork(md: MapData): MendStats {
 
   // ---------------------------------------------------------------- railways (ends meet by distance)
   const rails = md.railways;
+  // tracks tagged as on an upper floor are up there where they run through a station
+  const stations = md.pois.filter((q) => q.kind === 'station' && (q.sub === 'station' || q.sub === 'halt'));
+  for (const rw of rails) {
+    if (rw.bridge || !rw.level || lineLength(rw.pts) > 350) continue;
+    const p = rw.pts;
+    let near = false;
+    for (let i = 0; i < p.length && !near; i += 2) near = stations.some((q) => Math.hypot(q.x - p[i], q.z - p[i + 1]) < 200);
+    if (near) { rw.bridge = true; rw.layer = Math.max(1, Math.min(2, rw.level - 1)); stats.railPromoted++; }
+  }
   const ends: { e: End; o: Railway }[] = [];
   for (const rw of rails) if (rw.pts.length >= 4) for (const end of [0, 1] as const) ends.push({ e: endOf(rw.pts, end), o: rw });
   const touching = (e: End, self: Railway) => ends.filter((f) => f.o !== self && Math.hypot(f.e.x - e.x, f.e.z - e.z) < 1.2).map((f) => f.o);
@@ -148,7 +157,10 @@ export function mendNetwork(md: MapData): MendStats {
       const a = endOf(rw.pts, 0), b = endOf(rw.pts, 1);
       const ba = [...touching(a, rw), ...nearLine(a.x, a.z, rw)].some((o) => o.bridge), bb = [...touching(b, rw), ...nearLine(b.x, b.z, rw)].some((o) => o.bridge);
       if (!ba && !bb) continue;
-      if ((rw.layer >= 1 && (ba || bb)) || (ba && bb && lineLength(rw.pts) < 80)) { rw.bridge = true; changed++; }
+      // the same named line up on a viaduct at both ends is on that viaduct in between too
+      const named = (e: End) => !!rw.name && [...touching(e, rw), ...nearLine(e.x, e.z, rw)].some((o) => o.bridge && o.name === rw.name);
+      const span = lineLength(rw.pts);
+      if ((rw.layer >= 1 && (ba || bb)) || (ba && bb && span < 80) || (ba && bb && span < 400 && named(a) && named(b))) { rw.bridge = true; rw.layer = Math.max(1, rw.layer); changed++; }
     }
     stats.railPromoted += changed;
     if (!changed) break;

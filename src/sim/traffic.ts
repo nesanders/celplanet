@@ -9,6 +9,7 @@ import type { Surface, World } from '../world/collision';
 import type { Actor, Session } from '../game/session';
 import type { DensityMap } from './density';
 import { vehicleMaterials, vehicleTypes, VehicleType } from './meshes';
+import { Signals, type SignalStop } from './signals';
 
 // Cars follow the real road network: every drivable OSM way becomes one lane per direction (two on
 // big roads), on the correct side for the country, joined at shared OSM nodes into a graph. Cars
@@ -40,6 +41,10 @@ interface Lane {
   mx: number; mz: number;
   /** on a bridge deck (heights from the deck), else on the terrain */
   deck: boolean;
+  /** sideways offset from the road's centreline */
+  off: number;
+  /** traffic lights at the end of the lane */
+  stop: SignalStop | null;
 }
 
 class CarTop implements Surface {
@@ -104,12 +109,14 @@ export class Traffic implements Actor {
   private riding: Car | null = null;
   radius = 240;
   readonly left: boolean;
+  signals!: Signals;
 
   constructor(private md: MapData, private world: World, el: Elevation, private dens: DensityMap, public max = 90, seed = 1, region: Region = regionAt(md.proj.lat0, md.proj.lon0)) {
     this.rnd = mulberry32(seed);
     this.left = drivesOnLeft({ lat: md.proj.lat0, lon: md.proj.lon0 });
     this.group.name = 'traffic';
     this.buildLanes(el);
+    this.buildSignals(seed);
     const types = vehicleTypes();
     const mats = vehicleMaterials();
     // fleet mix from the region (kei cars in Japan, tuk-tuks in Delhi, pickups in Texas), with
@@ -190,7 +197,7 @@ export class Traffic implements Actor {
             const len = cum[n - 1];
             if (len < 2) continue;
             const lane: Lane = {
-              id: id++, road: r, p, cum, len, speed: SPEED[r.cls]!, rho: RHO[r.cls]!, startNode: Nn[0], endNode: Nn[Nn.length - 1], next: [], cars: [], deck: el.decks.has(r),
+              id: id++, road: r, p, cum, len, speed: SPEED[r.cls]!, rho: RHO[r.cls]!, startNode: Nn[0], endNode: Nn[Nn.length - 1], next: [], cars: [], deck: el.decks.has(r), off, stop: null,
               mx: (p[0] + p[(n - 1) * 3]) / 2, mz: (p[2] + p[(n - 1) * 3 + 2]) / 2,
             };
             this.lanes.push(lane);
@@ -207,6 +214,35 @@ export class Traffic implements Actor {
       const notBack = fwd.filter((o) => !(o.road === L.road && Math.abs(this.turn(L, o)) > 2.6));
       L.next = notBack.length ? notBack : opts;
     }
+  }
+
+  private buildSignals(seed: number) {
+    // junctions here count arms: a way passing through a node brings two, one ending there brings one
+    const arms = new Map<number, number>();
+    const drivable = this.md.roads.filter((r) => r.car && SPEED[r.cls] !== undefined && r.pts.length >= 4);
+    for (const r of drivable) r.nodes.forEach((n, i) => { if (n) arms.set(n, (arms.get(n) ?? 0) + (i === 0 || i === r.nodes.length - 1 ? 1 : 2)); });
+    const pos = new Map<number, [number, number]>(), roadsAt = new Map<number, Road[]>();
+    for (const r of drivable) {
+      r.nodes.forEach((n, i) => {
+        if (!n || (arms.get(n) ?? 0) < 3) return;
+        pos.set(n, [r.pts[i * 2], r.pts[i * 2 + 1]]);
+        let l = roadsAt.get(n); if (!l) roadsAt.set(n, l = []); if (!l.includes(r)) l.push(r);
+      });
+    }
+    this.signals = new Signals(this.md, pos, roadsAt, seed ^ 0x7a3c11);
+    this.group.add(this.signals.group);
+    for (const L of this.lanes) {
+      if (!pos.has(L.endNode)) continue;
+      const n = L.p.length / 3;
+      let hx = L.p[(n - 1) * 3] - L.p[(n - 2) * 3], hz = L.p[(n - 1) * 3 + 2] - L.p[(n - 2) * 3 + 2];
+      const hl = Math.hypot(hx, hz) || 1; hx /= hl; hz /= hl;
+      // stop short of the widest street it crosses
+      let cross = 6;
+      for (const r of roadsAt.get(L.endNode) ?? []) if (r !== L.road) cross = Math.max(cross, r.width);
+      L.stop = this.signals.stopFor(L.endNode, hx, hz, cross);
+    }
+    // heads only for lanes on the ground (no lights on flyovers)
+    this.signals.buildHeads(this.world, this.lanes.filter((L) => L.stop && !L.deck).map((L) => ({ ...L, left: this.left })));
   }
 
   /** heading change from the end of a to the start of b (radians, signed) */
@@ -316,6 +352,7 @@ export class Traffic implements Actor {
 
   update(dt: number, ses: Session) {
     const P = ses.player, px = P.pos.x, pz = P.pos.z;
+    this.signals.update(dt);
     const camF = ses.camera.basis();
     this.recount -= dt;
     if (this.recount <= 0) { this.recount = 2; this.target = this.expected(px, pz); }
@@ -368,8 +405,16 @@ export class Traffic implements Actor {
         const safe = 2.5 + c.v * 1.1;
         if (gap < safe) vt = Math.min(vt, Math.max(0, leadV - (safe - gap) * 0.8, (gap - 2.5) * 0.9));
       }
-      // junctions: one car through at a time (with a little patience limit)
-      if (c.next && this.junction.has(L.endNode) && remain < 12) {
+      // traffic lights: stop at the line on red, and on amber if there's room to
+      if (L.stop && c.next) {
+        const toLine = remain - L.stop.back - c.type.len / 2;
+        if (toLine > -0.5 && toLine < 60) {
+          const st = this.signals.light(L.stop.ctrl, L.stop.phase);
+          if (st === 'r' || (st === 'a' && toLine > (c.v * c.v) / (2 * 5) + 0.5)) vt = Math.min(vt, toLine < 1 ? 0 : (toLine - 0.6) * 0.6);
+        }
+      }
+      // junctions: one car through at a time (with a little patience limit); lights do that job where there are any
+      if (c.next && this.junction.has(L.endNode) && remain < 12 && !L.stop) {
         const holder = this.claims.get(L.endNode);
         if (!holder || holder === c || !holder.active || c.wait > 5) {
           this.claims.set(L.endNode, c); c.claim = L.endNode;

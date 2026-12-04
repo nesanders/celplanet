@@ -120,7 +120,7 @@ export class HUD {
   }
 
   /** draw the whole square once: water, parks, roads, buildings */
-  setMap(md: MapData) {
+  setMap(md: MapData, ground?: (x: number, z: number) => number) {
     this.half = md.half;
     this.md = md;
     const S = 1024, c = document.createElement('canvas');
@@ -129,6 +129,8 @@ export class HUD {
     const k = S / (md.half * 2);
     g.fillStyle = '#2a1d5c'; g.fillRect(0, 0, S, S);
     this.paintBase(g, (x, z) => [(x + md.half) * k, (z + md.half) * k], k);
+    // bare hills: contour lines are the only map there is
+    if (ground && md.roads.length + md.buildings.length < 3) this.contours(g, md.half, S, ground);
     this.mapBase = c;
     // street names: the longest-running names first, each placed on its longest straight stretch
     const byName = new Map<string, { len: number; best: number; x: number; z: number; a: number; major: boolean }>();
@@ -152,6 +154,38 @@ export class HUD {
     for (const [text, e] of [...byName].sort((a, b) => b[1].len - a[1].len)) {
       if (e.best < 18) continue;
       this.labels.push({ text, x: e.x, z: e.z, a: e.a, major: e.major });
+    }
+  }
+
+  /** marching squares over the height field, every index line drawn heavier */
+  private contours(g: CanvasRenderingContext2D, half: number, S: number, ground: (x: number, z: number) => number) {
+    const N = 160, cell = (half * 2) / N, h = new Float32Array((N + 1) * (N + 1));
+    let lo = Infinity, hi = -Infinity;
+    for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
+      const v = ground(-half + i * cell, -half + j * cell);
+      h[j * (N + 1) + i] = v; lo = Math.min(lo, v); hi = Math.max(hi, v);
+    }
+    const steps = [2, 5, 10, 20, 25, 50, 100];
+    const step = steps.find((st) => (hi - lo) / st <= 24) ?? 200;
+    const px = S / N;
+    for (let lv = Math.ceil(lo / step) * step; lv <= hi; lv += step) {
+      const index = Math.round(lv / step) % 5 === 0;
+      g.strokeStyle = index ? 'rgba(255,240,200,0.55)' : 'rgba(255,240,200,0.25)';
+      g.lineWidth = index ? 2.5 : 1.2;
+      g.beginPath();
+      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+        const a = h[j * (N + 1) + i], b = h[j * (N + 1) + i + 1], c = h[(j + 1) * (N + 1) + i + 1], d = h[(j + 1) * (N + 1) + i];
+        // crossing points on the four edges (top, right, bottom, left)
+        const pts: [number, number][] = [];
+        const edge = (v0: number, v1: number, x0: number, y0: number, x1: number, y1: number) => {
+          if ((v0 < lv) === (v1 < lv)) return;
+          const t = (lv - v0) / (v1 - v0);
+          pts.push([(x0 + (x1 - x0) * t) * px, (y0 + (y1 - y0) * t) * px]);
+        };
+        edge(a, b, i, j, i + 1, j); edge(b, c, i + 1, j, i + 1, j + 1); edge(d, c, i, j + 1, i + 1, j + 1); edge(a, d, i, j, i, j + 1);
+        for (let k = 0; k + 1 < pts.length; k += 2) { g.moveTo(pts[k][0], pts[k][1]); g.lineTo(pts[k + 1][0], pts[k + 1][1]); }
+      }
+      g.stroke();
     }
   }
 
@@ -208,7 +242,7 @@ export class HUD {
       }
       g.font = `${Math.round(24 * f)}px "Rubik Mono One", sans-serif`; g.textAlign = 'right'; g.fillStyle = '#fffbe0'; g.strokeStyle = '#140b33'; g.lineWidth = 6 * f;
       const txt = `WALLS ${gr.done}/${gr.spots.length}`;
-      g.strokeText(txt, W - 30 * f, W - 40 * f); g.fillText(txt, W - 30 * f, W - 40 * f);
+      if (gr.spots.length) { g.strokeText(txt, W - 30 * f, W - 40 * f); g.fillText(txt, W - 30 * f, W - 40 * f); }
       g.textAlign = 'center';
     }
     // you
@@ -270,6 +304,8 @@ export class HUD {
       if (this.shownCans >= 0 && gr.held > this.shownCans) { this.cansEl.classList.remove('pop'); void this.cansEl.offsetWidth; this.cansEl.classList.add('pop'); }
       this.shownCans = gr.held;
     }
+    // no walls to paint (bare hills): no counter
+    this.wallsEl.style.display = gr.spots.length ? '' : 'none';
     this.wallsEl.innerHTML = `WALLS <b>${gr.done}</b>/${gr.spots.length}`;
     // the prompt when a spot is in reach
     const n = gr.near;
