@@ -1,3 +1,4 @@
+import type { Dance } from './anim';
 import * as THREE from 'three';
 import { toon, addOutline } from '../render/toon';
 import { COLORS } from '../config';
@@ -12,6 +13,8 @@ export interface Look {
   skin: number; hair: number; jacket: number; jacketAlt: number; pants: number; skate: number; wheel: number;
   hairStyle: 'spikes' | 'afro' | 'cap' | 'buns' | 'mohawk' | 'topknot' | 'ponytail' | 'bob' | 'beanie' | 'twintails' | 'buzz';
   headphones: boolean; goggles: boolean; number: number;
+  /** idle dances, in the order they come round when the skater stands still (see Animator) */
+  dances?: Dance[];
   eyes?: number; brow?: number; mouth?: 'grin' | 'smirk' | 'flat'; shirt?: number;
   /** optional extras */
   headband?: number; scarf?: number; foxMask?: boolean; aviator?: boolean;
@@ -336,6 +339,7 @@ export class CharacterModel {
       body: this.body, torso: this.torso, head: this.head, armL: this.armL, armR: this.armR, foreL: this.foreL, foreR: this.foreR,
       handL: this.handL, handR: this.handR, legL: this.legL, legR: this.legR, shinL: this.shinL, shinR: this.shinR, footL: this.footL, footR: this.footR,
     }, this.hipH);
+    if (L.dances) this.animator.dances = L.dances;
   }
 
   /**

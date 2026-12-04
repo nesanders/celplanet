@@ -16,6 +16,7 @@ import { makeSky, makeClouds, CLOUDS_DAY, CLOUDS_SUNSET, CLOUDS_NIGHT, DAYSKY, S
 import { Post } from './render/post';
 import { disposeTree } from './render/dispose';
 import { Session } from './game/session';
+import { beatClock } from './game/anim';
 import { CREW } from './game/crew';
 import { DensityMap } from './sim/density';
 import { Traffic } from './sim/traffic';
@@ -830,6 +831,7 @@ addEventListener('resize', () => {
 let botT = 0;
 function bot(dt: number) {
   // tests can park the pilot and drive the keys themselves
+  if ((window as unknown as { botManual?: boolean }).botManual) return;
   if ((window as unknown as { botIdle?: boolean }).botIdle) { input.setTouchMove(0, 0); for (const b of ['boost', 'jump', 'trick'] as const) input.setTouchButton(b, false); return; }
   botT += dt;
   input.setTouchMove(Math.sin(botT * 0.6) * 0.5, 1);
@@ -921,6 +923,9 @@ function frame(now: number) {
   requestAnimationFrame(frame);
   {
     if (f.pressed.track) walkman?.next();
+    // the skater's idle groove and dances follow the Walkman's beat, or a steady 112 bpm when it's off
+    if (walkman?.playing && walkman.seq) beatClock.beats = walkman.seq.beats;
+    else beatClock.beats += dt * 112 / 60;
     // two half steps when the frame was long, so fast skaters don't tunnel
     const steps = dt > 1 / 40 ? 2 : 1;
     for (let i = 0; i < steps; i++) {
@@ -948,4 +953,4 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, globe, startSkate };
+(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, input, globe, startSkate };

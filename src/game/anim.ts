@@ -16,6 +16,11 @@ export type Joint = typeof JOINTS[number];
 
 export type AnimEvent = 'jump' | 'land' | 'pass' | 'swipe' | 'catch' | 'release' | 'celebrate' | 'bail' | 'grindOn' | 'dunkSlam' | 'trick' | 'block';
 
+/** idle dances: each crew member has their own couple (see crew.ts) */
+export type Dance = 'toprock' | 'runningman' | 'wave' | 'twostep' | 'hops' | 'cheer' | 'nod' | 'robot';
+/** how long standing still before the dancing starts (s), and how long each dance lasts */
+const DANCE_AFTER = 2.5, DANCE_LEN = 9;
+
 export type GrindStyle = 'frontside' | 'soul' | 'royale';
 export type Grab = AirPose;
 
@@ -97,6 +102,10 @@ export class Animator {
   private dribbleCount = 0;
   private celebrateKind = 0;
   private idleSeed = Math.random() * 10;
+  /** this character's idle dances */
+  dances: Dance[] = [];
+  /** seconds standing still */
+  private idleT = 0;
   /** set when the dribbled ball hit the floor this frame */
   dribbleContact = false;
 
@@ -168,6 +177,8 @@ export class Animator {
     this.dribbleContact = false;
     for (const j of JOINTS) this.set(j, 0, 0, 0);
     this.hipT[0] = 0; this.hipT[1] = 0; this.hipT[2] = 0;
+    const idle = a.state === 'skate' && a.speed < 0.9 && !a.hasBall && !a.guard;
+    this.idleT = idle ? this.idleT + dt : 0;
 
     const speedK = clamp(a.speed / 11, 0, 1.4);
     const beat = beatClock.beats;
@@ -212,6 +223,127 @@ export class Animator {
     stepSpring(this.squash, dt);
     const sq = clamp(this.squash.x, -0.35, 0.35) * 0.35;
     body.scale.set(1 + sq * 0.6, 1 - sq, 1 + sq * 0.6);
+  }
+
+  /** currently dancing (for the HUD or tests) */
+  get dancing(): Dance | null {
+    if (!this.dances.length || this.idleT <= DANCE_AFTER) return null;
+    return this.dances[Math.floor((this.idleT - DANCE_AFTER) / DANCE_LEN) % this.dances.length];
+  }
+
+  /**
+   * One beat-locked dance pose. Axes as everywhere here: leg x < 0 lifts the thigh forward, shin x
+   * bends the knee; arm x < 0 raises the arm forward, arm z opens it out to the side (+ for the
+   * left, - for the right); fore x < 0 bends the elbow; torso/body y turns, z leans sideways.
+   */
+  private dance(d: Dance, beat: number, ph: number) {
+    const pi = Math.PI;
+    const s = Math.sin(beat * pi); // swaps side every beat
+    const b = Math.pow(Math.sin(ph * pi), 2); // bounce within the beat
+    const L = Math.max(0, s), R = Math.max(0, -s);
+    for (const j of JOINTS) if (j !== 'head') this.set(j, 0, 0, 0);
+    switch (d) {
+      case 'toprock': {
+        // b-boy top rock: cross-steps in front, arms opening and closing, shoulders leading
+        this.hipT[1] = -0.08 - b * 0.06;
+        this.set('legL', -0.3 - L * 0.5, 0, 0.12 - L * 0.32); this.set('shinL', 0.4 + L * 0.5, 0, 0);
+        this.set('legR', -0.3 - R * 0.5, 0, -0.12 + R * 0.32); this.set('shinR', 0.4 + R * 0.5, 0, 0);
+        this.set('torso', 0.28, s * 0.4, 0);
+        this.set('armL', -0.7, 0, 0.5 + s * 0.55); this.set('foreL', -1.3, 0, 0);
+        this.set('armR', -0.7, 0, -0.5 + s * 0.55); this.set('foreR', -1.3, 0, 0);
+        this.add('head', 0.1, -s * 0.25, 0);
+        break;
+      }
+      case 'runningman': {
+        // one knee up while the other foot slides back, arms pumping
+        this.hipT[1] = -0.04 - b * 0.08;
+        this.set('legL', -1.15 * L + 0.35 * R, 0, 0.05); this.set('shinL', 0.25 + 1.4 * L, 0, 0);
+        this.set('legR', -1.15 * R + 0.35 * L, 0, -0.05); this.set('shinR', 0.25 + 1.4 * R, 0, 0);
+        this.set('torso', 0.15, 0, 0);
+        this.set('armL', 0.6 * L - 0.9 * R, 0, 0.18); this.set('foreL', -1.5, 0, 0);
+        this.set('armR', 0.6 * R - 0.9 * L, 0, -0.18); this.set('foreR', -1.5, 0, 0);
+        break;
+      }
+      case 'wave': {
+        // arms out wide, a ripple running from one hand across the shoulders to the other
+        const w = beat * pi * 0.5;
+        this.hipT[1] = -0.1 + Math.sin(w * 2) * 0.03;
+        this.set('legL', -0.3, 0, 0.12); this.set('legR', -0.3, 0, -0.12);
+        this.set('shinL', 0.5, 0, 0); this.set('shinR', 0.5, 0, 0);
+        this.set('armL', 0, 0, 1.4 + Math.sin(w) * 0.4); this.set('foreL', Math.sin(w - 0.5) * 0.6, 0, 0); this.set('handL', Math.sin(w - 0.9) * 0.6, 0, 0);
+        this.set('armR', 0, 0, -1.4 + Math.sin(w - 1.8) * 0.4); this.set('foreR', Math.sin(w - 2.3) * 0.6, 0, 0); this.set('handR', Math.sin(w - 2.7) * 0.6, 0, 0);
+        this.set('torso', 0.05, 0, Math.sin(w - 0.9) * 0.18);
+        this.add('head', 0, 0, Math.sin(w - 1.1) * 0.22);
+        break;
+      }
+      case 'twostep': {
+        // side to side, weight shifting, finger snaps on the off-beat
+        const side = Math.sin(beat * pi * 0.5);
+        this.hipT[0] = side * 0.1; this.hipT[1] = -0.08 - b * 0.05;
+        this.set('legL', -0.25, 0, 0.12 + Math.max(0, -side) * 0.25); this.set('shinL', 0.4 + Math.max(0, -side) * 0.35, 0, 0);
+        this.set('legR', -0.25, 0, -0.12 - Math.max(0, side) * 0.25); this.set('shinR', 0.4 + Math.max(0, side) * 0.35, 0, 0);
+        this.set('torso', 0.1, side * 0.25, -side * 0.08);
+        const snap = Math.pow(Math.max(0, Math.sin((ph + 0.5) * pi * 2)), 6);
+        this.set('armL', -0.45, 0, 0.3); this.set('foreL', -1.5 - snap * 0.3, 0, 0); this.set('handL', snap * 0.6, 0, 0);
+        this.set('armR', -0.45, 0, -0.3); this.set('foreR', -1.5 - snap * 0.3, 0, 0); this.set('handR', snap * 0.6, 0, 0);
+        this.add('head', b * 0.18, side * 0.2, 0);
+        break;
+      }
+      case 'hops': {
+        // bouncing on the spot, arms up in a V, knees tucking at the top
+        const up = Math.sin(ph * pi);
+        this.hipT[1] = -0.12 + up * 0.22;
+        this.set('legL', -0.3 - up * 0.4, 0, 0.1); this.set('legR', -0.3 - up * 0.4, 0, -0.1);
+        this.set('shinL', 0.6 + up * 0.7, 0, 0); this.set('shinR', 0.6 + up * 0.7, 0, 0);
+        this.set('armL', 0, 0, 2.5 + Math.sin(beat * pi * 2) * 0.25); this.set('armR', 0, 0, -2.5 - Math.sin(beat * pi * 2) * 0.25);
+        this.set('foreL', -0.2, 0, 0); this.set('foreR', -0.2, 0, 0);
+        this.add('head', -0.15, 0, s * 0.2);
+        break;
+      }
+      case 'cheer': {
+        // alternating punches to the sky with a kick to match
+        this.hipT[1] = -0.06 - b * 0.06;
+        this.set('armL', -2.9 * L, 0, 0.25 + R * 0.4); this.set('foreL', -1.6 * (1 - L), 0, 0);
+        this.set('armR', -2.9 * R, 0, -0.25 - L * 0.4); this.set('foreR', -1.6 * (1 - R), 0, 0);
+        this.set('legL', -0.25 - R * 0.6, 0, 0.1); this.set('shinL', 0.4 + R * 0.3, 0, 0);
+        this.set('legR', -0.25 - L * 0.6, 0, -0.1); this.set('shinR', 0.4 + L * 0.3, 0, 0);
+        this.set('torso', 0.05, s * 0.2, -s * 0.08);
+        this.add('head', -0.2, 0, 0);
+        break;
+      }
+      case 'nod': {
+        // too cool to dance: hands in pockets, weight on one hip, a deep head nod on every beat
+        this.hipT[0] = 0.05; this.hipT[1] = -0.05;
+        this.set('legL', -0.15, 0.2, 0.08); this.set('shinL', 0.2, 0, 0);
+        this.set('legR', -0.45, -0.3, -0.18); this.set('shinR', 0.7, 0, 0);
+        this.set('torso', -0.1, 0.15, 0.05);
+        // hands in pockets, shoulders rolling with the nod
+        const sh = Math.pow(Math.sin(ph * pi), 3);
+        this.set('armL', 0.18 - sh * 0.06, 0, 0.14); this.set('foreL', -0.35, 0, 0); this.set('handL', 0.3, 0, 0);
+        this.set('armR', 0.18 - sh * 0.06, 0, -0.14); this.set('foreR', -0.35, 0, 0); this.set('handR', 0.3, 0, 0);
+        this.add('head', Math.pow(Math.sin(ph * pi), 3) * 0.35 - 0.05, 0.15, 0);
+        break;
+      }
+      case 'robot': {
+        // a new stiff pose snapped on every beat
+        const poses: [number, number, number, number, number, number, number, number][] = [
+          // armLx, armLz, foreL, armRx, armRz, foreR, torsoY, headY
+          [0, 1.5, -1.57, 0, -0.2, 0, 0.45, -0.55],
+          [-1.5, 0.1, 0, -1.5, -0.1, 0, 0, 0],
+          [0, 0.2, 0, 0, -1.5, -1.57, -0.45, 0.55],
+          [0, 0.25, -1.57, 0, -0.25, -1.57, 0, 0],
+        ];
+        const p = poses[Math.floor(beat) & 3], hit = Math.max(0, 1 - ph * 6);
+        this.hipT[1] = -0.06 - hit * 0.05;
+        this.set('armL', p[0], 0, p[1]); this.set('foreL', p[2], 0, 0);
+        this.set('armR', p[3], 0, p[4]); this.set('foreR', p[5], 0, 0);
+        this.set('torso', 0.02, p[6], 0);
+        this.set('legL', -0.2, 0, 0.12); this.set('legR', -0.2, 0, -0.12);
+        this.set('shinL', 0.3, 0, 0); this.set('shinR', 0.3, 0, 0);
+        this.add('head', 0, p[7], 0);
+        break;
+      }
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -267,6 +399,11 @@ export class Animator {
       this.add('head', 0, smoothstep(0.25, 0.6, Math.abs(glance)) * Math.sign(glance) * 0.75, 0);
       const roll = smoothstep(0.82, 0.97, Math.sin(t * 0.19 + 2));
       if (roll > 0) this.add('head', Math.sin(t * 3) * 0.2 * roll, 0, Math.cos(t * 3) * 0.25 * roll);
+      // stood still a while: break into a dance (the springs carry the pose across)
+      if (this.dances.length && this.idleT > DANCE_AFTER) {
+        const k = Math.floor((this.idleT - DANCE_AFTER) / DANCE_LEN) % this.dances.length;
+        this.dance(this.dances[k], beat, beatPh);
+      }
       return;
     }
 

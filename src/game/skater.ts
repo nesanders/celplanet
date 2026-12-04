@@ -62,6 +62,11 @@ export class Skater {
     spinning: false, vert: false, grab: 'mute', grindStyle: 'frontside', grindSide: 1, dunkName: '', dunkU: 1, hangT: 0, lookYaw: 0, spin: 0, flip: 0,
   };
   braking = false;
+  /** stopped with feet planted: holds still on a slope until the stick moves */
+  parked = false;
+  /** after braking to a halt against the stick, a moment's pause before it pulls the other way */
+  private stopHold = 0;
+  private brakeDir = 0;
   pushing = 0;
   grab: AirPose = 'mute';
   flipTarget = 0;
@@ -198,6 +203,7 @@ export class Skater {
       this.coyote = 0.12;
       this.airTime = 0;
       const steep = this.normal.y < 0.82;
+      this.parked = false;
       const hs = hLen(this.vel);
       if (!steep) {
         const maxS = (this.boosting ? PHYS.boostSpeed : PHYS.maxSpeed * Math.max(0.35, mag));
@@ -206,20 +212,33 @@ export class Skater {
         if (mag > 0.1) {
           const target = Math.atan2(mx, mz);
           const diff = wrapAngle(target - yaw);
-          if (Math.abs(diff) > 2.4 && speed > 4) {
-            this.braking = true;
-            if (Math.random() < 0.7) { tmp2.set(-this.vel.x * 0.05, 1.5, -this.vel.z * 0.05); ctx.sparks(this.pos, tmp2, 1); }
-            speed = Math.max(0, speed - PHYS.brakeDecel * dt);
-            if (speed < 4) yaw += Math.sign(diff) * 0.6;
+          if (this.stopHold > 0 && Math.abs(wrapAngle(target - this.brakeDir)) < 0.8) {
+            // halted: hold still a beat, then turn and go the way the stick says
+            this.stopHold -= dt;
+            speed = 0;
+          } else if (Math.abs(diff) > 2.4 && speed > 0.4) {
+            // pulling back against the roll brakes, all the way down to a standstill
+            this.braking = speed > 2;
+            if (speed > 4 && Math.random() < 0.7) { tmp2.set(-this.vel.x * 0.05, 1.5, -this.vel.z * 0.05); ctx.sparks(this.pos, tmp2, 1); }
+            speed = Math.max(0, speed - PHYS.brakeDecel * dt * (speed < 4 ? 0.7 : 1));
+            if (speed <= 0.4) { speed = 0; this.stopHold = 0.5; this.brakeDir = target; }
           } else {
+            this.stopHold = 0;
+            // from a standstill, pivot to face the stick rather than rolling off the old way
+            if (speed < 1) yaw = target;
             const tr = PHYS.turnRate + (PHYS.turnRateFast - PHYS.turnRate) * clamp(speed / PHYS.boostSpeed, 0, 1);
             yaw += clamp(diff, -tr * dt, tr * dt);
             if (speed < maxS) speed = Math.min(maxS, speed + (this.boosting ? PHYS.boostAccel : PHYS.accel) * dt * (0.4 + 0.6 * mag));
             else speed = damp(speed, maxS, 1.5, dt);
           }
         } else {
-          speed = Math.max(0, speed - PHYS.coastDecel * dt * (speed < 1 ? 3 : 1));
+          // rolling to a stop: ordinary friction, then a firmer stop once nearly there
+          speed = Math.max(0, speed - PHYS.coastDecel * dt * (speed < 1.5 ? 4 : 1));
+          this.stopHold = 0;
         }
+        // plant the feet once stopped with nothing on the stick (or still holding the brake)
+        this.parked = speed < 0.25 && (mag <= 0.1 || this.stopHold > 0);
+        if (this.parked) speed = 0;
         this.vel.x = Math.sin(yaw) * speed;
         this.vel.z = Math.cos(yaw) * speed;
         this.vel.y = -(this.normal.x * this.vel.x + this.normal.z * this.vel.z) / this.normal.y;
@@ -288,6 +307,12 @@ export class Skater {
   private step(h: number, ctx: SkateCtx) {
     const w = ctx.world;
     const p = this.pos, v = this.vel;
+    if (this.grounded && this.parked && this.normal.y >= 0.82) {
+      // standing still: the slope doesn't drag a planted skater along
+      v.set(0, 0, 0);
+      p.y = w.groundAt(p.x, p.z, p.y + 0.3);
+      return;
+    }
     if (this.grounded) {
       v.y -= PHYS.gravity * h;
       const vn = v.dot(this.normal);
