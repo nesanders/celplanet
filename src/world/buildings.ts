@@ -4,6 +4,7 @@ import { World, PolySurface, WallSeg, Rail, Oriented } from './collision';
 import { pointInRing, ringCentroid, bounds } from '../geo/geom';
 import { toon, GRADIENT_3 } from '../render/toon';
 import { mulberry32 } from '../core/math';
+import { localeAt } from '../geo/locale';
 import { facadeTextures, storefrontTextures, roofTexture, shingleTexture, tinTexture, STORE, type Facade } from '../render/streetart';
 import { regionAt, pickWeighted, type Region, type HouseStyle } from '../geo/region';
 
@@ -132,7 +133,8 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
   });
   const roofMat = toon(0xffffff, { vertexColors: true, bands: 3, detail: true, map: roofTexture(77) });
   // street level: shop fronts, shutters and tags under anything that isn't a house
-  const store = storefrontTextures(53);
+  // the shop fronts speak the local language (a little)
+  const store = storefrontTextures(53, localeAt(md.proj.lat0, md.proj.lon0));
   const storeMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRADIENT_3, map: store.map, emissive: 0xffffff, emissiveMap: store.lit, emissiveIntensity: 0 });
   const stores: Acc[] = Array.from({ length: chunks * chunks }, () => acc());
   const C = chunks, cs = (half * 2) / C;

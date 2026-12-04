@@ -1,3 +1,4 @@
+import { localeAt } from '../geo/locale';
 import * as THREE from 'three';
 import type { MapData, Road } from '../geo/mapdata';
 import type { BuildingInfo } from './buildings';
@@ -72,7 +73,9 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
   const pads: SpringPad[] = [];
 
   // ---- materials
-  const words = [...new Set(['CEL', 'PLANET', 'SKATE', 'FUNK', 'GO!', 'RIOT', 'WILD', ...md.label.toUpperCase().split(/[\s-]+/).filter((w) => /^[A-Z0-9!]{2,9}$/.test(w))])];
+  // a couple of the kit's pieces carry a local word, when the locale has graffiti words of its own
+  const local = localeAt(md.proj.lat0, md.proj.lon0).tags.slice(0, 2);
+  const words = [...new Set(['CEL', 'PLANET', 'SKATE', ...local, 'FUNK', 'GO!', 'RIOT', 'WILD', ...md.label.toUpperCase().split(/[\s-]+/).filter((w) => /^[A-Z0-9!]{2,9}$/.test(w))])];
   const artMats = Array.from({ length: 6 }, (_, i) => {
     const c = graffitiPiece(words[i % words.length], 900 + i * 13, 512, 256, i % 2 ? 'block' : 'tag');
     const t = new THREE.CanvasTexture(c);

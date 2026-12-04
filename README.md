@@ -101,6 +101,13 @@ an icon. Every wall you've hit shows your current tag.
   cornices and balustrades, in travertine and marble tints, with no shop fronts or tag spots. The
   mark spreads through the stacked parts of the same structure, so a monument mapped as a hundred
   pieces is dressed as one.
+- **Local language** (`src/geo/locale.ts`): shop signs, gig posters and some graffiti use the local
+  language and script (Japanese, Chinese, Korean, Thai, Arabic, Persian, Hebrew, Cyrillic, Greek,
+  Hindi and most European languages), mixed with the international words every city has. Most
+  tags stay in Latin letters, as they do in most places.
+- **Pedestrians** (`src/sim/crowd.ts`): jointed limbs (knees, elbows, ankles) on a walk cycle with
+  planted feet, knee lift, hip sway and shoulder counter-twist; everyone walks at their own pace and
+  style, and standing still they check phones, look around, fold their arms or pocket their hands.
 - **Land cover** (`src/world/landcover.ts`, `src/geo/climate.ts`): where the map has nothing to say,
   the ground is chosen from height above sea level, slope and a rough climate (deserts, steppes,
   tropics, polar cold): snow above a snowline that falls toward the poles, rock on cliffs, scree and
