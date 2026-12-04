@@ -149,6 +149,15 @@ an icon. Every wall you've hit shows your current tag.
   hip-hop, taiko-and-koto breaks, big beat — played through the synthesized instruments and the CC0
   vocal / scratch / break samples.
 
+### What's this?
+
+Pause and choose **WHAT'S THIS?**, then tap anything in the frozen view; or open the street map,
+press **?** and tap the map. A card shows what's really there: the name and address from
+OpenStreetMap's Nominatim, the Wikipedia summary when the place has an article (from its OSM
+`wikipedia`/`wikidata` tags, else the nearest article within ~70 m), photos taken there from Wikimedia
+Commons, nearby articles, and links to Wikipedia, Google Maps and OpenStreetMap. Nothing is fetched
+until you ask.
+
 ## Data sources and attribution
 
 - Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL), via the

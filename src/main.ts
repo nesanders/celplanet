@@ -29,6 +29,8 @@ import { Overlay } from './render/fx';
 import { CrewPreview } from './ui/crewpreview';
 import { HUD, MAP_COLS, SPOT_COLS, HELP_NAMES } from './ui/hud';
 import { Walkman } from './ui/walkman';
+import { WhatsThis } from './ui/lookup';
+import { pointInRing } from './geo/geom';
 import { TouchControls } from './ui/touch';
 
 // ---------------------------------------------------------------------------
@@ -104,7 +106,7 @@ const legendRow = (sw: string, t: string) => `<div class="lgrow">${sw}<span>${t}
 const pin = (c: string, extra = '') => `<i class="lg lgpin ${extra}" style="background:${c}"></i>`;
 const bigMap = h(`<div class="bigmap hidden"><div class="bmwrap">
   <div class="bmframe"><canvas width="1400" height="1400"></canvas>
-    <div class="bmzoom"><button data-z="in">+</button><button data-z="out">−</button><button data-z="me" title="Centre on me">⌖</button></div>
+    <div class="bmzoom"><button data-z="in">+</button><button data-z="out">−</button><button data-z="me" title="Centre on me">⌖</button><button data-z="what" title="What's here? Then tap the map">?</button></div>
 </div>
   <div class="bmlegend"><div class="lgtitle">LEGEND</div>
     ${legendRow('<i class="lg lgyou"></i>', 'YOU')}
@@ -122,7 +124,7 @@ const bigMap = h(`<div class="bigmap hidden"><div class="bmwrap">
     ${legendRow(`<i class="lg" style="background:${MAP_COLS.plaza}"></i>`, 'PLAZA · PARKING')}
   </div></div>
   <button class="bmclose" title="Close">✕</button>
-  <div class="bmhint">DRAG TO PAN · SCROLL OR PINCH TO ZOOM · ESC TO CLOSE</div></div>`);
+  <div class="bmhint">DRAG TO PAN · SCROLL OR PINCH TO ZOOM · ? THEN TAP TO LOOK SOMETHING UP · ESC TO CLOSE</div></div>`);
 app.appendChild(bigMap);
 const bmCanvas = bigMap.querySelector('canvas')!;
 let mapOpen = false;
@@ -152,13 +154,76 @@ function showMap(on: boolean) {
   bigMap.classList.toggle('hidden', !on);
   menu.classList.toggle('hidden', on || !paused);
   if (on) { mapView.zoom = 1; mapView.cx = mapView.cz = 0; clampView(); redrawMap(); }
+  else { setMapPick(false); whatsThis.close(); }
+}
+let mapPick = false;
+function setMapPick(on: boolean) {
+  mapPick = on;
+  bigMap.querySelector('[data-z="what"]')!.classList.toggle('on', on);
+  bigMap.classList.toggle('picking', on);
+}
+
+// "What's this?": look a spot up in the real world (from the paused view or the street map)
+const whatsThis = new WhatsThis(app);
+let viewPick = false;
+const pickHint = h('<div class="wtpick hidden"><span>TAP ANYTHING TO LOOK IT UP</span><button>◂ BACK</button></div>');
+app.appendChild(pickHint);
+const pickPin = h('<div class="wtpin hidden"></div>');
+app.appendChild(pickPin);
+whatsThis.onClose = () => { pickPin.classList.add('hidden'); wake(); };
+pickHint.querySelector('button')!.addEventListener('click', () => endViewPick());
+function startViewPick() {
+  if (!session) return;
+  viewPick = true;
+  menu.classList.add('hidden');
+  pickHint.classList.remove('hidden');
+  app.classList.add('picking');
+}
+function endViewPick() {
+  viewPick = false;
+  whatsThis.close();
+  pickHint.classList.add('hidden'); pickPin.classList.add('hidden');
+  app.classList.remove('picking');
+  if (paused && !mapOpen) { menu.classList.remove('hidden'); drawMenu(); }
+}
+/** look up the real place at local (x, z): the game's own names for it travel along */
+function lookUp(x: number, z: number) {
+  if (!city) return;
+  const md = city.md;
+  const b = md.buildings.find((b) => b.name && pointInRing(x, z, b.outer));
+  let poi: string | undefined, bd = 30;
+  for (const p of md.pois) { if (!p.name) continue; const d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; poi = p.name; } }
+  void whatsThis.open(md.proj.lat(z), md.proj.lon(x), { building: b?.name, poi: poi !== b?.name ? poi : undefined });
+}
+{
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+  let down: { x: number; y: number } | null = null;
+  renderer.domElement.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
+  renderer.domElement.addEventListener('pointerup', (e) => {
+    if (!viewPick || !session || !city || !down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) return;
+    const r = renderer.domElement.getBoundingClientRect();
+    ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ndc, session.camera.cam);
+    const hit = ray.intersectObject(city.group, true).find((h) => (h.object as THREE.Mesh).isMesh && h.object.visible);
+    if (!hit) { hud.announce('NOTHING THERE', '#9af3ff', 'tap the ground or a building'); return; }
+    pickPin.style.left = `${e.clientX - r.left}px`; pickPin.style.top = `${e.clientY - r.top}px`;
+    pickPin.classList.remove('hidden');
+    lookUp(hit.point.x, hit.point.z);
+  });
 }
 {
   const frac = (e: { clientX: number; clientY: number }) => { const r = bmCanvas.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, r.width] as const; };
   bmCanvas.addEventListener('wheel', (e) => { e.preventDefault(); const [x, y] = frac(e); zoomMap(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0018)), x, y); }, { passive: false });
   const ptrs = new Map<number, { x: number; y: number }>();
   let pinch = 0;
-  bmCanvas.addEventListener('pointerdown', (e) => { bmCanvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); pinch = 0; });
+  let downAt: { x: number; y: number; moved: number } | null = null;
+  bmCanvas.addEventListener('pointerdown', (e) => { bmCanvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); pinch = 0; downAt = ptrs.size === 1 ? { x: e.clientX, y: e.clientY, moved: 0 } : null; });
+  // in look-up mode, a tap (not a drag) asks what's there
+  bmCanvas.addEventListener('pointerup', (e) => {
+    if (!mapPick || !downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 8) return;
+    const [x, y] = frac(e), span = hud.mapHalf * 2;
+    lookUp(mapView.cx + (x - 0.5) * span / mapView.zoom, mapView.cz + (y - 0.5) * span / mapView.zoom);
+  });
   bmCanvas.addEventListener('pointermove', (e) => {
     const p = ptrs.get(e.pointerId);
     if (!p) return;
@@ -179,6 +244,7 @@ function showMap(on: boolean) {
   bmCanvas.addEventListener('dblclick', (e) => { const [x, y] = frac(e); zoomMap(2, x, y); });
   bigMap.querySelector('.bmzoom')!.addEventListener('click', (e) => {
     const z = (e.target as HTMLElement).dataset.z;
+    if (z === 'what') { setMapPick(!mapPick); return; }
     if (z === 'in') zoomMap(1.6); else if (z === 'out') zoomMap(1 / 1.6); else if (z === 'me') { if (mapView.zoom < 3) mapView.zoom = 3; centreMapOnMe(); }
   });
   bigMap.querySelector('.bmclose')!.addEventListener('click', () => showMap(false));
@@ -597,6 +663,7 @@ function buildMenu(page: 'main' | 'settings') {
       { label: 'RESUME', act: () => setPaused(false) },
       { label: 'SKATE', head: true },
       { label: 'STREET MAP', act: () => showMap(true) },
+      { label: "WHAT'S THIS?", value: () => 'TAP TO LOOK UP', act: () => startViewPick() },
       { label: 'TAG MAKER', value: () => design.text, act: () => openMaker() },
       { label: 'NEXT TUNE', value: () => walkman?.track.title ?? '—', act: () => { walkman?.next(); if (paused) { walkman?.seq?.hold(true); audio?.suspend(); } } },
       { label: 'BACK TO START', act: () => { if (session && city) { session.player.spawn(city.spawn, session.player.facing); session.camera.snapBehind(session.player); } setPaused(false); } },
@@ -765,6 +832,8 @@ function frame(now: number) {
   const wasMap = mapOpen || maker.isOpen;
   if (maker.isOpen) {
     if (f.pressed.pause) maker.close(true);
+  } else if (whatsThis.isOpen) {
+    if (f.pressed.pause || f.pressed.back) whatsThis.close();
   } else if (mapOpen) {
     if (f.pressed.pause || f.pressed.back) showMap(false);
     else {
@@ -776,8 +845,10 @@ function frame(now: number) {
       if (f.pressed.camReset) { if (mapView.zoom < 3) mapView.zoom = 3; centreMapOnMe(); }
       if (mapDirty) redrawMap();
     }
+  } else if (viewPick) {
+    if (f.pressed.pause || f.pressed.back) endViewPick();
   } else if (f.pressed.pause) { if (paused && menuPage === 'settings') menuBack(); else setPaused(!paused); }
-  if (paused && wasMap) { /* the map is up (or just closed): nothing else moves */ } else if (paused) {
+  if (paused && (wasMap || viewPick || whatsThis.isOpen)) { /* the map is up (or just closed): nothing else moves */ } else if (paused) {
     // keyboard / pad menu navigation
     if (menuCd <= 0 && Math.abs(f.moveY) > 0.5) { stepSel(f.moveY > 0 ? -1 : 1); menuCd = 0.18; drawMenu(); }
     if (menuCd <= 0 && Math.abs(f.moveX) > 0.5 && items[sel].change) { items[sel].change!(f.moveX > 0 ? 1 : -1); menuCd = 0.2; drawMenu(); stillFrame(); }
