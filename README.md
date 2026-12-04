@@ -55,6 +55,15 @@ big airs; ride the yellow spring pads onto rooftops and grind the wires strung b
 on a car roof to surf it; skate past pedestrians at speed. Falling in the water fishes you out at
 the last dry spot.
 
+**Street clutter** is fair game: cones, bins, A-frame signs, café chairs and tables, crates,
+shopping carts, wheelie bins, balls, cans, bottles and newspapers get knocked flying, rolled down
+hills, crushed flat or smashed (and score a little); bike racks, benches, planters and bus-shelter
+roofs are grindable; hydrants, mailboxes, vending machines, phone boxes and market stalls react
+when you slam into them.
+
+**No streets?** Pick somewhere unmapped but hilly (mountains, moors, dunes) and the loader offers
+to let you skate the bare terrain instead.
+
 **BOOST** (pause menu › Settings › Gameplay) sets how long the boost tank lasts and how fast it refills: classic, or
 2×, 3× (the default) or 5× longer and faster.
 
@@ -127,6 +136,19 @@ an icon. Every wall you've hit shows your current tag.
   A flood fill over the square then finds ground you can drop into but not climb out of (stadium
   bowls, walled courtyards) and puts green escape pads there, each aimed to throw you over the
   lowest way out.
+- **Mending** (`src/geo/mend.ts`): OSM splits viaducts and skywalks into many pieces whose tags
+  don't always agree. Before decks are lifted, connectors between decks become decks, dangling
+  deck ends facing each other across a small gap get joined, rail viaduct ends stay up where
+  parallel viaduct track carries on, and short rail bridges between ground-level track span level
+  instead of humping up and down.
+- **Sharp ground** (`NearGround` in `src/world/ground.ts`): the whole square is painted once into
+  one texture, and a 3×3 ring of 120 m tiles around the skater is repainted at about 10 px/m a
+  slice at a time as you move, so kerbs, markings and paving stay crisp underfoot.
+- **Street clutter** (`src/sim/clutter.ts`): 31 kinds of object, placed from OSM points (benches,
+  bins, hydrants, bollards, post boxes, vending machines, phones, bike parking, café terraces,
+  shops, markets, recycling, bus stops) and scattered along pavements, footways and parks with a
+  regional mix (fewer bins in Japan, more hydrants in North America). Loose ones tumble, roll,
+  bounce, crush or smash; fixed ones are grindable or spray, drop and ring when hit.
 - **Density** (`src/sim/density.ts`): no head counts exist in OSM, so busyness is estimated per 50 m
   cell from floor area (footprint × storeys) and nearby shops, food, stations and bus stops.
 - **Traffic** (`src/sim/traffic.ts`): every drivable way becomes lanes (two per direction on big

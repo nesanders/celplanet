@@ -98,7 +98,10 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
     let found = false;
     for (let r = 0; r < 600 && !found; r += 6) for (let a = 0; a < 12 && !found; a++) {
       const x = Math.cos(a / 12 * Math.PI * 2) * r, z = Math.sin(a / 12 * Math.PI * 2) * r;
-      if (openGround(world, x, z, 1.5) && roads.clearance(x, z, true) > 1) { spawn.set(x, 0, z); found = true; }
+      // and not on a cliff: bare hills especially can start you on a steep face
+      const g = (dx: number, dz: number) => world.groundAt(x + dx, z + dz);
+      const slope = Math.max(Math.abs(g(3, 0) - g(-3, 0)), Math.abs(g(0, 3) - g(0, -3))) / 6;
+      if (openGround(world, x, z, 1.5) && roads.clearance(x, z, true) > 1 && (slope < 0.2 || r > 400)) { spawn.set(x, 0, z); found = true; }
     }
   }
   spawn.y = world.groundAt(spawn.x, spawn.z);

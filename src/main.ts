@@ -8,7 +8,7 @@ import { AudioEngine } from './audio/engine';
 import { HALF, GAME_TITLE, TUNE, BOOST_LEVELS } from './config';
 import { fetchOsm, type OsmData } from './geo/overpass';
 import { parseOsm } from './geo/mapdata';
-import { fetchTerrain } from './geo/elevation';
+import { fetchTerrain, type Terrain } from './geo/elevation';
 import { buildCity, type City } from './world/city';
 import { makeSky, makeClouds, CLOUDS_DAY, CLOUDS_SUNSET, CLOUDS_NIGHT, DAYSKY, SUNSET, NIGHT, type SkyTheme } from './render/sky';
 import { Post } from './render/post';
@@ -490,7 +490,20 @@ async function copyLink() {
   catch { prompt('Copy this link:', location.href); }
 }
 
-async function startSkate(p0: Pick) {
+/** thrown when a square has no map to speak of but does have hills worth skating */
+class BareLand extends Error {}
+
+/** is there enough land and enough up and down in this terrain to make a skate park of it alone? */
+function skateableRelief(t: Terrain) {
+  if (!t.ok) return false;
+  const land: number[] = [];
+  for (const v of t.raw.data) if (v > 0.5) land.push(v);
+  if (land.length < t.raw.data.length * 0.4) return false;
+  land.sort((a, b) => a - b);
+  return land[Math.floor(land.length * 0.95)] - land[Math.floor(land.length * 0.05)] > 12;
+}
+
+async function startSkate(p0: Pick, bare = false) {
   if (mode === 'loading') return;
   // everything downstream uses the rounded point, exactly what a shared link carries
   const p: Pick = { ...p0, lat: round5(p0.lat), lon: round5(p0.lon) };
@@ -520,11 +533,16 @@ async function startSkate(p0: Pick) {
     // servers return elements in their own order: sort them so generation sees the same input everywhere
     osm.elements.sort((a, b) => (a.type < b.type ? -1 : a.type > b.type ? 1 : a.id - b.id));
     const md = parseOsm(osm, p.lat, p.lon, HALF);
-    if (md.buildings.length + md.roads.length < 3) throw new Error('Nothing much is mapped here — open water or wilderness. Try somewhere with streets!');
-    if (!here.name) here.name = md.label || 'Somewhere';
+    const empty = md.buildings.length + md.roads.length < 3;
+    if (!here.name) here.name = md.label || (empty ? 'The Wilds' : 'Somewhere');
     status('reading the topography…', 0.3);
     const terrain = await fetchTerrain(md.proj, HALF + 40, 4, (m) => status(m), signal);
     if (signal.aborted) return;
+    // nothing mapped: no go, unless there are hills, and then only if the skater wants bare hills
+    if (empty && !bare) {
+      if (skateableRelief(terrain)) throw new BareLand('Nothing much is mapped here, but the land has some shape to it. Skate the bare hills?');
+      throw new Error('Nothing much is mapped here — open water or flat wilderness. Try somewhere with streets!');
+    }
     const c = await buildCity(md, terrain, { detail: settings.quality ? 1 : 0.6, texSize: settings.quality ? 4096 : 2048, sunDir: DAYSKY.sunDir }, (pp, m) => status(m, 0.35 + pp * 0.55));
     if (signal.aborted) return;
     status('waking up the city…', 0.93);
@@ -580,8 +598,10 @@ async function startSkate(p0: Pick) {
     touch.show(input.lastDevice === 'touch');
     walkman?.show(true);
     if (walkman && !walkman.playing) { walkman.shuffleFor(region.id); walkman.play(); }
-    hud.announce(here.name.split(',')[0].toUpperCase(), '#ffd400', `${md.buildings.length.toLocaleString()} buildings · ${c.stats.rails.toLocaleString()} rails · ${traffic.left ? 'traffic keeps left' : 'traffic keeps right'}`);
-    hud.hint(input.lastDevice === 'touch'
+    if (empty) hud.announce(here.name.split(',')[0].toUpperCase(), '#ffd400', 'no streets, no rails · just the lie of the land');
+    else hud.announce(here.name.split(',')[0].toUpperCase(), '#ffd400', `${md.buildings.length.toLocaleString()} buildings · ${c.stats.rails.toLocaleString()} rails · ${traffic.left ? 'traffic keeps left' : 'traffic keeps right'}`);
+    if (empty) hud.hint(input.lastDevice === 'touch' ? '<b>STICK</b> skate · roll down the slopes for speed · <b>JUMP</b> off the crests · <b>BOOST</b> to climb' : '<b>WASD</b> skate · roll down the slopes for speed · <b>SPACE</b> jump off the crests · <b>SHIFT</b> boost to climb · <b>ESC</b> menu', 14);
+    else hud.hint(input.lastDevice === 'touch'
       ? '<b>STICK</b> skate · <b>JUMP</b> near rails to grind · <b>TRICK</b> in the air · <b>BOOST</b> to fly · ride along walls · yellow pads launch you up'
       : `<b>WASD</b> skate · <b>SPACE</b> jump (near rails to grind) · <b>SHIFT</b> boost · <b>Q</b>/click trick · <b>${keysFor(input.layout, 'spray')[0] ?? 'F'}</b> spray paint at the pink and yellow pins · grab cans off rails and roofs · <b>T</b> next tune · <b>ESC</b> menu`, 14);
   } catch (e) {
@@ -592,7 +612,14 @@ async function startSkate(p0: Pick) {
     loadFill.style.transform = 'scaleX(0)';
     loadErr.innerHTML = `${(e as Error).message || 'Something went wrong loading this square.'}<br/><button class="chip retry">TRY AGAIN</button><button class="chip back">BACK TO THE GLOBE</button>`;
     loadErr.querySelector('.back')!.addEventListener('click', backToGlobe);
-    loadErr.querySelector('.retry')!.addEventListener('click', () => void startSkate(p));
+    loadErr.querySelector('.retry')!.addEventListener('click', () => void startSkate(p, bare));
+    if (e instanceof BareLand) {
+      loadMsg.textContent = 'NO STREETS HERE';
+      const go = document.createElement('button');
+      go.className = 'chip'; go.textContent = 'SKATE THE BARE HILLS';
+      go.addEventListener('click', () => void startSkate(p, true));
+      loadErr.querySelector('.retry')!.replaceWith(go);
+    }
     teardown();
   }
 }
@@ -755,7 +782,7 @@ async function startBoot() {
       pickName = q.get('name') ?? '';
       globe.select(lat, lon, pickName, true);
       // a shared link drops you straight into the square (?go=0 just shows it on the globe)
-      if (q.get('go') !== '0') void startSkate(globe.pick!);
+      if (q.get('go') !== '0') void startSkate(globe.pick!, q.has('bare'));
     }
   }
 }
