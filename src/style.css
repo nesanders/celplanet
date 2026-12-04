@@ -73,8 +73,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .crewrow { display: flex; gap: 10px; align-items: stretch; }
 .crewview { width: 130px; height: 150px; flex: none; display: block; border: 2px solid var(--ink); border-radius: 8px;
   background: radial-gradient(circle at 50% 35%, #3a7bff 0, #2a1d70 70%); box-shadow: 3px 3px 0 var(--ink); }
-.opts { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-family: var(--mono); font-size: 10px; }
-.opts .chip { font-size: 11px; }
+.opts { display: flex; gap: 4px; flex-wrap: nowrap; align-items: center; font-family: var(--mono); font-size: 10px; }
+/* one row: the chips share the width and shrink their padding before anything wraps */
+.opts .chip { font-size: 11px; flex: 1 1 auto; text-align: center; white-space: nowrap; padding: 5px 6px; }
 .go { font-family: var(--block); font-size: 26px; padding: 10px; background: var(--yel); color: var(--ink); border: 3px solid var(--ink); box-shadow: 5px 5px 0 var(--mag); transform: skewX(-10deg); cursor: pointer; }
 .go:hover { background: var(--mag); color: var(--yel); }
 .gload { position: absolute; left: 50%; bottom: 12%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 14px; z-index: 25; }
