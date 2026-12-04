@@ -107,6 +107,8 @@ export class GlobeView {
   data: EarthData | null = null;
   pick: Pick | null = null;
   onPick: (p: Pick) => void = () => {};
+  /** once a square is loading, clicks on the globe and its place labels no longer move the pin */
+  locked = false;
   active = false;
   private ray = new THREE.Raycaster();
   private spinT = 0;
@@ -138,7 +140,7 @@ export class GlobeView {
       const el = document.createElement('div');
       el.className = 'glabel';
       el.textContent = p.name;
-      el.addEventListener('click', (e) => { e.stopPropagation(); this.select(p.lat, p.lon, `${p.name}, ${p.sub}`, true); });
+      el.addEventListener('click', (e) => { e.stopPropagation(); if (this.locked) return; this.select(p.lat, p.lon, `${p.name}, ${p.sub}`, true); });
       labelLayer.appendChild(el);
       this.labels.push({ el, v: llToVec(p.lat, p.lon, 1.0), place: p });
     }
@@ -190,6 +192,7 @@ export class GlobeView {
   zoom(f: number) { this.dist = Math.max(1.08, Math.min(4.5, 1 + (this.dist - 1) * f)); this.target = null; }
 
   private clickAt(x: number, y: number) {
+    if (this.locked) return;
     const r = this.dom.getBoundingClientRect();
     const v = new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
     this.ray.setFromCamera(v, this.cam);

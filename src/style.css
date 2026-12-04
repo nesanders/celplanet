@@ -61,7 +61,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .crew { display: flex; gap: 6px; }
 .crew .who { flex: 1; text-align: center; padding: 6px 2px; border: 2px solid var(--ink); background: rgba(255,255,255,.06); cursor: pointer; font-size: 12px; transform: skewX(-8deg); }
 .crew .who.sel { background: var(--who); color: var(--ink); box-shadow: 3px 3px 0 var(--ink); }
-.crewblurb { font-family: sans-serif; font-size: 12px; opacity: .85; min-height: 2.6em; }
+.crewblurb { font-family: sans-serif; font-size: 12px; opacity: .9; min-height: 2.6em; flex: 1; align-self: center; line-height: 1.35; }
+.crewblurb b { font-family: var(--block); font-weight: normal; font-size: 16px; letter-spacing: 1px; text-shadow: 2px 2px 0 var(--ink); }
+.gpick .ctitle { font-family: var(--block); font-size: 13px; letter-spacing: 2px; color: var(--cya); text-shadow: 2px 2px 0 var(--ink); margin-top: 2px; }
+.crewrow { display: flex; gap: 10px; align-items: stretch; }
+.crewview { width: 130px; height: 150px; flex: none; display: block; border: 2px solid var(--ink); border-radius: 8px;
+  background: radial-gradient(circle at 50% 35%, #3a7bff 0, #2a1d70 70%); box-shadow: 3px 3px 0 var(--ink); }
 .opts { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-family: var(--mono); font-size: 10px; }
 .opts .chip { font-size: 11px; }
 .go { font-family: var(--block); font-size: 26px; padding: 10px; background: var(--yel); color: var(--ink); border: 3px solid var(--ink); box-shadow: 5px 5px 0 var(--mag); transform: skewX(-10deg); cursor: pointer; }
@@ -225,6 +230,18 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .sprayprompt kbd { font-family: var(--mono); font-size: .7em; background: var(--yel); color: var(--ink); -webkit-text-stroke: 0; text-shadow: none; border: 3px solid var(--ink); border-radius: 6px; padding: 0 8px; margin-right: 6px; }
 .sprayprompt small { display: block; text-align: center; font-family: var(--mono); font-size: 11px; -webkit-text-stroke: 0; text-shadow: 2px 2px 0 var(--ink); letter-spacing: 1px; }
 .sprayprompt small.short { color: #ff6a50; }
+/* contextual tips as you approach cans and spots */
+.helper { position: absolute; left: 50%; top: 58px; transform: translate(-50%, -8px) skewX(-8deg); opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none;
+  background: rgba(20, 11, 51, 0.82); border: 3px solid var(--ink); border-left: 8px solid #5cff6a; border-radius: 8px; padding: 6px 14px 7px; box-shadow: 4px 4px 0 var(--ink);
+  text-align: center; max-width: min(560px, 86vw); }
+.helper.show { opacity: 1; transform: translate(-50%, 0) skewX(-8deg); }
+.helper.warn { border-left-color: #ff6a50; }
+.helper b { display: flex; align-items: center; justify-content: center; gap: 10px; font-family: var(--block); font-weight: normal; font-size: clamp(14px, 1.9vw, 20px); color: var(--yel); letter-spacing: 1px; }
+.helper b i { font-style: normal; color: #5cff6a; font-size: .9em; }
+.helper.warn b i { color: #ff6a50; }
+.helper b em { font-style: normal; font-family: var(--mono); font-size: 11px; color: var(--cream); opacity: .8; }
+.helper span { display: block; font-family: var(--mono); font-size: clamp(10px, 1.2vw, 12px); color: var(--cream); letter-spacing: .5px; margin-top: 2px; }
+.helper kbd { font-family: var(--mono); background: var(--yel); color: var(--ink); border: 2px solid var(--ink); border-radius: 4px; padding: 0 5px; }
 .beatbar { position: absolute; left: 50%; bottom: 14%; width: min(520px, 86vw); transform: translateX(-50%); opacity: 0; transition: opacity .2s; pointer-events: none; }
 .beatbar.show { opacity: 1; }
 .b-spray { right: 214px; bottom: 54px; width: 58px; height: 58px; background: var(--lime); font-size: 11px; }

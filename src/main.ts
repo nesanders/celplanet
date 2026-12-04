@@ -5,7 +5,7 @@ import './style.css';
 import * as THREE from 'three';
 import { Input, LAYOUTS, keysFor } from './core/input';
 import { AudioEngine } from './audio/engine';
-import { HALF, GAME_TITLE } from './config';
+import { HALF, GAME_TITLE, TUNE, BOOST_LEVELS } from './config';
 import { fetchOsm, type OsmData } from './geo/overpass';
 import { parseOsm } from './geo/mapdata';
 import { fetchTerrain } from './geo/elevation';
@@ -26,7 +26,8 @@ import { regionAt } from './geo/region';
 import { GlobeView, DetailMap, type Pick } from './ui/globe';
 import { PLACES } from './ui/places';
 import { Overlay } from './render/fx';
-import { HUD, MAP_COLS, SPOT_COLS } from './ui/hud';
+import { CrewPreview } from './ui/crewpreview';
+import { HUD, MAP_COLS, SPOT_COLS, HELP_NAMES } from './ui/hud';
 import { Walkman } from './ui/walkman';
 import { TouchControls } from './ui/touch';
 
@@ -34,13 +35,14 @@ import { TouchControls } from './ui/touch';
 // settings
 // ---------------------------------------------------------------------------
 type TimeOfDay = 'live' | 'day' | 'sunset' | 'night';
-interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean }
+interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number }
 const mobile = matchMedia('(pointer: coarse)').matches;
-const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false };
+const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 0 };
 const settings: Settings = (() => {
   try { return { ...defaults, ...JSON.parse(localStorage.getItem('celplanet-settings') ?? '{}') }; } catch { return { ...defaults }; }
 })();
 const save = () => { try { localStorage.setItem('celplanet-settings', JSON.stringify(settings)); } catch { /* private mode */ } };
+TUNE.boost = BOOST_LEVELS[settings.boost] ?? 3;
 const q = new URLSearchParams(location.search);
 if (['live', 'day', 'sunset', 'night'].includes(q.get('time') ?? '')) settings.time = q.get('time') as TimeOfDay;
 
@@ -80,7 +82,9 @@ const gscreen = h(`<div class="gscreen hidden">
     <h2 class="pname">Somewhere</h2><div class="ll"></div>
     <div class="dslot"></div>
     <div class="attrib">drag the map to slide your square · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</div>
-    <div class="crew"></div><div class="crewblurb"></div>
+    <div class="ctitle">CHOOSE CHARACTER</div>
+    <div class="crew"></div>
+    <div class="crewrow"><div class="cslot"></div><div class="crewblurb"></div></div>
     <div class="opts"><span>TIME</span></div>
     <button class="go">SKATE IT!</button>
   </div>
@@ -89,6 +93,7 @@ const gscreen = h(`<div class="gscreen hidden">
 app.appendChild(gscreen);
 const hud = new HUD(app);
 // manga speed lines over the 3D view when you're flying
+hud.helpers = settings.helpers;
 const speedFx = new Overlay();
 app.appendChild(speedFx.canvas);
 const touch = new TouchControls(app, input, () => setPaused(true));
@@ -306,6 +311,8 @@ form.addEventListener('submit', async (e) => {
 form.addEventListener('keydown', (e) => e.stopPropagation());
 // crew + time pickers
 const crewEl = pickBox.querySelector<HTMLElement>('.crew')!, blurb = pickBox.querySelector<HTMLElement>('.crewblurb')!;
+const crewView = new CrewPreview(130, 150);
+pickBox.querySelector('.cslot')!.appendChild(crewView.canvas);
 const drawCrew = () => {
   crewEl.innerHTML = '';
   CREW.forEach((c, i) => {
@@ -313,7 +320,8 @@ const drawCrew = () => {
     d.addEventListener('click', () => { settings.who = i; save(); drawCrew(); audio?.fx('blipLo', 0.4); });
     crewEl.appendChild(d);
   });
-  blurb.textContent = CREW[settings.who].blurb;
+  blurb.innerHTML = `<b style="color:${CREW[settings.who].css}">${CREW[settings.who].name}</b><br/>${CREW[settings.who].blurb}`;
+  crewView.set(CREW[settings.who].look, CREW[settings.who].tricks);
 };
 drawCrew();
 const TIMES: TimeOfDay[] = ['live', 'day', 'sunset', 'night'];
@@ -418,6 +426,7 @@ async function startSkate(p0: Pick) {
   const p: Pick = { ...p0, lat: round5(p0.lat), lon: round5(p0.lon) };
   audio?.resume();
   mode = 'loading';
+  globe.locked = true;
   here = { lat: p.lat, lon: p.lon, name: pickName || p.name };
   pickBox.classList.add('hidden');
   gscreen.querySelector('.gside')!.classList.add('hidden');
@@ -516,6 +525,7 @@ async function startSkate(p0: Pick) {
 }
 
 function backToGlobe() {
+  globe.locked = false;
   speedFx.speed = 0; speedFx.update(0);
   teardown();
   setLink(null);
@@ -574,6 +584,8 @@ function setPaused(on: boolean) {
       { label: 'TAG MAKER', value: () => design.text, act: () => openMaker() },
       { label: 'NEXT TUNE', value: () => walkman?.track.title ?? '—', act: () => walkman?.next() },
       { label: 'TIME', value: () => (settings.time === 'live' ? 'LOCAL' : settings.time.toUpperCase()), change: (d) => { settings.time = TIMES[(TIMES.indexOf(settings.time) + d + TIMES.length) % TIMES.length]; save(); applyTime(); setLink(here.lat, here.lon, here.name); } },
+      { label: 'BOOST', value: () => (TUNE.boost === 1 ? 'CLASSIC' : `${TUNE.boost}× LONGER`), change: (d) => { settings.boost = (settings.boost + d + BOOST_LEVELS.length) % BOOST_LEVELS.length; TUNE.boost = BOOST_LEVELS[settings.boost]; save(); } },
+      { label: 'HELP TIPS', value: () => HELP_NAMES[settings.helpers] ?? 'ON', change: (d) => { settings.helpers = (settings.helpers + d + HELP_NAMES.length) % HELP_NAMES.length; hud.helpers = settings.helpers; save(); } },
       { label: 'CAMERA', value: () => ['CLOSE', 'NORMAL', 'WIDE'][settings.cam], change: (d) => { settings.cam = (settings.cam + d + 3) % 3; save(); if (session) session.camera.zoom = [0.8, 1, 1.3][settings.cam]; } },
       { label: 'CONTROLS', value: () => input.layout.name, change: (d) => { settings.keys = (settings.keys + d + LAYOUTS.length) % LAYOUTS.length; input.layout = LAYOUTS[settings.keys]; save(); } },
       { label: 'MUSIC', value: () => '█'.repeat(settings.music) + '░'.repeat(10 - settings.music), change: vol('music') },
@@ -658,6 +670,8 @@ function frame(now: number) {
     dmap.draw();
     renderer.setRenderTarget(null);
     renderer.render(globe.scene, globe.cam);
+    // the crew preview draws only while the pick panel is showing
+    if (mode === 'globe' && !pickBox.classList.contains('hidden')) crewView.update(dt);
     if (mode === 'globe') {
       input.poll();
       const f = input.frame;
@@ -703,6 +717,7 @@ function frame(now: number) {
   }
   input.consumeEdges();
   walkman?.update();
+  hud.jumpKey = input.lastDevice === 'touch' ? 'JUMP' : input.lastDevice === 'gamepad' ? 'A' : (keysFor(input.layout, 'jump')[0] ?? 'SPACE');
   hud.sprayKey = input.lastDevice === 'touch' ? 'SPRAY' : input.lastDevice === 'gamepad' ? 'B' : (keysFor(input.layout, 'spray')[0] ?? 'F');
   hud.update(dt, session);
   {

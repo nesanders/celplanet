@@ -32,6 +32,10 @@ export const PHYS = {
   boostRegen: 0.03, // passive per second
 };
 
+/** player-adjustable tuning (pause menu): boost lasts `boost` times longer and refills `boost` times faster */
+export const TUNE = { boost: 3 };
+export const BOOST_LEVELS = [1, 2, 3, 5];
+
 export const STYLE = {
   comboWindow: 1.1, // seconds on the ground before a combo banks
   grindPerSec: 120,

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PHYS, STYLE } from '../config';
+import { PHYS, STYLE, TUNE } from '../config';
 import { clamp, closestT, damp, dampAngle, hLen, wrapAngle } from '../core/math';
 import { Rail, WallSeg } from '../world/collision';
 import { CharacterModel, Look } from './character';
@@ -164,8 +164,8 @@ export class Skater {
       default: this.updateFree(dt, ctx);
     }
 
-    if (this.boosting) this.boost = Math.max(0, this.boost - PHYS.boostDrain * dt);
-    else this.boost = Math.min(1, this.boost + PHYS.boostRegen * dt);
+    if (this.boosting) this.boost = Math.max(0, this.boost - (PHYS.boostDrain / TUNE.boost) * dt);
+    else this.boost = Math.min(1, this.boost + PHYS.boostRegen * TUNE.boost * dt);
 
     const c = this.combo;
     if (c.active) {
@@ -726,7 +726,7 @@ export class Skater {
     if (!c.active) return;
     const mult = 1 + Math.max(0, c.names.length - 1) * 0.5;
     const total = Math.round(c.points * mult);
-    this.boost = Math.min(1, this.boost + total * STYLE.boostPerPoint);
+    this.boost = Math.min(1, this.boost + total * STYLE.boostPerPoint * TUNE.boost);
     ctx.comboBanked(total, c.names.slice());
     c.active = false; c.names = []; c.points = 0; c.timer = 0;
   }

@@ -29,7 +29,10 @@ export interface Spot {
   marker: THREE.Sprite;
 }
 
-interface Can { pos: THREE.Vector3; away: number }
+type CanSpot = 'rail' | 'roof' | 'ground';
+interface Can { pos: THREE.Vector3; away: number; where: CanSpot }
+/** what's coming up, for the on-screen helper tips (the HUD words it) */
+export interface Ahead { key: string; what: 'can' | SpotKind | 'full'; where?: CanSpot; dist: number; dir: number; need: number }
 
 export const CAN_MAX = 10;
 const COST: Record<SpotKind, number> = { tag: 1, piece: 3, roof: 3 };
@@ -100,6 +103,8 @@ export class Graffiti implements Actor {
   design: TagDesign;
   /** the spot you're close enough to spray, and what pressing SPRAY would do */
   near: Spot | null = null;
+  /** something worth a tip coming up (when nothing is in reach) */
+  ahead: Ahead | null = null;
   rhythm: Rhythm | null = null;
   /** for the HUD and the pause menu */
   get done() { return this.spots.reduce((n, s) => n + (s.tagged ? 1 : 0), 0); }
@@ -288,16 +293,44 @@ export class Graffiti implements Actor {
     this.texTag.needsUpdate = this.texPiece.needsUpdate = true;
   }
 
+  /** the nearest thing worth a tip: an open spot you're heading for, else a can you could grab */
+  private lookAhead(P: { pos: THREE.Vector3; facing: number }): Ahead | null {
+    const dirTo = (x: number, z: number) => {
+      const a = Math.atan2(x - P.pos.x, z - P.pos.z) - P.facing;
+      return Math.atan2(Math.sin(a), Math.cos(a));
+    };
+    let best: Ahead | null = null;
+    for (const s of this.spots) {
+      if (s.tagged) continue;
+      const tx = s.kind === 'roof' ? s.c.x : s.stand.x, tz = s.kind === 'roof' ? s.c.z : s.stand.z;
+      const d = Math.hypot(P.pos.x - tx, P.pos.z - tz);
+      if (d > 28 || (best && d >= best.dist)) continue;
+      const need = Math.max(0, COST[s.kind] - this.held);
+      best = { key: need ? 'broke' : s.kind, what: s.kind, dist: d, dir: dirTo(tx, tz), need };
+    }
+    if (best) return best;
+    for (const c of this.cans) {
+      if (c.away > 0) continue;
+      const d = Math.hypot(P.pos.x - c.pos.x, P.pos.z - c.pos.z);
+      if (d > 22 || (best && d >= best.dist)) continue;
+      best = this.held >= CAN_MAX
+        ? { key: 'full', what: 'full', dist: d, dir: dirTo(c.pos.x, c.pos.z), need: 0 }
+        : { key: 'can-' + c.where, what: 'can', where: c.where, dist: d, dir: dirTo(c.pos.x, c.pos.z), need: 0 };
+    }
+    return best;
+  }
+
   // ---- cans ------------------------------------------------------------------
 
   private placeCans() {
     const { world, buildings, kit, md } = this.city;
     const r = mulberry32(this.place.seed ^ 0xca5);
-    const out: THREE.Vector3[] = [];
+    const out: THREE.Vector3[] = [], wh: CanSpot[] = [];
+    let where: CanSpot = 'rail';
     const add = (p: THREE.Vector3, gap: number) => {
       if (Math.abs(p.x) > world.half - 6 || Math.abs(p.z) > world.half - 6) return false;
       if (out.some((o) => o.distanceTo(p) < gap)) return false;
-      out.push(p); return true;
+      out.push(p); wh.push(where); return true;
     };
     const shuffle = <T,>(a: T[]) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
     // on rails and wires: grind through them
@@ -307,7 +340,7 @@ export class Graffiti implements Actor {
       if (add(rail.a.clone().lerp(rail.b, 0.5).add(tmp.set(0, 0.75, 0)), 15)) n++;
     }
     // on flat roofs: get up there
-    n = 0;
+    n = 0; where = 'roof';
     for (const info of shuffle(buildings.infos.filter((i) => !i.pitched && i.top - i.base > 4 && i.top - i.base < 40 && i.b.area > 120))) {
       if (n >= 16) break;
       const [cx, cz] = ringCentroid(info.b.outer);
@@ -315,6 +348,7 @@ export class Graffiti implements Actor {
       if (add(new THREE.Vector3(cx, info.top + 0.9, cz), 25)) n++;
     }
     // skate spots and street corners
+    where = 'ground';
     for (const s of kit.spots) add(s.clone().add(tmp.set(0, 0.9, 0)), 20);
     n = 0;
     for (const road of shuffle(md.roads.slice())) {
@@ -325,7 +359,7 @@ export class Graffiti implements Actor {
       const y = world.groundAt(x, z, world.terrainAt(x, z) + 1);
       if (add(new THREE.Vector3(x, y + 0.9, z), 30)) n++;
     }
-    this.cans = out.map((pos) => ({ pos, away: 0 }));
+    this.cans = out.map((pos, i) => ({ pos, away: 0, where: wh[i] }));
   }
 
   private poseCans() {
@@ -458,6 +492,7 @@ export class Graffiti implements Actor {
       }
       if (d < bestD) { bestD = d; this.near = s; }
     }
+    this.ahead = this.near || this.rhythm ? null : this.lookAhead(P);
     if (sprayPressed && ses.canAct()) {
       const s = this.near;
       if (!s) { this.hiss(ses, 0.25, 0.15); return; }

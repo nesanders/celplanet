@@ -1,6 +1,9 @@
 import type { MapData } from '../geo/mapdata';
 import type { Session } from '../game/session';
-import { CAN_MAX, type Graffiti } from '../game/graffiti';
+import { CAN_MAX, type Graffiti, type Ahead } from '../game/graffiti';
+
+/** HELP TIPS setting: 0 always, 1 each kind of tip a few times then quiet, 2 never */
+export const HELP_NAMES = ['ON', 'LESS', 'OFF'];
 
 /** map colours, shared with the legend */
 export const MAP_COLS = { water: '#2fb0ff', park: '#3e8a5a', grass: '#3e8a5a', wood: '#3e8a5a', pitch: '#3e8a5a', plaza: '#4a3a7a', parking: '#4a3a7a', building: '#7a5ad8', can: '#5cff6a' };
@@ -42,6 +45,14 @@ export class HUD {
   graffiti: Graffiti | null = null;
   /** what to call the spray button on the current device */
   sprayKey = 'F';
+  jumpKey = 'SPACE';
+  /** HELP TIPS level (see HELP_NAMES) */
+  helpers = 0;
+  private helpEl: HTMLElement;
+  private helpKey = '';
+  private helpSince = 0;
+  private helpGone = 0;
+  private helpSeen = new Map<string, number>();
 
   constructor(parent: HTMLElement) {
     this.root = el('div', 'hud hidden', parent);
@@ -64,6 +75,7 @@ export class HUD {
     this.cansEl = el('div', 'cans', this.paint);
     this.wallsEl = el('div', 'walls', this.paint);
     this.promptEl = el('div', 'sprayprompt', this.root);
+    this.helpEl = el('div', 'helper', this.root);
     this.beatBar = el('canvas', 'beatbar', this.root) as HTMLCanvasElement;
     this.beatBar.width = 640; this.beatBar.height = 150;
   }
@@ -217,10 +229,42 @@ export class HUD {
     g.strokeText(`${metres} M`, 30 * f, W - 62 * f); g.fillText(`${metres} M`, 30 * f, W - 62 * f);
   }
 
+  /** Contextual tips as you approach paint cans and tag spots. */
+  private updateHelper(a: Ahead | null) {
+    const now = performance.now() / 1000;
+    if (a && this.helpers === 1 && a.key !== this.helpKey && (this.helpSeen.get(a.key) ?? 0) >= 3) a = null;
+    if (!a || this.helpers >= 2) {
+      if (this.helpKey && now - this.helpGone > 0.6) { this.helpEl.classList.remove('show'); this.helpKey = ''; }
+      return;
+    }
+    this.helpGone = now;
+    if (a.key !== this.helpKey) {
+      // count a showing only when the tip is new (not flickering in and out at the edge of range)
+      if (now - this.helpSince > 4) this.helpSeen.set(a.key, (this.helpSeen.get(a.key) ?? 0) + 1);
+      this.helpKey = a.key; this.helpSince = now;
+    }
+    const k = (t: string) => `<kbd>${t}</kbd>`;
+    const arrow = Math.abs(a.dir) < 0.5 ? '▲' : Math.abs(a.dir) > 2.4 ? '▼' : a.dir > 0 ? '◀' : '▶';
+    const cansWord = (n: number) => `${n} CAN${n === 1 ? '' : 'S'}`;
+    const [title, how] =
+      a.what === 'full' ? ['PAINT FULL', 'you can carry 10 cans: go spray a wall'] :
+      a.what === 'can' ? (a.where === 'rail' ? ['PAINT CAN ON A RAIL', `${k(this.jumpKey)} onto the rail and grind through it`] :
+        a.where === 'roof' ? ['PAINT CAN ON THE ROOF', 'get up there: ramps, spring pads or a wall ride'] :
+        ['PAINT CAN', 'skate straight through it to grab it']) :
+      a.need > 0 ? [a.what === 'tag' ? 'TAG SPOT' : 'PIECE SPOT', `you need ${cansWord(a.need)} more: grab cans off rails and roofs`] :
+      a.what === 'tag' ? ['TAG SPOT', `stop by the pink pin and hit ${k(this.sprayKey)} · 1 can`] :
+      a.what === 'roof' ? ['ROOFTOP PIECE', `get on the roof, then ${k(this.sprayKey)} and spray on the beat · 3 cans`] :
+      ['PIECE SPOT', `stop by the yellow pin, ${k(this.sprayKey)} and spray on the beat · 3 cans`];
+    this.helpEl.innerHTML = `<b><i>${arrow}</i>${title}<em>${Math.round(a.dist)} M</em></b><span>${how}</span>`;
+    this.helpEl.classList.toggle('warn', a.need > 0 || a.what === 'full');
+    this.helpEl.classList.add('show');
+  }
+
   private updatePaint() {
     const gr = this.graffiti;
     this.paint.classList.toggle('hidden', !gr);
-    if (!gr) { this.promptEl.classList.remove('show'); this.beatBar.classList.remove('show'); return; }
+    if (!gr) { this.promptEl.classList.remove('show'); this.beatBar.classList.remove('show'); this.helpEl.classList.remove('show'); return; }
+    this.updateHelper(gr.ahead);
     if (gr.held !== this.shownCans) {
       this.cansEl.innerHTML = Array.from({ length: CAN_MAX }, (_, i) => `<i class="${i < gr.held ? 'on' : ''}"></i>`).join('');
       if (this.shownCans >= 0 && gr.held > this.shownCans) { this.cansEl.classList.remove('pop'); void this.cansEl.offsetWidth; this.cansEl.classList.add('pop'); }
