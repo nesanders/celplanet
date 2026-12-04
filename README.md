@@ -102,7 +102,7 @@ street map in their crew's colour.
 
 **Street map and GPS track:** the pause menu's STREET MAP has a legend of everything on it (each
 marker drawn in the legend just as on the map, with counts: cans, walls left by kind, painted,
-skaters), and a GPS TRACK panel. Your route is recorded by default as you skate (switch it off and
+skaters), and a GPS TRACK panel. Your route is recorded by default every time you skate (pause it and
 on there; each switch-on starts a new segment), drawn on the map as a pink dashed line, and
 downloads as a GPX 1.1 track with real latitude, longitude, height and time. The last eight routes
 are kept in your browser and listed on the globe screen under YOUR ROUTES, each with a thumbnail,
@@ -353,7 +353,9 @@ an icon. Every wall you've hit shows your current tag.
   words. Everything plays through the synthesized instruments and CC0 samples
   (`tools/build_regional_samples.py`; the vocal phrases are cut by `tools/build_vocal_phrases.py`).
   The tape shuffles when you first skate, and each region's favourite tunes (`REGION_TRACKS`) are
-  three times as likely to come up first.
+  three times as likely to come up first. Sound effects never reuse a sample the tunes play (horns,
+  claps, crowd, shouts and scratches each have an effect-only version), so a trick never sounds like
+  part of the song.
 - **Other skaters** (`src/sim/gangs.ts`): the rideable ways (no motorways, steps or rough surfaces)
   are split at shared OSM nodes into a graph; each crew's leader rides it keeping right, choosing
   turns weighted towards straight on and busy streets, and the others follow its trail at their own

@@ -128,7 +128,7 @@ export class Session implements SkateCtx {
       case 'jump': a.fx('sfxPop', 0.6 * v, 1, pan); a.fx('thump', 0.15 * v, 1.4, pan); break;
       case 'land': a.fx('sfxWheels', 0.75 * v, 1.1 - vol * 0.2, pan); a.fx('land', 0.3 * v, 1, pan); break;
       case 'bonk': a.fx('clank', 0.35 * v, 0.7, pan); a.fx('thump', 0.5 * v, 0.8, pan); break;
-      case 'bail': a.fx('scr4', 0.6 * v, 1, pan); a.fx('land', 0.8 * v, 0.8, pan); break;
+      case 'bail': a.fx('sfxSwat', 0.6 * v, 0.6, pan); a.fx('land', 0.8 * v, 0.8, pan); break;
       case 'trick': a.fx('whoosh', 0.45 * v, 1.2, pan); break;
       case 'grindStart': a.fx('clank', 0.45 * v, 1.4, pan); break;
       case 'grindEnd': a.fx('tick', 0.3 * v, 1, pan); break;
@@ -138,8 +138,8 @@ export class Session implements SkateCtx {
       case 'pad': a.fx('thump', 0.7 * v, 1.8, pan); a.fx('whoosh', 0.6 * v, 1.3, pan); break;
       case 'magGrab': a.fx('clank', 0.4 * v, 1.9, pan); a.fx('blipHi', 0.25 * v, 0.7, pan); break;
       // street life
-      case 'screech': a.fx('sfxSqueak', 0.7 * v, 0.55, pan); a.fx('scr2', 0.25 * v, 0.7, pan); break;
-      case 'horn': a.fx('brass', 0.32 * v, 0.84, pan); a.fx('brass', 0.22 * v, 1.06, pan); break;
+      case 'screech': a.fx('sfxScreech', 0.55 * v, 1, pan); a.fx('sfxSqueak', 0.3 * v, 0.55, pan); break;
+      case 'horn': a.fx('sfxHorn', 0.22 * v, 1, pan); break;
       case 'hit': a.fx('thump', 1 * v, 0.6, pan); a.fx('clank', 0.6 * v, 0.8, pan); break;
       // street clutter
       case 'hitMetal': a.fx('clank', 0.4 * v, 0.9 + Math.random() * 0.5, pan); a.fx('thump', 0.25 * v, 1.3, pan); break;
@@ -147,12 +147,12 @@ export class Session implements SkateCtx {
       case 'hitWood': a.fx('thump', 0.45 * v, 1.5 + Math.random() * 0.4, pan); a.fx('tick', 0.2 * v, 0.45, pan); break;
       case 'hitPaper': a.fx('swish', 0.35 * v, 1.4 + Math.random() * 0.4, pan); break;
       case 'hitGlass': a.fx('ding', 0.3 * v, 2.2 + Math.random() * 0.6, pan); a.fx('tick', 0.3 * v, 1.4, pan); break;
-      case 'spray': a.fx('whoosh', 0.7 * v, 0.6, pan); a.fx('vinyl', 0.5 * v, 1.6, pan); break;
+      case 'spray': a.fx('whoosh', 0.7 * v, 0.6, pan); a.fx('sfxHiss', 0.22 * v, 1, pan); break;
       case 'clunk': a.fx('thump', 0.6 * v, 1.1, pan); a.fx('clank', 0.3 * v, 0.6, pan); break;
       case 'coins': for (let i = 0; i < 3; i++) a.fx('ding', 0.18 * v, 2.6 + i * 0.3, pan); break;
       case 'ring': a.fx('blipHi', 0.3 * v, 1.5, pan); a.fx('blipHi', 0.3 * v, 1.25, pan); break;
-      case 'cheer': a.fx('crowd', 0.55 * v, 1, pan); a.fx('whistle', 0.25 * v, 1.05, pan); for (let i = 0; i < 4; i++) a.fx('clap', 0.25 * v, 0.9 + Math.random() * 0.3, pan); a.fx(Math.random() < 0.5 ? 'heyF' : 'heyF2', 0.3 * v, 1.1, pan); break;
-      case 'yelp': a.fx(Math.random() < 0.5 ? 'heyF' : 'heyF2', 0.35 * v, 0.95 + Math.random() * 0.2, pan); break;
+      case 'cheer': a.fx('sfxApplause', 0.6 * v, 1, pan); a.fx('sfxWhistle', 0.2 * v, 1, pan); a.fx('ahYes', 0.3 * v, 1.05, pan); break;
+      case 'yelp': a.fx('ahYes', 0.35 * v, 1.15 + Math.random() * 0.2, pan); break;
       default: a.fx(name, 0.5 * v, 1, pan);
     }
   }

@@ -539,6 +539,66 @@ const conga = (f: number, slap: boolean) => render(slap ? 0.18 : 0.5, (c) => {
   noiseHit(c, 0, slap ? 0.06 : 0.02, 'bandpass', slap ? 2600 : 1200, 1.1, slap ? 0.9 : 0.35, slap ? 83 : 84);
 });
 
+// ---- sound effects of their own (nothing the Walkman's tunes play) ------------------------------
+
+/** a scatter of hands clapping, for a crowd that liked what it saw */
+const sfxApplause = () => render(1.6, (c) => {
+  const n = c.createBufferSource(); n.buffer = noiseBuffer(c, 1.6, 77);
+  const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2100; bp.Q.value = 0.9;
+  const g = c.createGain(); g.gain.setValueAtTime(0, 0);
+  let seed = 5;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  // dense at first, thinning out
+  for (let t = 0.005; t < 1.45; t += 0.012 + rnd() * 0.03 * (1 + t * 2)) {
+    const p = Math.min(0.95, (0.8 + rnd() * 1.2) * (1 - t / 1.6));
+    g.gain.setValueAtTime(p, t); g.gain.exponentialRampToValueAtTime(0.02, t + 0.011);
+  }
+  g.gain.setValueAtTime(0.02, 1.47); g.gain.linearRampToValueAtTime(0, 1.55);
+  n.connect(bp).connect(g).connect(c.destination); n.start(0);
+});
+
+/** a pea whistle: a high tone with the pea's trill */
+const sfxWhistle = () => render(0.7, (c) => {
+  const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = 2900;
+  const lfo = c.createOscillator(); lfo.frequency.value = 38;
+  const dep = c.createGain(); dep.gain.value = 140;
+  lfo.connect(dep).connect(o.frequency);
+  const am = c.createGain(); am.gain.value = 0.7;
+  const lfoA = c.createGain(); lfoA.gain.value = 0.3; lfo.connect(lfoA).connect(am.gain);
+  const g = c.createGain(); env(g, 0, 0.01, 0.35, 0.55, 0.6, 0.06);
+  o.connect(am).connect(g).connect(c.destination);
+  o.start(0); lfo.start(0); o.stop(0.7); lfo.stop(0.7);
+});
+
+/** a car horn: two detuned square tones through a boxy filter */
+const sfxHorn = () => render(0.7, (c) => {
+  const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 1.2;
+  const g = c.createGain(); env(g, 0, 0.008, 0.45, 0.6, 0.8, 0.05);
+  for (const f of [415, 523]) { const o = c.createOscillator(); o.type = 'square'; o.frequency.value = f; o.connect(bp); o.start(0); o.stop(0.7); }
+  bp.connect(g).connect(c.destination);
+});
+
+/** a tyre screech: a squealing tone wobbling over rough noise */
+const sfxScreech = () => render(0.9, (c) => {
+  const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(1500, 0); o.frequency.linearRampToValueAtTime(1150, 0.85);
+  const wob = c.createOscillator(); wob.frequency.value = 23; const wd = c.createGain(); wd.gain.value = 60; wob.connect(wd).connect(o.frequency);
+  const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1600; bp.Q.value = 6;
+  const n = c.createBufferSource(); n.buffer = noiseBuffer(c, 0.9, 31);
+  const nb = c.createBiquadFilter(); nb.type = 'highpass'; nb.frequency.value = 2500;
+  const ng = c.createGain(); ng.gain.value = 0.25;
+  const g = c.createGain(); env(g, 0, 0.02, 0.4, 0.8, 0.5, 0.08);
+  o.connect(bp).connect(g); n.connect(nb).connect(ng).connect(g); g.connect(c.destination);
+  o.start(0); wob.start(0); n.start(0); o.stop(0.9); wob.stop(0.9);
+});
+
+/** an aerosol's hiss */
+const sfxHiss = () => render(0.8, (c) => {
+  const n = c.createBufferSource(); n.buffer = noiseBuffer(c, 0.8, 53);
+  const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 4500;
+  const g = c.createGain(); env(g, 0, 0.02, 0.5, 0.7, 0.7, 0.06);
+  n.connect(hp).connect(g).connect(c.destination); n.start(0);
+});
+
 export async function buildSampleBank(onProgress?: (p: number) => void): Promise<SampleBank> {
   const jobs: [string, () => Promise<AudioBuffer>][] = [
     ['kick', kick], ['snare', () => snare(190, 0.9, 0.24)], ['snare2', () => snare(240, 1, 0.16)], ['rim', () => snare(420, 0.4, 0.05)],
@@ -550,6 +610,7 @@ export async function buildSampleBank(onProgress?: (p: number) => void): Promise
     ['taiko', taiko], ['shime', shime], ['kane', kane], ['shaku', shaku],
     ['sfxPop', sfxPop], ['sfxWheels', sfxWheels], ['sfxCatch', sfxCatch], ['sfxFlick', sfxFlick], ['sfxSwat', sfxSwat], ['sfxSqueak', sfxSqueak],
     ['sfxJet', sfxJet], ['sfxRattle', sfxRattle], ['sfxStroke', sfxStroke],
+    ['sfxApplause', sfxApplause], ['sfxWhistle', sfxWhistle], ['sfxHorn', sfxHorn], ['sfxScreech', sfxScreech], ['sfxHiss', sfxHiss],
     ['clank', clank], ['swish', swish], ['grind', grindLoop], ['roll', rollLoop], ['whoosh', whoosh],
     ['clav', clav], ['organ', organ], ['moog', moog], ['talk', talk], ['cowbell', cowbell],
     ['congaHi', () => conga(330, false)], ['congaLo', () => conga(220, false)], ['congaSlap', () => conga(340, true)],

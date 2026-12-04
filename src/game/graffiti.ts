@@ -592,7 +592,7 @@ export class Graffiti implements Actor {
     if (done === total) {
       ses.comboBanked(5000, ['ALL CITY']);
       this.announce('ALL CITY!', '#ffd400', `every wall in ${this.place.name.split(',')[0]} has your name on it`);
-      ses.audio?.fx('ohyeah', 0.7, 1);
+      ses.audio?.fx('ahh', 0.8, 1);
     } else if (done % 5 === 0) this.announce(`${done} / ${total}`, '#ff2e88', `walls tagged in ${this.place.name.split(',')[0]}`);
   }
 }

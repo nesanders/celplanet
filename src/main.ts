@@ -725,7 +725,7 @@ async function startSkate(p0: Pick, bare = false) {
     hud.setDistrict('');
     // MAG traction: a power-up hidden a few places in the square
     mag = new MagPower(c, seedFor(p.lat, p.lon) ^ 0x6a91, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4));
-    // your GPS track: on unless you switched it off last time
+    // your GPS track: always on when you start skating
     route = new RouteRecorder(md.proj, terrain.ok ? terrain.base : 0, here.name, p.lat, p.lon);
     // other skaters: none on bare land, a pair in quiet streets, a few crews downtown
     gangs = new Gangs(md, c.world, c.el, dens, seedFor(p.lat, p.lon) ^ 0x5a7e, c.spawn, settings.quality ? 1 : 0.6,

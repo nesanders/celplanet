@@ -2,12 +2,11 @@ import type { Actor, Session } from './session';
 import type { Proj } from '../geo/project';
 
 // Your route, as a GPS track: where you skated in the square, with real latitude, longitude,
-// height above sea level and the time you were there. It records by default, can be switched off
+// height above sea level and the time you were there. It always starts out recording, can be switched off
 // and on from the street map (each switch-on starts a new segment), downloads as GPX, and the last
 // few routes are kept in the browser's storage so the globe screen can list them.
 
 const KEY = 'celplanet.routes';
-const PREF = 'celplanet.routeRec';
 /** how many routes are kept */
 export const ROUTES_KEPT = 8;
 /** points per route at most (older detail is thinned to make room) */
@@ -38,12 +37,12 @@ export class RouteRecorder implements Actor {
   private savedAt = 0;
   /** local x, z of the points, for drawing on the street map */
   private local: number[] = [];
-  recording: boolean;
+  /** on at the start of every skate; the street map's switch pauses it for this one only */
+  recording = true;
 
   constructor(private proj: Proj, private base: number, name: string, lat: number, lon: number) {
     const now = Date.now();
     this.route = { id: now.toString(36), name, lat, lon, t0: now, t1: now, dist: 0, segs: [] };
-    this.recording = localStorage.getItem(PREF) !== 'off';
   }
 
   get dist() { return this.route.dist; }
@@ -54,7 +53,6 @@ export class RouteRecorder implements Actor {
 
   setRecording(on: boolean) {
     this.recording = on;
-    localStorage.setItem(PREF, on ? 'on' : 'off');
     if (!on) { this.seg = null; this.save(); }
   }
 
