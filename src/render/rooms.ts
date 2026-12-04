@@ -1,28 +1,119 @@
 import * as THREE from 'three';
+import { SCENE_ATLAS, SCENE_COUNT, sceneAnims, sceneAtlas } from './windowscenes';
 
 // Interior mapping: the rooms behind the windows. Every 3 x 3.2 m bay of a facade texture is the
 // front of an imaginary box-shaped room; the fragment shader casts the view ray into it and paints
 // whichever surface it meets (back wall, side walls, floor, ceiling) in flat cel colours, with a
-// piece of furniture standing in the room and the ceiling light on or off. No extra geometry: the
+// piece of furniture standing in the room (ten kinds, some that glow: a telly, a lamp, a fish tank)
+// and the ceiling light on or off. Rooms vary in depth, now and then two bays share one wide room,
+// some lit rooms have someone walking about in them, and very rarely a window shows one of the
+// painted slices of life from windowscenes.ts instead. No extra geometry: the
 // parallax comes from the ray maths, so the rooms shift correctly as you skate past. The facade
 // texture's glass mask (streetart.ts) says where the windows are; the pane's own reflection streak
 // stays on top, stronger at grazing angles.
 
-/** shared by every wall material: night (0..1) lights the rooms up, on (0/1) switches them off for comparison */
-export const ROOMS = { uRoomNight: { value: 0 }, uRoomsOn: { value: 1 } };
+/**
+ * Shared by every wall material: night (0..1) lights the rooms up, on (0/1) switches them off for
+ * comparison, time drives the little motions, sceneRate is the share of rooms showing a slice of
+ * life (windowscenes.ts), and sceneForce (>= 0) shows that one scene in every room that has one.
+ */
+export const ROOMS = {
+  uRoomNight: { value: 0 }, uRoomsOn: { value: 1 }, uRoomTime: { value: 0 },
+  uSceneRate: { value: 1 / 2000 }, uSceneForce: { value: -1 },
+};
 
 const VERT_DECL = 'varying vec3 vRWPos; varying vec3 vRWNrm;';
 const VERT = `vRWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vRWNrm = normalize(mat3(modelMatrix) * objectNormal);`;
 
 const FRAG_DECL = `
 varying vec3 vRWPos; varying vec3 vRWNrm;
-uniform sampler2D uGlass; uniform float uRoomNight; uniform float uRoomsOn; uniform float uRoomDepth;
+uniform sampler2D uGlass; uniform float uRoomNight; uniform float uRoomsOn; uniform float uRoomDepth; uniform float uRoomTime;
+uniform sampler2D uScenes; uniform vec4 uSceneAnim[${SCENE_COUNT}]; uniform float uSceneRate; uniform float uSceneForce;
 vec3 roomEmit = vec3(0.0); float roomMask = 0.0;
 float rh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 vec3 roomPal(float h) {
   // cel pastels for walls
   vec3 a = vec3(1.0, 0.76, 0.56), b = vec3(0.56, 0.76, 1.0), c = vec3(1.0, 0.6, 0.74), d = vec3(0.58, 0.9, 0.68), e = vec3(0.76, 0.64, 1.0), f = vec3(1.0, 0.92, 0.55);
   return h < 0.17 ? a : h < 0.33 ? b : h < 0.5 ? c : h < 0.67 ? d : h < 0.83 ? e : f;
+}
+float box2(vec2 p, vec2 lo, vec2 hi) { return step(lo.x, p.x) * step(p.x, hi.x) * step(lo.y, p.y) * step(p.y, hi.y); }
+float disc(vec2 p, vec2 c, float r) { return step(length(p - c), r); }
+// a piece of furniture on a flat card, in a 3 m wide bay with the floor at y = 0: rgb, coverage;
+// glow says the hit is a light source (lamp shade, screen, fish tank) that shines on its own
+vec4 furn(float kind, vec2 p, float h, float t, out float glow) {
+  glow = 0.0;
+  vec3 wood = vec3(0.45, 0.3, 0.25), dark = vec3(0.16, 0.14, 0.2), cloth = roomPal(fract(h * 7.0)) * vec3(0.55, 0.5, 0.85);
+  if (kind < 1.0) { // desk and lamp
+    if (disc(p, vec2(1.95, 1.22), 0.12) > 0.5) { glow = 1.0; return vec4(1.0, 0.85, 0.5, 1.0); }
+    float a = max(box2(p, vec2(0.7, 0.72), vec2(2.3, 0.8)), max(box2(p, vec2(0.75, 0.0), vec2(0.82, 0.8)), box2(p, vec2(2.18, 0.0), vec2(2.25, 0.8))));
+    return vec4(wood, max(a, box2(p, vec2(1.93, 0.8), vec2(1.97, 1.2))));
+  }
+  if (kind < 2.0) { // sofa
+    float a = max(box2(p, vec2(0.4, 0.0), vec2(2.4, 0.5)), max(box2(p, vec2(0.5, 0.5), vec2(2.3, 0.9)), max(box2(p, vec2(0.35, 0.0), vec2(0.6, 0.72)), box2(p, vec2(2.2, 0.0), vec2(2.45, 0.72)))));
+    return vec4(cloth * (p.y > 0.5 && p.x > 0.6 && p.x < 2.2 ? 0.85 : 1.0), a);
+  }
+  if (kind < 3.0) { // big plant
+    if (box2(p, vec2(0.6, 0.0), vec2(1.0, 0.45)) > 0.5) return vec4(0.75, 0.4, 0.3, 1.0);
+    return vec4(vec3(0.25, 0.6, 0.35) * (fract((p.x + p.y) * 4.0) < 0.5 ? 1.0 : 0.8), step(length((p - vec2(0.8, 0.95)) * vec2(1.0, 0.8)), 0.45));
+  }
+  if (kind < 4.0) { // bed
+    if (box2(p, vec2(0.5, 0.55), vec2(0.85, 0.7)) > 0.5) return vec4(0.95, 0.95, 0.92, 1.0);
+    if (box2(p, vec2(0.9, 0.4), vec2(2.55, 0.62)) > 0.5) return vec4(cloth * 1.3, 1.0);
+    if (box2(p, vec2(0.35, 0.45), vec2(2.55, 0.55)) > 0.5) return vec4(0.95, 0.95, 0.92, 1.0);
+    return vec4(wood, max(box2(p, vec2(0.3, 0.08), vec2(2.6, 0.45)), box2(p, vec2(0.3, 0.0), vec2(0.45, 1.0))));
+  }
+  if (kind < 5.0) { // wardrobe
+    float a = box2(p, vec2(1.9, 0.0), vec2(2.75, 2.05));
+    vec3 c = roomPal(fract(h * 3.0)) * 0.75;
+    if (abs(p.x - 2.325) < 0.015 || (abs(p.x - 2.325) < 0.09 && abs(p.y - 1.1) < 0.12 && abs(p.x - 2.325) > 0.05)) c = dark;
+    return vec4(c, a);
+  }
+  if (kind < 6.0) { // the telly, flickering
+    if (box2(p, vec2(1.05, 0.6), vec2(1.95, 1.1)) > 0.5) {
+      glow = 1.0;
+      float f = 0.75 + 0.25 * sin(t * 9.0 + h * 40.0) * sin(t * 3.7);
+      return vec4(mix(vec3(0.4, 0.75, 1.0), vec3(0.9, 0.6, 1.0), step(0.5, fract(t * 0.3 + h))) * f, 1.0);
+    }
+    return vec4(p.y > 0.5 ? dark : wood, max(box2(p, vec2(0.9, 0.0), vec2(2.1, 0.45)), box2(p, vec2(1.0, 0.55), vec2(2.0, 1.15))));
+  }
+  if (kind < 7.0) { // armchair and floor lamp
+    if (p.y > 1.45 && p.y < 1.75 && abs(p.x - 2.2) < 0.25 - (p.y - 1.45) * 0.4) { glow = 1.0; return vec4(1.0, 0.82, 0.55, 1.0); }
+    if (abs(p.x - 2.2) < 0.025 && p.y < 1.5) return vec4(dark, 1.0);
+    float a = max(box2(p, vec2(0.5, 0.0), vec2(1.4, 0.5)), max(box2(p, vec2(0.6, 0.5), vec2(1.3, 1.05)), max(box2(p, vec2(0.45, 0.0), vec2(0.62, 0.68)), box2(p, vec2(1.28, 0.0), vec2(1.45, 0.68)))));
+    return vec4(cloth, a);
+  }
+  if (kind < 8.0) { // dining table and chairs
+    float tb = max(box2(p, vec2(0.75, 0.72), vec2(2.25, 0.79)), max(box2(p, vec2(0.85, 0.0), vec2(0.91, 0.72)), box2(p, vec2(2.09, 0.0), vec2(2.15, 0.72))));
+    float ch = max(max(box2(p, vec2(0.4, 0.0), vec2(0.46, 0.98)), box2(p, vec2(0.4, 0.42), vec2(0.72, 0.48))), max(box2(p, vec2(2.54, 0.0), vec2(2.6, 0.98)), box2(p, vec2(2.28, 0.42), vec2(2.6, 0.48))));
+    if (disc(p, vec2(1.5, 0.88), 0.09) > 0.5) return vec4(0.95, 0.45, 0.4, 1.0);
+    return vec4(wood * (ch > 0.5 ? 0.8 : 1.0), max(tb, ch));
+  }
+  if (kind < 9.0) { // fish tank
+    if (box2(p, vec2(0.95, 0.72), vec2(2.05, 1.22)) > 0.5) {
+      glow = 1.0;
+      float fx = 1.5 + sin(t * 0.7 + h * 20.0) * 0.4;
+      if (length((p - vec2(fx, 0.95)) * vec2(1.0, 1.6)) < 0.07) return vec4(1.0, 0.55, 0.15, 1.0);
+      return vec4(0.35, 0.8, 0.95, 1.0);
+    }
+    return vec4(p.y > 0.69 ? dark : wood, max(box2(p, vec2(0.9, 0.0), vec2(2.1, 0.7)), box2(p, vec2(0.92, 0.7), vec2(2.08, 1.25))));
+  }
+  // upright piano
+  if (box2(p, vec2(0.6, 0.72), vec2(1.9, 0.78)) > 0.5) return vec4(fract(p.x * 12.0) < 0.85 ? vec3(0.95) : dark, 1.0);
+  return vec4(vec3(0.12, 0.08, 0.1), max(box2(p, vec2(0.5, 0.0), vec2(2.0, 1.3)), 0.0) * (1.0 - box2(p, vec2(0.6, 0.0), vec2(1.9, 0.6)) * step(0.1, p.y)));
+}
+// someone standing in the room, as a dark shape against the lit wall
+float figure(vec2 p) {
+  float a = disc(p, vec2(0.0, 1.57), 0.13);
+  a = max(a, box2(p, vec2(-0.18, 0.8), vec2(0.18, 1.42)));
+  a = max(a, box2(p, vec2(-0.15, 0.0), vec2(-0.02, 0.85)));
+  a = max(a, box2(p, vec2(0.02, 0.0), vec2(0.15, 0.85)));
+  a = max(a, box2(p, vec2(-0.27, 0.86), vec2(-0.19, 1.38)));
+  return max(a, box2(p, vec2(0.19, 0.86), vec2(0.27, 1.38)));
+}
+vec4 scn(float i, vec2 uv, float layer) {
+  uv = clamp(uv, vec2(0.004), vec2(0.996));
+  vec2 c = vec2(mod(i, ${SCENE_ATLAS.cols}.0), floor(i / ${SCENE_ATLAS.cols}.0) + layer * 3.0);
+  return texture2D(uScenes, vec2((c.x + uv.x) / ${SCENE_ATLAS.cols}.0, 1.0 - (c.y + 1.0 - uv.y) / ${SCENE_ATLAS.rows}.0));
 }
 `;
 
@@ -46,58 +137,98 @@ if (uRoomsOn > 0.5) {
     vec3 d = vec3(dot(V, T), V.y, -dot(V, N));
     d.z = max(d.z, 1e-3);
     vec2 cell = vMapUv * 4.0, id = floor(cell), f = fract(cell);
-    vec3 sz = vec3(3.0, 3.2, uRoomDepth);
-    vec3 p = vec3(f.x * sz.x, f.y * sz.y, 0.0);
-    // the building's tint seeds the dice too, so neighbouring towers differ
+    // the building's tint and the wall's heading seed the dice, so neighbouring towers differ
     // (rounded: the interpolated colour wobbles in the last bits, and the hash would amplify that)
     vec3 bc = floor(vColor * 255.0 + 0.5) / 255.0;
-    float h1 = rh(id + bc.rg * 91.0), h2 = rh(id.yx + 7.3 + bc.gb * 53.0), h3 = rh(id * 1.7 + 3.1 + bc.br * 17.0);
+    vec2 seed = bc.rg * 91.0 + bc.b * 37.0 + floor(N.xz * 8.0 + 0.5) * 13.0;
+    // now and then two bays share one wide open-plan room
+    bool wide = rh(vec2(floor(id.x * 0.5), id.y) + seed * 1.3) < 0.22;
+    vec2 rid = wide ? vec2(floor(id.x * 0.5) * 2.0, id.y) : id;
+    float h1 = rh(rid + seed), h2 = rh(rid.yx + 7.3 + seed * 0.7), h3 = rh(rid * 1.7 + 3.1 + seed * 0.3);
+    float h4 = rh(rid * 2.3 + 11.0 + seed), h5 = rh(rid * 0.37 + 5.7 + seed * 1.9);
+    // a slice of life (rare): one of the painted scenes instead of an ordinary room
+    float scene = -1.0;
+    if (!wide && rh(rid * 0.71 + 19.0 + seed * 2.9) < uSceneRate)
+      scene = uSceneForce >= 0.0 ? uSceneForce : floor(rh(rid * 1.37 + 3.3 + seed * 0.5) * ${SCENE_COUNT}.0 * 0.9999);
+    bool isScene = scene >= 0.0;
+    vec3 sz = vec3(wide ? 6.0 : 3.0, 3.2, isScene ? 3.2 : uRoomDepth * mix(0.7, 1.4, h4));
+    // (a scene's floor sits higher than a room's, so from the street you see the people, not the ceiling)
+    vec3 p = vec3(((wide ? mod(id.x, 2.0) : 0.0) + f.x) * 3.0, f.y * sz.y - (isScene ? 0.75 : 0.0), 0.0);
     float tx = d.x > 0.0 ? (sz.x - p.x) / max(d.x, 1e-4) : -p.x / min(d.x, -1e-4);
     float ty = d.y > 0.0 ? (sz.y - p.y) / max(d.y, 1e-4) : -p.y / min(d.y, -1e-4);
     float tz = sz.z / d.z;
     float t = min(tx, min(ty, tz));
     vec3 hp = p + d * t;
-    vec3 wall = roomPal(h1);
+    vec3 wall = isScene ? scn(scene, vec2(0.01, 0.99), 0.0).rgb : roomPal(h1);
     vec3 col;
     if (t == tz) {
-      col = wall * 0.92;
-      // something on the back wall: a picture, a poster, a doorway
-      vec2 q = hp.xy;
-      if (h2 < 0.45 && abs(q.x - 1.5 + (h3 - 0.5)) < 0.45 && abs(q.y - 1.75) < 0.32) col = h3 < 0.5 ? vec3(0.25, 0.55, 0.95) : vec3(1.0, 0.45, 0.55);
-      else if (h2 > 0.8 && abs(q.x - 2.2) < 0.45 && q.y < 2.1) col = wall * 0.55;
+      if (isScene) col = scn(scene, hp.xy / sz.xy, 0.0).rgb;
+      else {
+        col = wall * 0.92;
+        // something on the back wall: a picture, a poster, a doorway
+        vec2 q = hp.xy - vec2(wide ? (h4 < 0.5 ? 0.0 : 3.0) : 0.0, 0.0);
+        if (h2 < 0.45 && abs(q.x - 1.5 + (h3 - 0.5)) < 0.45 && abs(q.y - 1.75) < 0.32) col = h3 < 0.5 ? vec3(0.25, 0.55, 0.95) : vec3(1.0, 0.45, 0.55);
+        else if (h2 > 0.8 && abs(q.x - 2.2) < 0.45 && q.y < 2.1) col = wall * 0.55;
+      }
     } else if (t == tx) {
       col = wall * 0.72;
       // a bookshelf on one side
-      if (h2 > 0.55 && hp.y > 0.2 && hp.y < 2.2 && hp.z > 0.6 && hp.z < sz.z - 0.4) col = mix(vec3(0.55, 0.36, 0.25), vec3(0.95, 0.6, 0.3), step(0.5, fract(hp.y * 2.6))) * 0.8;
+      if (!isScene && h2 > 0.55 && hp.y > 0.2 && hp.y < 2.2 && hp.z > 0.6 && hp.z < sz.z - 0.4) col = mix(vec3(0.55, 0.36, 0.25), vec3(0.95, 0.6, 0.3), step(0.5, fract(hp.y * 2.6))) * 0.8;
     } else if (d.y < 0.0) {
-      // floor: boards or carpet
-      col = h3 < 0.5 ? mix(vec3(0.62, 0.42, 0.3), vec3(0.55, 0.36, 0.26), step(0.5, fract(hp.x * 3.0))) : vec3(0.45, 0.48, 0.62);
-      if (length((hp.xz - vec2(1.5, sz.z * 0.55)) * vec2(1.0, 1.4)) < 0.9) col = vec3(0.85, 0.35, 0.4);
+      if (isScene) col = scn(scene, vec2(0.5, 0.01), 0.0).rgb;
+      else {
+        // floor: boards or carpet
+        col = h3 < 0.5 ? mix(vec3(0.62, 0.42, 0.3), vec3(0.55, 0.36, 0.26), step(0.5, fract(hp.x * 3.0))) : vec3(0.45, 0.48, 0.62);
+        if (length((hp.xz - vec2(sz.x * 0.5, sz.z * 0.55)) * vec2(3.0 / sz.x, 1.4)) < 0.9) col = vec3(0.85, 0.35, 0.4);
+      }
     } else {
       col = vec3(0.8, 0.79, 0.86);
       // the ceiling light
-      if (abs(hp.x - 1.5) < 0.5 && abs(hp.z - sz.z * 0.5) < 0.18) col = h3 < 0.55 ? vec3(1.4, 1.35, 1.2) : vec3(0.7, 0.7, 0.75);
+      if (abs(hp.x - sz.x * 0.5) < 0.5 && abs(hp.z - sz.z * 0.5) < 0.18) col = (h3 < 0.55 || isScene) ? vec3(1.4, 1.35, 1.2) : vec3(0.7, 0.7, 0.75);
     }
-    // furniture: a flat card standing halfway in (a desk with a lamp, a sofa, or a big plant)
-    float tc = (sz.z * 0.55) / d.z;
-    if (tc < t) {
-      vec3 cp = p + d * tc;
-      float kind = floor(h2 * 3.0);
-      bool hit = false; vec3 fc = vec3(0.0);
-      if (kind < 1.0) { hit = abs(cp.x - 1.5) < 0.8 && cp.y < 0.8 && cp.y > 0.72 || (abs(abs(cp.x - 1.5) - 0.72) < 0.05 && cp.y < 0.8) || (abs(cp.x - 2.0) < 0.04 && cp.y > 0.8 && cp.y < 1.2) || (length(cp.xy - vec2(1.95, 1.22)) < 0.12); fc = vec3(0.45, 0.3, 0.25); }
-      else if (kind < 2.0) { hit = abs(cp.x - 1.4) < 1.0 && cp.y < 0.85 && (cp.y < 0.5 || abs(abs(cp.x - 1.4) - 0.9) < 0.12 || cp.y > 0.5 && cp.y < 0.85 && h3 > 0.0); fc = roomPal(fract(h3 * 7.0)) * vec3(0.5, 0.45, 0.8); }
-      else { hit = (cp.y < 0.45 && abs(cp.x - 0.8) < 0.22) || length((cp.xy - vec2(0.8, 0.95)) * vec2(1.0, 0.8)) < 0.45; fc = cp.y < 0.45 ? vec3(0.75, 0.4, 0.3) : vec3(0.25, 0.6, 0.35); }
-      if (hit) { col = fc; t = tc; }
+    bool lit = h3 < 0.55 || isScene;
+    float glow = 0.0;
+    if (isScene) {
+      // the scene's cut-out layer stands partway in, moving a little
+      vec4 an = uSceneAnim[int(scene)];
+      float ph = uRoomTime * an.z + h4 * 6.28;
+      float tc = (sz.z * 0.3) / d.z;
+      if (tc < t) {
+        vec2 cp = (p + d * tc).xy - vec2(sin(ph) * an.x, abs(sin(ph)) * an.y);
+        vec4 fr = scn(scene, cp / sz.xy, 1.0);
+        if (fr.a > 0.5 && cp.x > 0.0 && cp.x < sz.x && cp.y > 0.0) { col = fr.rgb; t = tc; }
+      }
+      // lamps, screens and flames in the scene flicker
+      glow = an.w * (0.5 + 0.5 * sin(uRoomTime * 11.0 + h5 * 30.0) * sin(uRoomTime * 4.3));
+    } else {
+      // furniture: a flat card standing halfway in (in a wide room, in one half of it)
+      float tc = (sz.z * 0.55) / d.z;
+      float kind = floor(h2 * 10.0);
+      float off = (wide ? (h4 < 0.5 ? 0.0 : 3.0) : 0.0) + (h5 - 0.5) * 0.5;
+      if (tc < t) {
+        float fg;
+        vec4 fu = furn(kind, (p + d * tc).xy - vec2(off, 0.0), h3, uRoomTime, fg);
+        if (fu.a > 0.5) { col = fu.rgb; t = tc; glow = fg; }
+      }
+      // in some lit rooms someone is up and about
+      if (lit && h5 > 0.86) {
+        float tf = sz.z * mix(0.3, 0.8, fract(h5 * 31.0)) / d.z;
+        if (tf < t) {
+          vec2 fp = (p + d * tf).xy;
+          float px = sz.x * 0.5 + sin(uRoomTime * 0.25 + h4 * 40.0) * (sz.x * 0.5 - 0.4);
+          if (figure(fp - vec2(px, 0.0)) > 0.5) { col = wall * 0.22 + vec3(0.03, 0.02, 0.06); t = tf; glow = 0.0; }
+        }
+      }
     }
+    vec3 raw = col;
     // rooms go dim toward the back; unlit rooms are darker still
-    bool lit = h3 < 0.55;
-    float light = lit ? 1.0 : 0.5;
-    col *= light * mix(1.0, 0.6, clamp(t / (sz.z * 1.6), 0.0, 1.0));
+    col *= (lit ? 1.0 : 0.5) * mix(1.0, 0.6, clamp(t / (sz.z * 1.6), 0.0, 1.0));
     // seen through tinted glass
     col *= vec3(0.86, 0.92, 1.0);
-    // at night the lit rooms glow, the rest go nearly black
+    // at night the lit rooms glow, the rest go nearly black (but a telly or a lamp still shines)
     col *= mix(1.0, lit ? 1.0 : 0.18, uRoomNight);
-    roomEmit = col * (lit ? uRoomNight * 0.9 : 0.0) * roomMask;
+    if (!isScene && glow > 0.0) col = raw * vec3(0.9, 0.95, 1.0);
+    roomEmit = col * ((lit ? 0.9 : 0.0) + (isScene ? glow * 0.6 : glow * 1.2)) * uRoomNight * roomMask;
     // the glass: its painted reflection streak on top, stronger at grazing angles
     vec3 refl = diffuseColor.rgb;
     float fres = pow(1.0 - abs(dot(V, N)), 3.0);
@@ -118,6 +249,11 @@ export function addRooms(m: THREE.MeshToonMaterial, glass: THREE.Texture, depth 
     shader.uniforms.uRoomNight = ROOMS.uRoomNight;
     shader.uniforms.uRoomsOn = ROOMS.uRoomsOn;
     shader.uniforms.uRoomDepth = { value: depth };
+    shader.uniforms.uRoomTime = ROOMS.uRoomTime;
+    shader.uniforms.uScenes = { value: sceneAtlas() };
+    shader.uniforms.uSceneAnim = { value: sceneAnims() };
+    shader.uniforms.uSceneRate = ROOMS.uSceneRate;
+    shader.uniforms.uSceneForce = ROOMS.uSceneForce;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERT_DECL}`)
       .replace('#include <project_vertex>', `#include <project_vertex>\n${VERT}`);

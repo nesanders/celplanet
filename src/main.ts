@@ -23,6 +23,7 @@ import { Traffic } from './sim/traffic';
 import { Crowd } from './sim/crowd';
 import { Locals, CHARACTERS } from './sim/locals';
 import { ROOMS } from './render/rooms';
+import { SCENES } from './render/windowscenes';
 import { Fauna } from './sim/fauna';
 import { Clutter } from './sim/clutter';
 import { Graffiti } from './game/graffiti';
@@ -54,6 +55,11 @@ TUNE.boost = BOOST_LEVELS[settings.boost] ?? 3;
 const q = new URLSearchParams(location.search);
 // ?rooms=0: flat painted windows, for comparing with the rooms behind them
 if (q.get('rooms') === '0') ROOMS.uRoomsOn.value = 0;
+// ?scenes=all shows a slice of life in every room that can have one, ?scenes=<id> that scene everywhere
+{
+  const sc = q.get('scenes');
+  if (sc) { ROOMS.uSceneRate.value = 1; ROOMS.uSceneForce.value = SCENES.findIndex((s) => s.id === sc); }
+}
 if (['live', 'day', 'sunset', 'night'].includes(q.get('time') ?? '')) settings.time = q.get('time') as TimeOfDay;
 
 // ---------------------------------------------------------------------------
@@ -896,6 +902,7 @@ function park() {
 function frame(now: number) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
+  ROOMS.uRoomTime.value = (now / 1000) % 3600;
   if (mode === 'boot') { requestAnimationFrame(frame); return; }
   if (mode === 'globe' || mode === 'loading' || !scene || !session) {
     requestAnimationFrame(frame);

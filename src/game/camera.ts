@@ -36,13 +36,14 @@ export class ChaseCamera {
   update(dt: number, s: Skater, world: World, camX: number, camY: number, reset: boolean) {
     if (Math.abs(camX) + Math.abs(camY) > 1e-4) {
       this.yaw -= camX;
-      this.pitch = clamp(this.pitch + camY, -0.2, 1.2);
+      this.pitch = clamp(this.pitch + camY, -1.25, 1.2);
       this.manualT = 0;
     } else this.manualT += dt;
     if (reset) { this.yaw = s.facing; this.manualT = 99; }
 
     const hs = hLen(s.vel);
-    if (this.manualT > 0.9) {
+    // gazing up while rolling slowly: hold the view a while longer before swinging back behind
+    if (this.manualT > (this.pitch < -0.25 && hs < 4 ? 4 : 0.9)) {
       let heading = hs > 1.5 ? Math.atan2(s.vel.x, s.vel.z) : this.yaw;
       if (s.state === 'grind' || s.state === 'wall') heading = s.facing;
       if (s.state === 'air' && s.vertAir) heading = this.yaw;
@@ -64,7 +65,10 @@ export class ChaseCamera {
     if (Math.abs(this.look.y - lookY) > 4) this.look.y = lookY + Math.sign(this.look.y - lookY) * 4;
 
     const dist = (this.dist + clamp(hs - 8, 0, 12) * 0.08) * this.zoom;
-    const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+    // below -0.25 the camera can't sink any lower behind the skater, so the rest of the pitch
+    // tilts the view up instead: drag the mouse down far enough and you're looking at the skyline
+    const orbit = Math.max(this.pitch, -0.25), tilt = orbit - this.pitch;
+    const cp = Math.cos(orbit), sp = Math.sin(orbit);
     let px = this.look.x - Math.sin(this.yaw) * cp * dist;
     let pz = this.look.z - Math.cos(this.yaw) * cp * dist;
     let py = this.look.y + sp * dist + 0.6;
@@ -95,6 +99,7 @@ export class ChaseCamera {
       if (this.shakeT <= 0) this.shakeAmp = 0;
     }
     this.cam.lookAt(this.look);
+    if (tilt > 0) this.cam.rotateX(tilt);
     this.punchV = Math.max(0, this.punchV - dt * 4);
     const fov = (62 + this.fovKick * 5) * (1 - 0.12 * this.punchV);
     if (Math.abs(this.cam.fov - fov) > 0.05) { this.cam.fov = this.punchV > 0 ? fov : damp(this.cam.fov, fov, 6, dt); this.cam.updateProjectionMatrix(); }
