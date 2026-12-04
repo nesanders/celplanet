@@ -147,6 +147,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .menu.settings .mlist { gap: 4px; }
 .menu.settings .mhead { margin-top: 6px; }
 /* while paused, the in-game hint, tips and Walkman get out of the menu's way */
+.app-paused .hud *, .app-paused .walkman * { animation-play-state: paused !important; }
 .app-paused .hud .hint, .app-paused .hud .helper, .app-paused .hud .sprayprompt, .app-paused .walkman, .app-paused .touch { opacity: 0 !important; pointer-events: none !important; }
 .mitem { font-size: clamp(16px, 2.3vw, 24px); padding: 7px 20px; color: var(--cream); background: rgba(20,8,43,.75); border: 3px solid var(--ink); transform: skewX(-12deg); cursor: pointer;
   display: flex; justify-content: space-between; gap: 30px; min-width: min(420px, 86vw); transition: transform .08s, background .08s; }

@@ -135,6 +135,7 @@ function clampView() {
   mapView.cx = Math.min(lim, Math.max(-lim, mapView.cx));
   mapView.cz = Math.min(lim, Math.max(-lim, mapView.cz));
   mapDirty = true;
+  wake();
 }
 /** zoom by a factor, keeping the world point under (px, py) (canvas fractions 0..1) still */
 function zoomMap(by: number, px = 0.5, py = 0.5) {
@@ -568,7 +569,7 @@ function drawMenu() {
       if (it.act) it.act();
       // the arrows step down / up; anywhere else on the row steps forward
       else if (it.change) it.change(Number((e.target as HTMLElement).closest<HTMLElement>('.marr')?.dataset.d ?? 1));
-      if (paused) drawMenu();
+      if (paused) { drawMenu(); if (it.change) stillFrame(); }
     });
     list.appendChild(d);
   });
@@ -579,6 +580,12 @@ function drawMenu() {
   menu.querySelector<HTMLElement>('.mfoot')!.innerHTML = menuPage === 'settings'
     ? `◀ ▶ to change (click the arrows) · settings save as you go<br/>${input.layout.blurb}`
     : `${s ? `STYLE <b>${s.styleTotal.toLocaleString()}</b> · BEST COMBO <b>${s.bestCombo.toLocaleString()}</b>${graffiti ? ` · WALLS <b>${graffiti.done}/${graffiti.spots.length}</b>` : ''}` : ''}`;
+}
+/** while parked, draw a single frame so a settings change (time of day, quality, resize) shows */
+function stillFrame() {
+  if (!paused || !scene || !session) return;
+  if (sky) sky.position.copy(session.camera.cam.position);
+  post.render(scene, session.camera.cam, session.time);
 }
 function cycle(n: number, i: number, d: number) { return (i + d + n) % n; }
 function buildMenu(page: 'main' | 'settings') {
@@ -591,7 +598,7 @@ function buildMenu(page: 'main' | 'settings') {
       { label: 'SKATE', head: true },
       { label: 'STREET MAP', act: () => showMap(true) },
       { label: 'TAG MAKER', value: () => design.text, act: () => openMaker() },
-      { label: 'NEXT TUNE', value: () => walkman?.track.title ?? '—', act: () => walkman?.next() },
+      { label: 'NEXT TUNE', value: () => walkman?.track.title ?? '—', act: () => { walkman?.next(); if (paused) { walkman?.seq?.hold(true); audio?.suspend(); } } },
       { label: 'BACK TO START', act: () => { if (session && city) { session.player.spawn(city.spawn, session.player.facing); session.camera.snapBehind(session.player); } setPaused(false); } },
       { label: 'THIS SQUARE', head: true },
       { label: 'COPY LINK TO THIS SQUARE', act: () => { void copyLink(); setPaused(false); } },
@@ -632,12 +639,19 @@ function setPaused(on: boolean) {
   menu.classList.toggle('hidden', !on);
   app.classList.toggle('app-paused', on);
   if (on) {
+    // a true pause: the audio clock stops and the frame loop parks (see frame())
     input.exitPointerLock();
-    audio?.muffle(0.7);
+    walkman?.seq?.hold(true);
+    audio?.suspend();
     sel = 0;
     buildMenu('main');
     drawMenu();
-  } else audio?.muffle(0);
+  } else {
+    audio?.resume();
+    walkman?.seq?.hold(false);
+    audio?.muffle(0);
+    wake();
+  }
 }
 function applyVolumes() { audio?.setMusicVolume(settings.music / 10); audio?.setSfxVolume(settings.sfx / 10); }
 
@@ -687,6 +701,7 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
   post.setSize();
   if (session) { session.camera.cam.aspect = innerWidth / innerHeight; session.camera.cam.updateProjectionMatrix(); }
+  stillFrame();
 });
 // a test pilot for headless runs: skate forward, weave, jump and trick
 let botT = 0;
@@ -702,12 +717,32 @@ function bot(dt: number) {
 
 let last = performance.now();
 let menuCd = 0;
-function frame(now: number) {
+// While the pause menu is up the loop parks: no requestAnimationFrame, nothing rendered (the last
+// frame stays on screen). Menu input wakes it for as long as something is held, then it parks again.
+let parked = false;
+let padPoll = 0;
+function wake() {
+  if (!parked) return;
+  parked = false;
+  clearTimeout(padPoll);
+  last = performance.now();
   requestAnimationFrame(frame);
+}
+for (const ev of ['keydown', 'keyup', 'pointerdown', 'pointerup', 'touchstart', 'touchend', 'wheel']) addEventListener(ev, wake, { passive: true, capture: true });
+addEventListener('gamepadconnected', wake);
+function park() {
+  parked = true;
+  // pads can't send events: look at them a few times a second while one is plugged in
+  const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
+  if (pads.length) padPoll = window.setTimeout(wake, 120);
+}
+
+function frame(now: number) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
-  if (mode === 'boot') return;
+  if (mode === 'boot') { requestAnimationFrame(frame); return; }
   if (mode === 'globe' || mode === 'loading' || !scene || !session) {
+    requestAnimationFrame(frame);
     globe.update(dt, innerWidth, innerHeight);
     dmap.draw();
     renderer.setRenderTarget(null);
@@ -745,10 +780,19 @@ function frame(now: number) {
   if (paused && wasMap) { /* the map is up (or just closed): nothing else moves */ } else if (paused) {
     // keyboard / pad menu navigation
     if (menuCd <= 0 && Math.abs(f.moveY) > 0.5) { stepSel(f.moveY > 0 ? -1 : 1); menuCd = 0.18; drawMenu(); }
-    if (menuCd <= 0 && Math.abs(f.moveX) > 0.5 && items[sel].change) { items[sel].change!(f.moveX > 0 ? 1 : -1); menuCd = 0.2; drawMenu(); }
+    if (menuCd <= 0 && Math.abs(f.moveX) > 0.5 && items[sel].change) { items[sel].change!(f.moveX > 0 ? 1 : -1); menuCd = 0.2; drawMenu(); stillFrame(); }
     if (f.pressed.confirm || f.pressed.jump) { const it = items[sel]; if (it.act) it.act(); else it.change?.(1); if (paused) drawMenu(); }
     if (f.pressed.back && !f.pressed.pause) menuBack();
-  } else {
+  }
+  if (paused) {
+    // nothing moves and nothing is drawn; keep ticking only while menu input is held
+    input.consumeEdges();
+    const held = Math.abs(f.moveX) + Math.abs(f.moveY) > 0.3 || Object.values(f.down).some(Boolean);
+    if (held || (mapOpen && mapDirty)) requestAnimationFrame(frame); else park();
+    return;
+  }
+  requestAnimationFrame(frame);
+  {
     if (f.pressed.track) walkman?.next();
     // two half steps when the frame was long, so fast skaters don't tunnel
     const steps = dt > 1 / 40 ? 2 : 1;
@@ -776,4 +820,4 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, maker, get traffic() { return traffic; }, globe, startSkate };
+(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, globe, startSkate };

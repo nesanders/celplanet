@@ -137,6 +137,13 @@ export class Sequencer {
     this.timer = window.setInterval(() => this.tick(), 25);
   }
 
+  /** freeze in place (the audio clock is suspended too): no scheduler ticks until released */
+  hold(on: boolean) {
+    if (!this.playing) return;
+    if (on) { if (this.timer !== null) clearInterval(this.timer); this.timer = null; }
+    else if (this.timer === null) this.timer = window.setInterval(() => this.tick(), 25);
+  }
+
   stop() {
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;

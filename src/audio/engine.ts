@@ -146,6 +146,8 @@ export class AudioEngine {
   }
 
   resume() { if (this.ctx.state !== 'running') void this.ctx.resume(); }
+  /** stop the audio clock entirely (true pause: no sound, no audio thread work) */
+  suspend() { if (this.ctx.state === 'running') void this.ctx.suspend(); }
 
   /** Schedule a sample on a music channel (or the sfx bus when channel === 'sfx'). */
   play(name: string, when: number, o: PlayOpts = {}) {
