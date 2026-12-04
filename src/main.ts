@@ -562,11 +562,12 @@ function drawMenu() {
   if (!selectable(sel)) stepSel(1);
   items.forEach((it, i) => {
     if (it.head) { list.appendChild(h(`<div class="mhead">${it.label}</div>`)); return; }
-    const d = h(`<div class="mitem${i === sel ? ' sel' : ''}${it.change ? ' opt' : ''}"><span>${it.label}${it.note ? `<small>${it.note}</small>` : ''}</span>${it.value ? `<span class="mv">${it.change ? '◀ ' : ''}${it.value()}${it.change ? ' ▶' : ''}</span>` : ''}</div>`);
+    const d = h(`<div class="mitem${i === sel ? ' sel' : ''}${it.change ? ' opt' : ''}"><span>${it.label}${it.note ? `<small>${it.note}</small>` : ''}</span>${it.value ? `<span class="mv">${it.change ? '<b class="marr" data-d="-1">◀</b>' : ''}${it.value()}${it.change ? '<b class="marr" data-d="1">▶</b>' : ''}</span>` : ''}</div>`);
     d.addEventListener('click', (e) => {
       sel = i;
       if (it.act) it.act();
-      else if (it.change) { const r = d.getBoundingClientRect(); it.change((e as MouseEvent).clientX < r.left + r.width * 0.5 ? -1 : 1); }
+      // the arrows step down / up; anywhere else on the row steps forward
+      else if (it.change) it.change(Number((e.target as HTMLElement).closest<HTMLElement>('.marr')?.dataset.d ?? 1));
       if (paused) drawMenu();
     });
     list.appendChild(d);
@@ -576,7 +577,7 @@ function drawMenu() {
   menu.querySelector<HTMLElement>('.msub')!.textContent = here.name;
   const s = session;
   menu.querySelector<HTMLElement>('.mfoot')!.innerHTML = menuPage === 'settings'
-    ? `◀ ▶ (or click either side) to change · settings save as you go<br/>${input.layout.blurb}`
+    ? `◀ ▶ to change (click the arrows) · settings save as you go<br/>${input.layout.blurb}`
     : `${s ? `STYLE <b>${s.styleTotal.toLocaleString()}</b> · BEST COMBO <b>${s.bestCombo.toLocaleString()}</b>${graffiti ? ` · WALLS <b>${graffiti.done}/${graffiti.spots.length}</b>` : ''}` : ''}`;
 }
 function cycle(n: number, i: number, d: number) { return (i + d + n) % n; }
