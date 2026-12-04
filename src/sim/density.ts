@@ -29,7 +29,8 @@ export class DensityMap {
     }
     for (let i = 0; i < N; i++) this.far[i] /= this.cell * this.cell;
     for (const p of md.pois) {
-      const w = p.kind === 'station' ? 12 : p.kind === 'shop' || p.kind === 'food' ? 1 : p.kind === 'bus' ? 2 : p.kind === 'tourism' ? 2 : p.kind === 'amenity' || p.kind === 'office' ? 0.6 : 0;
+      // street furniture (hydrants, bollards, benches…) draws nobody
+      const w = p.kind === 'station' ? 12 : p.kind === 'shop' || p.kind === 'food' ? 1 : p.kind === 'bus' ? 2 : p.kind === 'tourism' ? 2 : (p.kind === 'amenity' && !/^(fire_hydrant|bollard|bench|waste_basket|post_box|bicycle_parking|vending_machine|telephone|recycling|waste_disposal)$/.test(p.sub ?? '')) || p.kind === 'office' ? 0.6 : 0;
       if (w) this.poi[this.idx(p.x, p.z)] += w;
     }
     // smear a little so a busy block spills onto the next street

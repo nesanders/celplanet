@@ -55,6 +55,8 @@ export function overpassQuery(lat: number, lon: number) {
   node["tourism"](${bb});
   node["office"](${bb});
   node["highway"~"^(traffic_signals|crossing|street_lamp|bus_stop)$"](${bb});
+  node["emergency"="fire_hydrant"](${bb});
+  node["barrier"="bollard"](${bb});
   node["railway"~"^(station|subway_entrance|halt|tram_stop)$"](${bb});
   node["public_transport"="station"](${bb});
 );

@@ -140,6 +140,16 @@ export class Session implements SkateCtx {
       case 'screech': a.fx('sfxSqueak', 0.7 * v, 0.55, pan); a.fx('scr2', 0.25 * v, 0.7, pan); break;
       case 'horn': a.fx('brass', 0.32 * v, 0.84, pan); a.fx('brass', 0.22 * v, 1.06, pan); break;
       case 'hit': a.fx('thump', 1 * v, 0.6, pan); a.fx('clank', 0.6 * v, 0.8, pan); break;
+      // street clutter
+      case 'hitMetal': a.fx('clank', 0.4 * v, 0.9 + Math.random() * 0.5, pan); a.fx('thump', 0.25 * v, 1.3, pan); break;
+      case 'hitPlastic': a.fx('bounce', 0.5 * v, 0.9 + Math.random() * 0.4, pan); a.fx('tick', 0.15 * v, 0.6, pan); break;
+      case 'hitWood': a.fx('thump', 0.45 * v, 1.5 + Math.random() * 0.4, pan); a.fx('tick', 0.2 * v, 0.45, pan); break;
+      case 'hitPaper': a.fx('swish', 0.35 * v, 1.4 + Math.random() * 0.4, pan); break;
+      case 'hitGlass': a.fx('ding', 0.3 * v, 2.2 + Math.random() * 0.6, pan); a.fx('tick', 0.3 * v, 1.4, pan); break;
+      case 'spray': a.fx('whoosh', 0.7 * v, 0.6, pan); a.fx('vinyl', 0.5 * v, 1.6, pan); break;
+      case 'clunk': a.fx('thump', 0.6 * v, 1.1, pan); a.fx('clank', 0.3 * v, 0.6, pan); break;
+      case 'coins': for (let i = 0; i < 3; i++) a.fx('ding', 0.18 * v, 2.6 + i * 0.3, pan); break;
+      case 'ring': a.fx('blipHi', 0.3 * v, 1.5, pan); a.fx('blipHi', 0.3 * v, 1.25, pan); break;
       case 'yelp': a.fx(Math.random() < 0.5 ? 'heyF' : 'heyF2', 0.35 * v, 0.95 + Math.random() * 0.2, pan); break;
       default: a.fx(name, 0.5 * v, 1, pan);
     }

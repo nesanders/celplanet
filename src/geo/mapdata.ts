@@ -49,7 +49,7 @@ export interface Waterline { pts: Pts; width: number }
 export interface Railway { pts: Pts; bridge: boolean; layer: number; tunnel: boolean; kind: string }
 
 export type PoiKind = 'shop' | 'food' | 'amenity' | 'tree' | 'lamp' | 'signals' | 'crossing' | 'bus' | 'station' | 'tourism' | 'office';
-export interface Poi { x: number; z: number; kind: PoiKind; name?: string }
+export interface Poi { x: number; z: number; kind: PoiKind; name?: string; /** the specific tag value: bench, post_box, supermarket, fire_hydrant… */ sub?: string }
 
 export interface Barrier { pts: Pts; kind: string }
 
@@ -191,6 +191,7 @@ function poiKind(t: Record<string, string>): PoiKind | null {
   if (t.highway === 'traffic_signals') return 'signals';
   if (t.highway === 'crossing') return 'crossing';
   if (t.highway === 'bus_stop') return 'bus';
+  if (t.emergency === 'fire_hydrant' || t.barrier === 'bollard') return 'amenity';
   if (t.railway || t.public_transport === 'station') return 'station';
   if (t.amenity && /^(restaurant|cafe|fast_food|bar|pub|food_court|ice_cream|biergarten)$/.test(t.amenity)) return 'food';
   if (t.shop) return 'shop';
@@ -246,7 +247,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
     if (e.type === 'node') {
       const k = poiKind(t);
       const x = proj.x(e.lon), z = proj.z(e.lat);
-      if (k && Math.abs(x) <= half && Math.abs(z) <= half) md.pois.push({ x, z, kind: k, name: t.name });
+      if (k && Math.abs(x) <= half && Math.abs(z) <= half) md.pois.push({ x, z, kind: k, name: t.name, sub: t.amenity ?? t.shop ?? (t.emergency === 'fire_hydrant' ? 'fire_hydrant' : t.barrier === 'bollard' ? 'bollard' : undefined) });
       if (isLandmark(t) && Math.abs(x) <= half + 50 && Math.abs(z) <= half + 50) marks.push({ x, z, strong: !/^(attraction)$/.test(t.amenity ?? t.tourism ?? '') });
       if (k === 'station' && t.name) placeCounts.set(t.name, (placeCounts.get(t.name) ?? 0) + 5);
       continue;

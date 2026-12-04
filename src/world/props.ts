@@ -37,6 +37,23 @@ export class RoadIndex {
       }
     }
   }
+  /** the nearest road segment: its clearance, direction (atan2 dz, dx) and which side of it the point is (+1 left) */
+  nearest(x: number, z: number, car = false): { d: number; ang: number; side: number; road: Road } | null {
+    const l = this.grid.get(Math.floor(x / this.cell) * 100003 + Math.floor(z / this.cell));
+    let best: { d: number; ang: number; side: number; road: Road } | null = null;
+    if (!l) return best;
+    for (const { r, i } of l) {
+      if (car && !r.car) continue;
+      const p = r.pts;
+      const ax = p[i * 2], az = p[i * 2 + 1], bx = p[i * 2 + 2], bz = p[i * 2 + 3];
+      const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+      let t = l2 > 0 ? ((x - ax) * dx + (z - az) * dz) / l2 : 0;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const d = Math.hypot(x - ax - dx * t, z - az - dz * t) - r.width / 2;
+      if (!best || d < best.d) best = { d, ang: Math.atan2(dz, dx), side: Math.sign(dx * (z - az) - dz * (x - ax)) || 1, road: r };
+    }
+    return best;
+  }
   /** clearance from the edge of the nearest road (negative = on it); `car` limits to drivable roads */
   clearance(x: number, z: number, car = false): number {
     const l = this.grid.get(Math.floor(x / this.cell) * 100003 + Math.floor(z / this.cell));
