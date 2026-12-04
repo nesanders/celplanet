@@ -136,7 +136,8 @@ function markLandmarks(md: MapData, pts: { x: number; z: number; strong: boolean
     for (let i = 0; i < bs.length; i++) {
       const b = bs[i], bb = box[i];
       if (b.landmark || p.x < bb.minX - 6 || p.x > bb.maxX + 6 || p.z < bb.minZ - 6 || p.z > bb.maxZ + 6) continue;
-      if (!p.strong && b.height > 60) continue;
+      // a point inside a tower (a museum floor, a chapel in a mall) doesn't make the tower a monument
+      if (b.height > (p.strong ? 50 : 40) && !LANDMARK_BUILDING.test(b.kind)) continue;
       if (pointInRing(p.x, p.z, b.outer) || ringDist(p.x, p.z, b.outer) < 6) { b.landmark = true; if (!p.strong) weak.add(i); }
     }
   }
@@ -341,6 +342,8 @@ function dedupeBuildings(md: MapData) {
       const b = order[oj];
       if (bb[b].minX > bb[a].maxX) break;
       if (gone.has(b) || bb[b].maxZ < bb[a].minZ || bb[b].minZ > bb[a].maxZ) continue;
+      // the same footprint at a different floor range is a stacked part, not a copy
+      if (Math.abs(bs[a].minHeight - bs[b].minHeight) > 1) continue;
       const ra = bs[a].area / bs[b].area;
       if (ra < 0.6 || ra > 1.67) continue;
       if (cover(a, b) < 0.8 || cover(b, a) < 0.8) continue;

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { MapData, Building } from '../geo/mapdata';
 import { World, PolySurface, WallSeg, Rail, Oriented } from './collision';
-import { pointInRing, ringCentroid } from '../geo/geom';
+import { pointInRing, ringCentroid, bounds } from '../geo/geom';
 import { toon, GRADIENT_3 } from '../render/toon';
 import { mulberry32 } from '../core/math';
 import { facadeTextures, storefrontTextures, roofTexture, shingleTexture, tinTexture, STORE, type Facade } from '../render/streetart';
@@ -80,6 +80,35 @@ function guessLevels(b: Building, density: number, r: () => number) {
   if (b.area < 60) return 1 + Math.round(r() * 1.5 + density * 2);
   const base = /^(apartments|residential|dormitory|hotel)$/.test(k) ? 4 : /^(commercial|office|retail)$/.test(k) ? 4 : 2;
   return Math.max(1, Math.round(base * (0.5 + density) + r() * (2 + density * 10) * Math.min(1, b.area / 400)));
+}
+
+/** greedy colouring of the footprint-neighbour graph into 8 steps (0..7), smallest free step first */
+function layerSteps(bs: MapData['buildings']): Uint8Array {
+  const n = bs.length, steps = new Uint8Array(n);
+  const bb = bs.map((b) => { const r = bounds(b.outer); return [r.minX - 0.5, r.maxX + 0.5, r.minZ - 0.5, r.maxZ + 0.5]; });
+  const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => bb[a][0] - bb[b][0]);
+  const nb: number[][] = Array.from({ length: n }, () => []);
+  for (let oi = 0; oi < n; oi++) {
+    const a = order[oi], A = bb[a];
+    for (let oj = oi + 1; oj < n; oj++) {
+      const b = order[oj], B = bb[b];
+      if (B[0] > A[1]) break;
+      if (B[3] < A[2] || B[2] > A[3]) continue;
+      nb[a].push(b); nb[b].push(a);
+    }
+  }
+  // most-connected first, so the crowded clusters get distinct steps
+  const byDeg = Array.from({ length: n }, (_, i) => i).sort((a, b) => nb[b].length - nb[a].length);
+  const done = new Uint8Array(n);
+  for (const i of byDeg) {
+    let used = 0;
+    for (const j of nb[i]) if (done[j]) used |= 1 << steps[j];
+    let c = 0;
+    while (c < 8 && used & (1 << c)) c++;
+    steps[i] = c < 8 ? c : i % 8;
+    done[i] = 1;
+  }
+  return steps;
 }
 
 export function buildBuildings(md: MapData, world: World, chunks = 8, region: Region = regionAt(md.proj.lat0, md.proj.lon0)): BuildingSet {
@@ -214,11 +243,14 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     for (const sv of [1, -1]) world.addRail(new Rail(new THREE.Vector3(...W(-hl + 0.3, sv * hw, eave + 0.06)), new THREE.Vector3(...W(hl - 0.3, sv * hw, eave + 0.06)), 'gutter', 'coping'));
   };
 
+  // walls sit a few centimetres in from the footprint and flat roofs a touch up or down, by a
+  // different step for every pair of neighbours (touching or overlapping footprints, as stacked
+  // parts and duplicates in dense cities are), so no two of them ever draw on the same plane
+  const shade = layerSteps(md.buildings);
   let bIdx = 0;
   for (const b of md.buildings) {
-    // walls sit a few centimetres in from the footprint, by a different amount per building, so
-    // neighbours that share a wall line never draw on the same plane (which flickers)
-    const wallInset = 0.04 + (bIdx++ % 4) * 0.035;
+    const step = shade[bIdx++];
+    const wallInset = 0.03 + step * 0.03;
     const [cx, cz] = ringCentroid(b.outer);
     const density = dens[cell(cx, cz)];
     let base = Infinity, hi = -Infinity;
@@ -317,7 +349,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
       // up-facing winding
       const cross = (bq.x - a.x) * (c.y - a.y) - (bq.y - a.y) * (c.x - a.x);
       const ord = cross < 0 ? [a, bq, c] : [a, c, bq];
-      for (const q of ord) { ra.pos.push(q.x, top, q.y); ra.nor.push(0, 1, 0); ra.uv.push(q.x / 8, q.y / 8); ra.col.push(col.r, col.g, col.b); }
+      for (const q of ord) { ra.pos.push(q.x, top + step * 0.02, q.y); ra.nor.push(0, 1, 0); ra.uv.push(q.x / 8, q.y / 8); ra.col.push(col.r, col.g, col.b); }
     }
     // raised parts get an underside
     if (raised) for (const t of tris) {
