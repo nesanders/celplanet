@@ -38,6 +38,7 @@ import { Overlay } from './render/fx';
 import { CrewPreview } from './ui/crewpreview';
 import { HUD, MAP_COLS, HELP_NAMES } from './ui/hud';
 import { MARK, markIcon, drawYou, drawCan, drawPin, drawSkater, strokeRoute } from './ui/mapmarks';
+import { Gangs } from './sim/gangs';
 import { RouteRecorder, ROUTES_KEPT, fmtDist, fmtTime, type SavedRoute } from './game/route';
 import { Walkman } from './ui/walkman';
 import { WhatsThis } from './ui/lookup';
@@ -115,6 +116,7 @@ const hud = new HUD(app);
 // manga speed lines over the 3D view when you're flying
 hud.helpers = settings.helpers;
 hud.extras.route = () => route?.path ?? [];
+hud.extras.skaters = () => gangs?.dots() ?? [];
 const speedFx = new Overlay();
 app.appendChild(speedFx.canvas);
 const touch = new TouchControls(app, input, () => setPaused(true));
@@ -136,7 +138,7 @@ const bigMap = h(`<div class="bigmap hidden"><div class="bmwrap">
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'piece')), 'PIECE', 'costs 3 cans', 'piece')}
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'roof')), 'ROOFTOP PIECE', '3 cans · on a roof', 'roof')}
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'tag', true)), 'PAINTED', 'your walls', 'done')}
-      ${legendRow(markIcon((g, s) => drawSkater(g, 15 * s, 15 * s, s * 1.3, MARK.skater)), 'SKATERS', 'locals out cruising', 'skaters')}
+      ${legendRow(markIcon((g, s) => drawSkater(g, 15 * s, 15 * s, s * 1.3, MARK.skater)), 'SKATERS', 'crews out cruising · wave hi', 'skaters')}
       ${legendRow(markIcon((g, s) => strokeRoute(g, [[3 * s, 22 * s], [12 * s, 8 * s], [19 * s, 20 * s], [28 * s, 7 * s]], s * 0.7)), 'YOUR ROUTE', 'while the GPS track records', 'route')}
     </div>
     <div class="lgsec"><div class="lgtitle">STREETS</div><div class="lggrid">
@@ -537,6 +539,7 @@ let graffiti: Graffiti | null = null;
 let mag: MagPower | null = null;
 /** your GPS track in this square */
 let route: RouteRecorder | null = null;
+let gangs: Gangs | null = null;
 addEventListener('pagehide', () => route?.save());
 let design: TagDesign = loadDesign();
 let sky: THREE.Mesh | null = null;
@@ -582,7 +585,7 @@ function teardown() {
   city?.near.dispose();
   if (scene) disposeTree(scene);
   mag?.dispose(); mag = null;
-  route?.save(); route = null;
+  route?.save(); route = null; gangs = null;
   document.body.classList.remove('has-mag');
   audio?.loop('roll', 0);
   scene = null; city = null; session = null; traffic = null; crowd = null; locals = null; fauna = null; clutter = null; graffiti = null; hud.graffiti = null; sky = null;
@@ -724,8 +727,12 @@ async function startSkate(p0: Pick, bare = false) {
     mag = new MagPower(c, seedFor(p.lat, p.lon) ^ 0x6a91, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4));
     // your GPS track: on unless you switched it off last time
     route = new RouteRecorder(md.proj, terrain.ok ? terrain.base : 0, here.name, p.lat, p.lon);
-    session.actors.push(traffic, crowd, fauna, graffiti, clutter, locals, districts, mag, route);
-    scene.add(session.group, traffic.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group, mag.group);
+    // other skaters: none on bare land, a pair in quiet streets, a few crews downtown
+    gangs = new Gangs(md, c.world, c.el, dens, seedFor(p.lat, p.lon) ^ 0x5a7e, c.spawn, settings.quality ? 1 : 0.6,
+      (crew) => hud.announce(crew.name.toUpperCase(), crew.css, `${crew.motto} · say hi!`, 2.4));
+    prof.mark('gangs');
+    session.actors.push(traffic, crowd, fauna, graffiti, clutter, locals, districts, mag, route, gangs);
+    scene.add(session.group, traffic.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group, mag.group, gangs.group);
     await fontReady(design); await graffiti.setDesign(design);
     prof.mark('tag design');
     applyTime();
@@ -744,7 +751,7 @@ async function startSkate(p0: Pick, bare = false) {
       for (const r of c.world.allRails) { mix(r.a.x); mix(r.a.y); mix(r.b.z); }
       for (const pad of c.kit.pads) { mix(pad.x); mix(pad.z); mix(pad.vy); }
       for (const car of (traffic as unknown as { cars: { active: boolean; x: number; z: number; colour: THREE.Color }[] }).cars) if (car.active) { mix(car.x); mix(car.z); mix(car.colour.r); }
-      (window as unknown as Record<string, unknown>).fp = { hash: h.toString(16), spawn: c.spawn.toArray().map((v) => +v.toFixed(2)), stats: c.stats, cars: traffic.activeCount, peds: crowd.activeCount, region: region.id, animals: fauna.species, walls: graffiti.spots.length, cans: graffiti.cans.length, clutter: clutter.items.length + clutter.fixed.length, signals: traffic.signals.count, gatherings: crowd.gatherings.map((g) => g.g.kind), locals: locals.ids };
+      (window as unknown as Record<string, unknown>).fp = { hash: h.toString(16), spawn: c.spawn.toArray().map((v) => +v.toFixed(2)), stats: c.stats, cars: traffic.activeCount, peds: crowd.activeCount, region: region.id, animals: fauna.species, walls: graffiti.spots.length, cans: graffiti.cans.length, clutter: clutter.items.length + clutter.fixed.length, signals: traffic.signals.count, gatherings: crowd.gatherings.map((g) => g.g.kind), locals: locals.ids, skaters: gangs.count, urban: +dens.urban.toFixed(2) };
     }
     hud.setMap(md, (x, z) => c.world.groundAt(x, z));
     prof.mark('minimap');
@@ -1106,4 +1113,4 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, input, globe, startSkate };
+(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, input, globe, startSkate };

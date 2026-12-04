@@ -14,7 +14,7 @@ import { clamp, lerp } from '../core/math';
 export const JOINTS = ['body', 'torso', 'head', 'armL', 'armR', 'foreL', 'foreR', 'handL', 'handR', 'legL', 'legR', 'shinL', 'shinR', 'footL', 'footR'] as const;
 export type Joint = typeof JOINTS[number];
 
-export type AnimEvent = 'jump' | 'land' | 'pass' | 'swipe' | 'catch' | 'release' | 'celebrate' | 'bail' | 'grindOn' | 'dunkSlam' | 'trick' | 'block';
+export type AnimEvent = 'jump' | 'land' | 'pass' | 'swipe' | 'catch' | 'release' | 'celebrate' | 'bail' | 'grindOn' | 'dunkSlam' | 'trick' | 'block' | 'wave';
 
 /** idle dances: each crew member has their own couple (see crew.ts) */
 export type Dance = 'toprock' | 'runningman' | 'wave' | 'twostep' | 'hops' | 'cheer' | 'nod' | 'robot';
@@ -683,6 +683,16 @@ export class Animator {
 
   // -------------------------------------------------------------------------
   private actions(dt: number, a: AnimInput, speedK: number) {
+    // a wave to a passing skater: one arm up, the hand swinging side to side (data: 1 right hand, -1 left)
+    const wv = this.since('wave');
+    if (wv < 1.8) {
+      const w = smoothstep(0, 0.18, wv) * (1 - smoothstep(1.4, 1.8, wv)), osc = Math.sin(wv * 12.5) * 0.42;
+      if ((this.evData.get('wave') ?? 1) > 0) {
+        this.mix('armR', -0.35, 0, -2.5 + osc * 0.25, w); this.mix('foreR', -0.45, 0, osc, w); this.mix('handR', 0, 0, osc * 0.6, w);
+      } else {
+        this.mix('armL', -0.35, 0, 2.5 - osc * 0.25, w); this.mix('foreL', -0.45, 0, -osc, w); this.mix('handL', 0, 0, -osc * 0.6, w);
+      }
+    }
     // dribble: the ball hand pumps in time with the bounce, occasional crossover
     const dribbling = a.hasBall && a.state === 'skate' && a.shootCharge < 0 && a.speed >= 0;
     if (dribbling) {

@@ -73,8 +73,8 @@ export function drawYou(g: CanvasRenderingContext2D, x: number, y: number, s: nu
 export function drawSkater(g: CanvasRenderingContext2D, x: number, y: number, s: number, col: string) {
   g.save();
   g.fillStyle = col; g.strokeStyle = INK; g.lineWidth = 2 * s;
-  g.beginPath(); g.arc(x, y, 4.6 * s, 0, 7); g.fill(); g.stroke();
-  g.strokeStyle = '#fffbe0'; g.lineWidth = 1.2 * s; g.beginPath(); g.arc(x, y, 7 * s, 0, 7); g.stroke();
+  g.beginPath(); g.arc(x, y, 5.6 * s, 0, 7); g.fill(); g.stroke();
+  g.strokeStyle = '#fffbe0'; g.lineWidth = 1.2 * s; g.beginPath(); g.arc(x, y, 8.4 * s, 0, 7); g.stroke();
   g.restore();
 }
 

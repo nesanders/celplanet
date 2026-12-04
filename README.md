@@ -92,6 +92,22 @@ Surveyor and the Kite Flyer. Each turns up where they belong and more often in s
 world than others. Roll up to one to say hello: they wave, you score, and they join the collection
 of locals you've met (kept in your browser).
 
+**Other skaters:** crews of skaters cruise the streets in a loose line, the leader picking the way
+at each junction and the rest riding in its wake, with the odd hop off a kerb. How many depends on
+the place: nobody on bare land or in a square with hardly a street, a lone pair in a quiet
+neighbourhood, and three or four rival crews (Neon Nomads, Soda Riot, Night Bus, Mango Squad,
+Concrete Kites, Paper Tigers, Bubblegum Bandits, Static Heads), each in its own colours and cut, in
+a big city's centre. They're friendly: ride past and they wave, and you wave back. They show on the
+street map in their crew's colour.
+
+**Street map and GPS track:** the pause menu's STREET MAP has a legend of everything on it (each
+marker drawn in the legend just as on the map, with counts: cans, walls left by kind, painted,
+skaters), and a GPS TRACK panel. Your route is recorded by default as you skate (switch it off and
+on there; each switch-on starts a new segment), drawn on the map as a pink dashed line, and
+downloads as a GPX 1.1 track with real latitude, longitude, height and time. The last eight routes
+are kept in your browser and listed on the globe screen under YOUR ROUTES, each with a thumbnail,
+distance and time: click one to go back to that square, ⬇ for its GPX, ✕ to forget it.
+
 **The Home Team:** wherever the square has a stadium or an arena, its team is out training: half a
 dozen players in a made-up club's colours running a drill of whatever the ground is for (from the
 map's sport tag, or what the region plays when it doesn't say): passing circles for football,
@@ -327,13 +343,24 @@ an icon. Every wall you've hit shows your current tag.
   from building walls that face open, reachable ground near a street, and from flat roofs, spaced
   out and seeded by the location. Tags and pieces are drawn on canvases from your design and
   revealed on the wall by a spray-wipe shader as you paint.
-- **Walkman** (`src/audio/tracks.ts`, `src/ui/walkman.ts`): ten original tunes hand-written in the
-  engine's grid tracker notation — breakbeat funk, street-parade samba funk, electro funk, dusty
-  hip-hop, taiko-and-koto breaks, big beat, a Hijaz darbuka shuffle with oud and ney, four-on-the-floor
-  acid electro, afrobeat with agogo, djembe and kalimba, and city pop with gamelan and erhu — played
-  through the synthesized instruments and the CC0 vocal / scratch / break / regional-instrument
-  samples (`tools/build_regional_samples.py`). The tape shuffles when you first skate, and each
-  region's favourite tunes (`REGION_TRACKS`) are three times as likely to come up first.
+- **Walkman** (`src/audio/tracks.ts`, `tracks2.ts`, `src/ui/walkman.ts`): twenty original tunes
+  hand-written in the engine's grid tracker notation. Side A: breakbeat funk, street-parade samba
+  funk, electro funk, dusty hip-hop, taiko-and-koto breaks, big beat, a Hijaz darbuka shuffle with oud
+  and ney, four-on-the-floor acid electro, afrobeat with agogo, djembe and kalimba, and city pop with
+  gamelan and erhu. Side B is double funky: P-funk, disco funk, lowrider G-funk, Latin boogaloo,
+  Minneapolis funk, hard funk on the one, and more, on a funk section of its own (clavinet, drawbar
+  organ, Moog bass, talk box, cowbell, congas) with whole sung and shouted lines rather than single
+  words. Everything plays through the synthesized instruments and CC0 samples
+  (`tools/build_regional_samples.py`; the vocal phrases are cut by `tools/build_vocal_phrases.py`).
+  The tape shuffles when you first skate, and each region's favourite tunes (`REGION_TRACKS`) are
+  three times as likely to come up first.
+- **Other skaters** (`src/sim/gangs.ts`): the rideable ways (no motorways, steps or rough surfaces)
+  are split at shared OSM nodes into a graph; each crew's leader rides it keeping right, choosing
+  turns weighted towards straight on and busy streets, and the others follow its trail at their own
+  distance and offset, swerving round you. The number of crews comes from the square's overall
+  floor-area ratio (see Density). Only the nearest eight are drawn.
+- **GPS track** (`src/game/route.ts`): a point every 4 m (or 10 s), a new segment after a rescue or
+  a respawn, thinned past 6000 points; saved in `localStorage` every 30 s, on pause and on leaving.
 
 ### What's this?
 
