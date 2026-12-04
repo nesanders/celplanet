@@ -11,6 +11,7 @@ import { elevate, buildDecks, Elevation } from './bridges';
 import { buildProps, RoadIndex, Props, openGround } from './props';
 import { buildSkateKit, SkateKit } from './skatekit';
 import { toon } from '../render/toon';
+import { prof } from '../core/prof';
 
 export interface City {
   md: MapData;
@@ -48,32 +49,41 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   group.name = 'city';
   progress(0.05, 'filling the rivers…');
   carveWater(world, md, terrain);
+  prof.mark('water');
   await frame();
   // shop signs and tags are painted with the game's fonts: make sure they've arrived
   try { await Promise.race([Promise.all(['40px "Bungee"', '40px "Permanent Marker"', '20px "Rubik Mono One"'].map((f) => document.fonts.load(f))), new Promise((r) => setTimeout(r, 3000))]); } catch { /* fall back to system fonts */ }
   progress(0.15, 'raising the buildings…');
+  prof.mark('fonts');
   const buildings = buildBuildings(md, world);
+  prof.mark('buildings');
   group.add(buildings.group);
   await frame();
   progress(0.35, 'lifting the bridges…');
   // join up viaducts and skywalks the map leaves in pieces
   const mended = mendNetwork(md);
+  prof.mark('mend');
   const el = elevate(md, world);
+  prof.mark('elevate');
   const groundRoads = md.roads.filter((r) => !el.decks.has(r));
   const B = new Batcher();
   const asphalt = toon(0xffffff, { map: stripeTex((g) => { g.fillStyle = PAINT.asphalt; g.fillRect(0, 0, 64, 64); g.fillStyle = PAINT.marking; g.fillRect(31, 0, 2, 32); g.fillRect(0, 0, 3, 64); g.fillRect(61, 0, 3, 64); }), bands: 3 });
   const walk = toon(0xffffff, { map: stripeTex((g) => { g.fillStyle = PAINT.footway; g.fillRect(0, 0, 64, 64); g.strokeStyle = 'rgba(120,100,80,0.3)'; g.strokeRect(0, 0, 32, 32); g.strokeRect(32, 32, 32, 32); }), bands: 3 });
   const stairs = toon(0xffffff, { map: stripeTex((g) => { g.fillStyle = PAINT.steps; g.fillRect(0, 0, 64, 64); g.fillStyle = 'rgba(90,70,120,0.45)'; g.fillRect(0, 0, 64, 10); }), bands: 3 });
   buildDecks(md, world, el, B, { asphalt, walk, stairs });
+  prof.mark('decks');
   await frame();
   progress(0.45, 'painting the streets…');
   const cover = landCover(terrain, md.proj);
+  prof.mark('landcover');
   const art = new GroundArt(md, groundRoads, { sunDir: opts.sunDir, roofOf: (i) => buildings.infos[i].height, size: opts.texSize, cover });
-  const tex = art.paintAll();
+  const tex = await art.paintAllAsync(frame);
+  prof.mark('paint ground');
   const nearGround = new NearGround(art, opts.texSize >= 4096);
   await frame();
   progress(0.6, 'shaping the hills…');
   group.add(terrainMeshes(world, tex, nearGround));
+  prof.mark('terrain mesh');
   group.add(dioramaEdge(world));
   let minY = Infinity;
   for (const v of terrain.hf.data) minY = Math.min(minY, v);
@@ -81,13 +91,17 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   await frame();
   progress(0.7, 'planting trees…');
   const roads = new RoadIndex(md.roads);
+  prof.mark('edge+clouds+roadindex');
   const props = buildProps(md, world, roads, groundRoads, B, opts.detail, cover.treeOk);
   group.add(props.group);
+  prof.mark('props');
   await frame();
   progress(0.8, 'building the skate spots…');
   const kit = buildSkateKit(md, world, buildings.infos, el, roads, B, opts.detail);
   group.add(kit.group);
+  prof.mark('skate kit');
   B.build(group);
+  prof.mark('batch merge');
   await frame();
 
   // spawn: a skate spot near the middle, else open ground near the centre
@@ -105,6 +119,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
     }
   }
   spawn.y = world.groundAt(spawn.x, spawn.z);
+  prof.mark('spawn');
   const stats: Record<string, number> = {
     buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined,
   };

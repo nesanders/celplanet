@@ -350,6 +350,8 @@ export class Clutter implements Actor {
     this.rnd = mulberry32(seed);
     const geos = KINDS.map((k) => { const s = new Shape(); k.shape(s); return s.geometry(); });
     // centre each geometry on its bounding box, so it can tumble about its middle
+    // (sizes as built, before centring: placement asks for them a lot)
+    this.boxes = geos.map((g) => g.boundingBox!.clone());
     for (const g of geos) { const b = g.boundingBox!; const c = new THREE.Vector3(); b.getCenter(c); g.translate(-c.x, -c.y, -c.z); this.center.push(c); g.computeBoundingBox(); }
     const placed: { k: number; x: number; z: number; ang: number; tint?: string }[] = [];
     const mix = REGION_MIX[region] ?? {};
@@ -608,7 +610,8 @@ export class Clutter implements Actor {
     }
   }
 
-  private box(k: number) { const s = new Shape(); KINDS[k].shape(s); return s.geometry().boundingBox!; }
+  private boxes: THREE.Box3[] = [];
+  private box(k: number) { return this.boxes[k]; }
 
   private cell(x: number, z: number) { return Math.floor(x / 4) * 100003 + Math.floor(z / 4); }
 

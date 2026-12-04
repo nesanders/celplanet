@@ -112,11 +112,16 @@ export function paintCover(g: CanvasRenderingContext2D, size: number, half: numb
   c.width = c.height = N;
   const cg = c.getContext('2d')!;
   const img = cg.createImageData(N, N), d = img.data;
+  // classifying every pixel is the slow part: classify a coarse grid first, and only look closer
+  // inside cells whose corners disagree (the edges between covers)
+  const C = 4, M = Math.ceil(N / C) + 1, coarse = new Uint8Array(M * M);
+  for (let J = 0; J < M; J++) for (let I = 0; I < M; I++) coarse[J * M + I] = cover.at(-half + (Math.min(N - 1, I * C) + 0.5) * m, -half + (Math.min(N - 1, J * C) + 0.5) * m);
   for (let j = 0; j < N; j++) {
-    const z = -half + (j + 0.5) * m;
+    const z = -half + (j + 0.5) * m, J = Math.floor(j / C);
     for (let i = 0; i < N; i++) {
-      const x = -half + (i + 0.5) * m;
-      const cv = cover.at(x, z);
+      const x = -half + (i + 0.5) * m, I = Math.floor(i / C);
+      const c0 = coarse[J * M + I];
+      const cv = c0 === coarse[J * M + I + 1] && c0 === coarse[(J + 1) * M + I] && c0 === coarse[(J + 1) * M + I + 1] ? c0 : cover.at(x, z);
       // two-tone cel patches plus sparse light flecks
       const p = vnoise(x / 6 + cv * 13, z / 6 - cv * 7), f = hash(i * 7 + 3, j * 13 + cv);
       const col = rgb[cv][p > 0.68 ? 1 : f > 0.985 ? 2 : 0];

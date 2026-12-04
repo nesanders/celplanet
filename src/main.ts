@@ -9,6 +9,8 @@ import { HALF, GAME_TITLE, TUNE, BOOST_LEVELS } from './config';
 import { fetchOsm, type OsmData } from './geo/overpass';
 import { parseOsm } from './geo/mapdata';
 import { fetchTerrain, type Terrain } from './geo/elevation';
+import { prof } from './core/prof';
+import { Proj } from './geo/project';
 import { buildCity, type City } from './world/city';
 import { makeSky, makeClouds, CLOUDS_DAY, CLOUDS_SUNSET, CLOUDS_NIGHT, DAYSKY, SUNSET, NIGHT, type SkyTheme } from './render/sky';
 import { Post } from './render/post';
@@ -520,6 +522,10 @@ async function startSkate(p0: Pick, bare = false) {
   abort = new AbortController();
   const signal = abort.signal;
   try {
+    prof.start();
+    // the topography needs only the point, so it downloads while the map does
+    const terrainP = fetchTerrain(new Proj(p.lat, p.lon), HALF + 40, 4, () => {}, signal);
+    terrainP.catch(() => {});
     status('fetching the streets from OpenStreetMap…', 0.05);
     await swReady;
     let osm: OsmData;
@@ -527,16 +533,20 @@ async function startSkate(p0: Pick, bare = false) {
     const fixture = /^dev\/[\w-]+\.json$/.test(q.get('osm') ?? '') ? q.get('osm') : null;
     if (fixture) osm = await (await fetch(fixture, { signal })).json();
     else osm = await fetchOsm(p.lat, p.lon, (m) => status(m), signal, q.get('src') === 'tiles' ? 'tiles' : 'auto');
+    prof.mark('fetch map');
     status('reading the map…', 0.25);
     await new Promise((r) => setTimeout(r, 0));
     if (q.has('shuffle')) for (let i = osm.elements.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [osm.elements[i], osm.elements[j]] = [osm.elements[j], osm.elements[i]]; }
     // servers return elements in their own order: sort them so generation sees the same input everywhere
     osm.elements.sort((a, b) => (a.type < b.type ? -1 : a.type > b.type ? 1 : a.id - b.id));
+    prof.mark('sort');
     const md = parseOsm(osm, p.lat, p.lon, HALF);
+    prof.mark('parse');
     const empty = md.buildings.length + md.roads.length < 3;
     if (!here.name) here.name = md.label || (empty ? 'The Wilds' : 'Somewhere');
     status('reading the topography…', 0.3);
-    const terrain = await fetchTerrain(md.proj, HALF + 40, 4, (m) => status(m), signal);
+    const terrain = await terrainP;
+    prof.mark('terrain');
     if (signal.aborted) return;
     // nothing mapped: no go, unless there are hills, and then only if the skater wants bare hills
     if (empty && !bare) {
@@ -547,6 +557,7 @@ async function startSkate(p0: Pick, bare = false) {
     if (signal.aborted) return;
     status('waking up the city…', 0.93);
     await new Promise((r) => setTimeout(r, 0));
+    prof.mark('city (rest)');
     scene = new THREE.Scene();
     city = c;
     scene.add(c.group);
@@ -554,31 +565,41 @@ async function startSkate(p0: Pick, bare = false) {
     sun = new THREE.DirectionalLight(0xffffff, 1.8);
     scene.add(hemi, sun);
     const dens = new DensityMap(md, c.buildings.infos);
+    prof.mark('density');
     const region = regionAt(md.proj.lat0, md.proj.lon0);
     traffic = new Traffic(md, c.world, c.el, dens, settings.quality ? 90 : 55, seedFor(p.lat, p.lon), region);
+    prof.mark('traffic');
     crowd = new Crowd(md, c.world, c.el, dens, settings.quality ? 220 : 120, seedFor(p.lat, p.lon) ^ 0x9e3779b9);
     session = new Session(c, CREW[settings.who], innerWidth / innerHeight, audio, {
       trick: (t, pts) => hud.trick(t, pts),
       combo: (names, pts) => hud.combo(names, pts),
       splash: () => hud.announce('SPLASH!', '#22e4ff', 'back to dry land'),
     });
+    prof.mark('crowd+session');
     session.camera.zoom = [0.8, 1, 1.3][settings.cam] ?? 1;
     fauna = new Fauna(md, c.world, region, settings.quality ? 130 : 70, seedFor(p.lat, p.lon) ^ 0x51ed27);
+    prof.mark('fauna');
     graffiti = new Graffiti(c, design, { lat: p.lat, lon: p.lon, name: here.name, seed: seedFor(p.lat, p.lon) });
     // pieces are sprayed to the Walkman's beat (or a metronome of our own when it's off)
     graffiti.beat = () => (walkman?.playing && walkman.seq ? { beats: walkman.seq.beats, bpm: walkman.track.bpm } : null);
     graffiti.announce = (t, col, sub) => hud.announce(t, col, sub);
     hud.graffiti = graffiti;
+    prof.mark('graffiti');
     clutter = new Clutter(md, c.world, c.roads, region.id, settings.quality ? 1 : 0.6, seedFor(p.lat, p.lon) ^ 0x2c1b3c6d, c.spawn);
+    prof.mark('clutter');
     session.actors.push(traffic, crowd, fauna, graffiti, clutter);
     scene.add(session.group, traffic.group, crowd.group, fauna.group, graffiti.group, clutter.group);
     await fontReady(design); await graffiti.setDesign(design);
+    prof.mark('tag design');
     applyTime();
     // warm up shaders and the first few frames of street life
     for (let i = 0; i < 20; i++) session.update(1 / 60, null);
+    prof.mark('warm-up sim');
     // paint the sharp ground around the start before the curtain goes up
     c.near.fill(renderer, session.player.pos.x, session.player.pos.z);
+    prof.mark('near ground');
     renderer.compile(scene, session.camera.cam);
+    prof.mark('compile shaders');
     if (q.has('bot')) {
       // test fingerprint: the generated city and the street life it starts with
       let h = 0;
@@ -589,6 +610,8 @@ async function startSkate(p0: Pick, bare = false) {
       (window as unknown as Record<string, unknown>).fp = { hash: h.toString(16), spawn: c.spawn.toArray().map((v) => +v.toFixed(2)), stats: c.stats, cars: traffic.activeCount, peds: crowd.activeCount, region: region.id, animals: fauna.species, walls: graffiti.spots.length, cans: graffiti.cans.length, clutter: clutter.items.length + clutter.fixed.length, signals: traffic.signals.count };
     }
     hud.setMap(md, (x, z) => c.world.groundAt(x, z));
+    prof.mark('minimap');
+    if (q.has('prof')) console.log(prof.report());
     hud.setPlace(here.name, p.lat, p.lon);
     mode = 'play';
     setLink(p.lat, p.lon, here.name);

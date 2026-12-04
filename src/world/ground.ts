@@ -166,6 +166,18 @@ export class GroundArt {
     const h = this.md.half;
     const P = new GroundPainter(-h, -h, h * 2, this.opts.size);
     for (const _ of this.paint(P)) { /* all at once */ }
+    return this.texOf(P);
+  }
+
+  /** the same, a step at a time with a breather in between (so the loading screen keeps moving) */
+  async paintAllAsync(breathe: () => Promise<unknown>): Promise<THREE.CanvasTexture> {
+    const h = this.md.half;
+    const P = new GroundPainter(-h, -h, h * 2, this.opts.size);
+    for (const _ of this.paint(P)) await breathe();
+    return this.texOf(P);
+  }
+
+  private texOf(P: GroundPainter) {
     const t = new THREE.CanvasTexture(P.c);
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 8;
