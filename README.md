@@ -55,6 +55,9 @@ big airs; ride the yellow spring pads onto rooftops and grind the wires strung b
 on a car roof to surf it; skate past pedestrians at speed. Falling in the water fishes you out at
 the last dry spot.
 
+**BOOST** in the pause menu sets how long the boost tank lasts and how fast it refills: classic, or
+2×, 3× (the default) or 5× longer and faster.
+
 ### Graffiti
 
 Every square mile has about 40 tag spots on its real walls and flat roofs, the same for everyone,
@@ -68,6 +71,10 @@ marked with pins and chalk outlines (and on the minimap and the pause-menu stree
   buffed.
 - **Cans** sit on handrails, rooftop wires, roofs and street corners; you carry up to ten, and
   they come back a while after you take them.
+
+As you get near a can or a spot, a tip at the top of the screen says what it is, which way and how
+far, and how to get it (grind the rail, get on the roof, stop by the pin). **HELP TIPS** in the
+pause menu sets them to ON, LESS (each kind of tip a few times, then quiet) or OFF.
 
 What you've tagged is saved in your browser per square mile; the globe screen lists your walls.
 Tag every spot for *ALL CITY*.

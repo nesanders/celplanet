@@ -16,7 +16,7 @@ export class CrewPreview {
   readonly canvas: HTMLCanvasElement;
   private renderer: THREE.WebGLRenderer | null = null;
   private scene = new THREE.Scene();
-  private cam = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
+  private cam = new THREE.PerspectiveCamera(32, 1, 0.1, 50);
   private model: CharacterModel | null = null;
   private stage = new THREE.Group();
   private lane: THREE.CanvasTexture;
@@ -32,8 +32,8 @@ export class CrewPreview {
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'crewview';
     this.canvas.width = w; this.canvas.height = h;
-    this.cam.position.set(2.6, 1.9, 4.6);
-    this.cam.lookAt(0, 0.95, 0);
+    this.cam.position.set(2.6, 1.9, 4.8);
+    this.cam.lookAt(0, 1.18, 0);
     this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
     this.scene.add(new THREE.HemisphereLight(0xdce2ff, 0x7a68b0, 1.7));
     const sun = new THREE.DirectionalLight(0xfff4e2, 1.9);
@@ -95,10 +95,10 @@ export class CrewPreview {
     }
     if (this.air >= 0) {
       this.air += dt;
-      const T = 0.95, y = Math.max(0, 4.2 * this.air - 0.5 * 9 * this.air * this.air);
+      const V = 3.4, T = (2 * V) / 9, y = Math.max(0, V * this.air - 0.5 * 9 * this.air * this.air);
       a.state = this.air > 0.08 ? 'air' : 'skate';
       a.grounded = this.air <= 0.08;
-      a.velY = 4.2 - 9 * this.air;
+      a.velY = V - 9 * this.air;
       m.root.position.y = y;
       if (this.air >= T) { this.air = -1; m.root.position.y = 0; a.state = 'skate'; a.grounded = true; a.velY = 0; m.animator.trigger('land', 2); }
     } else {
