@@ -171,10 +171,14 @@ export class Graffiti implements Actor {
           if (Math.abs(sx) > world.half - 10 || Math.abs(sz) > world.half - 10) continue;
           const clear = roads.clearance(sx, sz);
           if (clear > 16) continue;
+          // a mapped mural is already painted here; the walls round it are an art district
+          const murals = this.city.features.murals;
+          if (murals.some((m) => Math.hypot(m.x - mx, m.z - mz) < m.w / 2 + 2.5 && m.nx * nx + m.nz * nz > 0.7)) continue;
+          const arty = murals.some((m) => Math.hypot(m.x - mx, m.z - mz) < 40);
           const room = info.top - tw - 0.3;
           const bigOk = len >= 9 && room >= 4.4;
-          const kind: SpotKind = bigOk && r() < 0.45 ? 'piece' : 'tag';
-          const score = r() + (roads.clearance(sx, sz, true) < 10 ? 0.5 : 0) + (kind === 'piece' ? 0.3 : 0);
+          const kind: SpotKind = bigOk && r() < (arty ? 0.8 : 0.45) ? 'piece' : 'tag';
+          const score = r() + (roads.clearance(sx, sz, true) < 10 ? 0.5 : 0) + (kind === 'piece' ? 0.3 : 0) + (arty ? 0.8 : 0);
           cands.push({
             kind, score, make: () => {
               let w = kind === 'piece' ? Math.min(len * 0.85, 8) : Math.min(len * 0.8, 3.4), hh = w / 2;

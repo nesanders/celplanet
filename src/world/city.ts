@@ -9,6 +9,7 @@ import { carveWater, GroundArt, NearGround, terrainMeshes, dioramaEdge, cloudSea
 import { buildBuildings, BuildingSet } from './buildings';
 import { elevate, buildDecks, Elevation } from './bridges';
 import { buildProps, RoadIndex, Props, openGround } from './props';
+import { buildFeatures, Features } from './mapfeatures';
 import { buildSkateKit, SkateKit } from './skatekit';
 import { buildRoughness } from './surfaces';
 import { toon } from '../render/toon';
@@ -22,6 +23,8 @@ export interface City {
   buildings: BuildingSet;
   props: Props;
   kit: SkateKit;
+  /** tall structures and public art from the map */
+  features: Features;
   roads: RoadIndex;
   spawn: THREE.Vector3;
   /** sharp ground tiles around the skater */
@@ -102,6 +105,9 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   const kit = buildSkateKit(md, world, buildings.infos, el, roads, B, opts.detail);
   group.add(kit.group);
   prof.mark('skate kit');
+  const features = buildFeatures(md, world, buildings.infos, roads, B, kit.pads, Math.round(md.proj.lat0 * 1e4) ^ Math.round(md.proj.lon0 * 1e4) * 31);
+  group.add(features.group);
+  prof.mark('map features');
   B.build(group);
   prof.mark('batch merge');
   await frame();
@@ -123,12 +129,12 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   spawn.y = world.groundAt(spawn.x, spawn.z);
   prof.mark('spawn');
   const stats: Record<string, number> = {
-    buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined,
+    buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, ...features.counts, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined,
   };
   progress(0.9, 'ready');
   return {
-    md, world, group, el, buildings, props, kit, roads, spawn, stats, near: nearGround,
-    update(dt, t) { props.update(dt, t); kit.update(dt, t); },
-    setNight(k) { buildings.setNight(k); props.setNight(k); },
+    md, world, group, el, buildings, props, kit, features, roads, spawn, stats, near: nearGround,
+    update(dt, t) { props.update(dt, t); kit.update(dt, t); features.update(dt, t); },
+    setNight(k) { buildings.setNight(k); props.setNight(k); features.setNight(k); },
   };
 }

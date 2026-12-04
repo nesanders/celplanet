@@ -3,7 +3,7 @@ import type { MapData, Building } from '../geo/mapdata';
 import { World, PolySurface, WallSeg, Rail, Oriented } from './collision';
 import { pointInRing, ringCentroid, bounds } from '../geo/geom';
 import { toon, GRADIENT_3 } from '../render/toon';
-import { mulberry32 } from '../core/math';
+import { mulberry32, clamp } from '../core/math';
 import { localeAt } from '../geo/locale';
 import { addRooms, ROOMS } from '../render/rooms';
 import { facadeTextures, storefrontTextures, roofTexture, shingleTexture, tinTexture, STORE, type Facade } from '../render/streetart';
@@ -59,6 +59,32 @@ function obb(ring: number[]) {
     best = { cx: um * c - vm * s, cz: um * s + vm * c, ang, hl, hw, area };
   }
   return best;
+}
+
+/** a mapped colour (#hex or a CSS name), softened toward the cel palette */
+function mappedColour(c?: string): THREE.Color | null {
+  if (!c) return null;
+  const t = c.trim().toLowerCase();
+  const hex = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/.test(t) ? (t.startsWith('#') ? t : '#' + t) : null;
+  const named = !hex && t.replace(/[\s_-]/g, '') in THREE.Color.NAMES ? t.replace(/[\s_-]/g, '') : null;
+  if (!hex && !named) return null;
+  return new THREE.Color(hex ?? named!).lerp(new THREE.Color(0xffffff), 0.25);
+}
+
+/** close enough to convex that rays from the centroid cross the outline once */
+function convexish(ring: number[]) {
+  const n = ring.length / 2;
+  let hullArea = 0, area = 0;
+  // area against the convex hull (gift wrap is fine for small rings)
+  const pts = Array.from({ length: n }, (_, k) => [ring[k * 2], ring[k * 2 + 1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o: number[], a: number[], b: number[]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo: number[][] = [], hi: number[][] = [];
+  for (const p of pts) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+  for (const p of pts.reverse()) { while (hi.length >= 2 && cross(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop(); hi.push(p); }
+  const hull = lo.slice(0, -1).concat(hi.slice(0, -1));
+  for (let k = 0; k < hull.length; k++) { const a = hull[k], b = hull[(k + 1) % hull.length]; hullArea += a[0] * b[1] - b[0] * a[1]; }
+  for (let k = 0; k < n; k++) { const f = (k + 1) % n; area += ring[k * 2] * ring[f * 2 + 1] - ring[f * 2] * ring[k * 2 + 1]; }
+  return Math.abs(area) / Math.max(1e-6, Math.abs(hullArea)) > 0.9;
 }
 
 interface Acc { pos: number[]; nor: number[]; uv: number[]; col: number[] }
@@ -167,15 +193,16 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
    * undersides), wall-coloured gable ends, sometimes a chimney. It's skateable: the slopes are a
    * surface, the ridge and the gutters are grind rails.
    */
-  const pitchedRoof = (o: Box, eave: number, rise: number, ci: number, wall: number[], base: number, fill: number, wa: Acc, tin: boolean) => {
+  const pitchedRoof = (o: Box, eave: number, rise: number, ci: number, wall: number[], base: number, fill: number, wa: Acc, tin: boolean, shape?: 'gable' | 'hip', tint?: THREE.Color | null) => {
     const c = Math.cos(o.ang), s = Math.sin(o.ang);
     const W = (u: number, v: number, y: number) => [o.cx + u * c - v * s, y, o.cz + u * s + v * c];
     // gables only on true rectangles (an L-shape would leave a gable end hanging over its notch)
-    const gable = fill > 0.88 && rnd() < (o.hl / o.hw > 1.25 ? region.gable : region.gable * 0.45);
+    // (unless the map says which it is)
+    const gable = shape ? shape === 'gable' : fill > 0.88 && rnd() < (o.hl / o.hw > 1.25 ? region.gable : region.gable * 0.45);
     const { hl, hw } = o, ov = 0.45, slope = rise / hw;
     const ridgeH = hl - (gable ? 0 : hw); // half length of the ridge line
     const ridgeY = eave + rise, eY = eave - ov * slope;
-    const tc = new THREE.Color(region.roofTints[Math.floor(rnd() * region.roofTints.length)]);
+    const tc = tint ?? new THREE.Color(region.roofTints[Math.floor(rnd() * region.roofTints.length)]);
     const t = [tc.r, tc.g, tc.b], under = [tc.r * 0.45, tc.g * 0.45, tc.b * 0.5];
     const ta = (tin ? tins : tiles)[ci];
     const run = Math.hypot(hw + ov, rise + ov * slope);
@@ -248,6 +275,67 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     for (const sv of [1, -1]) world.addRail(new Rail(new THREE.Vector3(...W(-hl + 0.3, sv * hw, eave + 0.06)), new THREE.Vector3(...W(hl - 0.3, sv * hw, eave + 0.06)), 'gutter', 'coping'));
   };
 
+  /**
+   * Roofs that rise to a point over the middle of the footprint, built as shrinking copies of
+   * the outline: pyramids and cones (straight), domes (a quarter circle) and onions (a bulb and a
+   * spike). Skateable: the height at a point is the profile at its fraction of the way out.
+   */
+  const apexRoof = (b: Building, top: number, rise: number, kind: 'pyramid' | 'dome' | 'onion', tint: THREE.Color, ra: Acc) => {
+    const ring = b.outer, n = ring.length / 2;
+    const [cx, cz] = ringCentroid(ring);
+    // profile: (scale of the outline, height fraction) from the eave up
+    const prof: [number, number][] = kind === 'pyramid' ? [[1, 0], [0, 1]]
+      : kind === 'dome' ? Array.from({ length: 7 }, (_, k) => { const a = (k / 6) * Math.PI / 2; return [Math.cos(a), Math.sin(a)] as [number, number]; })
+        : [[1, 0], [1.12, 0.12], [1.18, 0.26], [1.08, 0.42], [0.78, 0.58], [0.4, 0.72], [0.14, 0.84], [0.04, 1]];
+    const P = (k: number, j: number) => { const [f, h] = prof[j]; return [cx + (ring[k * 2] - cx) * f, top + h * rise, cz + (ring[k * 2 + 1] - cz) * f]; };
+    const c = [tint.r, tint.g, tint.b];
+    for (let j = 0; j < prof.length - 1; j++) for (let k = 0; k < n; k++) {
+      const f = (k + 1) % n;
+      const a = P(k, j), b2 = P(f, j), a1 = P(k, j + 1), b1 = P(f, j + 1);
+      const mx = (a[0] + b2[0]) / 2 - cx, mz = (a[2] + b2[2]) / 2 - cz, ml = Math.hypot(mx, mz) || 1;
+      const up = [mx / ml, 0.6, mz / ml];
+      tri(ra, [a, b2, b1], [[0, 0], [0, 0], [0, 0]], c, up);
+      if (prof[j + 1][0] > 0.001) tri(ra, [a, b1, a1], [[0, 0], [0, 0], [0, 0]], c, up);
+    }
+    // a finial
+    if (kind !== 'pyramid' || rise > 4) {
+      const y = top + rise, h = Math.max(0.8, rise * 0.25), gold = [1, 0.82, 0.3];
+      for (let k = 0; k < 6; k++) {
+        const a0 = (k / 6) * Math.PI * 2, a1 = ((k + 1) / 6) * Math.PI * 2, r = 0.12;
+        tri(ra, [[cx + Math.cos(a0) * r, y, cz + Math.sin(a0) * r], [cx + Math.cos(a1) * r, y, cz + Math.sin(a1) * r], [cx, y + h, cz]], [[0, 0], [0, 0], [0, 0]], gold, [Math.cos((a0 + a1) / 2), 0.3, Math.sin((a0 + a1) / 2)]);
+      }
+    }
+    // collision: fraction of the way out to the outline along the ray from the centre
+    const bb = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
+    for (let k = 0; k < n; k++) { bb.minX = Math.min(bb.minX, ring[k * 2]); bb.maxX = Math.max(bb.maxX, ring[k * 2]); bb.minZ = Math.min(bb.minZ, ring[k * 2 + 1]); bb.maxZ = Math.max(bb.maxZ, ring[k * 2 + 1]); }
+    const hAt = (t: number) => {
+      // t: 0 at the centre, 1 at the eave; walk the profile (only the part inside the outline)
+      for (let j = prof.length - 1; j > 0; j--) {
+        const [f0, h0] = prof[j], [f1, h1] = prof[j - 1];
+        if (t >= Math.min(f0, 1) && t <= Math.min(f1, 1) + 1e-6) { const k = (t - Math.min(f0, 1)) / Math.max(1e-6, Math.min(f1, 1) - Math.min(f0, 1)); return h0 + (h1 - h0) * k; }
+      }
+      return 0;
+    };
+    world.add({
+      ...bb, name: kind === 'pyramid' ? 'roof' : kind,
+      height(x: number, z: number) {
+        if (x < bb.minX || x > bb.maxX || z < bb.minZ || z > bb.maxZ || !pointInRing(x, z, ring)) return -Infinity;
+        const dx = x - cx, dz = z - cz, d = Math.hypot(dx, dz);
+        if (d < 1e-3) return top + rise;
+        // distance from the centre to the outline along this direction
+        let R = Infinity;
+        for (let k = 0; k < n; k++) {
+          const f = (k + 1) % n, ax = ring[k * 2] - cx, az = ring[k * 2 + 1] - cz, ex = ring[f * 2] - cx - ax, ez = ring[f * 2 + 1] - cz - az;
+          const den = dx * ez - dz * ex;
+          if (Math.abs(den) < 1e-9) continue;
+          const t = (ax * ez - az * ex) / den, u = (ax * dz - az * dx) / den;
+          if (t > 0 && u >= 0 && u <= 1) R = Math.min(R, t * d);
+        }
+        return top + rise * hAt(isFinite(R) ? Math.min(1, d / R) : 1);
+      },
+    });
+  };
+
   // walls sit a few centimetres in from the footprint and flat roofs a touch up or down, by a
   // different step for every pair of neighbours (touching or overlapping footprints, as stacked
   // parts and duplicates in dense cities are), so no two of them ever draw on the same plane
@@ -270,14 +358,19 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
         : /^(house|detached|semidetached_house|bungalow|terrace|farm|cabin|church|chapel)$/.test(b.kind) || height < 8 ? 'house' : 'flats';
     const raised = b.minHeight > 2.5 && b.minHeight < height - 1;
     // ordinary houses get a pitched roof when their footprint is close to a rectangle
-    const box = facade === 'house' && !raised && !b.holes.length && b.area > 18 && b.area < 500 && height < 14 && !/^(church|chapel|cathedral)$/.test(b.kind) ? obb(b.outer) : null;
+    // the roof the map says it has, where it says
+    const shapeTag = (b.roofShape ?? '').toLowerCase();
+    const mappedPitch = /^(gabled|hipped|half-hipped|side_hipped|gambrel|mansard|saltbox)$/.test(shapeTag) ? (shapeTag === 'gabled' || shapeTag === 'saltbox' || shapeTag === 'gambrel' ? 'gable' as const : 'hip' as const) : undefined;
+    const apex = /^(pyramidal|cone|conical)$/.test(shapeTag) ? 'pyramid' as const : /^(dome|round)$/.test(shapeTag) ? 'dome' as const : shapeTag === 'onion' ? 'onion' as const : undefined;
+    const roofTint = mappedColour(b.roofColour);
+    const box = !raised && !b.holes.length && b.area > 18 && (mappedPitch ? b.area < 3000 && height < 60 : facade === 'house' && b.area < 500 && height < 14 && !/^(church|chapel|cathedral)$/.test(b.kind)) ? obb(b.outer) : null;
     // some regions build houses flat-roofed (courtyard houses, concrete blocks you can sit on)
-    const pitch = box && b.area / box.area > 0.7 && box.hw > 1.6 && rnd() >= region.flatHouses ? box : null;
+    const pitch = box && b.area / box.area > (mappedPitch ? 0.6 : 0.7) && box.hw > 1.6 && (mappedPitch || rnd() >= region.flatHouses) ? box : null;
     let rise = 0;
     const style = facade === 'house' ? pickWeighted(region.houseStyles, rnd()) : null;
     if (pitch) {
       const [p0, p1] = region.pitch;
-      rise = Math.min(5.5, pitch.hw * (p0 + rnd() * (p1 - p0)));
+      rise = b.roofHeight ? clamp(b.roofHeight, 0.8, pitch.hw * 1.6) : Math.min(mappedPitch ? 9 : 5.5, pitch.hw * (p0 + rnd() * (p1 - p0)));
       // a mapped height includes the roof; a guessed one is the walls
       if (isFinite(b.height)) { top = Math.max(base + 2.8, hi + 2.4, top - rise); height = top - base; }
     }
@@ -337,9 +430,11 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
       }
     }
     if (pitch) {
-      pitchedRoof(pitch, top, rise, ci, [wr, wg, wb], base, b.area / pitch.area, wa, pickWeighted(region.roofKinds, rnd()) === 'tin');
+      pitchedRoof(pitch, top, rise, ci, [wr, wg, wb], base, b.area / pitch.area, wa, pickWeighted(region.roofKinds, rnd()) === 'tin', mappedPitch, roofTint);
       continue;
     }
+    // pyramids, cones, domes and onions over (roughly convex) footprints
+    const apexOk = apex && !b.holes.length && b.area > 6 && pointInRing(cx, cz, b.outer) && convexish(b.outer);
     // roof
     const contour = [] as THREE.Vector2[];
     for (let k = 0; k < b.outer.length; k += 2) contour.push(new THREE.Vector2(b.outer[k], b.outer[k + 1]));
@@ -348,7 +443,15 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     try { tris = THREE.ShapeUtils.triangulateShape(contour, holes); } catch { tris = []; }
     const all = contour.concat(...holes);
     col.set(ROOF_TINTS[Math.floor(rnd() * ROOF_TINTS.length)]);
+    if (roofTint) col.copy(roofTint);
     const ra = roofs[ci];
+    if (apexOk) {
+      const R = Math.sqrt(b.area / Math.PI);
+      const r = b.roofHeight ? clamp(b.roofHeight, 1, R * 3) : apex === 'pyramid' ? R * 0.6 : apex === 'dome' ? R * 0.9 : R * 2;
+      const tint = roofTint ?? new THREE.Color(apex === 'dome' ? (rnd() < 0.5 ? '#7fc4a8' : '#e8e4dc') : apex === 'onion' ? (rnd() < 0.5 ? '#f2c84a' : '#5ab89a') : region.roofTints[Math.floor(rnd() * region.roofTints.length)]);
+      apexRoof(b, top, r, apex!, tint, ra);
+      info.ridge = top + r; info.pitched = true;
+    }
     for (const t of tris) {
       const [a, bq, c] = [all[t[0]], all[t[1]], all[t[2]]];
       // up-facing winding
@@ -380,7 +483,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
       const ok = pointInRing(x + ux * d, z + uz * d, ring);
       inset.push(new THREE.Vector3(x + (ok ? ux : -ux) * d, top + 0.06, z + (ok ? uz : -uz) * d));
     }
-    if (b.area > 12) for (let e = 0; e < n; e++) {
+    if (b.area > 12 && !apexOk) for (let e = 0; e < n; e++) {
       const a = inset[e], c = inset[(e + 1) % n];
       if (a.distanceTo(c) > 1.2) world.addRail(new Rail(a, c, 'roof edge', 'coping'));
     }
