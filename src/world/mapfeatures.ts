@@ -526,32 +526,7 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
   }
 
   function mural(p: ArtSpot) {
-    // the nearest real wall facing open ground
-    let best: { d: number; mx: number; mz: number; nx: number; nz: number; len: number; tw: number; room: number; ux: number; uz: number } | null = null;
-    for (const info of infos) {
-      if (Math.abs(info.cx - p.x) > 80 || Math.abs(info.cz - p.z) > 80) continue;
-      const ring = info.b.outer, n = ring.length / 2;
-      for (let e = 0; e < n; e++) {
-        const f = (e + 1) % n, ax = ring[e * 2], az = ring[e * 2 + 1], bx = ring[f * 2], bz = ring[f * 2 + 1];
-        const len = Math.hypot(bx - ax, bz - az);
-        if (len < 3.5) continue;
-        const dx = (bx - ax) / len, dz = (bz - az) / len;
-        const t = clamp((p.x - ax) * dx + (p.z - az) * dz, 1.5, len - 1.5);
-        const qx = ax + dx * t, qz = az + dz * t, d = Math.hypot(p.x - qx, p.z - qz);
-        if (d > 15 || (best && d >= best.d)) continue;
-        const out = pointInRing(qx - dz * 0.05, qz + dx * 0.05, ring) ? -1 : 1;
-        const nx = -dz * out, nz = dx * out;
-        if (!openGround(world, qx + nx * 1.5, qz + nz * 1.5)) continue;
-        const tw = world.terrainAt(qx + nx * 0.3, qz + nz * 0.3);
-        const room = info.top - tw;
-        if (room < 2.6) continue;
-        // centre the mural on the mapped point, inside the edge
-        best = { d, mx: qx, mz: qz, nx, nz, len, tw, room, ux: dx * out, uz: dz * out };
-        const half = Math.min(len * 0.45, 7);
-        const tc = clamp(t, half, len - half);
-        best.mx = ax + dx * tc; best.mz = az + dz * tc;
-      }
-    }
+    const best = nearestWall(world, infos, p.x, p.z, 15, 2.6, 7);
     if (!best) return;
     const w = Math.min(best.len * 0.9, 14), h = Math.min(w * 0.55, best.room - 0.8, 9);
     if (murals.some((m) => Math.hypot(m.x - best!.mx, m.z - best!.mz) < 4)) return;
@@ -576,6 +551,39 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
       for (const s of spinners) if (s.obj.userData.beam) { ((s.obj as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = k * 0.22; s.obj.visible = k > 0.05; }
     },
   };
+}
+
+export interface WallSpot { d: number; mx: number; mz: number; nx: number; nz: number; len: number; tw: number; room: number; ux: number; uz: number; bi: number; t: number }
+/**
+ * The nearest stretch of real building wall to (x, z) that faces open ground, with the point on
+ * it centred on (x, z) as far as `half` either way allows.
+ */
+export function nearestWall(world: World, infos: BuildingInfo[], x: number, z: number, maxD: number, minRoom: number, half: number): WallSpot | null {
+  let best: WallSpot | null = null;
+  for (let bi = 0; bi < infos.length; bi++) {
+    const info = infos[bi];
+    if (Math.abs(info.cx - x) > 80 || Math.abs(info.cz - z) > 80) continue;
+    const ring = info.b.outer, n = ring.length / 2;
+    for (let e = 0; e < n; e++) {
+      const f = (e + 1) % n, ax = ring[e * 2], az = ring[e * 2 + 1], bx = ring[f * 2], bz = ring[f * 2 + 1];
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 3.5) continue;
+      const dx = (bx - ax) / len, dz = (bz - az) / len;
+      const t = clamp((x - ax) * dx + (z - az) * dz, 1.5, len - 1.5);
+      const qx = ax + dx * t, qz = az + dz * t, d = Math.hypot(x - qx, z - qz);
+      if (d > maxD || (best && d >= best.d)) continue;
+      const out = pointInRing(qx - dz * 0.05, qz + dx * 0.05, ring) ? -1 : 1;
+      const nx = -dz * out, nz = dx * out;
+      if (!openGround(world, qx + nx * 1.5, qz + nz * 1.5)) continue;
+      const tw = world.terrainAt(qx + nx * 0.3, qz + nz * 0.3);
+      const room = info.top - tw;
+      if (room < minRoom || info.b.minHeight > 1) continue;
+      const h = Math.min(len * 0.45, half);
+      const tc = clamp(t, h, len - h);
+      best = { d, mx: ax + dx * tc, mz: az + dz * tc, nx, nz, len, tw, room, ux: dx * out, uz: dz * out, bi, t: tc };
+    }
+  }
+  return best;
 }
 
 /** a bright community mural: bands of colour, a big face or a sun, waves and dots */
