@@ -22,6 +22,7 @@ export class HUD {
   root: HTMLElement;
   private place: HTMLElement;
   private coords: HTMLElement;
+  private district: HTMLElement;
   private boostFill: HTMLElement;
   private tricks: HTMLElement;
   private comboEl: HTMLElement;
@@ -59,6 +60,7 @@ export class HUD {
     const loc = el('div', 'loc', this.root);
     this.place = el('div', 'lplace', loc);
     this.coords = el('div', 'lcoord', loc);
+    this.district = el('div', 'ldist', loc);
     this.scoreEl = el('div', 'style', this.root, '0');
     const meters = el('div', 'meters', this.root);
     const bm = el('div', 'meter boost', meters);
@@ -81,6 +83,9 @@ export class HUD {
   }
 
   show(on: boolean) { this.root.classList.toggle('hidden', !on); }
+
+  /** the neighbourhood you're in, under the street name */
+  setDistrict(name: string) { this.district.textContent = name; }
 
   setPlace(name: string, lat: number, lon: number) {
     this.place.textContent = name;

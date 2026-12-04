@@ -80,23 +80,26 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
   group.name = 'props';
   const rnd = mulberry32(2024);
   // ---- trees
-  const trees: [number, number, number][] = [];
-  const tryTree = (x: number, z: number, s: number) => {
+  // [x, z, scale, needle-leaved, evergreen]
+  const trees: [number, number, number, boolean, boolean][] = [];
+  const tryTree = (x: number, z: number, s: number, needle = false, evergreen = needle) => {
     if (Math.abs(x) > md.half - 2 || Math.abs(z) > md.half - 2) return;
     if (!treeOk(x, z) || !openGround(world, x, z, 1.2)) return;
     if (roads.clearance(x, z) < 0.6) return;
-    trees.push([x, z, s]);
+    trees.push([x, z, s, needle, evergreen]);
   };
-  for (const p of md.pois) if (p.kind === 'tree') tryTree(p.x, p.z, 0.8 + rnd() * 0.5);
+  // mapped trees, as mapped: conifers where leaf_type says so
+  for (const p of md.pois) if (p.kind === 'tree') tryTree(p.x, p.z, 0.8 + rnd() * 0.5, p.leaf === 'needle', p.evergreen ?? p.leaf === 'needle');
   for (const a of md.areas) {
     if (a.kind !== 'park' && a.kind !== 'wood' && a.kind !== 'grass') continue;
+    const needles = a.leaf === 'needle' ? 1 : a.leaf === 'mixed' ? 0.5 : 0;
     const b = bounds(a.outer);
     const area = (b.maxX - b.minX) * (b.maxZ - b.minZ);
     const per = a.kind === 'wood' ? 45 : a.kind === 'park' ? 160 : 500;
     const n = Math.min(a.kind === 'wood' ? 500 : 200, Math.floor((area / per) * detail));
     for (let i = 0; i < n; i++) {
       const x = b.minX + rnd() * (b.maxX - b.minX), z = b.minZ + rnd() * (b.maxZ - b.minZ);
-      if (pointInRing(x, z, a.outer) && !a.holes.some((h) => pointInRing(x, z, h))) tryTree(x, z, 0.8 + rnd() * 0.7);
+      if (pointInRing(x, z, a.outer) && !a.holes.some((h) => pointInRing(x, z, h))) tryTree(x, z, 0.8 + rnd() * 0.7, rnd() < needles);
     }
   }
   // street trees along leafy streets
@@ -130,27 +133,60 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
     g.computeVertexNormals();
     return g;
   })();
+  // conifers: three stacked cones
+  const pineGeo = (() => {
+    const parts = [[1.7, 2.6, 2.6], [1.35, 2.2, 3.9], [0.95, 1.9, 5.0]].map(([r, h, y]) => { const g = new THREE.ConeGeometry(r, h, 7); g.translate(0, y, 0); return g.toNonIndexed(); });
+    const pos: number[] = [];
+    for (const g of parts) pos.push(...(g.getAttribute('position').array as Float32Array));
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    return g;
+  })();
+  const nBroad = trees.filter((t) => !t[3]).length, nPine = trees.length - nBroad;
   const trunks = new THREE.InstancedMesh(trunkGeo, toon(0x7a4a3a), trees.length);
-  const crowns = new THREE.InstancedMesh(crownGeo, toon(0xffffff, { bands: 3, rim: 0.25, rimColor: 0xeaffc0 }), trees.length);
+  const crowns = new THREE.InstancedMesh(crownGeo, toon(0xffffff, { bands: 3, rim: 0.25, rimColor: 0xeaffc0 }), Math.max(1, nBroad));
+  const pines = new THREE.InstancedMesh(pineGeo, toon(0xffffff, { bands: 3, rim: 0.2, rimColor: 0xd8ffe0 }), Math.max(1, nPine));
+  crowns.count = nBroad; pines.count = nPine;
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
   const greens = ['#5fbf5a', '#4fae58', '#7fd060', '#3f9a50', '#8ccf5a', '#f08ab0'];
-  trees.forEach(([x, z, s], i) => {
+  const pineGreens = ['#2f7a52', '#3a8a5a', '#276a4a', '#41936a'];
+  // autumn, in the temperate belts: deciduous trees turn (Sept to Nov up north, Mar to May down south)
+  const lat = md.proj.lat0, month = new Date().getMonth();
+  const autumn = Math.abs(lat) > 33 && Math.abs(lat) < 62 && (lat > 0 ? month >= 8 && month <= 10 : month >= 2 && month <= 4);
+  const fall = ['#f0a63a', '#e8763a', '#d84a3a', '#f2c84a', '#c8843a', '#8cb84a'];
+  let bi = 0, pi = 0;
+  trees.forEach(([x, z, s, needle, evergreen], i) => {
     const y = world.terrainAt(x, z);
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28);
     m.compose(ps.set(x, y, z), q, sc.set(s, s * (0.9 + rnd() * 0.3), s));
     trunks.setMatrixAt(i, m);
-    crowns.setMatrixAt(i, m);
-    // the odd cherry tree in spring pink
-    crowns.setColorAt(i, new THREE.Color(greens[rnd() < 0.06 ? 5 : Math.floor(rnd() * 5)]));
+    if (needle) {
+      pines.setMatrixAt(pi, m);
+      pines.setColorAt(pi++, new THREE.Color(pineGreens[Math.floor(rnd() * pineGreens.length)]));
+    } else {
+      crowns.setMatrixAt(bi, m);
+      // the odd cherry tree in spring pink; in autumn the deciduous ones go gold and red
+      crowns.setColorAt(bi++, new THREE.Color(autumn && !evergreen ? fall[Math.floor(rnd() * fall.length)] : greens[rnd() < 0.06 ? 5 : Math.floor(rnd() * 5)]));
+    }
     world.add(new Oriented(x, z, 0, y, -0.28 * s, 0.28 * s, -0.28 * s, 0.28 * s, () => 2.4 * s, 'tree'));
   });
-  for (const im of [trunks, crowns]) { im.computeBoundingSphere(); group.add(im); }
+  for (const im of [trunks, crowns, pines]) { if (!im.count) continue; im.computeBoundingSphere(); group.add(im); }
 
   // ---- street lamps: mapped ones, plus a lamp every ~32 m along bigger streets
   const lamps: [number, number, number][] = [];
   for (const p of md.pois) if (p.kind === 'lamp' && openGround(world, p.x, p.z) && roads.clearance(p.x, p.z, true) > 0.3) lamps.push([p.x, p.z, 0]);
-  if (lamps.length < 40) for (const r of groundRoads) {
-    if (!r.car || !/primary|secondary|tertiary|trunk/.test(r.cls)) continue;
+  // a lamp already mapped near this spot? (a coarse 20 m grid of them)
+  const lampCell = new Set(lamps.map(([x, z]) => `${Math.round(x / 20)},${Math.round(z / 20)}`));
+  const mappedNear = (x: number, z: number) => { const i = Math.round(x / 20), j = Math.round(z / 20); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (lampCell.has(`${i + a},${j + b}`)) return true; return false; };
+  // streets the map says are lit get lamps along them (where it hasn't mapped the lamps themselves);
+  // when nothing says either way, bigger streets get them; streets tagged lit=no stay dark
+  const anyLit = groundRoads.some((r) => r.lit !== undefined);
+  for (const r of groundRoads) {
+    if (lamps.length > 2500) break;
+    const want = r.lit ?? (!anyLit && lamps.length < 40 && r.car && /primary|secondary|tertiary|trunk/.test(r.cls));
+    if (!want) continue;
+    const gap = r.car ? 30 : 24;
     const line = offsetLine(r.pts, (r.width / 2 + 0.6) * (rnd() < 0.5 ? 1 : -1));
     let acc = rnd() * 20;
     for (let i = 0; i < line.length / 2 - 1; i++) {
@@ -159,8 +195,8 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
       while (acc < len) {
         const t = acc / len, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
         // face the road
-        if (openGround(world, x, z) && Math.abs(x) < md.half - 1 && Math.abs(z) < md.half - 1) lamps.push([x, z, Math.atan2(-(bz - az), bx - ax)]);
-        acc += 32;
+        if (openGround(world, x, z) && Math.abs(x) < md.half - 1 && Math.abs(z) < md.half - 1 && !mappedNear(x, z)) lamps.push([x, z, Math.atan2(-(bz - az), bx - ax)]);
+        acc += gap;
       }
       acc -= len;
     }
@@ -177,6 +213,26 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
     world.add(new Oriented(x, z, 0, y, -0.14, 0.14, -0.14, 0.14, () => 6, 'lamp'));
   });
   for (const im of [poles, heads]) { im.computeBoundingSphere(); group.add(im); }
+  // pools of warm light on the pavement under each lamp, faded in at night
+  const poolTex = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d')!, gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,220,150,1)'); gr.addColorStop(0.45, 'rgba(255,205,130,0.55)'); gr.addColorStop(1, 'rgba(255,200,120,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  })();
+  const poolMat = new THREE.MeshBasicMaterial({ map: poolTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const poolGeo = new THREE.PlaneGeometry(9, 9); poolGeo.rotateX(-Math.PI / 2);
+  const pools = new THREE.InstancedMesh(poolGeo, poolMat, Math.max(1, lamps.length));
+  pools.count = lamps.length;
+  lamps.forEach(([x, z, yaw], i) => {
+    // centred under the lamp head, which hangs 0.35 m out over the street
+    const hx = x + Math.cos(yaw) * 0.6, hz = z - Math.sin(yaw) * 0.6;
+    m.compose(ps.set(hx, world.terrainAt(hx, hz) + 0.06, hz), q.identity(), sc.set(1, 1, 1));
+    pools.setMatrixAt(i, m);
+  });
+  pools.visible = false; pools.renderOrder = 2;
+  if (lamps.length) { pools.computeBoundingSphere(); group.add(pools); }
 
   // ---- walls (ledges you can grind), hedges and fences
   const wallMat = toon(0xe6dccd, { bands: 3 });
@@ -252,6 +308,6 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
   return {
     group, trees: trees.length,
     update(dt) { if (waterTex) { waterTex.offset.x += dt * 0.02; waterTex.offset.y += dt * 0.012; } },
-    setNight(k) { headMat.emissiveIntensity = k * 1.6; },
+    setNight(k) { headMat.emissiveIntensity = k * 1.6; poolMat.opacity = k * 0.7; pools.visible = k > 0.02; },
   };
 }

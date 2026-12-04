@@ -23,6 +23,7 @@ import { Traffic } from './sim/traffic';
 import { Crowd } from './sim/crowd';
 import { Locals, CHARACTERS } from './sim/locals';
 import { ROOMS } from './render/rooms';
+import { Districts } from './sim/districts';
 import { SCENES } from './render/windowscenes';
 import { Fauna } from './sim/fauna';
 import { Clutter } from './sim/clutter';
@@ -626,7 +627,13 @@ async function startSkate(p0: Pick, bare = false) {
     locals = new Locals(md, c.world, region.id, themeFor(settings.time, p.lon).night, seedFor(p.lat, p.lon), c.spawn, (def, first, total) =>
       hud.announce(def.name.toUpperCase(), '#b4ff3a', `${def.blurb} · ${first ? 'new local! ' : ''}${total}/${CHARACTERS.length} met`, 3.6), q.get('locals')?.split(',') ?? []);
     prof.mark('locals');
-    session.actors.push(traffic, crowd, fauna, graffiti, clutter, locals);
+    // the neighbourhood you're in: a title card each time you cross into another
+    const districts = new Districts(md, (pl, first) => {
+      hud.setDistrict(pl.name);
+      if (!first) hud.announce(pl.name.toUpperCase(), '#22e4ff', pl.kind.replace('_', ' '), 2.6);
+    });
+    hud.setDistrict('');
+    session.actors.push(traffic, crowd, fauna, graffiti, clutter, locals, districts);
     scene.add(session.group, traffic.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group);
     await fontReady(design); await graffiti.setDesign(design);
     prof.mark('tag design');
