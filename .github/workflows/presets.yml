@@ -1,0 +1,80 @@
+# Refreshes the map data bundled for the menu's presets (public/presets, see tools/fetch_presets.ts)
+# once a month, so they follow OpenStreetMap edits and still play if every Overpass server is down.
+# Changed maps are committed to the default branch and the site is redeployed.
+# If any preset can't be fetched, its old map stays and an issue titled "Preset map refresh failed"
+# is opened (or commented on); the next clean run closes it.
+name: Refresh preset maps
+
+on:
+  schedule:
+    - cron: '23 4 9 * *' # 04:23 UTC on the 9th of every month
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  actions: write
+
+concurrency:
+  group: presets
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TITLE: Preset map refresh failed
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Fetch every preset
+        id: fetch
+        continue-on-error: true
+        run: PRESET_FAILURES=$RUNNER_TEMP/failures.txt npx tsx tools/fetch_presets.ts --all
+
+      - name: Commit changed maps
+        id: commit
+        run: |
+          git add public/presets
+          if git diff --cached --quiet; then echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Refresh preset maps from OpenStreetMap"
+          git push
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      # pushes made with the workflow token don't start other workflows, so ask for the deploy
+      - name: Redeploy the site
+        if: steps.commit.outputs.changed == 'true'
+        run: gh workflow run pages.yml --ref "${{ github.ref_name }}"
+
+      - name: Raise the alarm
+        if: steps.fetch.outcome != 'success'
+        run: |
+          {
+            echo "The monthly refresh couldn't fetch some preset maps from any Overpass server."
+            echo "Their previous maps are still bundled, so the game keeps working for now."
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/failures.txt" 2>/dev/null || echo "(the fetch tool stopped before listing failures)"
+            echo '```'
+            echo
+            echo "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          } > body.md
+          n=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number')
+          if [ -n "$n" ]; then gh issue comment "$n" --body-file body.md; else gh issue create --title "$TITLE" --body-file body.md; fi
+          exit 1
+
+      - name: Close the alarm
+        if: steps.fetch.outcome == 'success'
+        run: |
+          for n in $(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[].number'); do
+            gh issue close "$n" --comment "Every preset map fetched cleanly in ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}."
+          done

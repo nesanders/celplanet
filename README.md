@@ -119,7 +119,10 @@ an icon. Every wall you've hit shows your current tag.
   Overpass mirror (one request at a time, with pauses), keeps only the tags the game reads, and
   writes `public/presets/<slug>.json.gz` (about 0.2–0.5 MB each). Picking a preset loads that file
   instead of waiting on a map server; re-run the tool (`npx tsx tools/fetch_presets.ts <slug>…`)
-  to refresh them. Mount Everest is flagged as bare land and goes straight to the bare hills.
+  to refresh them. The *Refresh preset maps* workflow (`.github/workflows/presets.yml`) does that
+  for every preset on the 9th of each month: changed maps are committed and the site redeployed;
+  a preset that no server will serve keeps its old map and opens a "Preset map refresh failed"
+  issue, which the next clean run closes. Mount Everest is flagged as bare land and goes straight to the bare hills.
   If every Overpass server is busy, the square is built from OpenFreeMap's vector tiles instead
   (`src/geo/vectortiles.ts`): the same streets and buildings, with less detail (no trees, lamps or
   crossings, simplified shapes).
