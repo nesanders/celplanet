@@ -65,6 +65,20 @@ when you slam into them.
 to let you skate the bare terrain instead; the minimap shows contour lines. Light clutter knocked
 into a river floats off downstream-ish; metal furniture sinks.
 
+**Stopping:** pull the stick (or key) back against the way you're rolling to brake, right down to
+a standstill; keep holding and after a moment you roll off the other way. Let go and you coast to a
+stop, and once stopped you plant your feet, even on a slope. Stand still a few seconds and your
+skater starts dancing to the Walkman's beat: ORBIT top-rocks and does the running man, MERIDIAN
+waves and two-steps, PIXIE hops and cheers, DUNE nods along with his hands in his pockets or breaks
+out the robot.
+
+**Gatherings:** plazas, pedestrian streets and parks have groups doing something together, mixed
+by region: b-boy cyphers (New York, Tokyo, Europe), capoeira rodas (Latin America), soapbox
+speakers (London most of all), marches with placards, tai chi in East Asian parks, drum circles
+(West Africa, Brazil) and bhangra-style dance parties (South Asia). Air or grind over one and the
+crowd goes wild (and you score); skate into them and they scatter like anyone else, then drift
+back.
+
 **BOOST** (pause menu › Settings › Gameplay) sets how long the boost tank lasts and how fast it refills: classic, or
 2×, 3× (the default) or 5× longer and faster.
 
@@ -167,6 +181,17 @@ an icon. Every wall you've hit shows your current tag.
 - **Crowds** (`src/sim/crowd.ts`): pedestrians walk sidewalks, footways, shopping streets and park
   paths, thickest where the density map says. Skate at them and they dive aside, land in a heap, get
   up and carry on.
+- **Gatherings** (`src/sim/gatherings.ts`): two to six per square, more in busier ones, placed on
+  open, flat, traffic-free ground in plazas, pedestrian streets and parks, the kind drawn from a
+  per-region mix. Each member has a role (clapper, b-boy, capoeirista, speaker on a crate, marcher
+  with a placard, tai chi, drummer with a drum, dancer) with its own procedural moves; marches walk
+  their pedestrian street up and back, or circle the plaza.
+- **Load profile** (`src/core/prof.ts`): add `?prof` to the URL to print how long each stage of
+  building a square took (it's also on `window.prof`). In Shibuya the build went from 6.0 s to
+  3.9 s of work after the first round of fixes: street clutter cached its object sizes instead of
+  rebuilding each model per item (1.5 s → 0.05 s), land cover is classified on a coarse grid and
+  only refined at the edges, the elevation tiles download alongside the map, and the ground is
+  painted a step at a time so the loading bar keeps moving.
 - **Regions** (`src/geo/region.ts`): the map's centre picks one of thirteen broad regions, which
   set the local flavour: house walls (clapboard, render, brick, Nordic timber, Japanese panel),
   roof pitch, tile or tin roofs, flat-roofed houses, wall and roof colours, the traffic mix (kei

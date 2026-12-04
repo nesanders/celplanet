@@ -570,7 +570,7 @@ async function startSkate(p0: Pick, bare = false) {
     const region = regionAt(md.proj.lat0, md.proj.lon0);
     traffic = new Traffic(md, c.world, c.el, dens, settings.quality ? 90 : 55, seedFor(p.lat, p.lon), region);
     prof.mark('traffic');
-    crowd = new Crowd(md, c.world, c.el, dens, settings.quality ? 220 : 120, seedFor(p.lat, p.lon) ^ 0x9e3779b9);
+    crowd = new Crowd(md, c.world, c.el, dens, settings.quality ? 220 : 120, seedFor(p.lat, p.lon) ^ 0x9e3779b9, { region: region.id, roads: c.roads, near: c.spawn });
     session = new Session(c, CREW[settings.who], innerWidth / innerHeight, audio, {
       trick: (t, pts) => hud.trick(t, pts),
       combo: (names, pts) => hud.combo(names, pts),
@@ -608,7 +608,7 @@ async function startSkate(p0: Pick, bare = false) {
       for (const r of c.world.allRails) { mix(r.a.x); mix(r.a.y); mix(r.b.z); }
       for (const pad of c.kit.pads) { mix(pad.x); mix(pad.z); mix(pad.vy); }
       for (const car of (traffic as unknown as { cars: { active: boolean; x: number; z: number; colour: THREE.Color }[] }).cars) if (car.active) { mix(car.x); mix(car.z); mix(car.colour.r); }
-      (window as unknown as Record<string, unknown>).fp = { hash: h.toString(16), spawn: c.spawn.toArray().map((v) => +v.toFixed(2)), stats: c.stats, cars: traffic.activeCount, peds: crowd.activeCount, region: region.id, animals: fauna.species, walls: graffiti.spots.length, cans: graffiti.cans.length, clutter: clutter.items.length + clutter.fixed.length, signals: traffic.signals.count };
+      (window as unknown as Record<string, unknown>).fp = { hash: h.toString(16), spawn: c.spawn.toArray().map((v) => +v.toFixed(2)), stats: c.stats, cars: traffic.activeCount, peds: crowd.activeCount, region: region.id, animals: fauna.species, walls: graffiti.spots.length, cans: graffiti.cans.length, clutter: clutter.items.length + clutter.fixed.length, signals: traffic.signals.count, gatherings: crowd.gatherings.map((g) => g.g.kind) };
     }
     hud.setMap(md, (x, z) => c.world.groundAt(x, z));
     prof.mark('minimap');
@@ -953,4 +953,4 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, input, globe, startSkate };
+(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, input, globe, startSkate };

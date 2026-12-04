@@ -6,7 +6,10 @@ import type { Elevation } from '../world/bridges';
 import type { World } from '../world/collision';
 import type { Actor, Session } from '../game/session';
 import type { DensityMap } from './density';
-import { personMaterial, personParts, RIG } from './meshes';
+import { personMaterial, personParts, RIG, bake } from './meshes';
+import { planGatherings, type Gathering, type Role, type Slot, type GatherKind } from './gatherings';
+import type { RegionId } from '../geo/region';
+import type { RoadIndex } from '../world/props';
 
 // Pedestrians walk the real sidewalks, footways, shopping streets and park paths, as thick as the
 // neighbourhood suggests. Skate at them and they throw themselves out of the way, land in a heap,
@@ -19,7 +22,7 @@ interface Walk {
   ends: [Walk[], Walk[]];
 }
 
-type PedState = 'walk' | 'idle' | 'dive' | 'down' | 'getup' | 'return';
+type PedState = 'walk' | 'idle' | 'dive' | 'down' | 'getup' | 'return' | 'gather';
 
 class Ped {
   active = false;
@@ -46,7 +49,31 @@ class Ped {
   yawT = 0;
   /** 0 striding .. 1 standing (blends gait into the idle pose) */
   still = 0;
+  /** member of a gathering: what they're doing there, and where */
+  role: Role | null = null;
+  gs: GState | null = null;
+  slot: Slot | null = null;
+  /** index among the gathering's members of the same role */
+  ri = 0;
+  /** personal timing offset */
+  act = 0;
 }
+
+/** a gathering as it runs: who's in it, whether it's near enough to be out, cheering */
+interface GState { g: Gathering; members: Ped[]; on: boolean; t: number; cheer: number; cd: number; s: number; dir: 1 | -1 }
+
+const CHEER_LABEL: Record<GatherKind, string> = {
+  cypher: 'CYPHER SESSION', capoeira: 'RODA!', speech: 'HECKLER', protest: 'SOLIDARITY', taichi: 'INNER PEACE', drums: 'ON THE BEAT', dance: 'DANCE OFF',
+};
+const PLACARDS = [0xfff4d0, 0xffffff, 0xffd24a, 0xff6a6a, 0x7fd8ff, 0xb8ff7a, 0xffa8d8];
+const DRUMS = [0xc8643c, 0x8a4a2a, 0xd8a04a, 0x3a8a6a, 0xd83a3a];
+
+/** pose overrides for gathering roles (NaN = leave the default) */
+const RP = {
+  sh: [0, 0], el: [0, 0], ab: [0, 0], th: [0, 0], kn: [0, 0], la: [0, 0],
+  arms: [false, false], legs: false, walk: false, lean: 0, twist: 0, sway: 0, hx: 0, hy: NaN,
+  pitch: 0, roll: 0, spin: 0, lift: 0, hipH: -1, kind: -1,
+};
 
 const SHIRTS = [0xf6f6f2, 0x2a2838, 0x3b4a7a, 0xd8323c, 0xffd24a, 0x7fd8a0, 0xff8ac0, 0x8fb0ff, 0xc9ccd6, 0xff8a3c, 0x6a4a8a, 0x2fb0a0, 0xb8a080];
 const SHOES = [0xff3b4e, 0x2f8bff, 0xffd24a, 0xfaf8ff, 0xfaf8ff, 0x1c1828, 0x3cd38a, 0xff8a3c, 0xa75cff];
@@ -54,7 +81,8 @@ const PANTS = [0x2a2838, 0x3b4a7a, 0x4a4458, 0xc8b89a, 0x1c1828, 0x6a7a9a, 0xe8e
 const SKINS = [0xf6d6b8, 0xf2c49b, 0xe0a878, 0xc68a5e, 0x9a6440, 0x6e4630];
 const HAIRS = [0x1c1420, 0x1c1420, 0x3a2418, 0x5a3a20, 0xb08040, 0xe8d8b0, 0x8a8a96, 0xff5a8a, 0x5ad8ff];
 
-const UP = new THREE.Vector3(0, 1, 0), XA = new THREE.Vector3(1, 0, 0);
+const UP = new THREE.Vector3(0, 1, 0), XA = new THREE.Vector3(1, 0, 0), ZA = new THREE.Vector3(0, 0, 1);
+const tmpC = new THREE.Color();
 const mRoot = new THREE.Matrix4(), mPart = new THREE.Matrix4(), mTmp = new THREE.Matrix4();
 const mHip = new THREE.Matrix4(), mChest = new THREE.Matrix4(), mNeck = new THREE.Matrix4(), mA = new THREE.Matrix4(), mB = new THREE.Matrix4(), mC = new THREE.Matrix4();
 const CHEST_Y = 0.86, NECK_Y = 1.45;
@@ -72,13 +100,23 @@ export class Crowd implements Actor {
   private recount = 0;
   private mesh: Record<'head' | 'torso' | 'upperArm' | 'forearm' | 'hand' | 'thigh' | 'shin' | 'shoe' | 'bag', THREE.InstancedMesh>;
   private hairMesh: THREE.InstancedMesh[];
+  /** groups doing something together (cyphers, speeches, marches…) */
+  gatherings: GState[] = [];
+  private time = 0;
+  private props: { board: THREE.InstancedMesh; pole: THREE.InstancedMesh; crate: THREE.InstancedMesh; drum: THREE.InstancedMesh };
 
-  constructor(private md: MapData, private world: World, el: Elevation, private dens: DensityMap, public max = 220, seed = 1) {
+  constructor(private md: MapData, private world: World, el: Elevation, private dens: DensityMap, public max = 220, seed = 1, opts: { region?: RegionId; roads?: RoadIndex; near?: { x: number; z: number } } = {}) {
     this.rnd = mulberry32(seed);
     this.group.name = 'crowd';
     this.buildWalks(el);
+    // gatherings get their own people (and their own dice, so the street crowd stays as it was)
+    const grnd = mulberry32(seed ^ 0x6a09e667);
+    const plans = opts.region ? planGatherings(md, world, opts.roads, dens, opts.region, grnd, opts.near) : [];
+    const gN = plans.reduce((n, g) => n + g.slots.length, 0);
+    const walkers = max;
+    max += gN;
     const parts = personParts(), mat = personMaterial();
-    const im = (g: THREE.BufferGeometry, n: number) => { const m = new THREE.InstancedMesh(g, mat, n); m.count = 0; m.frustumCulled = false; this.group.add(m); return m; };
+    const im = (g: THREE.BufferGeometry, n: number) => { const m = new THREE.InstancedMesh(g, mat, Math.max(1, n)); m.count = 0; m.frustumCulled = false; this.group.add(m); return m; };
     this.mesh = {
       head: im(parts.head, max), torso: im(parts.torso, max), bag: im(parts.bag, max),
       upperArm: im(parts.upperArm, max * 2), forearm: im(parts.forearm, max * 2), hand: im(parts.hand, max * 2),
@@ -102,8 +140,251 @@ export class Crowd implements Actor {
       p.slouch = this.rnd() < 0.3 ? 0.08 + this.rnd() * 0.1 : this.rnd() * 0.04;
       p.idleKind = Math.floor(this.rnd() * 4);
       p.bag = this.rnd() < 0.28;
+      if (i >= walkers) p.bag = false;
       this.peds.push(p);
     }
+    // hand the extra people their places
+    let k = walkers;
+    for (const g of plans) {
+      const st: GState = { g, members: [], on: false, t: grnd() * 20, cheer: 0, cd: 0, s: 0, dir: 1, };
+      if (g.route) st.s = Math.min(g.routeLen! - 4, 12 + grnd() * Math.max(0, g.routeLen! - 30));
+      const seen: Partial<Record<Role, number>> = {};
+      for (const sl of g.slots) {
+        const p = this.peds[k++];
+        p.role = sl.role; p.slot = sl; p.gs = st; p.act = grnd() * 10;
+        p.ri = seen[sl.role] = (seen[sl.role] ?? -1) + 1;
+        st.members.push(p);
+      }
+      this.gatherings.push(st);
+    }
+    // their props: placards, a soapbox, drums
+    const WHITE = 0xffffff;
+    const board = bake([
+      { g: new THREE.BoxGeometry(0.78, 0.52, 0.03), c: WHITE },
+      { g: new THREE.BoxGeometry(0.56, 0.06, 0.01).translate(0, 0.1, 0.02), c: 0x2a1a3a, paint: false },
+      { g: new THREE.BoxGeometry(0.42, 0.06, 0.01).translate(-0.05, -0.04, 0.02), c: 0x2a1a3a, paint: false },
+      { g: new THREE.BoxGeometry(0.56, 0.06, 0.01).translate(0, 0.1, -0.02), c: 0x2a1a3a, paint: false },
+    ]);
+    const pole = bake([{ g: new THREE.CylinderGeometry(0.018, 0.018, 0.95, 5).translate(0, -0.45, 0), c: 0xc8a070, paint: false }]);
+    const crate = bake([{ g: new THREE.BoxGeometry(0.62, 0.44, 0.5).translate(0, 0.22, 0), c: 0xc89a5a, paint: false }, { g: new THREE.BoxGeometry(0.64, 0.05, 0.52).translate(0, 0.3, 0), c: 0x8a6438, paint: false }]);
+    const drum = bake([
+      { g: new THREE.CylinderGeometry(0.21, 0.15, 0.5, 10).translate(0, 0.25, 0), c: WHITE },
+      { g: new THREE.CylinderGeometry(0.22, 0.22, 0.04, 10).translate(0, 0.52, 0), c: 0xf2ead8, paint: false },
+      { g: new THREE.CylinderGeometry(0.155, 0.155, 0.12, 10).translate(0, 0.06, 0), c: 0x3a2a1a, paint: false },
+    ]);
+    const count = (r: Role) => plans.reduce((n, g) => n + g.slots.filter((x) => x.role === r).length, 0);
+    this.props = { board: im(board, count('sign')), pole: im(pole, count('sign')), crate: im(crate, count('speaker')), drum: im(drum, count('drummer')) };
+    const c = new THREE.Color();
+    for (let i = 0; i < count('sign'); i++) this.props.board.setColorAt(i, c.setHex(PLACARDS[i % PLACARDS.length]));
+    for (let i = 0; i < count('drummer'); i++) this.props.drum.setColorAt(i, c.setHex(DRUMS[i % DRUMS.length]));
+    for (const m of Object.values(this.props)) { if (!m.instanceColor) m.setColorAt(0, c.setHex(0xffffff)); }
+  }
+
+  // ---- gatherings ------------------------------------------------------------
+
+  /** where a member stands (or walks) right now */
+  private slotPos(p: Ped, out: { x: number; y: number; z: number; yaw: number }) {
+    const st = p.gs!, g = st.g, sl = p.slot!, t = st.t;
+    out.x = sl.x; out.z = sl.z; out.y = g.y; out.yaw = sl.yaw;
+    const toC = (x: number, z: number) => Math.atan2(g.x - x, g.z - z);
+    switch (p.role) {
+      case 'bboy': {
+        const nb = st.members.filter((m) => m.role === 'bboy').length;
+        if (Math.floor(t / 7) % nb === p.ri) {
+          // on: in the middle, drifting a little as they move
+          out.x = g.x + Math.sin(t * 0.7) * 0.4; out.z = g.z + Math.cos(t * 0.5) * 0.4; out.yaw = t * 0.6;
+        } else {
+          // waiting their turn at the edge of the ring
+          const a = p.ri * 2.3 + 0.8;
+          out.x = g.x + Math.sin(a) * (g.r - 0.9); out.z = g.z + Math.cos(a) * (g.r - 0.9); out.yaw = toC(out.x, out.z);
+        }
+        break;
+      }
+      case 'capo': {
+        const a = t * 0.45 + p.ri * Math.PI;
+        out.x = g.x + Math.sin(a) * 0.95; out.z = g.z + Math.cos(a) * 0.95; out.yaw = toC(out.x, out.z);
+        break;
+      }
+      case 'speaker': out.y = g.y + 0.44; out.yaw = sl.yaw + Math.sin(t * 0.35) * 0.7; break;
+      case 'dancer': out.x = sl.x + Math.sin(t * 0.6 + p.act) * 0.5; out.z = sl.z + Math.cos(t * 0.5 + p.act) * 0.5; out.yaw = sl.yaw + t * 0.5 + Math.sin(t + p.act); break;
+      case 'taichi': out.yaw = sl.yaw + Math.sin(t * 0.11) * 0.9; break;
+      case 'marcher': case 'sign': {
+        const s = st.s + (sl.s ?? 0), lat = sl.lat ?? 0;
+        if (g.route) {
+          this.routeAt(g.route, Math.max(0, Math.min(g.routeLen!, s)), this.pt);
+          const nx = -this.pt.dz, nz = this.pt.dx;
+          out.x = this.pt.x + nx * lat; out.z = this.pt.z + nz * lat;
+          out.yaw = Math.atan2(this.pt.dx * st.dir, this.pt.dz * st.dir);
+        } else {
+          // round and round the plaza
+          const R = 6.5 + lat, a = s / 6.5;
+          out.x = g.x + Math.sin(a) * R; out.z = g.z + Math.cos(a) * R;
+          out.yaw = a + Math.PI / 2;
+        }
+        out.y = this.world.groundAt(out.x, out.z, g.y + 1.5);
+        break;
+      }
+    }
+    return out;
+  }
+  private spos = { x: 0, y: 0, z: 0, yaw: 0 };
+
+  private routeAt(pts: number[], s: number, out: { x: number; y: number; z: number; dx: number; dz: number }) {
+    let acc = 0;
+    for (let i = 0; i + 3 < pts.length; i += 2) {
+      const ax = pts[i], az = pts[i + 1], bx = pts[i + 2], bz = pts[i + 3], l = Math.hypot(bx - ax, bz - az);
+      if (acc + l >= s || i + 4 >= pts.length) {
+        const t = l > 0 ? Math.min(1, Math.max(0, (s - acc) / l)) : 0;
+        out.x = ax + (bx - ax) * t; out.z = az + (bz - az) * t; out.dx = (bx - ax) / (l || 1); out.dz = (bz - az) / (l || 1);
+        return;
+      }
+      acc += l;
+    }
+  }
+
+  private updateGatherings(dt: number, ses: Session) {
+    const P = ses.player;
+    for (const st of this.gatherings) {
+      const g = st.g, d = Math.hypot(g.x - P.pos.x, g.z - P.pos.z);
+      st.t += dt; st.cheer -= dt; st.cd -= dt;
+      if (g.route) {
+        // march up the street and back
+        st.s += st.dir * 0.75 * dt;
+        if (st.s > g.routeLen! - 3) st.dir = -1; else if (st.s < 3 + st.members.length / 3 * 1.3) st.dir = 1;
+      } else if (g.kind === 'protest') st.s += 0.75 * dt;
+      if (!st.on && d < 190) {
+        st.on = true;
+        for (const p of st.members) {
+          const o = this.slotPos(p, this.spos);
+          p.active = true; p.state = 'gather'; p.x = o.x; p.y = o.y; p.z = o.z; p.yaw = p.yawT = o.yaw; p.pitch = 0; p.arms = 0; p.still = 1; p.cd = 0;
+        }
+      } else if (st.on && d > 230) {
+        st.on = false;
+        for (const p of st.members) p.active = false;
+      }
+      if (!st.on) continue;
+      // big air or a grind over the crowd: they love it
+      if ((P.state === 'air' || P.state === 'grind') && d < g.r + 9 && P.pos.y - g.y < 9 && st.cd <= 0) {
+        st.cheer = 3; st.cd = 9;
+        P.addTrick(ses, CHEER_LABEL[g.kind], 150);
+        if (g.kind !== 'taichi') ses.sfx('cheer', v.set(g.x, g.y + 1.5, g.z));
+      }
+    }
+  }
+
+  /** the pose a gathering member strikes this frame (fills RP), or null for an ordinary pedestrian */
+  private rolePose(p: Ped): typeof RP | null {
+    if (p.state !== 'gather' || !p.role) return null;
+    const st = p.gs!, t = st.t + p.act, T = st.t, cheer = st.cheer > 0 && st.g.kind !== 'taichi';
+    const r = RP;
+    r.arms[0] = r.arms[1] = false; r.legs = false; r.walk = false;
+    r.lean = 0; r.twist = 0; r.sway = 0; r.hx = 0; r.hy = NaN; r.pitch = 0; r.roll = 0; r.spin = 0; r.lift = 0; r.hipH = -1; r.kind = -1;
+    r.la[0] = r.la[1] = 0;
+    const arms = (i: number, sh: number, el: number, ab: number) => { r.arms[i] = true; r.sh[i] = sh; r.el[i] = el; r.ab[i] = ab; };
+    const legs = (thL: number, knL: number, thR: number, knR: number) => { r.legs = true; r.th[0] = thL; r.kn[0] = knL; r.th[1] = thR; r.kn[1] = knR; };
+    const cheerPose = () => {
+      for (let i = 0; i < 2; i++) arms(i, -2.7 + Math.sin(t * 9 + i * 2) * 0.25, -0.2, 0.35);
+      r.lift = Math.max(0, Math.sin(t * 8)) * 0.12;
+    };
+    let role = p.role;
+    if (role === 'bboy') {
+      const nb = st.members.filter((m) => m.role === 'bboy').length;
+      if (Math.floor(T / 7) % nb !== p.ri) role = 'clap';
+    }
+    switch (role) {
+      case 'clap': {
+        if (cheer) { cheerPose(); break; }
+        // not everyone claps: some watch with folded arms or hands in pockets, some throw a fist up now and then
+        const k = p.idleKind;
+        if (k >= 2) {
+          r.kind = k;
+          r.hx = Math.max(0, Math.sin(t * 5.6)) * 0.12;
+          if (k === 3 && Math.sin(t * 0.9) > 0.85) { r.kind = -1; arms(0, -2.6 + Math.sin(t * 9) * 0.3, -0.5, 0.2); }
+          break;
+        }
+        const c = Math.pow(0.5 + 0.5 * Math.sin(t * Math.PI * 2 * 1.8), 3);
+        for (let i = 0; i < 2; i++) arms(i, -0.3, -1.75, 0.3 - c * 0.24);
+        r.hx = Math.sin(t * 11.3) * 0.08; r.lift = Math.abs(Math.sin(t * Math.PI * 1.8)) * 0.02;
+        break;
+      }
+      case 'listener': {
+        r.kind = (p.idleKind & 1) ? 2 : 3;
+        r.hx = Math.max(0, Math.sin(t * 0.8)) * 0.12;
+        if (cheer) arms(0, -2.6 + Math.sin(t * 10) * 0.4, -0.6, 0.2);
+        break;
+      }
+      case 'speaker': {
+        arms(0, -1.2 - Math.sin(t * 1.3) * 0.5, -0.6 - Math.sin(t * 2.1) * 0.4, 0.4);
+        arms(1, -0.4 + Math.sin(t * 0.9) * 0.3, -1.4, 0.2);
+        r.twist = Math.sin(t * 0.7) * 0.2; r.hy = Math.sin(t * 0.5) * 0.4; r.hx = -0.1;
+        break;
+      }
+      case 'bboy': {
+        const u = T % 7;
+        if (u < 2.5) {
+          // top rock
+          const w = Math.sin(t * 4.5);
+          legs(-0.5 * Math.max(0, w), 0.3 + 0.6 * Math.max(0, w), -0.5 * Math.max(0, -w), 0.3 + 0.6 * Math.max(0, -w));
+          arms(0, -0.6 + w * 0.6, -1.2, 0.5); arms(1, -0.6 - w * 0.6, -1.2, 0.5);
+          r.twist = w * 0.4; r.lean = 0.2;
+        } else if (u < 5) {
+          // windmill: on the back, legs wide, spinning
+          r.hipH = 0.22; r.pitch = 1.45; r.spin = t * 7;
+          legs(0, 0.1, 0, 0.1); r.la[0] = r.la[1] = 0.75;
+          arms(0, -1.4, -0.3, 1.2); arms(1, -1.4, -0.3, 1.2);
+        } else {
+          // freeze: tipped on one hand, knees tucked
+          r.hipH = 0.55; r.roll = 1.15; r.pitch = 0.3;
+          arms(0, -3.0, 0, 0.1); arms(1, -0.4, -1.4, 0.6);
+          legs(-1.3, 1.7, -0.4, 0.3);
+        }
+        break;
+      }
+      case 'capo': {
+        // ginga: rocking lunge, arms guarding, and every few seconds a spinning kick
+        const w = Math.sin(t * 2.4), L = Math.max(0, w), R = Math.max(0, -w);
+        legs(-0.9 * L + 0.4 * R, 0.6 + 0.6 * L, -0.9 * R + 0.4 * L, 0.6 + 0.6 * R);
+        arms(0, -1.1 - 0.4 * L, -1.5, 0.3); arms(1, -1.1 - 0.4 * R, -1.5, 0.3);
+        r.lift = -0.14; r.lean = 0.3;
+        const kp = (t % 4.3) / 0.9;
+        if (kp < 1) { r.spin = kp * Math.PI * 2; legs(-1.7 * Math.sin(kp * Math.PI), 0.1, 0.2, 0.7); r.lean = -0.2; }
+        break;
+      }
+      case 'taichi': {
+        // everyone in time (the gathering's clock, not their own)
+        const s = Math.sin(T * 0.45), c = Math.cos(T * 0.45);
+        arms(0, -0.9 - 0.5 * s, -0.4 - 0.3 * c, 0.5 + 0.3 * c); arms(1, -0.9 + 0.5 * s, -0.4 + 0.3 * c, 0.5 - 0.3 * c);
+        legs(-0.35 + 0.25 * s, 0.55 + 0.2 * s, 0.2 + 0.25 * s, 0.55 - 0.2 * s);
+        r.la[0] = r.la[1] = 0.22; r.lift = -0.08; r.twist = 0.3 * s; r.hy = 0.2 * s;
+        break;
+      }
+      case 'drummer': {
+        const hit = (ph: number) => Math.pow(Math.max(0, Math.sin(t * Math.PI * 2 * 2.2 + ph)), 2);
+        arms(0, -0.8 + hit(0) * 0.3, -1.1 - hit(0) * 0.5, 0.3); arms(1, -0.8 + hit(Math.PI) * 0.3, -1.1 - hit(Math.PI) * 0.5, 0.3);
+        r.lean = 0.25; r.hx = Math.abs(Math.sin(t * Math.PI * 2.2)) * 0.15;
+        break;
+      }
+      case 'dancer': {
+        if (cheer) { cheerPose(); break; }
+        const a = Math.max(0, Math.sin(t * 4.5)), b = Math.max(0, -Math.sin(t * 4.5));
+        arms(0, -2.4 + Math.sin(t * 6) * 0.3, -0.5, 0.55); arms(1, -2.4 + Math.sin(t * 6 + 2) * 0.3, -0.5, 0.55);
+        legs(-0.6 * a, 0.2 + a, -0.6 * b, 0.2 + b);
+        r.lift = Math.abs(Math.sin(t * 9)) * 0.06; r.twist = Math.sin(t * 2.25) * 0.35;
+        break;
+      }
+      case 'marcher': {
+        r.walk = true;
+        if (Math.sin(t * 1.6) > 0.3) arms(0, -2.7 + Math.sin(t * 8) * 0.3, -0.3, 0.15);
+        r.hx = Math.sin(t * 4) * 0.06;
+        break;
+      }
+      case 'sign': {
+        r.walk = true;
+        arms(0, -2.75, -0.25, 0.12); arms(1, -2.75, -0.25, 0.12);
+        break;
+      }
+    }
+    return r;
   }
 
   private buildWalks(el: Elevation) {
@@ -248,14 +529,16 @@ export class Crowd implements Actor {
   update(dt: number, ses: Session) {
     const P = ses.player, px = P.pos.x, pz = P.pos.z;
     const cam = ses.camera.basis();
+    this.time += dt;
+    this.updateGatherings(dt, ses);
     this.recount -= dt;
     if (this.recount <= 0) { this.recount = 2; this.target = this.expected(px, pz); }
     let active = 0;
-    for (const p of this.peds) if (p.active) active++;
+    for (const p of this.peds) if (p.active && !p.role) active++;
     const first = active === 0;
     for (const p of this.peds) {
       if (active >= this.target) break;
-      if (p.active) continue;
+      if (p.active || p.role) continue;
       if (!this.spawn(p, px, pz, first ? 6 : 70, cam.fx, cam.fz)) break;
       active++;
     }
@@ -270,7 +553,7 @@ export class Crowd implements Actor {
       }
       p.cd -= dt;
       // see the skater coming?
-      if ((p.state === 'walk' || p.state === 'idle' || p.state === 'return') && p.cd <= 0 && d < 9 && Math.abs(P.pos.y - p.y) < 2.2) {
+      if ((p.state === 'walk' || p.state === 'idle' || p.state === 'return' || p.state === 'gather') && p.cd <= 0 && d < 9 && Math.abs(P.pos.y - p.y) < 2.2) {
         let threat = false;
         if (ps2 > 25) {
           const tc = -(rx * pvx + rz * pvz) / ps2; // time of closest approach
@@ -295,6 +578,17 @@ export class Crowd implements Actor {
         }
       }
       switch (p.state) {
+        case 'gather': {
+          const o = this.slotPos(p, this.spos);
+          const mv = Math.hypot(o.x - p.x, o.z - p.z);
+          p.x = o.x; p.y = o.y; p.z = o.z; p.yawT = o.yaw;
+          if (p.role === 'bboy' || p.role === 'capo' || p.role === 'dancer') p.yaw = o.yaw; else this.steer(p, dt);
+          // marchers' feet keep pace with the march
+          if (mv > 0) p.phase += (mv * Math.PI) / (2 * RIG.hip * p.scale * Math.sin(p.stride));
+          p.still = p.role === 'marcher' || p.role === 'sign' ? 0 : 1;
+          p.pitch *= 0.9; p.arms *= 0.9;
+          break;
+        }
         case 'walk': case 'idle': {
           if (p.state === 'idle') { p.t -= dt; if (p.t <= 0) { p.state = 'walk'; p.t = 8 + this.rnd() * 20; } }
           else {
@@ -344,10 +638,22 @@ export class Crowd implements Actor {
           p.t -= dt;
           p.pitch = Math.max(0, p.pitch - dt * 2.4);
           p.arms *= 0.9;
-          if (p.t <= 0) { p.state = 'return'; p.cd = 1.5; }
+          if (p.t <= 0) { p.state = 'return'; p.cd = 1.5; p.t = 0; }
           break;
         }
         case 'return': {
+          if (p.role) {
+            // back to their place in the group
+            const o = this.slotPos(p, this.spos);
+            const dx = o.x - p.x, dz = o.z - p.z, l = Math.hypot(dx, dz);
+            if (l < 0.3 || p.t < -8) { p.state = 'gather'; break; }
+            const step = Math.min(l, 1.6 * dt);
+            p.x += (dx / l) * step; p.z += (dz / l) * step; p.y = this.world.groundAt(p.x, p.z, p.y + 0.5);
+            p.yawT = Math.atan2(dx, dz); this.steer(p, dt);
+            p.still = 0; p.phase += (1.6 * Math.PI) / (2 * RIG.hip * p.scale * Math.sin(p.stride)) * dt;
+            p.t -= dt;
+            break;
+          }
           this.at(p.walk, p.s, this.pt);
           const tx = this.pt.x + -this.pt.dz * p.dir * p.off, tz = this.pt.z + this.pt.dx * p.dir * p.off;
           const dx = tx - p.x, dz = tz - p.z, l = Math.hypot(dx, dz);
@@ -396,9 +702,12 @@ export class Crowd implements Actor {
       mPart.makeRotationFromEuler(e).setPosition(x, y, z);
       return out.multiplyMatrices(parent, mPart);
     };
+    let nBoard = 0, nCrate = 0, nDrum = 0;
+    const PR = this.props;
     for (const p of this.peds) {
       if (!p.active) continue;
-      const walking = p.state === 'walk' || p.state === 'return';
+      const rp = this.rolePose(p);
+      const walking = p.state === 'walk' || p.state === 'return' || !!rp?.walk;
       const g = walking ? 1 - p.still : 0; // how much gait shows
       const ph = p.phase, sn = Math.sin(ph), cs = Math.cos(ph);
       const A = p.stride * g;
@@ -406,22 +715,27 @@ export class Crowd implements Actor {
       const bob = (Math.cos(2 * ph) * 0.022 * p.bounce) * g;
       const sway = sn * 0.045 * g;
       const lean = 0.05 * g + p.slouch;
-      q.setFromAxisAngle(UP, p.yaw);
-      q2.setFromAxisAngle(XA, p.pitch);
+      q.setFromAxisAngle(UP, p.yaw + (rp ? rp.spin : 0));
+      q2.setFromAxisAngle(XA, p.pitch + (rp ? rp.pitch : 0));
       q.multiply(q2);
-      const lift = Math.sin(Math.min(1, p.pitch / 1.5) * Math.PI / 2) * 0.16;
+      if (rp && rp.roll) { q2.setFromAxisAngle(ZA, rp.roll); q.multiply(q2); }
+      const lift = Math.sin(Math.min(1, p.pitch / 1.5) * Math.PI / 2) * 0.16 + (rp ? rp.lift : 0);
       // a fallen or diving body pivots about the hips; walking keeps feet on the ground
       const crouch = p.state === 'getup' ? 0.18 * Math.max(0, p.t / 0.7) : 0;
-      mRoot.compose(v.set(p.x, p.y + lift + bob - crouch * p.scale, p.z), q, sc.setScalar(p.scale));
+      if (rp && rp.hipH >= 0) {
+        // floor moves pivot about the hips: put the hips where they belong and hang the rest off them
+        v.set(0, RIG.hip * p.scale, 0).applyQuaternion(q);
+        mRoot.compose(v.set(p.x - v.x, p.y + rp.hipH - v.y, p.z - v.z), q, sc.setScalar(p.scale));
+      } else mRoot.compose(v.set(p.x, p.y + lift + bob - crouch * p.scale, p.z), q, sc.setScalar(p.scale));
       // hips: the pelvis frame (sway and a little counter-twist)
       joint(mHip, mRoot, 0, RIG.hip, 0, 0, sn * 0.12 * g, sway);
       // torso and shoulders twist against the hips; lean forward
       const idle = 1 - g;
-      const kind = p.state === 'idle' || (p.still > 0.5 && walking) ? p.idleKind : -1;
+      const kind = rp ? rp.kind : p.state === 'idle' || (p.still > 0.5 && walking) ? p.idleKind : -1;
       // idle extras: weight shift, look around, phone down-look
       const shift = Math.sin(p.idleT * 0.7 + p.phase) * 0.04 * idle;
       // the torso pivots at the waist (just under the hip joints)
-      joint(mChest, mHip, 0, CHEST_Y - RIG.hip, 0, lean, -sn * 0.22 * g, -sway * 0.6 + shift);
+      joint(mChest, mHip, 0, CHEST_Y - RIG.hip, 0, lean + (rp ? rp.lean : 0), -sn * 0.22 * g + (rp ? rp.twist : 0), -sway * 0.6 + shift);
       put(M.torso, n, mChest, p.shirt);
       if (p.bag) put(M.bag, nb++, mChest, p.pants);
       // head: steady while the shoulders turn; looks about, or down at a phone
@@ -429,6 +743,7 @@ export class Crowd implements Actor {
       if (kind === 1) hy = Math.sin(p.idleT * 0.9) * 0.9 * idle;
       if (kind === 0) hx = 0.45 * idle;
       if (p.state === 'dive' || p.state === 'down') hx = -0.4;
+      if (rp) { hx += rp.hx; if (!isNaN(rp.hy)) hy = rp.hy; }
       const neck = joint(mNeck, mChest, 0, NECK_Y - CHEST_Y, 0, hx, hy, 0);
       put(M.head, n, neck, p.skin);
       put(this.hairMesh[p.hair], hairUsed[p.hair]++, neck, p.hairC);
@@ -444,6 +759,8 @@ export class Crowd implements Actor {
         if (kind === 2) { sh = -0.25 * idle; el = -1.75 * idle; ab = -0.35 * idle; }                        // arms folded
         if (kind === 3) { sh = 0.18 * idle; el = -0.35 * idle; ab = 0.15 * idle; }                         // hands in pockets
         if (kind === 1) { el += -0.15 * idle; }
+        const si = side === 1 ? 0 : 1;
+        if (rp && rp.arms[si]) { sh = rp.sh[si]; el = rp.el[si]; ab = rp.ab[si]; }
         // fling arms up when diving
         sh = sh * (1 - p.arms) - 2.8 * p.arms + Math.sin(p.phase * 2 + side) * 0.4 * p.arms;
         el = el * (1 - p.arms) - 0.3 * p.arms;
@@ -463,14 +780,34 @@ export class Crowd implements Actor {
         if (idle > 0.5 && kind >= 0) { th = side * shift * 1.5; kn = 0.04 + (side === 1 ? Math.max(0, shift) : Math.max(0, -shift)) * 3; an = -(th + kn); }
         if (p.state === 'dive') { th = -0.5 + Math.sin(p.phase + side) * 0.5; kn = 0.9; an = 0; }
         if (p.state === 'getup') { th = -1.0 * crouch / 0.18; kn = 1.6 * crouch / 0.18; an = -(th + kn); }
-        const hip = joint(mA, mHip, side * 0.1, 0, 0, th, 0, side * 0.03);
+        const li = side === 1 ? 0 : 1;
+        if (rp && rp.legs) { th = rp.th[li]; kn = rp.kn[li]; an = -(th + kn) * 0.85; }
+        const hip = joint(mA, mHip, side * 0.1, 0, 0, th, 0, side * (0.03 + (rp ? rp.la[li] : 0)));
         put(M.thigh, k, hip, p.pants);
         const knee = joint(mB, hip, 0, -RIG.thigh, 0, kn, 0, 0);
         put(M.shin, k, knee, p.pants);
         put(M.shoe, k, joint(mC, knee, 0, -RIG.shin, 0, an, 0, 0), p.shoe);
       }
+      // props that go with the part
+      if (rp && p.role === 'sign') {
+        q.setFromAxisAngle(UP, p.yaw); q2.setFromAxisAngle(ZA, Math.sin(this.time * 2.6 + p.act) * 0.07); q.multiply(q2);
+        mTmp.compose(v.set(p.x + Math.sin(p.yaw) * 0.12, p.y + 2.62 * p.scale + lift, p.z + Math.cos(p.yaw) * 0.12), q, sc.setScalar(1));
+        PR.board.setMatrixAt(nBoard, mTmp); PR.pole.setMatrixAt(nBoard, mTmp); nBoard++;
+      }
+      if (p.role === 'speaker' && p.gs) {
+        const sl = p.slot!;
+        mTmp.compose(v.set(sl.x, p.gs.g.y, sl.z), q.setFromAxisAngle(UP, sl.yaw), sc.setScalar(1));
+        PR.crate.setMatrixAt(nCrate++, mTmp);
+      }
+      if (p.role === 'drummer' && p.gs) {
+        mTmp.compose(v.set(p.x + Math.sin(p.yaw) * 0.42, p.y, p.z + Math.cos(p.yaw) * 0.42), q.setFromAxisAngle(UP, p.yaw), sc.setScalar(1));
+        PR.drum.setMatrixAt(nDrum, mTmp); PR.drum.setColorAt(nDrum, tmpC.setHex(DRUMS[nDrum % DRUMS.length])); nDrum++;
+      }
       n++;
     }
+    PR.board.count = PR.pole.count = nBoard; PR.crate.count = nCrate; PR.drum.count = nDrum;
+    for (const m of Object.values(PR)) m.instanceMatrix.needsUpdate = true;
+    if (PR.drum.instanceColor) PR.drum.instanceColor.needsUpdate = true;
     M.torso.count = M.head.count = n;
     M.bag.count = nb;
     M.upperArm.count = M.forearm.count = M.hand.count = M.thigh.count = M.shin.count = M.shoe.count = n * 2;

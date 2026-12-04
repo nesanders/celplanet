@@ -150,6 +150,7 @@ export class Session implements SkateCtx {
       case 'clunk': a.fx('thump', 0.6 * v, 1.1, pan); a.fx('clank', 0.3 * v, 0.6, pan); break;
       case 'coins': for (let i = 0; i < 3; i++) a.fx('ding', 0.18 * v, 2.6 + i * 0.3, pan); break;
       case 'ring': a.fx('blipHi', 0.3 * v, 1.5, pan); a.fx('blipHi', 0.3 * v, 1.25, pan); break;
+      case 'cheer': a.fx('crowd', 0.55 * v, 1, pan); a.fx('whistle', 0.25 * v, 1.05, pan); for (let i = 0; i < 4; i++) a.fx('clap', 0.25 * v, 0.9 + Math.random() * 0.3, pan); a.fx(Math.random() < 0.5 ? 'heyF' : 'heyF2', 0.3 * v, 1.1, pan); break;
       case 'yelp': a.fx(Math.random() < 0.5 ? 'heyF' : 'heyF2', 0.35 * v, 0.95 + Math.random() * 0.2, pan); break;
       default: a.fx(name, 0.5 * v, 1, pan);
     }
