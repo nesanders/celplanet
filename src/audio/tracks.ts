@@ -1,6 +1,6 @@
 import type { Track } from './sequencer';
 
-// The Walkman tape: six original tunes, hand-written in the tracker's grid notation (one token per
+// The Walkman tape: ten original tunes, hand-written in the tracker's grid notation (one token per
 // 16th, '|' between bars). Breakbeats, slap bass, brass stabs, chopped vocals and scratches.
 
 const rest = (bars: number) => Array(bars * 16).fill('.').join(' ');
@@ -83,7 +83,8 @@ export const CONCRETE_CARNIVAL: Track = {
     snare: { ch: 'drums', sample: 'snare2', gain: 0.35, grid: 'o o x o o x o o x o o x o o x o' },
     clap: { ch: 'drums', sample: 'clap', gain: 0.6, grid: '. . . . X . . . . . . . X . . .' },
     shaker: { ch: 'perc', sample: 'shaker', gain: 0.9, grid: 'X x o x X x o x X x o x X x o x' },
-    agogo: { ch: 'perc', sample: 'kane', gain: 0.35, pan: -0.3, grid: bars('x . x . . x . x . x . . x . x .', 'x . x . . x . . x . x . x . . .') },
+    agogo: { ch: 'perc', grid: bars('agogoH . agogoL . . agogoH . agogoL . agogoH . . agogoL . agogoH .', 'agogoH . agogoL . . agogoH . . agogoL . agogoH . agogoL . . .') },
+    cuica: { ch: 'perc', sample: 'cuica', gain: 0.5, pan: 0.35, grid: bars('. . . . . . x . . . . . . . X .', '. . . . . . x . . . x . . . X .') },
     crash: { ch: 'perc', sample: 'crash', gain: 0.6, grid: at(0, 8, one('X')) },
     roll: { ch: 'drums', grid: at(7, 8, 'snare2 snare2 snare2 snare2 snare2 snare2 snare2 snare2 tomH tomH tomL tomL snare~2 snare~2 snare~4 snare~4') },
     bassA: { ch: 'bass', sample: 'slap', legato: true, grid: bars(
@@ -112,10 +113,10 @@ export const CONCRETE_CARNIVAL: Track = {
   song: [
     { name: 'intro', bars: 4, play: ['surdo', 'agogo', 'shaker', 'whistle', 'crowd'] },
     { name: 'A', bars: 8, play: ['kick', 'surdo', 'tam', 'snare', 'shaker', 'agogo', 'crash', 'roll', 'bassA', 'epA', 'brassA', 'voxA'] },
-    { name: 'B', bars: 8, play: ['kick', 'surdo', 'tam', 'snare', 'clap', 'shaker', 'agogo', 'crash', 'roll', 'bassB', 'epB', 'brassB', 'lead', 'voxB', 'pad'] },
-    { name: 'bateria', bars: 4, play: ['surdo', 'tam', 'snare', 'shaker', 'agogo', 'whistle', 'crowd'] },
+    { name: 'B', bars: 8, play: ['kick', 'surdo', 'tam', 'snare', 'clap', 'shaker', 'agogo', 'cuica', 'crash', 'roll', 'bassB', 'epB', 'brassB', 'lead', 'voxB', 'pad'] },
+    { name: 'bateria', bars: 4, play: ['surdo', 'tam', 'snare', 'shaker', 'agogo', 'cuica', 'whistle', 'crowd'] },
     { name: 'A2', bars: 8, play: ['kick', 'surdo', 'tam', 'snare', 'shaker', 'agogo', 'crash', 'roll', 'bassA', 'epA', 'brassA', 'voxA', 'lead'] },
-    { name: 'B2', bars: 8, transpose: 1, play: ['kick', 'surdo', 'tam', 'snare', 'clap', 'shaker', 'agogo', 'crash', 'roll', 'bassB', 'epB', 'brassB', 'lead', 'voxB', 'pad'] },
+    { name: 'B2', bars: 8, transpose: 1, play: ['kick', 'surdo', 'tam', 'snare', 'clap', 'shaker', 'agogo', 'cuica', 'crash', 'roll', 'bassB', 'epB', 'brassB', 'lead', 'voxB', 'pad'] },
   ],
   loopTo: 1,
 };
@@ -291,4 +292,203 @@ export const MILE_HIGH_RIOT: Track = {
   loopTo: 2,
 };
 
-export const TAPE: Track[] = [GLOBE_TROTTIN, SKYLINE_SPRINT, CONCRETE_CARNIVAL, TIDE_POOL, LATE_BUS_HOME, MILE_HIGH_RIOT];
+// ---------------------------------------------------------------------------
+// 7. SOUK SHUFFLE — 104 BPM, D Hijaz. Darbuka maqsum over a hip-hop beat, oud plucks, ney hook.
+// ---------------------------------------------------------------------------
+const DMAJ = 'D4+F#4+A4', EBMAJ = 'Eb4+G4+Bb4', GMIN = 'D4+G4+Bb4', CMIN = 'C4+Eb4+G4';
+
+export const SOUK_SHUFFLE: Track = {
+  id: 'souk', title: 'SOUK SHUFFLE', artist: 'DESERT DIAL-UP', bpm: 104, swing: 0.16,
+  patterns: {
+    doum: { ch: 'drums', sample: 'darbDum', gain: 0.95, grid: bars('X . . . . . . . X . . . . . . .', 'X . . . . . . . X . . X . . . .') },
+    tek: { ch: 'perc', sample: 'darbTek', gain: 0.7, pan: 0.2, grid: '. . X . . . X . . . o . X . o .' },
+    ka: { ch: 'perc', sample: 'tomH', gain: 0.3, pan: -0.25, grid: '. o . . . o . o . o . . . o . o' },
+    kick: { ch: 'drums', sample: 'kick', gain: 0.65, grid: bars('X . . . . . . x . . X . . . . .', 'X . . . . . . . . . X . . x . .') },
+    snare: { ch: 'drums', sample: 'snareReal', gain: 0.5, grid: '. . . . X . . . . . . . X . . .' },
+    brk: { ch: 'drums', sample: 'brkFunk', slices: 16, srcBpm: 120, gain: 0.6, grid: bars('0 . 2 . 4 . 6 . 8 . 10 . 12 . 14 .', '0 . 2 . 4 . 6 . 0 . 2 . 12 . 14 .') },
+    shaker: { ch: 'perc', sample: 'shaker', gain: 0.6, grid: 'x o o x o o x o x o o x o o x o' },
+    crash: { ch: 'perc', sample: 'crash', gain: 0.55, grid: at(0, 8, one('X')) },
+    roll: { ch: 'drums', grid: at(7, 8, 'tomH tomH tomL . tomH tomH tomL . tomH tomL tomH tomL snare . snare snare') },
+    oud: { ch: 'keys', sample: 'oud', gain: 0.95, grid: bars(
+      'D3 . Eb3 . F#3 . G3 . A3 . G3 F#3 Eb3 . D3 .', 'Eb3 . D3 . C3 . D3 . Eb3 . F#3 . G3 . A3 .',
+      'Bb3 . A3 . G3 . A3 . F#3 . G3 F#3 Eb3 . D3 .', 'C3 . D3 . Eb3 . D3 C3 Bb2 . A2 . D3 . . .') },
+    bass: { ch: 'bass', sample: 'sub', legato: true, grid: bars(
+      'D2 - . D2 . . A1 . D2 - . C2 . Bb1 . A1', 'Eb2 - . Eb2 . . Bb1 . Eb2 - . D2 . C2 . Bb1',
+      'G1 - . G1 . . D2 . G1 - . Bb1 . A1 . G1', 'C2 - . C2 . . G1 . D2 - - . A1 . D2 .') },
+    stabs: { ch: 'brass', sample: 'brass', legato: true, gain: 0.8, grid: bars(
+      `${DMAJ}! . . ${DMAJ}? . . . . . . . . . . . .`, `${EBMAJ}! . . ${EBMAJ}? . . . . . . . . . . . .`,
+      `${GMIN}! . . ${GMIN}? . . . . . . . . . . . .`, `${CMIN}! . . . . . . . ${DMAJ}! - - - . . . .`) },
+    ney: { ch: 'lead', sample: 'ney', legato: true, gain: 0.9, grid: bars(
+      'A4 - - - G4 - F#4 - Eb4 - - - D4 - - .', 'Eb4 - F#4 - G4 - A4 - Bb4 - - - A4 - - .',
+      'G4 - - - F#4 - Eb4 - D4 - Eb4 - F#4 - G4 -', 'A4 - - - - - - - - - - - . . . .') },
+    pad: { ch: 'pad', sample: 'pad', legato: true, gain: 0.4, grid: bars(hold('A4'), hold('Bb4'), hold('G4'), hold('F#4')) },
+    tabla: { ch: 'perc', sample: 'tablaNa', gain: 0.55, pan: -0.3, grid: bars('. . X . . x . . X . . x . X . .', '. . X . . x . . X . x . x X . x') },
+    bansuri: { ch: 'lead', sample: 'bansuri', legato: true, gain: 0.7, grid: bars(
+      'D5 - - - - - Eb5 - D5 - C5 - Bb4 - A4 -', 'Bb4 - - - A4 - G4 - A4 - - - - - . .',
+      'G4 - A4 - Bb4 - C5 - D5 - - - Eb5 - D5 -', 'C5 - Bb4 - A4 - - - - - - - . . . .') },
+    vox: { ch: 'vox', grid: bars('chant! . . . . . . . . . . . . . . .', '. . . . . . . . heyYo . . . . . . .', rest(1), '. . . . . . . . yo . . . yo . . .') },
+    voxB: { ch: 'vox', grid: bars('choirOh . . . . . . . . . . . . . . .', '. . . . . . . . alright . . . . . . .', 'chant . . . . . . . . . . . . . . .', '. . . . heyF . . . heyF2 . . . whoo . . .') },
+    scr: { ch: 'fx', gain: 0.6, grid: at(7, 8, '. . . . . . . . scr3 . . scr1 . . . .') },
+    vinyl: { ch: 'fx', gain: 0.6, grid: 'vinyl ' + rest(2).slice(2) },
+  },
+  song: [
+    { name: 'intro', bars: 4, play: ['doum', 'tek', 'oud', 'pad', 'vinyl'] },
+    { name: 'A', bars: 8, play: ['doum', 'tek', 'ka', 'kick', 'snare', 'shaker', 'crash', 'roll', 'oud', 'bass', 'vox', 'scr'] },
+    { name: 'B', bars: 8, play: ['doum', 'tek', 'ka', 'brk', 'kick', 'snare', 'shaker', 'crash', 'roll', 'bass', 'stabs', 'ney', 'pad', 'voxB'] },
+    { name: 'darbuka', bars: 4, play: ['doum', 'tek', 'ka', 'tabla', 'shaker', 'bansuri'] },
+    { name: 'A2', bars: 8, play: ['doum', 'tek', 'ka', 'kick', 'snare', 'shaker', 'crash', 'roll', 'oud', 'bass', 'stabs', 'vox', 'scr'] },
+    { name: 'B2', bars: 8, play: ['doum', 'tek', 'ka', 'tabla', 'brk', 'kick', 'snare', 'shaker', 'crash', 'roll', 'bass', 'stabs', 'ney', 'oud', 'pad', 'voxB'] },
+  ],
+  loopTo: 1,
+};
+
+// ---------------------------------------------------------------------------
+// 8. U-BAHN UNION — 128 BPM, A minor. Electro: four on the floor, squelchy 16th bass, arps, orch hits.
+// ---------------------------------------------------------------------------
+const AMIN = 'A3+C4+E4', FMAJ = 'A3+C4+F4', CMAJ = 'G3+C4+E4', GMAJ = 'G3+B3+D4';
+
+export const UBAHN_UNION: Track = {
+  id: 'ubahn', title: 'U-BAHN UNION', artist: 'PLATFORM ZERO', bpm: 128, swing: 0,
+  patterns: {
+    kick: { ch: 'drums', sample: 'kick', gain: 0.85, grid: 'X . . . X . . . X . . . X . . .' },
+    clap: { ch: 'drums', sample: 'clap', gain: 0.6, grid: '. . . . X . . . . . . . X . . .' },
+    ohat: { ch: 'perc', sample: 'ohat', gain: 0.5, grid: '. . X . . . X . . . X . . . X .' },
+    hat: { ch: 'perc', sample: 'hat', gain: 0.6, grid: 'x o x o x o x o x o x o x o x x' },
+    rim: { ch: 'perc', sample: 'rim', gain: 0.4, pan: 0.3, grid: bars('. . . x . . x . . x . . . . x .', '. . . x . . x . . x . . x . . .') },
+    crash: { ch: 'perc', sample: 'crash', gain: 0.6, grid: at(0, 8, one('X')) },
+    fill: { ch: 'drums', grid: at(7, 8, 'snare . snare . snare . snare . snare snare snare snare snare~2 snare~2 snare~4 snare~4') },
+    acid: { ch: 'bass', sample: 'slap', gain: 0.85, grid: bars(
+      'A1! A1 A2 A1 . A1 C2 A1 G1 A1 . A2 E2 A1 G1 C2', 'F1! F1 F2 F1 . F1 A1 F1 E1 F1 . F2 C2 F1 E1 A1',
+      'C2! C2 C3 C2 . C2 E2 C2 B1 C2 . C3 G2 C2 B1 E2', 'G1! G1 G2 G1 . G1 B1 G1 D2 G1 . G2 D2 B1 A1 G1') },
+    arp: { ch: 'lead', sample: 'lead', gain: 0.5, pan: 0.25, grid: bars(
+      'A4 C5 E5 A5 E5 C5 A4 C5 E5 A5 E5 C5 A4 C5 E5 C5', 'F4 A4 C5 F5 C5 A4 F4 A4 C5 F5 C5 A4 F4 A4 C5 A4',
+      'C5 E5 G5 C6 G5 E5 C5 E5 G5 C6 G5 E5 C5 E5 G5 E5', 'G4 B4 D5 G5 D5 B4 G4 B4 D5 G5 D5 B4 G4 B4 D5 B4') },
+    hook: { ch: 'lead', sample: 'lead', legato: true, gain: 0.8, grid: bars(
+      'E5 - - . E5 . D5 . C5 - - . A4 - . .', 'C5 - - . C5 . D5 . E5 - - . F5 - E5 .',
+      'G5 - - . G5 . F5 . E5 - - . C5 - . .', 'D5 - - - B4 - - - G4 - - - B4 . D5 .') },
+    chords: { ch: 'keys', sample: 'ep', legato: true, gain: 0.6, grid: bars(comp(AMIN), comp(FMAJ), comp(CMAJ), comp(GMAJ)) },
+    orch: { ch: 'brass', sample: 'orch', gain: 0.9, grid: bars('A2! . . . . . . . . . . . . . . .', rest(1), rest(1), '. . . . . . . . . . . . G2! . G2! .') },
+    pad: { ch: 'pad', sample: 'pad', legato: true, gain: 0.4, grid: bars(hold('E4'), hold('F4'), hold('E4'), hold('D4')) },
+    riser: { ch: 'fx', gain: 0.8, grid: at(3, 4, one('riser')) },
+    vox: { ch: 'vox', grid: bars('count1234! . . . . . . . . . . . . . . .', rest(1), '. . . . . . . . heyYou . . . . . . .', rest(1), 'letsDoThis . . . . . . . . . . . . . . .', rest(1), '. . . . . . . . heyJ . . . heyJ2 . . .', rest(1)) },
+    voxB: { ch: 'vox', grid: bars('thinkReady! . . . . . . . . . . . . . . .', rest(1), rest(1), '. . . . . . . . whoo . . . whoo . . .') },
+  },
+  song: [
+    { name: 'intro', bars: 4, play: ['kick', 'hat', 'acid', 'riser'] },
+    { name: 'A', bars: 8, play: ['kick', 'clap', 'ohat', 'hat', 'rim', 'crash', 'fill', 'acid', 'chords', 'vox'] },
+    { name: 'B', bars: 8, play: ['kick', 'clap', 'ohat', 'hat', 'rim', 'crash', 'fill', 'acid', 'arp', 'hook', 'orch', 'pad', 'voxB'] },
+    { name: 'breakdown', bars: 4, play: ['arp', 'pad', 'riser', 'hat'] },
+    { name: 'A2', bars: 8, play: ['kick', 'clap', 'ohat', 'hat', 'rim', 'crash', 'fill', 'acid', 'chords', 'arp', 'vox'] },
+    { name: 'B2', bars: 8, transpose: 2, play: ['kick', 'clap', 'ohat', 'hat', 'rim', 'crash', 'fill', 'acid', 'arp', 'hook', 'orch', 'pad', 'chords', 'voxB'] },
+  ],
+  loopTo: 1,
+};
+
+// ---------------------------------------------------------------------------
+// 9. OKADA RUSH — 118 BPM, F dorian. Afrobeat: bell pattern, congas, interlocking guitars, horns.
+// ---------------------------------------------------------------------------
+const FM9 = 'Ab3+C4+Eb4+G4', BB9 = 'Ab3+C4+D4', DBMAJ7 = 'Ab3+C4+F4';
+
+export const OKADA_RUSH: Track = {
+  id: 'okada', title: 'OKADA RUSH', artist: 'ROUNDABOUT RHYTHM SECTION', bpm: 118, swing: 0.12,
+  patterns: {
+    bell: { ch: 'perc', gain: 0.8, pan: -0.3, grid: 'agogoL . agogoH . agogoH agogoL . agogoH . agogoL . agogoH agogoH . agogoL .' },
+    shaker: { ch: 'perc', sample: 'shaker', gain: 0.8, grid: 'X x o x X x o x X x o x X x o x' },
+    kick: { ch: 'drums', sample: 'kick', gain: 0.75, grid: bars('X . . . . . . . X . . X . . . .', 'X . . . . . x . X . . . . . X .') },
+    snare: { ch: 'drums', sample: 'snare2', gain: 0.45, grid: '. . . . X . . o . o . . X . . o' },
+    conga: { ch: 'perc', gain: 0.75, pan: 0.3, grid: bars('. . djHi djHi . . djSlap! . . . djHi djHi . djSlap . djHi', '. . djHi djHi . . djSlap! . . djHi . djHi . djSlap djSlap .') },
+    congaLo: { ch: 'perc', sample: 'djLo', gain: 0.85, pan: 0.35, grid: '. . . . . . . X . . . . . . . X' },
+    hat: { ch: 'perc', sample: 'hat', gain: 0.6, grid: 'x . o . x . o . x . o . x . o .' },
+    crash: { ch: 'perc', sample: 'crash', gain: 0.55, grid: at(0, 8, one('X')) },
+    gtrA: { ch: 'guitar', sample: 'wah', gain: 0.8, pan: -0.35, grid: bars(
+      '. F3 . F3 . . Ab3 . . F3 . F3 . . Eb3 .', '. Bb2 . Bb2 . . D3 . . Bb2 . Bb2 . . C3 .') },
+    gtrB: { ch: 'keys', sample: 'kalimba', gain: 0.65, pan: 0.4, grid: bars(
+      'C5 . . Eb5 . F5 . . C5 . . Eb5 . F5 . Ab5', 'D5 . . F5 . Ab5 . . D5 . . F5 . Ab5 . F5') },
+    bass: { ch: 'bass', sample: 'slap', legato: true, grid: bars(
+      'F1! . . F1 . Ab1 . Bb1 . . C2 . Eb2 . C2 .', 'Bb1! . . Bb1 . C2 . D2 . . F2 . D2 . C2 .',
+      'F1! . . F1 . Ab1 . Bb1 . . C2 . Eb2 . F2 .', 'Db2! . . Db2 . Eb2 . . C2! . . C2 . Bb1 . Ab1') },
+    keys: { ch: 'keys', sample: 'ep', legato: true, gain: 0.55, grid: bars(comp(FM9), comp(BB9), comp(FM9), comp(DBMAJ7)) },
+    horns: { ch: 'brass', sample: 'brass', legato: true, grid: bars(
+      'C5! . Eb5 . F5 - . Eb5 . C5 . Bb4 - . Ab4 .', 'Bb4! - - . . . . . F4 . Ab4 . Bb4 . C5 .',
+      'C5! . Eb5 . F5 - . Ab5 . G5 . F5 - . Eb5 .', 'F5! - - - . . . . C5+F5! . . C5+F5 . . . .') },
+    lead: { ch: 'lead', sample: 'lead', legato: true, gain: 0.6, grid: bars(
+      'Ab5 - - . G5 . F5 - . . Eb5 . F5 - - .', 'D5 - - . F5 . G5 - Ab5 - . . G5 . F5 .',
+      'C6 - - . Bb5 . Ab5 - . . G5 . F5 - - .', 'Eb5 - F5 - - - . . . . . . . . . .') },
+    pad: { ch: 'pad', sample: 'pad', legato: true, gain: 0.35, grid: bars(hold('C4'), hold('D4'), hold('C4'), hold('C4')) },
+    vox: { ch: 'vox', grid: bars('heyHey! . . . . . . . . . . . . . . .', '. . . . . . . . ohyeah . . . . . . .', 'comeOn . . . . . . . . . . . . . . .', '. . . . . . . . woohoo . . . . . . .') },
+    voxB: { ch: 'vox', grid: bars('chant . . . . . . . . . . . . . . .', '. . . . heyF . . . heyF2 . . . . . . .', 'ahYeah . . . . . . . . . . . . . . .', '. . . . . . . . alright . . . whoo . . .') },
+  },
+  song: [
+    { name: 'intro', bars: 4, play: ['bell', 'shaker', 'conga', 'gtrA'] },
+    { name: 'A', bars: 8, play: ['bell', 'shaker', 'kick', 'snare', 'conga', 'congaLo', 'hat', 'crash', 'gtrA', 'gtrB', 'bass', 'keys', 'vox'] },
+    { name: 'B', bars: 8, play: ['bell', 'shaker', 'kick', 'snare', 'conga', 'congaLo', 'hat', 'crash', 'gtrA', 'bass', 'horns', 'pad', 'voxB'] },
+    { name: 'percussion', bars: 4, play: ['bell', 'shaker', 'conga', 'congaLo', 'kick'] },
+    { name: 'C', bars: 8, play: ['bell', 'shaker', 'kick', 'snare', 'conga', 'congaLo', 'hat', 'crash', 'gtrA', 'gtrB', 'bass', 'keys', 'lead', 'vox'] },
+    { name: 'B2', bars: 8, play: ['bell', 'shaker', 'kick', 'snare', 'conga', 'congaLo', 'hat', 'crash', 'gtrA', 'gtrB', 'bass', 'horns', 'lead', 'pad', 'voxB'] },
+  ],
+  loopTo: 1,
+};
+
+// ---------------------------------------------------------------------------
+// 10. HARBOUR LIGHTS — 112 BPM, F major. City pop: glassy EP, octave slap bass, bright brass, a sung-synth hook.
+// ---------------------------------------------------------------------------
+const BBMAJ7c = 'A3+D4+F4', AM7c = 'G3+C4+E4', DM7c = 'F3+A3+C4', GM7c = 'F3+Bb3+D4', C7c = 'E3+Bb3+D4';
+
+export const HARBOUR_LIGHTS: Track = {
+  id: 'harbour', title: 'HARBOUR LIGHTS', artist: 'MIDNIGHT MONORAIL', bpm: 112, swing: 0.06,
+  patterns: {
+    kick: { ch: 'drums', sample: 'kick', gain: 0.7, grid: bars('X . . . . . . x . . X . . . . .', 'X . . . . . . x . . X . . . x .') },
+    snare: { ch: 'drums', sample: 'snareReal', gain: 0.55, grid: '. . . . X . . . . . . . X . . .' },
+    clap: { ch: 'drums', sample: 'clap', gain: 0.3, grid: '. . . . X . . . . . . . X . . .' },
+    hat: { ch: 'perc', sample: 'hat', gain: 0.7, grid: 'x o x o x o x o x o x o x o x o' },
+    ohat: { ch: 'perc', sample: 'ohat', gain: 0.45, grid: '. . . . . . . . . . . . . . x .' },
+    shaker: { ch: 'perc', sample: 'shaker', gain: 0.5, pan: 0.35, grid: 'o x o x o x o x o x o x o x o x' },
+    crash: { ch: 'perc', sample: 'crash', gain: 0.6, grid: at(0, 8, one('X')) },
+    fill: { ch: 'drums', grid: at(7, 8, '. . . . . . . . tomH . tomH tomL . tomL snare snare') },
+    bass: { ch: 'bass', sample: 'slap', legato: true, grid: bars(
+      'Bb1! . Bb2 . . Bb1 . Bb2 . F2 . Bb1 . Bb2 A2 .', 'A1! . A2 . . A1 . A2 . E2 . A1 . A2 G2 .',
+      'D2! . D3 . . D2 . D3 . A2 . D2 . C3 . A2', 'G1! . G2 . . G1 . G2 C2! . C3 . . C2 E2 G2') },
+    ep: { ch: 'keys', sample: 'ep', legato: true, grid: bars(
+      `${BBMAJ7c} - - . . . ${BBMAJ7c}? . . . ${BBMAJ7c} - . . . .`, `${AM7c} - - . . . ${AM7c}? . . . ${AM7c} - . . . .`,
+      `${DM7c} - - . . . ${DM7c}? . . . ${DM7c} - . . . .`, `${GM7c} - - . . . . . ${C7c} - - . . . . .`) },
+    hook: { ch: 'lead', sample: 'lead', legato: true, gain: 0.75, grid: bars(
+      'F5 - - . A5 . C6 - . . A5 . G5 - F5 .', 'E5 - - . G5 . C6 - . . G5 . E5 - D5 .',
+      'D5 - - . F5 . A5 - . . C6 . A5 - G5 .', 'F5 - - - G5 - - - E5 - - - . . . .') },
+    brass: { ch: 'brass', sample: 'brass', legato: true, gain: 0.8, grid: bars(
+      '. . . . . . . . D5+F5+A5! . . D5+F5+A5 . . . .', '. . . . . . . . C5+E5+G5! . . C5+E5+G5 . . . .',
+      '. . . . . . . . C5+F5+A5! . . C5+F5+A5 . . . .', 'D5+F5+Bb5! - - - . . . . E5+G5+Bb5! - - - . . . .') },
+    pad: { ch: 'pad', sample: 'pad', legato: true, gain: 0.4, grid: bars(hold('F4'), hold('E4'), hold('F4'), hold('E4')) },
+    bell: { ch: 'keys', sample: 'demung', gain: 0.4, pan: -0.4, grid: bars('. . . . . . . . F5 . . . C5 . . .', rest(1), '. . . . . . . . A5 . . . F5 . . .', rest(1)) },
+    erhu: { ch: 'lead', sample: 'erhu', legato: true, gain: 0.6, grid: bars('A5 - - - - - G5 - F5 - - - E5 - - -', 'G5 - - - - - - - E5 - - - C5 - - -', 'F5 - - - A5 - - - C6 - - - A5 - G5 -', 'F5 - - - - - - - - - - - . . . .') },
+    vox: { ch: 'vox', grid: bars('oohBaby! . . . . . . . . . . . . . . .', rest(1), '. . . . . . . . ohyeah3 . . . . . . .', rest(1), 'angelOoh . . . . . . . . . . . . . . .', rest(1), '. . . . . . . . ahYeah . . . . . . .', rest(1)) },
+    voxB: { ch: 'vox', grid: bars('ahSung . . . . . . . . . . . . . . .', rest(1), 'soulRise . . . . . . . . . . . . . . .', '. . . . . . . . yeah . . . . . . .') },
+  },
+  song: [
+    { name: 'intro', bars: 4, play: ['ep', 'pad', 'bell', 'shaker'] },
+    { name: 'A', bars: 8, play: ['kick', 'snare', 'hat', 'ohat', 'shaker', 'crash', 'fill', 'bass', 'ep', 'bell', 'vox'] },
+    { name: 'B', bars: 8, play: ['kick', 'snare', 'clap', 'hat', 'ohat', 'shaker', 'crash', 'fill', 'bass', 'ep', 'hook', 'brass', 'pad', 'voxB'] },
+    { name: 'bridge', bars: 4, play: ['ep', 'pad', 'bell', 'hat', 'bass', 'erhu'] },
+    { name: 'A2', bars: 8, play: ['kick', 'snare', 'hat', 'ohat', 'shaker', 'crash', 'fill', 'bass', 'ep', 'bell', 'hook', 'vox'] },
+    { name: 'B2', bars: 8, transpose: 1, play: ['kick', 'snare', 'clap', 'hat', 'ohat', 'shaker', 'crash', 'fill', 'bass', 'ep', 'hook', 'brass', 'pad', 'voxB'] },
+  ],
+  loopTo: 1,
+};
+
+export const TAPE: Track[] = [GLOBE_TROTTIN, SKYLINE_SPRINT, CONCRETE_CARNIVAL, TIDE_POOL, LATE_BUS_HOME, MILE_HIGH_RIOT, SOUK_SHUFFLE, UBAHN_UNION, OKADA_RUSH, HARBOUR_LIGHTS];
+
+/** each region's favourite tunes: these are three times as likely to start the tape there */
+export const REGION_TRACKS: Record<string, string[]> = {
+  na: ['globe', 'riot', 'skyline', 'latebus'],
+  latam: ['carnival', 'okada'],
+  uk: ['ubahn', 'riot', 'latebus'],
+  nordic: ['ubahn', 'latebus'],
+  eu: ['ubahn', 'skyline'],
+  med: ['souk', 'carnival', 'latebus'],
+  mena: ['souk'],
+  africa: ['okada', 'carnival'],
+  south_asia: ['souk', 'globe'],
+  se_asia: ['harbour', 'tidepool'],
+  japan: ['tidepool', 'harbour'],
+  east_asia: ['harbour', 'tidepool'],
+  oceania: ['skyline', 'globe', 'harbour'],
+};

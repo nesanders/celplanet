@@ -573,7 +573,7 @@ async function startSkate(p0: Pick) {
     hud.show(true);
     touch.show(input.lastDevice === 'touch');
     walkman?.show(true);
-    if (walkman && !walkman.playing) walkman.play();
+    if (walkman && !walkman.playing) { walkman.shuffleFor(region.id); walkman.play(); }
     hud.announce(here.name.split(',')[0].toUpperCase(), '#ffd400', `${md.buildings.length.toLocaleString()} buildings · ${c.stats.rails.toLocaleString()} rails · ${traffic.left ? 'traffic keeps left' : 'traffic keeps right'}`);
     hud.hint(input.lastDevice === 'touch'
       ? '<b>STICK</b> skate · <b>JUMP</b> near rails to grind · <b>TRICK</b> in the air · <b>BOOST</b> to fly · ride along walls · yellow pads launch you up'

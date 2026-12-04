@@ -151,10 +151,13 @@ an icon. Every wall you've hit shows your current tag.
   from building walls that face open, reachable ground near a street, and from flat roofs, spaced
   out and seeded by the location. Tags and pieces are drawn on canvases from your design and
   revealed on the wall by a spray-wipe shader as you paint.
-- **Walkman** (`src/audio/tracks.ts`, `src/ui/walkman.ts`): six original tunes hand-written in the
+- **Walkman** (`src/audio/tracks.ts`, `src/ui/walkman.ts`): ten original tunes hand-written in the
   engine's grid tracker notation — breakbeat funk, street-parade samba funk, electro funk, dusty
-  hip-hop, taiko-and-koto breaks, big beat — played through the synthesized instruments and the CC0
-  vocal / scratch / break samples.
+  hip-hop, taiko-and-koto breaks, big beat, a Hijaz darbuka shuffle with oud and ney, four-on-the-floor
+  acid electro, afrobeat with agogo, djembe and kalimba, and city pop with gamelan and erhu — played
+  through the synthesized instruments and the CC0 vocal / scratch / break / regional-instrument
+  samples (`tools/build_regional_samples.py`). The tape shuffles when you first skate, and each
+  region's favourite tunes (`REGION_TRACKS`) are three times as likely to come up first.
 
 ### What's this?
 

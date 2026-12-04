@@ -310,5 +310,76 @@
  "chant": {
   "file": "chant.wav",
   "dur": 0.8
+ },
+ "oud": {
+  "file": "oud.wav",
+  "dur": 2.165,
+  "root": 45
+ },
+ "ney": {
+  "file": "ney.wav",
+  "dur": 1.568,
+  "root": 71
+ },
+ "darbDum": {
+  "file": "darbDum.wav",
+  "dur": 0.28
+ },
+ "darbTek": {
+  "file": "darbTek.wav",
+  "dur": 0.13
+ },
+ "djLo": {
+  "file": "djLo.wav",
+  "dur": 0.13
+ },
+ "djHi": {
+  "file": "djHi.wav",
+  "dur": 0.088
+ },
+ "djSlap": {
+  "file": "djSlap.wav",
+  "dur": 0.329
+ },
+ "agogoH": {
+  "file": "agogoH.wav",
+  "dur": 0.138
+ },
+ "agogoL": {
+  "file": "agogoL.wav",
+  "dur": 0.11
+ },
+ "kalimba": {
+  "file": "kalimba.wav",
+  "dur": 1.345,
+  "root": 79
+ },
+ "tablaNa": {
+  "file": "tablaNa.wav",
+  "dur": 1.142,
+  "root": 53
+ },
+ "demung": {
+  "file": "demung.wav",
+  "dur": 2.5,
+  "root": 69
+ },
+ "erhu": {
+  "file": "erhu.wav",
+  "dur": 2.5,
+  "root": 77
+ },
+ "bansuri": {
+  "file": "bansuri.wav",
+  "dur": 2.097,
+  "root": 61
+ },
+ "cuica": {
+  "file": "cuica.wav",
+  "dur": 0.176
+ },
+ "berimbau": {
+  "file": "berimbau.wav",
+  "dur": 0.368
  }
 }

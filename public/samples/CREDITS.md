@@ -52,3 +52,18 @@ Credit is not required but is given with thanks.
 - "Weird Girl Vocal FX - "Ooh Baby!"" by WatermelonDreams — https://freesound.org/s/794498/
 - "Soulful Pitch Shift Female Vocals" by CVLTIV8R — https://freesound.org/s/815414/
 - "Excited Chant Shout Vox" by NovaSoundTechnology — https://freesound.org/s/347116/
+- "Oud_A2a.wav" by MG_NYC — https://freesound.org/s/328871/
+- "Ankara-110-Amin - Ney.wav" by aliaref — https://freesound.org/s/580759/
+- "Darbuka2" by PareeKatti — https://freesound.org/s/757913/
+- "DJEMBE_LO_2.wav" by domingus — https://freesound.org/s/54018/
+- "Djembe Hit 6 Hi Rim.wav" by carlmartin — https://freesound.org/s/158969/
+- "Djembe Slap.wav" by PanPiper5 — https://freesound.org/s/659910/
+- "agogh.wav" by menegass — https://freesound.org/s/99851/
+- "agogl.wav" by menegass — https://freesound.org/s/99852/
+- "Kalimba G5.wav" by nemaavla — https://freesound.org/s/441143/
+- "tabla_na.wav" by Ninad_P — https://freesound.org/s/418377/
+- "demung 5.wav" by duniapanggung — https://freesound.org/s/487741/
+- "006-Erhu-F5.wav" by tarane468 — https://freesound.org/s/467482/
+- "bansuri grave" by PhonosUPF — https://freesound.org/s/490826/
+- "Cuica Low.wav" by karch — https://freesound.org/s/629398/
+- "berimbau-single-trippy.wav" by matiasromero — https://freesound.org/s/21707/

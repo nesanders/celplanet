@@ -1,6 +1,6 @@
 import type { AudioEngine } from '../audio/engine';
 import { Sequencer, type Track } from '../audio/sequencer';
-import { TAPE } from '../audio/tracks';
+import { TAPE, REGION_TRACKS } from '../audio/tracks';
 
 // The player's Walkman: a little cassette deck in the corner of the HUD. Tape reels turn while it
 // plays, the label scrolls the track, and the buttons (or T / RB) skip through the tape.
@@ -79,6 +79,17 @@ export class Walkman {
   toggle() { this.click(); if (this.playing) this.stop(); else this.play(); }
   next() { this.click(1.2); this.idx = (this.idx + 1) % this.tracks.length; if (this.playing || this.audio) this.play(); else this.label(); }
   prev() { this.click(0.9); this.idx = (this.idx + this.tracks.length - 1) % this.tracks.length; if (this.playing || this.audio) this.play(); else this.label(); }
+  /** Shuffle, then put a tune first: any of them can come up, but the region's favourites are three times as likely. */
+  shuffleFor(region: string) {
+    this.shuffle();
+    const fav = REGION_TRACKS[region] ?? [];
+    const w = this.order.map((i) => (fav.includes(this.tracks[i].id) ? 3 : 1));
+    let r = Math.random() * w.reduce((x, y) => x + y, 0), k = 0;
+    while (k < w.length - 1 && (r -= w[k]) >= 0) k++;
+    const [pick] = this.order.splice(k, 1);
+    this.order.unshift(pick);
+    this.idx = 0; this.label();
+  }
   shuffle() {
     for (let i = this.order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [this.order[i], this.order[j]] = [this.order[j], this.order[i]]; }
     this.idx = 0; this.label();
