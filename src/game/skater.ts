@@ -20,6 +20,9 @@ const tmp = new THREE.Vector3();
 const tmp2 = new THREE.Vector3();
 const n2 = new THREE.Vector2();
 
+/** half the narrowest gap a skater fits through (m) */
+const TIGHT = 0.6;
+
 export class Skater {
   readonly pos = new THREE.Vector3();
   readonly vel = new THREE.Vector3();
@@ -144,11 +147,52 @@ export class Skater {
     w.normalAt(fx, fz, this.normal, this.pos.y);
   }
 
+  /**
+   * Walls close on two opposite sides: a slot between buildings (or a notch in one) too narrow for a
+   * body. The height field sees the skater as a point, so without this they could roll into one and
+   * get wedged, pushed from both sides at once.
+   */
+  private tight(w: SkateCtx['world'], x: number, z: number, y: number) {
+    const R = TIGHT;
+    const solid = (sx: number, sz: number) => w.groundAt(sx, sz, y) - y > PHYS.stepHeight && !w.surfaceAt(sx, sz, y)?.vert;
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * Math.PI, dx = Math.cos(a) * R, dz = Math.sin(a) * R;
+      if (solid(x + dx, z + dz) && solid(x - dx, z - dz)) return true;
+    }
+    return false;
+  }
+
   private unstick(ctx: SkateCtx) {
     if (this.state === 'grind' || this.state === 'wall') return;
     const w = ctx.world, p = this.pos;
     const inside = Math.abs(p.x) <= w.half && Math.abs(p.z) <= w.half;
-    if (inside && w.groundAt(p.x, p.z, p.y) - p.y <= PHYS.stepHeight + 0.05) return;
+    if (inside && w.groundAt(p.x, p.z, p.y) - p.y <= PHYS.stepHeight + 0.05) {
+      if (!this.tight(w, p.x, p.z, p.y)) return;
+      // wedged in a gap: out to the nearest spot with room, keeping the speed along the way out
+      for (const r of [0.3, 0.6, 0.9, 1.3, 1.8, 2.5, 3.5, 5, 7]) {
+        for (let i = 0; i < 16; i++) {
+          const a = (i / 16) * Math.PI * 2, px = p.x + Math.cos(a) * r, pz = p.z + Math.sin(a) * r;
+          const g = w.groundAt(px, pz, p.y + PHYS.stepHeight);
+          if (g - p.y > PHYS.stepHeight || !isNaN(w.waterAt(px, pz)) || this.tight(w, px, pz, g)) continue;
+          p.set(px, g, pz);
+          const vn = this.vel.x * Math.cos(a) + this.vel.z * Math.sin(a);
+          this.vel.x = Math.cos(a) * Math.max(0, vn); this.vel.z = Math.sin(a) * Math.max(0, vn);
+          return;
+        }
+      }
+      // sealed in (a lightwell you dropped into off a roof): the nearest place with room, roofs included
+      for (const r of [8, 10, 13, 16, 20, 25, 32]) {
+        for (let i = 0; i < 24; i++) {
+          const a = (i / 24) * Math.PI * 2, px = p.x + Math.cos(a) * r, pz = p.z + Math.sin(a) * r;
+          if (Math.abs(px) > w.half - 1 || Math.abs(pz) > w.half - 1 || !isNaN(w.waterAt(px, pz))) continue;
+          const g = w.groundAt(px, pz);
+          if (this.tight(w, px, pz, g)) continue;
+          p.set(px, g, pz); this.vel.set(0, 0, 0);
+          return;
+        }
+      }
+      return;
+    }
     this.placeNear(ctx, p.x, p.z, inside ? p.y + PHYS.stepHeight : Infinity);
   }
 
@@ -329,6 +373,11 @@ export class Skater {
           gNew = w.groundAt(nx, nz, p.y);
         }
       }
+      // a gap too narrow to fit through counts as wall (unless you're already in one: then get out)
+      if ((nx !== p.x || nz !== p.z) && this.tight(w, nx, nz, gNew) && !this.tight(w, p.x, p.z, p.y)) {
+        this.bonk(ctx, hLen(v) * 0.5);
+        v.x *= -0.25; v.z *= -0.25; nx = p.x; nz = p.z; gNew = w.groundAt(nx, nz, p.y);
+      }
       const disp = Math.hypot(nx - p.x, nz - p.z);
       const predY = p.y + v.y * h;
       if (predY > gNew + 0.02 + disp * 0.6) {
@@ -356,6 +405,9 @@ export class Skater {
           if (bz || (!bx && !bz)) { v.z = -v.z * 0.3; nz = p.z; }
           gNew = w.groundAt(nx, nz, Math.max(ny, p.y));
         }
+      }
+      if (ny <= gNew + PHYS.stepHeight && (nx !== p.x || nz !== p.z) && this.tight(w, nx, nz, Math.max(ny, gNew)) && !this.tight(w, p.x, p.z, p.y)) {
+        v.x *= -0.3; v.z *= -0.3; nx = p.x; nz = p.z; gNew = w.groundAt(nx, nz, Math.max(ny, p.y));
       }
       if (ny <= gNew) {
         p.set(nx, gNew, nz);
@@ -391,7 +443,7 @@ export class Skater {
     }
     if (pushX || pushZ) {
       const px = p.x + pushX, pz = p.z + pushZ;
-      if (w.groundAt(px, pz, p.y) - p.y <= PHYS.stepHeight) {
+      if (w.groundAt(px, pz, p.y) - p.y <= PHYS.stepHeight && (!this.tight(w, px, pz, p.y) || this.tight(w, p.x, p.z, p.y))) {
         p.x = px; p.z = pz;
         const l = Math.hypot(pushX, pushZ), nx = pushX / l, nz = pushZ / l;
         const vn = v.x * nx + v.z * nz;
