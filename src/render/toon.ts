@@ -9,11 +9,18 @@ import { keepAlive } from './dispose';
 // post passes, just two draw calls per outlined mesh.
 // ---------------------------------------------------------------------------
 
+// Toon bands carry colour: the shade band leans cool violet, the lit band a touch warm, the way
+// hand-painted cels shade (and the gradient map's red channel alone would only give grey).
+THREE.ShaderChunk.gradientmap_pars_fragment = THREE.ShaderChunk.gradientmap_pars_fragment.replace(
+  'return vec3( texture2D( gradientMap, coord ).r );', 'return texture2D( gradientMap, coord ).rgb;');
+const SHADE_TINT = [0.86, 0.8, 1.22], LIT_TINT = [1.02, 1.0, 0.97];
+
 function makeGradient(steps: number[]): THREE.DataTexture {
   const data = new Uint8Array(steps.length * 4);
   steps.forEach((s, i) => {
-    const v = Math.round(s * 255);
-    data[i * 4] = v; data[i * 4 + 1] = v; data[i * 4 + 2] = v; data[i * 4 + 3] = 255;
+    const k = i / (steps.length - 1);
+    for (let c = 0; c < 3; c++) data[i * 4 + c] = Math.min(255, Math.round(s * (SHADE_TINT[c] + (LIT_TINT[c] - SHADE_TINT[c]) * k) * 255));
+    data[i * 4 + 3] = 255;
   });
   const tex = new THREE.DataTexture(data, steps.length, 1, THREE.RGBAFormat);
   tex.minFilter = THREE.NearestFilter;

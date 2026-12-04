@@ -33,9 +33,9 @@ export const DAWN: SkyTheme = {
 };
 
 export const DAYSKY: SkyTheme = {
-  top: '#1f6aff', mid: '#6ac0ff', horizon: '#fff2d0', sun: '#fffbe8',
+  top: '#0b4dff', mid: '#2fa8ff', horizon: '#b4ecff', sun: '#fffbe8',
   sunDir: new THREE.Vector3(0.4, 0.6, -0.7).normalize(),
-  building: '#7a8ac8', buildingAlt: '#5a6ab0', fog: '#bfe4ff', stars: 0, stripes: false, sunSize: 0.997, windows: 0.2, clouds: 1,
+  building: '#7a8ac8', buildingAlt: '#5a6ab0', fog: '#8fd4ff', stars: 0, stripes: false, sunSize: 0.997, windows: 0.2, clouds: 0.6,
 };
 
 export const EVENING: SkyTheme = {
@@ -55,6 +55,68 @@ export const SUNSET: SkyTheme = {
   sunDir: new THREE.Vector3(-0.8, 0.16, -0.55).normalize(),
   building: '#5a3aa8', buildingAlt: '#3d2a85', fog: '#d4699e',
 };
+
+/** Colours for the big cumulus cels: lit top, shaded belly, ink. */
+export interface CloudLook { lit: string; shade: string; ink: string; alpha: number }
+export const CLOUDS_DAY: CloudLook = { lit: '#ffffff', shade: '#b9c3ff', ink: '#2a2a7a', alpha: 1 };
+export const CLOUDS_SUNSET: CloudLook = { lit: '#ffe2b8', shade: '#e070b8', ink: '#3a1a6a', alpha: 1 };
+export const CLOUDS_NIGHT: CloudLook = { lit: '#4a4c9a', shade: '#262a66', ink: '#0a0a2a', alpha: 0.8 };
+
+/** one puffy cartoon cumulus: a heap of circles with a flat base, two-tone shading and an ink line */
+function cloudCanvas(seed: number, look: CloudLook) {
+  const W = 512, H = 256, c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d')!;
+  const rnd = mulberry32(seed);
+  const base = H * 0.78;
+  const puffs: [number, number, number][] = [];
+  const n = 5 + Math.floor(rnd() * 4);
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n;
+    const x = W * (0.14 + t * 0.72) + (rnd() - 0.5) * 30;
+    const r = H * (0.16 + Math.sin(t * Math.PI) * 0.22 + rnd() * 0.08);
+    puffs.push([x, base - r * (0.45 + rnd() * 0.3), r]);
+  }
+  const shape = (pad: number) => {
+    g.beginPath();
+    for (const [x, y, r] of puffs) { g.moveTo(x + r + pad, y); g.arc(x, y, r + pad, 0, Math.PI * 2); }
+    g.rect(puffs[0][0] - 4 - pad, base - H * 0.12 - pad, puffs[n - 1][0] - puffs[0][0] + 8 + pad * 2, H * 0.12 + pad * 2);
+  };
+  // ink, then the cloud body clipped flat along its base
+  g.save(); g.beginPath(); g.rect(0, 0, W, base + 7); g.clip();
+  g.fillStyle = look.ink; shape(7); g.fill();
+  g.restore();
+  g.save(); g.beginPath(); g.rect(0, 0, W, base); g.clip();
+  g.fillStyle = look.shade; shape(0); g.fill();
+  // lit cap: the same puffs nudged up and in, so a shaded belly shows under each one
+  g.beginPath();
+  for (const [x, y, r] of puffs) { g.moveTo(x - r * 0.08 + r * 0.86, y - r * 0.16); g.arc(x - r * 0.08, y - r * 0.16, r * 0.86, 0, Math.PI * 2); }
+  g.fillStyle = look.lit; g.fill();
+  g.restore();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** A ring of big cel cumulus on the horizon, to parent to the sky dome (which follows the camera). */
+export function makeClouds(look: CloudLook, count = 14, seed = 7): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'clouds';
+  const rnd = mulberry32(seed);
+  const texs = Array.from({ length: 5 }, (_, i) => cloudCanvas(seed * 31 + i, look));
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2 + rnd() * 0.3;
+    const r = 640 + rnd() * 120;
+    const w = 170 + rnd() * 190;
+    const m = new THREE.SpriteMaterial({ map: texs[i % texs.length], fog: false, depthWrite: false, transparent: true, opacity: look.alpha, alphaTest: 0.02 });
+    const sp = new THREE.Sprite(m);
+    sp.scale.set(w, w / 2, 1);
+    sp.position.set(Math.cos(a) * r, 40 + rnd() * 150 + w * 0.12, Math.sin(a) * r);
+    sp.renderOrder = -9;
+    g.add(sp);
+  }
+  return g;
+}
 
 /** Gradient sky dome with a banded cel sun and stylised streak clouds. */
 export function makeSky(theme: SkyTheme): THREE.Mesh {

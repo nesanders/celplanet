@@ -313,9 +313,10 @@ export function blobShadowMaterial(opacity = 0.5): THREE.MeshBasicMaterial {
     c.width = c.height = 64;
     const x = c.getContext('2d')!;
     const g = x.createRadialGradient(32, 32, 2, 32, 32, 32);
+    // a crisp cel disc with only a sliver of soft edge, like a painted shadow
     g.addColorStop(0, 'rgba(255,255,255,1)');
-    g.addColorStop(0.45, 'rgba(255,255,255,0.85)');
-    g.addColorStop(1, 'rgba(255,255,255,0)');
+    g.addColorStop(0.78, 'rgba(255,255,255,1)');
+    g.addColorStop(0.86, 'rgba(255,255,255,0)');
     x.fillStyle = g; x.fillRect(0, 0, 64, 64);
     blobTex = keepAlive(new THREE.CanvasTexture(c));
   }

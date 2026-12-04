@@ -10,7 +10,7 @@ import { fetchOsm, type OsmData } from './geo/overpass';
 import { parseOsm } from './geo/mapdata';
 import { fetchTerrain } from './geo/elevation';
 import { buildCity, type City } from './world/city';
-import { makeSky, DAYSKY, SUNSET, NIGHT, type SkyTheme } from './render/sky';
+import { makeSky, makeClouds, CLOUDS_DAY, CLOUDS_SUNSET, CLOUDS_NIGHT, DAYSKY, SUNSET, NIGHT, type SkyTheme } from './render/sky';
 import { Post } from './render/post';
 import { disposeTree } from './render/dispose';
 import { Session } from './game/session';
@@ -25,6 +25,7 @@ import { TagMaker } from './ui/tagmaker';
 import { regionAt } from './geo/region';
 import { GlobeView, DetailMap, type Pick } from './ui/globe';
 import { PLACES } from './ui/places';
+import { Overlay } from './render/fx';
 import { HUD, MAP_COLS, SPOT_COLS } from './ui/hud';
 import { Walkman } from './ui/walkman';
 import { TouchControls } from './ui/touch';
@@ -87,6 +88,9 @@ const gscreen = h(`<div class="gscreen hidden">
 </div>`);
 app.appendChild(gscreen);
 const hud = new HUD(app);
+// manga speed lines over the 3D view when you're flying
+const speedFx = new Overlay();
+app.appendChild(speedFx.canvas);
 const touch = new TouchControls(app, input, () => setPaused(true));
 const menu = h('<div class="menu hidden"><div class="mpanel"><div class="mtitle">PAUSED</div><div class="msub"></div><div class="mlist"></div><div class="mfoot"></div></div></div>');
 app.appendChild(menu);
@@ -362,14 +366,16 @@ function applyTime() {
   const th = themeFor(settings.time, here.lon);
   if (sky) { scene.remove(sky); disposeTree(sky); }
   sky = makeSky(th.sky);
+  sky.add(makeClouds(th.name === 'night' ? CLOUDS_NIGHT : th.name === 'sunset' ? CLOUDS_SUNSET : CLOUDS_DAY, 14, (seedFor(here.lat, here.lon) & 0xffff) + 1));
   sky.scale.setScalar(2.4);
   scene.add(sky);
   const near = th.name === 'night' ? 160 : 260;
   scene.fog = new THREE.Fog(th.sky.fog, near, th.name === 'night' ? 1100 : 1500);
-  hemi!.color.set(th.name === 'night' ? 0x8f96ff : th.name === 'sunset' ? 0xffd6e8 : 0xffffff);
-  hemi!.groundColor.set(th.name === 'night' ? 0x2a2050 : 0x8070a0);
+  // warm sun, cool sky fill: shaded sides read blue-violet like painted cels
+  hemi!.color.set(th.name === 'night' ? 0x8f96ff : th.name === 'sunset' ? 0xe0c8ff : 0xdce2ff);
+  hemi!.groundColor.set(th.name === 'night' ? 0x2a2050 : 0x7a68b0);
   hemi!.intensity = th.name === 'night' ? 0.9 : th.name === 'sunset' ? 1.3 : 1.6;
-  sun!.color.set(th.name === 'night' ? 0x9fb4ff : th.name === 'sunset' ? 0xffc890 : 0xffffff);
+  sun!.color.set(th.name === 'night' ? 0x9fb4ff : th.name === 'sunset' ? 0xffc890 : 0xfff4e2);
   sun!.intensity = th.name === 'night' ? 0.55 : th.name === 'sunset' ? 1.5 : 1.8;
   sun!.position.copy(DAYSKY.sunDir).multiplyScalar(100);
   city.setNight(th.night);
@@ -510,6 +516,7 @@ async function startSkate(p0: Pick) {
 }
 
 function backToGlobe() {
+  speedFx.speed = 0; speedFx.update(0);
   teardown();
   setLink(null);
   setPaused(false);
@@ -698,6 +705,12 @@ function frame(now: number) {
   walkman?.update();
   hud.sprayKey = input.lastDevice === 'touch' ? 'SPRAY' : input.lastDevice === 'gamepad' ? 'B' : (keysFor(input.layout, 'spray')[0] ?? 'F');
   hud.update(dt, session);
+  {
+    const pl = session.player, hs = Math.hypot(pl.vel.x, pl.vel.z);
+    const want = paused ? 0 : pl.boosting ? 0.55 + Math.min(0.45, (hs - 12) / 12) : Math.max(0, (hs - 13.5) / 10);
+    speedFx.speed += (Math.max(0, want) - speedFx.speed) * Math.min(1, dt * 6);
+    speedFx.update(dt);
+  }
   if (sky) sky.position.copy(session.camera.cam.position);
   post.render(scene, session.camera.cam, session.time);
   if (q.has('bot')) {

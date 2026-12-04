@@ -83,13 +83,13 @@ export class Post {
     this.compMat = new THREE.ShaderMaterial({
       uniforms: {
         tDiffuse: { value: null }, tDepth: { value: null }, tBloom: { value: null },
-        uTexel: { value: new THREE.Vector2() }, uNear: { value: 0.1 }, uFar: { value: 1500 },
+        uTexel: { value: new THREE.Vector2() }, uInk: { value: 1 }, uNear: { value: 0.1 }, uFar: { value: 1500 },
         uBloom: { value: 0.6 }, uEdges: { value: 1 }, uFilter: { value: 0 }, uUseBloom: { value: 1 }, uHype: { value: 0 }, uTime: { value: 0 }, uDebug: { value: 0 },
       },
       vertexShader: FS_VERT,
       fragmentShader: /* glsl */ `
         uniform sampler2D tDiffuse, tDepth, tBloom;
-        uniform vec2 uTexel; uniform float uNear, uFar, uBloom, uEdges, uUseBloom, uHype, uTime, uDebug, uFilter;
+        uniform vec2 uTexel; uniform float uInk; uniform float uNear, uFar, uBloom, uEdges, uUseBloom, uHype, uTime, uDebug, uFilter;
         varying vec2 vUv;
         float lin(float d) { float z = d * 2.0 - 1.0; return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear)); }
         vec3 sat(vec3 c, float s) { float l = dot(c, vec3(0.299, 0.587, 0.114)); return mix(vec3(l), c, s); }
@@ -97,16 +97,18 @@ export class Post {
           vec3 col = texture2D(tDiffuse, vUv).rgb;
           // --- ink edges from depth discontinuities (relative, so far objects still get lines)
           if (uEdges > 0.5) {
+            // the ink is sampled a little wider on big screens, so lines keep a brush weight
+            vec2 tx = uTexel * uInk;
             float d0 = lin(texture2D(tDepth, vUv).r);
-            float dl = lin(texture2D(tDepth, vUv - vec2(uTexel.x, 0.0)).r);
-            float dr = lin(texture2D(tDepth, vUv + vec2(uTexel.x, 0.0)).r);
-            float du = lin(texture2D(tDepth, vUv + vec2(0.0, uTexel.y)).r);
-            float dd = lin(texture2D(tDepth, vUv - vec2(0.0, uTexel.y)).r);
+            float dl = lin(texture2D(tDepth, vUv - vec2(tx.x, 0.0)).r);
+            float dr = lin(texture2D(tDepth, vUv + vec2(tx.x, 0.0)).r);
+            float du = lin(texture2D(tDepth, vUv + vec2(0.0, tx.y)).r);
+            float dd = lin(texture2D(tDepth, vUv - vec2(0.0, tx.y)).r);
             // second derivative catches creases as well as silhouettes
-            float lap = abs(dl + dr + du + dd - 4.0 * d0) / max(d0, 0.5);
+            float lap = abs(dl + dr + du + dd - 4.0 * d0) / max(d0, 0.5) / uInk;
             float sil = max(max(d0 - dl, d0 - dr), max(d0 - du, d0 - dd)) / max(d0, 0.5);
             float e = smoothstep(0.035, 0.07, lap) * 0.85 + smoothstep(0.05, 0.12, sil);
-            e *= 1.0 - smoothstep(180.0, 420.0, d0); // fade lines into the haze
+            e *= 1.0 - smoothstep(260.0, 620.0, d0); // fade lines into the haze
             e *= smoothstep(1.9, 3.0, d0); // no lines on geometry dissolving right in front of the lens
             col = mix(col, vec3(0.078, 0.031, 0.169), clamp(e, 0.0, 0.92));
             if (uDebug > 0.5) { gl_FragColor = vec4(vec3(e, fract(d0 * 0.05), lap * 10.0), 1.0); return; }
@@ -209,6 +211,7 @@ export class Post {
     u.tDepth.value = this.target.depthTexture;
     u.tBloom.value = this.bloomA.texture;
     u.uTexel.value.set(1 / this.target.width, 1 / this.target.height);
+    u.uInk.value = Math.max(1, Math.min(2.5, this.target.height / 620));
     u.uNear.value = camera.near; u.uFar.value = camera.far;
     u.uEdges.value = this.settings.edges ? 1 : 0;
     u.uUseBloom.value = this.settings.bloom ? 1 : 0;
