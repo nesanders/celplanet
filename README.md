@@ -356,7 +356,8 @@ until you ask.
 - Elevation: [Terrarium tiles](https://registry.opendata.aws/terrain-tiles/) on AWS Open Data
   (sources include SRTM, GMTED, ETOPO1, NED and others; see the registry page for full credits).
 - Globe: [Natural Earth](https://www.naturalearthdata.com/) land and country outlines (public
-  domain), simplified into `public/globe/earth.json`.
+  domain), the 1:10m set simplified into `public/globe/earth.json` by `tools/build_globe.py` and drawn into an
+  8192 x 4096 texture (4096 x 2048 on GPUs or devices that cannot hold it).
 - Fonts via [Fontsource](https://fontsource.org/): Bungee, Bungee Shade, Rubik Mono One, Rubik Wet
   Paint, Sedgwick Ave Display, Bangers, Londrina Solid and Monoton (SIL Open Font License);
   Permanent Marker and Rock Salt (Apache License 2.0).

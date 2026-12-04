@@ -19,8 +19,14 @@ export function vecToLl(v: THREE.Vector3) {
 
 interface EarthData { land: number[][]; borders: number[][]; countries: [string, number, number, number][] }
 
-async function earthTexture(): Promise<{ tex: THREE.CanvasTexture; data: EarthData | null }> {
-  const W = 4096, H = 2048;
+/** the globe texture's width: 8192 x 4096 where the GPU (and the device's memory) allow, else 4096 x 2048 */
+function textureWidth(maxTex: number) {
+  const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
+  return maxTex >= 8192 && mem > 4 ? 8192 : Math.min(4096, maxTex);
+}
+
+async function earthTexture(maxTex: number): Promise<{ tex: THREE.CanvasTexture; data: EarthData | null }> {
+  const W = textureWidth(maxTex), H = W / 2, k = W / 4096;
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const g = c.getContext('2d')!;
@@ -30,9 +36,10 @@ async function earthTexture(): Promise<{ tex: THREE.CanvasTexture; data: EarthDa
   g.fillStyle = og; g.fillRect(0, 0, W, H);
   // halftone waves
   g.fillStyle = 'rgba(255,255,255,0.07)';
-  for (let y = 0; y < H; y += 16) for (let x = (y / 16) % 2 ? 8 : 0; x < W; x += 16) { g.beginPath(); g.arc(x, y, 2.2, 0, Math.PI * 2); g.fill(); }
+  const st = 16 * k;
+  for (let y = 0; y < H; y += st) for (let x = Math.round(y / st) % 2 ? st / 2 : 0; x < W; x += st) { g.beginPath(); g.arc(x, y, 2.2 * k, 0, Math.PI * 2); g.fill(); }
   // graticule
-  g.strokeStyle = 'rgba(255,255,255,0.13)'; g.lineWidth = 2;
+  g.strokeStyle = 'rgba(255,255,255,0.13)'; g.lineWidth = 2 * k;
   for (let lon = -180; lon <= 180; lon += 15) { const x = ((lon + 180) / 360) * W; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
   for (let lat = -75; lat <= 75; lat += 15) { const y = ((90 - lat) / 180) * H; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
   let data: EarthData | null = null;
@@ -49,7 +56,7 @@ async function earthTexture(): Promise<{ tex: THREE.CanvasTexture; data: EarthDa
       g.closePath();
     };
     // shallow-water halo
-    g.strokeStyle = 'rgba(120,230,255,0.55)'; g.lineWidth = 14; g.lineJoin = 'round';
+    g.strokeStyle = 'rgba(120,230,255,0.55)'; g.lineWidth = 14 * k; g.lineJoin = 'round';
     for (const r of data.land) { path(r); g.stroke(); }
     // land: green, drier toward the subtropics, white at the poles
     const lg = g.createLinearGradient(0, 0, 0, H);
@@ -58,14 +65,15 @@ async function earthTexture(): Promise<{ tex: THREE.CanvasTexture; data: EarthDa
     lg.addColorStop(0.72, '#8fd870'); lg.addColorStop(0.86, '#c8e8b0'); lg.addColorStop(0.9, '#f4f7ff'); lg.addColorStop(1, '#f4f7ff');
     g.fillStyle = lg;
     for (const r of data.land) { path(r); g.fill(); }
-    g.strokeStyle = 'rgba(20,8,43,0.35)'; g.lineWidth = 1.5;
+    g.strokeStyle = 'rgba(20,8,43,0.35)'; g.lineWidth = 1.5 * k;
     for (const r of data.borders) { path(r); g.stroke(); }
-    g.strokeStyle = '#14082b'; g.lineWidth = 3;
+    g.strokeStyle = '#14082b'; g.lineWidth = 3 * k;
     for (const r of data.land) { path(r); g.stroke(); }
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
+  tex.generateMipmaps = true;
   return { tex, data };
 }
 
@@ -114,12 +122,12 @@ export class GlobeView {
   private spinT = 0;
   private labels: { el: HTMLElement; v: THREE.Vector3; place: Place }[] = [];
 
-  constructor(private dom: HTMLElement, private labelLayer: HTMLElement) {
+  constructor(private dom: HTMLElement, private labelLayer: HTMLElement, maxTex = 4096) {
     this.scene.background = new THREE.Color(0x120a2e);
     const mat = new THREE.MeshToonMaterial({ color: 0xffffff });
     this.earth = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 64), mat);
     this.scene.add(this.earth, atmosphere(), stars());
-    earthTexture().then(({ tex, data }) => { mat.map = tex; mat.needsUpdate = true; this.data = data; });
+    earthTexture(maxTex).then(({ tex, data }) => { mat.map = tex; mat.needsUpdate = true; this.data = data; });
     this.scene.add(new THREE.AmbientLight(0xb8b0ff, 1.25));
     const sun = new THREE.DirectionalLight(0xffffff, 2.0);
     sun.position.set(-2, 1.5, 3);

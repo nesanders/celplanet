@@ -287,7 +287,7 @@ let walkman: Walkman | null = null;
 // ---------------------------------------------------------------------------
 // globe screen
 // ---------------------------------------------------------------------------
-const globe = new GlobeView(renderer.domElement, labels);
+const globe = new GlobeView(renderer.domElement, labels, renderer.capabilities.maxTextureSize);
 labels.style.display = 'none';
 const dmap = new DetailMap(300, HALF * 2);
 gscreen.querySelector('.dslot')!.appendChild(dmap.canvas);
