@@ -4,6 +4,7 @@ import type { Terrain } from '../geo/elevation';
 import { World } from './collision';
 import { Batcher } from './batcher';
 import { landCover } from './landcover';
+import { mendNetwork } from '../geo/mend';
 import { carveWater, GroundArt, NearGround, terrainMeshes, dioramaEdge, cloudSea, PAINT } from './ground';
 import { buildBuildings, BuildingSet } from './buildings';
 import { elevate, buildDecks, Elevation } from './bridges';
@@ -55,6 +56,8 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   group.add(buildings.group);
   await frame();
   progress(0.35, 'lifting the bridges…');
+  // join up viaducts and skywalks the map leaves in pieces
+  const mended = mendNetwork(md);
   const el = elevate(md, world);
   const groundRoads = md.roads.filter((r) => !el.decks.has(r));
   const B = new Batcher();
@@ -100,7 +103,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   }
   spawn.y = world.groundAt(spawn.x, spawn.z);
   const stats: Record<string, number> = {
-    buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts,
+    buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined,
   };
   progress(0.9, 'ready');
   return {

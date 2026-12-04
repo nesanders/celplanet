@@ -46,7 +46,11 @@ export type AreaKind = 'park' | 'grass' | 'wood' | 'water' | 'sand' | 'parking' 
 export interface Area { kind: AreaKind; outer: Pts; holes: Pts[]; name?: string }
 
 export interface Waterline { pts: Pts; width: number }
-export interface Railway { pts: Pts; bridge: boolean; layer: number; tunnel: boolean; kind: string }
+export interface Railway {
+  pts: Pts; bridge: boolean; layer: number; tunnel: boolean; kind: string;
+  /** a bridge end that carries on up (onto another viaduct, or off the square) rather than coming down */
+  upA?: boolean; upB?: boolean;
+}
 
 export type PoiKind = 'shop' | 'food' | 'amenity' | 'tree' | 'lamp' | 'signals' | 'crossing' | 'bus' | 'station' | 'tourism' | 'office';
 export interface Poi { x: number; z: number; kind: PoiKind; name?: string; /** the specific tag value: bench, post_box, supermarket, fire_hydrant… */ sub?: string }

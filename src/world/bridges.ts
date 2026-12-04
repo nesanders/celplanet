@@ -20,6 +20,12 @@ export interface Elevation {
 
 const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
+/** shift one end of a height profile to `target`, fading the change out over `dist` metres */
+function evenOut(ys: Float32Array, s: number[], end: 0 | 1, target: number, dist: number) {
+  const n = ys.length, L = s[n - 1], delta = target - ys[end ? n - 1 : 0];
+  for (let i = 0; i < n; i++) ys[i] += delta * (1 - smooth((end ? L - s[i] : s[i]) / Math.min(dist, Math.max(1, L * 0.9))));
+}
+
 function cumLen(p: number[]) {
   const s = [0];
   for (let i = 2; i < p.length; i += 2) s.push(s[s.length - 1] + Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]));
@@ -106,11 +112,43 @@ export function elevate(md: MapData, world: World): Elevation {
     const s = cumLen(p), L = s[n - 1];
     for (let i = 0; i < n; i++) {
       const g = ground(p[i * 2], p[i * 2 + 1]);
-      ys[i] = rw.bridge ? g + Math.min(14, 6.5 * Math.max(1, rw.layer)) * Math.min(1, smooth(s[i] / 40), smooth((L - s[i]) / 40), 1) : g;
+      // ramp down only at ends that meet the ground (see mendNetwork); viaducts run on at full height
+      const fa = rw.upA ? 1 : smooth(s[i] / 40), fb = rw.upB ? 1 : smooth((L - s[i]) / 40);
+      ys[i] = rw.bridge ? g + Math.min(14, 6.5 * Math.max(1, rw.layer)) * Math.min(fa, fb) : g;
     }
-    // a bridge that starts at the square's edge is already up: don't ramp there
-    if (rw.bridge) for (let i = 0; i < n; i++) ys[i] = Math.max(ys[i], ground(p[i * 2], p[i * 2 + 1]) + (i === 0 || i === n - 1 ? 0 : 0));
+    // a short bridge between two stretches of ground-level track (over a street, a stream) is the
+    // track carrying straight on: span it level from end to end instead of humping up and down
+    if (rw.bridge && !rw.upA && !rw.upB && L < 70) {
+      const ta = ground(p[0], p[1]), tb = ground(p[(n - 1) * 2], p[(n - 1) * 2 + 1]);
+      for (let i = 0; i < n; i++) ys[i] = Math.max(ta + (tb - ta) * (L > 0 ? s[i] / L : 0), ground(p[i * 2], p[i * 2 + 1]) + 0.05);
+    }
     railY.set(rw, ys);
+  }
+  // where viaducts meet, meet at one height: lift both ends to the higher and ease it in
+  const railEnds: { rw: Railway; end: 0 | 1; x: number; z: number }[] = [];
+  for (const rw of md.railways) if (rw.bridge) { const p = rw.pts, n = p.length / 2; railEnds.push({ rw, end: 0, x: p[0], z: p[1] }, { rw, end: 1, x: p[(n - 1) * 2], z: p[(n - 1) * 2 + 1] }); }
+  for (let i = 0; i < railEnds.length; i++) for (let j = i + 1; j < railEnds.length; j++) {
+    const a = railEnds[i], b = railEnds[j];
+    if (a.rw === b.rw || Math.hypot(a.x - b.x, a.z - b.z) > 1.2) continue;
+    const ya = railY.get(a.rw)!, yb = railY.get(b.rw)!;
+    const t = Math.max(ya[a.end ? ya.length - 1 : 0], yb[b.end ? yb.length - 1 : 0]);
+    evenOut(ya, cumLen(a.rw.pts), a.end, t, 60);
+    evenOut(yb, cumLen(b.rw.pts), b.end, t, 60);
+  }
+  // decks that share a node meet at one height too (layers disagree from way to way)
+  const deckAt = new Map<number, { r: Road; k: number }[]>();
+  for (const r of decks) r.nodes.forEach((nd, k) => { if (!nd) return; let l = deckAt.get(nd); if (!l) deckAt.set(nd, l = []); l.push({ r, k }); });
+  for (const [, l] of deckAt) {
+    if (l.length < 2) continue;
+    const endsHere = l.filter(({ r, k }) => k === 0 || k === r.nodes.length - 1);
+    if (!endsHere.length) continue;
+    // a deck passing through sets the height; otherwise the ends meet in the middle
+    const through = l.find(({ r, k }) => k > 0 && k < r.nodes.length - 1);
+    const t = through ? roadY.get(through.r)![through.k] : endsHere.reduce((acc, { r, k }) => acc + roadY.get(r)![k], 0) / endsHere.length;
+    for (const { r, k } of endsHere) {
+      const ys = roadY.get(r)!;
+      if (Math.abs(ys[k] - t) > 0.02 && Math.abs(ys[k] - t) < 12) evenOut(ys, cumLen(r.pts), k === 0 ? 0 : 1, t, r.car ? 50 : 20);
+    }
   }
   return { roadY, railY, decks };
 }
