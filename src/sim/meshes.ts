@@ -244,15 +244,23 @@ export function vehicleMaterials() {
 // ---- people ----------------------------------------------------------------
 
 export interface PersonParts {
-  head: THREE.BufferGeometry; hair: THREE.BufferGeometry[]; torso: THREE.BufferGeometry; arm: THREE.BufferGeometry; leg: THREE.BufferGeometry;
-  hand: THREE.BufferGeometry; shoe: THREE.BufferGeometry; bag: THREE.BufferGeometry;
+  head: THREE.BufferGeometry; hair: THREE.BufferGeometry[]; torso: THREE.BufferGeometry;
+  /** shoulder to elbow, elbow to wrist (with cuff), the hand at the wrist */
+  upperArm: THREE.BufferGeometry; forearm: THREE.BufferGeometry; hand: THREE.BufferGeometry;
+  /** hip to knee, knee to ankle (with the bunched hem), the shoe at the ankle */
+  thigh: THREE.BufferGeometry; shin: THREE.BufferGeometry; shoe: THREE.BufferGeometry;
+  bag: THREE.BufferGeometry;
 }
+
+/** joint offsets of the person rig (metres, before the per-person scale) */
+export const RIG = { hip: 0.88, thigh: 0.44, shin: 0.36, shoulderY: 1.38, shoulderX: 0.27, upper: 0.28, fore: 0.26 };
 
 const INK = 0x1a1030, WHITE = 0xfaf8ff;
 
 /**
  * A lanky ~1.75 m street-style person: small head, long tapered limbs, chunky sneakers.
- * Pivots: head at the neck base, torso at the hips, arms at the shoulders, legs at the hips.
+ * Pivots: head at the neck base, torso at the hips, upper arms at the shoulders, forearms at the
+ * elbows, hands at the wrists, thighs at the hips, shins at the knees, shoes at the ankles.
  */
 export function personParts(): PersonParts {
   const fixed = (g: THREE.BufferGeometry, c: number): Part => ({ g, c, paint: false });
@@ -314,26 +322,34 @@ export function personParts(): PersonParts {
     fixed(new THREE.TorusGeometry(0.07, 0.022, 5, 10).rotateX(Math.PI / 2).translate(0, 0.57, 0), WHITE),                     // collar
     fixed(box(0.02, 0.4, 0.01, 0, 0.32, 0.128), 0xd8d4e8),                                                                     // zip
   ]);
-  // sleeves taper from shoulder to wrist with a white cuff
-  const arm = bake([
-    { g: taper(new THREE.CapsuleGeometry(0.07, 0.42, 3, 8).translate(0, -0.25, 0), (y) => 0.8 + (y + 0.5) * 0.4), c: 0xffffff },
-    fixed(new THREE.CylinderGeometry(0.06, 0.06, 0.05, 8).translate(0, -0.5, 0), WHITE),
+  // sleeves taper from shoulder to wrist with a white cuff, in two pieces that meet at the elbow
+  const upperArm = bake([{ g: taper(new THREE.CapsuleGeometry(0.07, 0.22, 3, 8).translate(0, -0.14, 0), (y) => 0.92 + (y + 0.25) * 0.3), c: 0xffffff }]);
+  const forearm = bake([
+    { g: taper(new THREE.CapsuleGeometry(0.062, 0.2, 3, 8).translate(0, -0.12, 0), (y) => 0.85 + (y + 0.25) * 0.3), c: 0xffffff },
+    fixed(new THREE.CylinderGeometry(0.06, 0.06, 0.05, 8).translate(0, -0.23, 0), WHITE),
   ]);
-  const hand = bake([{ g: sphere(0.052, 0, -0.57, 0.005, 0.9, 1.25, 0.75, 8), c: 0xffffff }]);
+  const hand = bake([{ g: sphere(0.052, 0, -0.06, 0.005, 0.9, 1.25, 0.75, 8), c: 0xffffff }]);
   // legs: baggy trousers that flare a little at the ankle and bunch over the shoes
-  const leg = bake([
-    { g: taper(new THREE.CapsuleGeometry(0.09, 0.64, 3, 10).translate(0, -0.39, 0), (y) => 0.95 - (y + 0.4) * 0.12), c: 0xffffff },
-    { g: new THREE.TorusGeometry(0.075, 0.03, 5, 10).rotateX(Math.PI / 2).translate(0, -0.72, 0.005), c: 0xffffff },
+  const thigh = bake([{ g: taper(new THREE.CapsuleGeometry(0.095, 0.34, 3, 10).translate(0, -0.21, 0), (y) => 1 - (y + 0.2) * 0.05), c: 0xffffff }]);
+  const shin = bake([
+    { g: taper(new THREE.CapsuleGeometry(0.085, 0.28, 3, 10).translate(0, -0.16, 0), (y) => 0.92 + Math.max(0, -y - 0.2) * 0.5), c: 0xffffff },
+    { g: new THREE.TorusGeometry(0.075, 0.03, 5, 10).rotateX(Math.PI / 2).translate(0, -0.28, 0.005), c: 0xffffff },
   ]);
-  // chunky sneakers: coloured upper, thick white sole, a toe cap
+  // chunky sneakers: coloured upper, thick white sole, a toe cap (ankle at the origin)
   const shoe = bake([
-    { g: sphere(0.08, 0, -0.8, 0.045, 1.05, 0.62, 1.75, 10), c: 0xffffff },
-    fixed(box(0.15, 0.05, 0.3, 0, -0.85, 0.045), WHITE),
-    fixed(sphere(0.074, 0, -0.84, 0.165, 1, 0.45, 0.6, 8), WHITE),
-    fixed(box(0.155, 0.012, 0.3, 0, -0.826, 0.045), INK),
+    { g: sphere(0.08, 0, 0, 0.045, 1.05, 0.62, 1.75, 10), c: 0xffffff },
+    fixed(box(0.15, 0.05, 0.3, 0, -0.05, 0.045), WHITE),
+    fixed(sphere(0.074, 0, -0.04, 0.165, 1, 0.45, 0.6, 8), WHITE),
+    fixed(box(0.155, 0.012, 0.3, 0, -0.026, 0.045), INK),
   ]);
-  const bag = bake([{ g: new THREE.BoxGeometry(0.3, 0.36, 0.14, 1, 1, 1), c: 0xffffff }]);
-  return { head, hair, torso, arm, leg, hand, shoe, bag };
+  // a backpack with a flap and two straps (sits on the torso's back)
+  const bag = bake([
+    { g: box(0.28, 0.34, 0.13, 0, 0.36, -0.2), c: 0xffffff },
+    { g: box(0.29, 0.1, 0.15, 0, 0.5, -0.2), c: 0xffffff },
+    fixed(box(0.05, 0.3, 0.02, 0.09, 0.38, -0.12), INK),
+    fixed(box(0.05, 0.3, 0.02, -0.09, 0.38, -0.12), INK),
+  ]);
+  return { head, hair, torso, upperArm, forearm, hand, thigh, shin, shoe, bag };
 }
 
 export function personMaterial() { return toon(0xffffff, { vertexColors: true, detail: false, volume: true, paintMask: true }); }

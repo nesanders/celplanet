@@ -6,7 +6,7 @@ import type { Elevation } from '../world/bridges';
 import type { World } from '../world/collision';
 import type { Actor, Session } from '../game/session';
 import type { DensityMap } from './density';
-import { personMaterial, personParts } from './meshes';
+import { personMaterial, personParts, RIG } from './meshes';
 
 // Pedestrians walk the real sidewalks, footways, shopping streets and park paths, as thick as the
 // neighbourhood suggests. Skate at them and they throw themselves out of the way, land in a heap,
@@ -36,6 +36,16 @@ class Ped {
   shirt = new THREE.Color(); pants = new THREE.Color(); skin = new THREE.Color(); hairC = new THREE.Color(); shoe = new THREE.Color();
   arms = 0; // 0 walking, 1 flailing overhead
   cd = 0;
+  /** walking style: stride swing (rad), arm swing, bounce, slouch */
+  stride = 0.4; armSwing = 0.7; bounce = 1; slouch = 0;
+  /** what they do standing still: 0 phone, 1 look around, 2 arms folded, 3 hands in pockets */
+  idleKind = 0;
+  idleT = 0;
+  bag = false;
+  /** heading they're turning toward */
+  yawT = 0;
+  /** 0 striding .. 1 standing (blends gait into the idle pose) */
+  still = 0;
 }
 
 const SHIRTS = [0xf6f6f2, 0x2a2838, 0x3b4a7a, 0xd8323c, 0xffd24a, 0x7fd8a0, 0xff8ac0, 0x8fb0ff, 0xc9ccd6, 0xff8a3c, 0x6a4a8a, 0x2fb0a0, 0xb8a080];
@@ -46,6 +56,8 @@ const HAIRS = [0x1c1420, 0x1c1420, 0x3a2418, 0x5a3a20, 0xb08040, 0xe8d8b0, 0x8a8
 
 const UP = new THREE.Vector3(0, 1, 0), XA = new THREE.Vector3(1, 0, 0);
 const mRoot = new THREE.Matrix4(), mPart = new THREE.Matrix4(), mTmp = new THREE.Matrix4();
+const mHip = new THREE.Matrix4(), mChest = new THREE.Matrix4(), mNeck = new THREE.Matrix4(), mA = new THREE.Matrix4(), mB = new THREE.Matrix4(), mC = new THREE.Matrix4();
+const CHEST_Y = 0.86, NECK_Y = 1.45;
 const q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), e = new THREE.Euler();
 const v = new THREE.Vector3(), sc = new THREE.Vector3();
 
@@ -58,7 +70,7 @@ export class Crowd implements Actor {
   radius = 150;
   private target = 0;
   private recount = 0;
-  private mesh: Record<'head' | 'torso' | 'arm' | 'leg' | 'hand' | 'shoe', THREE.InstancedMesh>;
+  private mesh: Record<'head' | 'torso' | 'upperArm' | 'forearm' | 'hand' | 'thigh' | 'shin' | 'shoe' | 'bag', THREE.InstancedMesh>;
   private hairMesh: THREE.InstancedMesh[];
 
   constructor(private md: MapData, private world: World, el: Elevation, private dens: DensityMap, public max = 220, seed = 1) {
@@ -67,7 +79,11 @@ export class Crowd implements Actor {
     this.buildWalks(el);
     const parts = personParts(), mat = personMaterial();
     const im = (g: THREE.BufferGeometry, n: number) => { const m = new THREE.InstancedMesh(g, mat, n); m.count = 0; m.frustumCulled = false; this.group.add(m); return m; };
-    this.mesh = { head: im(parts.head, max), torso: im(parts.torso, max), arm: im(parts.arm, max * 2), leg: im(parts.leg, max * 2), hand: im(parts.hand, max * 2), shoe: im(parts.shoe, max * 2) };
+    this.mesh = {
+      head: im(parts.head, max), torso: im(parts.torso, max), bag: im(parts.bag, max),
+      upperArm: im(parts.upperArm, max * 2), forearm: im(parts.forearm, max * 2), hand: im(parts.hand, max * 2),
+      thigh: im(parts.thigh, max * 2), shin: im(parts.shin, max * 2), shoe: im(parts.shoe, max * 2),
+    };
     this.hairMesh = parts.hair.map((g) => im(g, max));
     const white = new THREE.Color(1, 1, 1);
     for (const m of [...Object.values(this.mesh), ...this.hairMesh]) m.setColorAt(0, white);
@@ -78,6 +94,14 @@ export class Crowd implements Actor {
       p.hair = Math.floor(this.rnd() * parts.hair.length);
       p.scale = 0.9 + this.rnd() * 0.18;
       p.phase = this.rnd() * 10;
+      // everyone walks a little differently: brisk commuters, strollers, bouncy kids at heart
+      p.speed = 1.05 + this.rnd() * 0.55;
+      p.stride = 0.3 + (p.speed - 1.05) * 0.18 + this.rnd() * 0.05;
+      p.armSwing = 0.45 + this.rnd() * 0.5;
+      p.bounce = 0.6 + this.rnd() * 0.9;
+      p.slouch = this.rnd() < 0.3 ? 0.08 + this.rnd() * 0.1 : this.rnd() * 0.04;
+      p.idleKind = Math.floor(this.rnd() * 4);
+      p.bag = this.rnd() < 0.28;
       this.peds.push(p);
     }
   }
@@ -198,8 +222,10 @@ export class Crowd implements Actor {
       p.off = (this.rnd() - 0.5) * 1.4;
       p.speed = 1.05 + this.rnd() * 0.6;
       p.state = this.rnd() < 0.12 ? 'idle' : 'walk'; p.t = 2 + this.rnd() * 6;
+      p.still = p.state === 'idle' ? 1 : 0;
       p.pitch = 0; p.roll = 0; p.arms = 0;
       this.place(p);
+      p.yaw = p.yawT;
       return true;
     }
     p.active = false;
@@ -210,7 +236,13 @@ export class Crowd implements Actor {
     this.at(p.walk, p.s, this.pt);
     const nx = -this.pt.dz * p.dir, nz = this.pt.dx * p.dir;
     p.x = this.pt.x + nx * p.off; p.y = this.pt.y; p.z = this.pt.z + nz * p.off;
-    p.yaw = Math.atan2(this.pt.dx * p.dir, this.pt.dz * p.dir);
+    p.yawT = Math.atan2(this.pt.dx * p.dir, this.pt.dz * p.dir);
+  }
+  /** turn toward the walking heading at a human rate rather than snapping at every bend */
+  private steer(p: Ped, dt: number) {
+    let d = p.yawT - p.yaw;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    p.yaw += d * Math.min(1, dt * 7);
   }
 
   update(dt: number, ses: Session) {
@@ -257,7 +289,7 @@ export class Crowd implements Actor {
           const k = 4.2 + this.rnd() * 1.8;
           p.vx = dx * k + (pvx / sp) * 1.2; p.vz = dz * k + (pvz / sp) * 1.2; p.vy = 3.6 + this.rnd() * 1.2;
           p.yaw = Math.atan2(p.vx, p.vz);
-          p.state = 'dive'; p.t = 0;
+          p.state = 'dive'; p.t = 0; p.still = 0;
           if (dives++ < 2 && this.rnd() < 0.6) ses.sfx('yelp', v.set(p.x, p.y + 1.5, p.z), 0.8);
           continue;
         }
@@ -269,10 +301,15 @@ export class Crowd implements Actor {
             p.t -= dt;
             if (p.t <= 0) { if (this.rnd() < 0.25) { p.state = 'idle'; p.t = 1.5 + this.rnd() * 5; } else p.t = 8 + this.rnd() * 20; }
             p.s += p.dir * p.speed * dt;
-            p.phase += p.speed * dt * 4.2;
+            // one full cycle is two steps; each step covers the ground the swinging leg spans, so feet plant
+            p.phase += (p.speed * Math.PI) / (2 * RIG.hip * p.scale * Math.sin(p.stride)) * dt;
             if (p.s < 0 || p.s > p.walk.len) this.turnAtEnd(p);
           }
+          // ease between striding and standing; idle fidgets run on their own clock
+          p.still += ((p.state === 'idle' ? 1 : 0) - p.still) * Math.min(1, dt * 5);
+          p.idleT += dt;
           this.place(p);
+          this.steer(p, dt);
           p.pitch *= 0.9; p.arms *= 0.9;
           break;
         }
@@ -320,8 +357,9 @@ export class Crowd implements Actor {
           // stuck (dived into a corner)? just pop back
           if (this.world.groundAt(nx, nz, p.y + 0.6) - p.y > 0.45 || p.t < -6) { this.place(p); p.state = 'walk'; break; }
           p.x = nx; p.z = nz; p.y = this.world.groundAt(p.x, p.z, p.y + 0.5);
-          p.yaw = Math.atan2(dx, dz);
-          p.phase += p.speed * dt * 5;
+          p.yawT = Math.atan2(dx, dz); this.steer(p, dt);
+          p.still *= 0.9;
+          p.phase += (p.speed * 1.2 * Math.PI) / (2 * RIG.hip * p.scale * Math.sin(p.stride)) * dt;
           p.t -= dt;
           break;
         }
@@ -348,44 +386,94 @@ export class Crowd implements Actor {
   }
 
   private draw() {
-    let n = 0;
+    let n = 0, nb = 0;
     const hairUsed = this.hairMesh.map(() => 0);
     const M = this.mesh;
+    const put = (m: THREE.InstancedMesh, i: number, mat: THREE.Matrix4, col: THREE.Color) => { m.setMatrixAt(i, mat); m.setColorAt(i, col); };
+    /** parent * translate(x, y, z) * rotate(rx, ry, rz) into out */
+    const joint = (out: THREE.Matrix4, parent: THREE.Matrix4, x: number, y: number, z: number, rx: number, ry: number, rz: number) => {
+      e.set(rx, ry, rz, 'YXZ');
+      mPart.makeRotationFromEuler(e).setPosition(x, y, z);
+      return out.multiplyMatrices(parent, mPart);
+    };
     for (const p of this.peds) {
       if (!p.active) continue;
-      // root: feet on the ground, then lean/fall forward about the hips
+      const walking = p.state === 'walk' || p.state === 'return';
+      const g = walking ? 1 - p.still : 0; // how much gait shows
+      const ph = p.phase, sn = Math.sin(ph), cs = Math.cos(ph);
+      const A = p.stride * g;
+      // body: bob twice a cycle (highest over the planted leg), sway the hips, lean into the walk
+      const bob = (Math.cos(2 * ph) * 0.022 * p.bounce) * g;
+      const sway = sn * 0.045 * g;
+      const lean = 0.05 * g + p.slouch;
       q.setFromAxisAngle(UP, p.yaw);
       q2.setFromAxisAngle(XA, p.pitch);
       q.multiply(q2);
       const lift = Math.sin(Math.min(1, p.pitch / 1.5) * Math.PI / 2) * 0.16;
-      mRoot.compose(v.set(p.x, p.y + lift, p.z), q, sc.setScalar(p.scale));
-      const set = (m: THREE.InstancedMesh, i: number, x: number, y: number, z: number, rx: number, rz: number, col: THREE.Color) => {
-        e.set(rx, 0, rz);
-        mPart.makeRotationFromEuler(e).setPosition(x, y, z);
-        mTmp.multiplyMatrices(mRoot, mPart);
-        m.setMatrixAt(i, mTmp);
-        m.setColorAt(i, col);
-      };
-      const walking = p.state === 'walk' || p.state === 'return';
-      const swing = walking ? Math.sin(p.phase) * 0.55 : p.state === 'dive' ? Math.sin(p.phase) * 0.3 : 0;
-      const armUp = p.arms * -2.8;
-      set(M.torso, n, 0, 0.86, 0, 0, 0, p.shirt);
-      set(M.head, n, 0, 1.45, 0, p.state === 'idle' ? 0.35 : 0, 0, p.skin);
-      const hm = this.hairMesh[p.hair];
-      set(hm, hairUsed[p.hair]++, 0, 1.45, 0, p.state === 'idle' ? 0.35 : 0, 0, p.hairC);
-      set(M.arm, n * 2, 0.27, 1.38, 0, -swing * 0.8 + armUp, p.arms * 0.3 + 0.05, p.shirt);
-      set(M.arm, n * 2 + 1, -0.27, 1.38, 0, swing * 0.8 + armUp + (p.state === 'idle' ? -1.1 : 0), -p.arms * 0.3 - 0.05, p.shirt);
-      const a0 = -swing * 0.8 + armUp, a1 = swing * 0.8 + armUp + (p.state === 'idle' ? -1.1 : 0);
-      set(M.hand, n * 2, 0.27, 1.38, 0, a0, p.arms * 0.3 + 0.05, p.skin);
-      set(M.hand, n * 2 + 1, -0.27, 1.38, 0, a1, -p.arms * 0.3 - 0.05, p.skin);
-      set(M.leg, n * 2, 0.1, 0.88, 0, swing - p.arms * 0.3, 0, p.pants);
-      set(M.leg, n * 2 + 1, -0.1, 0.88, 0, -swing + p.arms * 0.5, 0, p.pants);
-      set(M.shoe, n * 2, 0.1, 0.88, 0, swing - p.arms * 0.3, 0, p.shoe);
-      set(M.shoe, n * 2 + 1, -0.1, 0.88, 0, -swing + p.arms * 0.5, 0, p.shoe);
+      // a fallen or diving body pivots about the hips; walking keeps feet on the ground
+      const crouch = p.state === 'getup' ? 0.18 * Math.max(0, p.t / 0.7) : 0;
+      mRoot.compose(v.set(p.x, p.y + lift + bob - crouch * p.scale, p.z), q, sc.setScalar(p.scale));
+      // hips: the pelvis frame (sway and a little counter-twist)
+      joint(mHip, mRoot, 0, RIG.hip, 0, 0, sn * 0.12 * g, sway);
+      // torso and shoulders twist against the hips; lean forward
+      const idle = 1 - g;
+      const kind = p.state === 'idle' || (p.still > 0.5 && walking) ? p.idleKind : -1;
+      // idle extras: weight shift, look around, phone down-look
+      const shift = Math.sin(p.idleT * 0.7 + p.phase) * 0.04 * idle;
+      // the torso pivots at the waist (just under the hip joints)
+      joint(mChest, mHip, 0, CHEST_Y - RIG.hip, 0, lean, -sn * 0.22 * g, -sway * 0.6 + shift);
+      put(M.torso, n, mChest, p.shirt);
+      if (p.bag) put(M.bag, nb++, mChest, p.pants);
+      // head: steady while the shoulders turn; looks about, or down at a phone
+      let hy = sn * 0.18 * g, hx = 0;
+      if (kind === 1) hy = Math.sin(p.idleT * 0.9) * 0.9 * idle;
+      if (kind === 0) hx = 0.45 * idle;
+      if (p.state === 'dive' || p.state === 'down') hx = -0.4;
+      const neck = joint(mNeck, mChest, 0, NECK_Y - CHEST_Y, 0, hx, hy, 0);
+      put(M.head, n, neck, p.skin);
+      put(this.hairMesh[p.hair], hairUsed[p.hair]++, neck, p.hairC);
+      // arms: swing opposite the legs, elbows bend more on the forward swing; idle poses override
+      for (const side of [1, -1] as const) {
+        const k = n * 2 + (side === 1 ? 0 : 1);
+        const legPh = side === 1 ? sn : -sn;       // this side's leg: + forward
+        let sh = legPh * A * p.armSwing * 1.6;       // + = arm back (opposite leg)
+        let el = -(0.25 + 0.35 * Math.max(0, -legPh)) * g; // elbow: forearm forward
+        let ab = 0.08;
+        if (kind === 0 && side === -1) { sh = -0.35 * idle; el = -1.9 * idle; ab = 0.25 * idle; }          // phone in hand
+        else if (kind === 0) { el += -0.2 * idle; }
+        if (kind === 2) { sh = -0.25 * idle; el = -1.75 * idle; ab = -0.35 * idle; }                        // arms folded
+        if (kind === 3) { sh = 0.18 * idle; el = -0.35 * idle; ab = 0.15 * idle; }                         // hands in pockets
+        if (kind === 1) { el += -0.15 * idle; }
+        // fling arms up when diving
+        sh = sh * (1 - p.arms) - 2.8 * p.arms + Math.sin(p.phase * 2 + side) * 0.4 * p.arms;
+        el = el * (1 - p.arms) - 0.3 * p.arms;
+        const shoulder = joint(mA, mChest, side * RIG.shoulderX, RIG.shoulderY - CHEST_Y, 0, sh, 0, side * (ab + p.arms * 0.3));
+        put(M.upperArm, k, shoulder, p.shirt);
+        const elbow = joint(mB, shoulder, 0, -RIG.upper, 0, el, 0, 0);
+        put(M.forearm, k, elbow, p.shirt);
+        put(M.hand, k, joint(mC, elbow, 0, -RIG.fore, 0, 0, 0, 0), p.skin);
+      }
+      // legs: thigh swings, knee lifts through the swing, the foot stays flat and rolls off the toe
+      for (const side of [1, -1] as const) {
+        const k = n * 2 + (side === 1 ? 0 : 1);
+        const s1 = side === 1 ? sn : -sn, c1 = side === 1 ? cs : -cs;   // s1 > 0: leg ahead; c1 > 0: leg swinging forward
+        let th = -s1 * A;                                               // thigh (negative rx = forward)
+        let kn = (0.08 + 0.95 * Math.pow(Math.max(0, c1), 1.6) * (A / 0.4)) * g;
+        let an = -(th + kn) * 0.85 + (c1 < 0 && s1 < 0 ? 0.25 * -s1 * g : 0);
+        if (idle > 0.5 && kind >= 0) { th = side * shift * 1.5; kn = 0.04 + (side === 1 ? Math.max(0, shift) : Math.max(0, -shift)) * 3; an = -(th + kn); }
+        if (p.state === 'dive') { th = -0.5 + Math.sin(p.phase + side) * 0.5; kn = 0.9; an = 0; }
+        if (p.state === 'getup') { th = -1.0 * crouch / 0.18; kn = 1.6 * crouch / 0.18; an = -(th + kn); }
+        const hip = joint(mA, mHip, side * 0.1, 0, 0, th, 0, side * 0.03);
+        put(M.thigh, k, hip, p.pants);
+        const knee = joint(mB, hip, 0, -RIG.thigh, 0, kn, 0, 0);
+        put(M.shin, k, knee, p.pants);
+        put(M.shoe, k, joint(mC, knee, 0, -RIG.shin, 0, an, 0, 0), p.shoe);
+      }
       n++;
     }
     M.torso.count = M.head.count = n;
-    M.arm.count = M.leg.count = M.hand.count = M.shoe.count = n * 2;
+    M.bag.count = nb;
+    M.upperArm.count = M.forearm.count = M.hand.count = M.thigh.count = M.shin.count = M.shoe.count = n * 2;
     this.hairMesh.forEach((m, i) => { m.count = hairUsed[i]; });
     for (const m of [...Object.values(M), ...this.hairMesh]) {
       m.instanceMatrix.needsUpdate = true;
