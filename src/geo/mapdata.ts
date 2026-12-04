@@ -14,6 +14,8 @@ export interface Building {
   tagged: boolean;
   /** a stadium or arena building, and the sport it hosts when the map says */
   arena?: boolean; sport?: string;
+  /** roof:shape, roof:colour, roof:height as mapped */
+  roofShape?: string; roofColour?: string; roofHeight?: number;
   kind: string;
   area: number;
   name?: string;
@@ -42,6 +44,30 @@ export interface Road {
   foot: boolean;
   name?: string;
   sidewalk: boolean;
+  /** how it rolls, from surface= and smoothness= (see surfaceClass); undefined when the map doesn't say */
+  surface?: SurfaceClass;
+  /** lit=yes / lit=no, when tagged */
+  lit?: boolean;
+}
+
+/**
+ * How a surface skates: 1 fresh and smooth (asphalt, concrete), 2 paving (slabs, bricks: a light
+ * hum), 3 cobbles (sett, cobblestone: a rattle that slows you), 4 loose (gravel, dirt, grass: you
+ * barely roll). 0 is unknown and skates as it always has.
+ */
+export type SurfaceClass = 0 | 1 | 2 | 3 | 4;
+export function surfaceClass(t: Record<string, string>): SurfaceClass {
+  const s = t.surface ?? '', sm = t.smoothness ?? '';
+  let k: SurfaceClass = 0;
+  if (/^(asphalt|concrete|paved|concrete:plates|concrete:lanes|tartan|rubber|metal|acrylic|chipseal)$/.test(s)) k = 1;
+  else if (/^(paving_stones|paving_stones:lanes|bricks|brick|stone|clay|wood|metal_grid|grass_paver:no)$/.test(s)) k = 2;
+  else if (/^(sett|cobblestone|unhewn_cobblestone|cobblestone:flattened|cobblestones|pebblestone)$/.test(s)) k = 3;
+  else if (/^(gravel|fine_gravel|compacted|dirt|ground|earth|mud|sand|grass|unpaved|woodchips|grass_paver|rock|shells|snow|ice)$/.test(s)) k = 4;
+  // a smoothness tag overrides (bad asphalt rattles too; excellent setts are almost smooth)
+  if (/^(excellent|good)$/.test(sm) && k !== 4) k = k === 3 ? 2 : 1;
+  else if (/^(bad|very_bad)$/.test(sm) && k !== 4) k = 3;
+  else if (/^(horrible|very_horrible|impassable)$/.test(sm)) k = 4;
+  return k;
 }
 
 export type AreaKind = 'park' | 'grass' | 'wood' | 'water' | 'sand' | 'parking' | 'plaza' | 'pitch' | 'industrial' | 'school' | 'farmland' | 'railway' | 'rock' | 'snow' | 'scrub' | 'wetland';
@@ -49,6 +75,8 @@ export interface Area {
   kind: AreaKind; outer: Pts; holes: Pts[]; name?: string;
   /** pitches: what's played here (OSM sport=, may list several: soccer;athletics), and whether it's a stadium */
   sport?: string; stadium?: boolean;
+  /** plazas and pedestrian areas: how it skates; woods: needle- or broad-leaved */
+  surface?: SurfaceClass; leaf?: 'needle' | 'broad' | 'mixed';
 }
 
 export interface Waterline { pts: Pts; width: number }
@@ -61,7 +89,22 @@ export interface Railway {
 }
 
 export type PoiKind = 'shop' | 'food' | 'amenity' | 'tree' | 'lamp' | 'signals' | 'crossing' | 'bus' | 'station' | 'tourism' | 'office';
-export interface Poi { x: number; z: number; kind: PoiKind; name?: string; /** the specific tag value: bench, post_box, supermarket, fire_hydrant… */ sub?: string }
+export interface Poi {
+  x: number; z: number; kind: PoiKind; name?: string;
+  /** the specific tag value: bench, post_box, supermarket, fire_hydrant, artwork… */
+  sub?: string;
+  /** trees: needle- or broad-leaved, and evergreen or not, when mapped */
+  leaf?: 'needle' | 'broad'; evergreen?: boolean;
+  /** artworks: artwork_type (mural, statue, sculpture…) */
+  art?: string;
+}
+
+/** a named district (place=neighbourhood, suburb, quarter…), possibly outside the square */
+export interface Place { x: number; z: number; name: string; kind: string }
+/** a tall made thing: crane, water tower, chimney, lighthouse, tower, mast, windmill */
+export interface Structure { x: number; z: number; kind: string; height: number; name?: string; sub?: string; outer?: Pts; radius: number }
+/** a mural mapped as a line along a wall */
+export interface ArtLine { pts: Pts; art: string; name?: string }
 
 export interface Barrier { pts: Pts; kind: string }
 
@@ -75,6 +118,9 @@ export interface MapData {
   railways: Railway[];
   pois: Poi[];
   barriers: Barrier[];
+  places: Place[];
+  structures: Structure[];
+  artLines: ArtLine[];
   /** a nearby place name for the HUD */
   label: string;
 }
@@ -101,6 +147,14 @@ const num = (s: string | undefined) => {
   if (/ft|'/.test(s)) v *= 0.3048;
   return v;
 };
+
+/** districts worth a title card when you skate into them */
+const PLACE = /^(neighbourhood|suburb|quarter|borough|village|hamlet|city_block)$/;
+/** made things tall enough to see across the square */
+const STRUCT = /^(crane|water_tower|chimney|lighthouse|tower|mast|windmill)$/;
+// towers only when they're the tall freestanding kind (bell towers belong to their church)
+const structOk = (t: Record<string, string>) => t.man_made !== 'tower' || /^(communication|observation|lighting|radar|television|radio|cooling)$/.test(t['tower:type'] ?? '') || num(t.height) > 25;
+const STRUCT_H: Record<string, number> = { crane: 42, water_tower: 26, chimney: 45, lighthouse: 24, tower: 70, mast: 50, windmill: 16 };
 
 function areaKind(t: Record<string, string>): AreaKind | null {
   const n = t.natural, lu = t.landuse, le = t.leisure, am = t.amenity;
@@ -220,10 +274,18 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
     for (const p of g ?? []) if (p) out.push(proj.x(p.lon), proj.z(p.lat));
     return out;
   };
-  const md: MapData = { proj, half, buildings: [], roads: [], areas: [], waterlines: [], railways: [], pois: [], barriers: [], label: '' };
+  const md: MapData = { proj, half, buildings: [], roads: [], areas: [], waterlines: [], railways: [], pois: [], barriers: [], places: [], structures: [], artLines: [], label: '' };
   const closed = (p: Pts) => p.length >= 8 && Math.abs(p[0] - p[p.length - 2]) < 0.01 && Math.abs(p[1] - p[p.length - 1]) < 0.01;
   const placeCounts = new Map<string, number>();
 
+  const addStructure = (t: Record<string, string>, ring?: Pts, at?: [number, number]) => {
+    const [x, z] = at ?? ringCentroid(ring!);
+    if (Math.abs(x) > half || Math.abs(z) > half) return;
+    const kind = t.man_made === 'tower' && /^(communication|observation|lighting|radar|television|radio)$/.test(t['tower:type'] ?? '') ? 'tower' : t.man_made;
+    const h = num(t.height);
+    const radius = ring ? Math.min(30, Math.sqrt(Math.abs(ringArea(ring)) / Math.PI)) : 0;
+    md.structures.push({ x, z, kind, height: isFinite(h) ? Math.min(h, 640) : STRUCT_H[kind] ?? 30, name: t.name, sub: t['crane:type'] ?? t['tower:type'], outer: ring, radius });
+  };
   const addPolygon = (t: Record<string, string>, outers: Pts[], inners: Pts[], id: number) => {
     for (let outer of outers) {
       outer = simplifyRing(outer);
@@ -234,6 +296,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
       if (co.length < 6 || Math.abs(ringArea(co)) < 1) continue;
       const ch = holes.map((h) => clipRing(simplifyRing(h), half)).filter((h) => h.length >= 6).map((h) => orient(h, false));
       const ring = orient(co, true);
+      if (STRUCT.test(t.man_made ?? '') && structOk(t)) { addStructure(t, ring); continue; }
       if (t.building && t.building !== 'no' && !t['building:part'] && t.building !== 'roof' && t.location !== 'underground' && !(num(t.layer) < 0)) {
         const levels = num(t['building:levels']);
         const minLevel = num(t['building:min_level']);
@@ -246,11 +309,20 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
           id, outer: ring, holes: ch, height: isFinite(height) ? Math.max(2.5, Math.min(height, 400)) : NaN, minHeight: isFinite(minHeight) ? minHeight : 0,
           tagged, kind: t.building, area: Math.abs(ringArea(ring)), name: t.name, colour: t['building:colour'], landmark: isLandmark(t) || undefined,
           arena: t.building === 'stadium' || t.leisure === 'stadium' || undefined, sport: t.sport,
+          roofShape: t['roof:shape'], roofColour: t['roof:colour'], roofHeight: isFinite(num(t['roof:height'])) ? num(t['roof:height']) : undefined,
         });
+        // a shop or café mapped on the building itself
+        const pk = (t.shop || t.amenity) && t.name ? poiKind(t) : null;
+        if (pk === 'shop' || pk === 'food') { const [cx, cz] = ringCentroid(ring); md.pois.push({ x: cx, z: cz, kind: pk, name: t.name, sub: t.shop ?? t.amenity }); }
         continue;
       }
       const k = areaKind(t);
-      if (k) md.areas.push({ kind: k, outer: ring, holes: ch, name: t.name, ...(k === 'pitch' ? { sport: t.sport, stadium: t.leisure === 'stadium' || undefined } : {}) });
+      if (k) md.areas.push({
+        kind: k, outer: ring, holes: ch, name: t.name,
+        ...(k === 'pitch' ? { sport: t.sport, stadium: t.leisure === 'stadium' || undefined } : {}),
+        ...(k === 'plaza' && t.surface ? { surface: surfaceClass(t) } : {}),
+        ...(k === 'wood' && t.leaf_type ? { leaf: t.leaf_type === 'needleleaved' ? 'needle' as const : t.leaf_type === 'broadleaved' ? 'broad' as const : 'mixed' as const } : {}),
+      });
     }
   };
 
@@ -260,6 +332,16 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
     if (e.type === 'node') {
       const k = poiKind(t);
       const x = proj.x(e.lon), z = proj.z(e.lat);
+      if (t.place && PLACE.test(t.place) && t.name) { md.places.push({ x, z, name: t.name, kind: t.place }); continue; }
+      if (STRUCT.test(t.man_made ?? '') && structOk(t)) { addStructure(t, undefined, [x, z]); continue; }
+      if (k && Math.abs(x) <= half && Math.abs(z) <= half && (k === 'tree' || t.tourism === 'artwork')) {
+        md.pois.push({
+          x, z, kind: k, name: t.name, sub: k === 'tree' ? undefined : 'artwork', art: t.artwork_type,
+          leaf: t.leaf_type === 'needleleaved' ? 'needle' : t.leaf_type === 'broadleaved' ? 'broad' : undefined,
+          evergreen: t.leaf_cycle === 'evergreen' ? true : t.leaf_cycle === 'deciduous' ? false : undefined,
+        });
+        continue;
+      }
       if (k && Math.abs(x) <= half && Math.abs(z) <= half) md.pois.push({ x, z, kind: k, name: t.name, sub: t.amenity ?? t.shop ?? (t.emergency === 'fire_hydrant' ? 'fire_hydrant' : t.barrier === 'bollard' ? 'bollard' : t.railway) });
       if (isLandmark(t) && Math.abs(x) <= half + 50 && Math.abs(z) <= half + 50) marks.push({ x, z, strong: !/^(attraction)$/.test(t.amenity ?? t.tourism ?? '') });
       if (k === 'station' && t.name) placeCounts.set(t.name, (placeCounts.get(t.name) ?? 0) + 5);
@@ -295,6 +377,8 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
           id: w.id, pts: piece.pts, nodes: piece.src.map((s) => (s >= 0 ? nodes[s] ?? 0 : 0)), cls, width: Math.min(width, 40),
           lanes: isFinite(lanes) ? lanes : LANES[cls] ?? (car ? 2 : 0), oneway: ow, bridge, layer, car, foot: !car || !/motorway|trunk/.test(cls) && t.foot !== 'no',
           name: t.name, sidewalk: car && !/motorway|trunk|service/.test(cls) && t.sidewalk !== 'no' && t.sidewalk !== 'none',
+          surface: t.surface || t.smoothness ? surfaceClass(t) || undefined : undefined,
+          lit: t.lit === 'yes' || t.lit === '24/7' || t.lit === 'automatic' ? true : t.lit === 'no' ? false : undefined,
         });
         if (t.name && car) placeCounts.set(t.name, (placeCounts.get(t.name) ?? 0) + (cls === 'primary' || cls === 'trunk' ? 2 : 1));
       }
@@ -319,6 +403,11 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
       for (const piece of clipLine(pts, half + 30)) md.waterlines.push({ pts: piece.pts, width });
       continue;
     }
+    if (t.tourism === 'artwork') {
+      for (const piece of clipLine(pts, half)) md.artLines.push({ pts: piece.pts, art: t.artwork_type ?? 'artwork', name: t.name });
+      if (!closed(pts)) continue;
+    }
+    if (STRUCT.test(t.man_made ?? '') && structOk(t) && !closed(pts)) { addStructure(t, undefined, [pts[0], pts[1]]); continue; }
     if (t.barrier && !closed(pts)) {
       for (const piece of clipLine(pts, half)) md.barriers.push({ pts: piece.pts, kind: t.barrier });
       continue;

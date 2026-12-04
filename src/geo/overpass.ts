@@ -29,6 +29,9 @@ const MARGIN = 40;
 export function overpassQuery(lat: number, lon: number) {
   const b = new Proj(lat, lon).bbox(HALF + MARGIN);
   const bb = `${b.s.toFixed(6)},${b.w.toFixed(6)},${b.n.toFixed(6)},${b.e.toFixed(6)}`;
+  // district names are points, often outside the square they cover: look further for those
+  const w = new Proj(lat, lon).bbox(HALF + 2500);
+  const wide = `${w.s.toFixed(6)},${w.w.toFixed(6)},${w.n.toFixed(6)},${w.e.toFixed(6)}`;
   return `[out:json][timeout:90][maxsize:268435456];
 (
   way["building"](${bb});
@@ -60,11 +63,16 @@ export function overpassQuery(lat: number, lon: number) {
   node["barrier"="bollard"](${bb});
   node["railway"~"^(station|subway_entrance|halt|tram_stop)$"](${bb});
   node["public_transport"="station"](${bb});
+  node["man_made"~"^(crane|water_tower|chimney|lighthouse|tower|mast|windmill)$"](${bb});
+  way["man_made"~"^(crane|water_tower|chimney|lighthouse|tower|windmill)$"](${bb});
+  way["tourism"="artwork"](${bb});
 );
-out geom(${bb}) qt;`;
+out geom(${bb}) qt;
+node["place"~"^(neighbourhood|suburb|quarter|borough|village|hamlet)$"]["name"](${wide});
+out qt;`;
 }
 
-const CACHE = 'celplanet-osm-v1';
+const CACHE = 'celplanet-osm-v2';
 const cacheKey = (lat: number, lon: number) => `https://cache.celplanet.local/osm/${lat.toFixed(5)},${lon.toFixed(5)}.json`;
 
 async function fromCache(lat: number, lon: number): Promise<OsmData | null> {

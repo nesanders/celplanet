@@ -22,7 +22,8 @@ const SERVERS = [
 const KEEP = new Set(('access amenity area barrier bridge building building:colour building:levels building:material building:min_level ' +
   'building:part colour emergency foot height highway historic indoor junction landuse lanes layer leisure level location man_made ' +
   'min_height motor_vehicle name name:en natural office oneway place public_transport railway religion roof:levels service shop ' +
-  'sidewalk sport tourism tunnel type water waterway width').split(' '));
+  'sidewalk sport tourism tunnel type water waterway width surface smoothness lit roof:shape roof:colour roof:height crane:type tower:type ' +
+  'leaf_type leaf_cycle artwork_type').split(' '));
 const OUT = new URL('../public/presets/', import.meta.url);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const r6 = (v: number) => Math.round(v * 1e6) / 1e6;
