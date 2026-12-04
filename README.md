@@ -95,6 +95,12 @@ an icon. Every wall you've hit shows your current tag.
   crossings, simplified shapes).
 - **Terrain** (`src/geo/elevation.ts`): Terrarium-encoded elevation tiles (AWS Open Data) sampled
   onto a 4 m grid, smoothed; rivers and lakes are carved in and filled with animated water.
+- **Landmarks** (`markLandmarks` in `src/geo/mapdata.ts`): churches, monuments, museums, palaces,
+  town halls, ruins and the like (from the building's own tags, or a landmark point inside it, since
+  vector tiles carry no building types) get a stone facade with a giant order of columns, arches,
+  cornices and balustrades, in travertine and marble tints, with no shop fronts or tag spots. The
+  mark spreads through the stacked parts of the same structure, so a monument mapped as a hundred
+  pieces is dressed as one.
 - **Land cover** (`src/world/landcover.ts`, `src/geo/climate.ts`): where the map has nothing to say,
   the ground is chosen from height above sea level, slope and a rough climate (deserts, steppes,
   tropics, polar cold): snow above a snowline that falls toward the poles, rock on cliffs, scree and

@@ -30,6 +30,8 @@ const TINTS = ['#fff1c9', '#ffd9b0', '#c9e8ff', '#ffcfe0', '#cdf3d2', '#e2d4ff',
 const GLASS_TINTS = ['#9fd8ff', '#c8ccdc', '#e6c7a0', '#c9b4ff', '#a8f0d8', '#8fb0ff', '#ffc4d8', '#7a9cff'];
 const ROOF_TINTS = ['#b9b3cf', '#a8a3c4', '#c9bfd3', '#9fb0c8', '#c3b49c'];
 // brick carries its own colour in the texture; the tint only shifts it a little
+// travertine, marble, limestone, sandstone
+const STONE_TINTS = ['#fbf8f0', '#f4eee0', '#efe6d2', '#fffdf8', '#ece4d6', '#f6ecda'];
 const BRICK_TINTS = ['#ffffff', '#fff4ec', '#f4ecec', '#ffeedd', '#ece6f0'];
 
 /** The minimum-area rectangle around a ring, with u along its longer side. */
@@ -93,7 +95,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     dens[j * G + i] = Math.min(1, (s / w) * 1.6);
   }
   // houses come in the region's wall finishes, each its own texture
-  const kinds: string[] = ['glass', 'flats', 'shed', ...region.houseStyles.map(([st]) => 'house:' + st)];
+  const kinds: string[] = ['glass', 'flats', 'shed', 'stone', ...region.houseStyles.map(([st]) => 'house:' + st)];
   const tex = kinds.map((k, i) => k.startsWith('house:') ? facadeTextures('house', 31 + i, k.slice(6) as HouseStyle) : facadeTextures(k as Facade, 31 + i));
   const wallMats = kinds.map((_, i) => {
     const m = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRADIENT_3, map: tex[i].map, vertexColors: true, emissive: 0xffffff, emissiveMap: tex[i].lit, emissiveIntensity: 0 });
@@ -226,7 +228,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     // on a slope the roof sits above the uphill side, not the lowest corner
     height = Math.max(height, hi - base + 2.6);
     let top = base + height;
-    const facade: Facade = /^(garage|garages|shed|industrial|warehouse|manufacture|hangar|barn|carport|service)$/.test(b.kind) ? 'shed'
+    const facade: Facade = b.landmark ? 'stone' : /^(garage|garages|shed|industrial|warehouse|manufacture|hangar|barn|carport|service)$/.test(b.kind) ? 'shed'
       : height > 24 && (/^(commercial|office|retail|hotel|yes)$/.test(b.kind)) ? 'glass'
         : /^(house|detached|semidetached_house|bungalow|terrace|farm|cabin|church|chapel)$/.test(b.kind) || height < 8 ? 'house' : 'flats';
     const raised = b.minHeight > 2.5 && b.minHeight < height - 1;
@@ -251,12 +253,12 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     const wa = walls[ci][kinds.indexOf(style ? 'house:' + style : facade)];
     const hex = b.colour && /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.test(b.colour) ? (b.colour.startsWith('#') ? b.colour : '#' + b.colour) : null;
     const named = b.colour && /^[a-z]+$/i.test(b.colour) && b.colour.toLowerCase() in THREE.Color.NAMES ? b.colour.toLowerCase() : null;
-    const pal = facade === 'glass' ? GLASS_TINTS : style === 'brick' ? BRICK_TINTS : facade === 'house' ? region.houseTints : facade === 'flats' ? region.flatTints : TINTS;
+    const pal = facade === 'glass' ? GLASS_TINTS : style === 'brick' ? BRICK_TINTS : facade === 'house' ? region.houseTints : facade === 'flats' ? region.flatTints : facade === 'stone' ? STONE_TINTS : TINTS;
     col.set(hex ?? named ?? pal[Math.floor(rnd() * pal.length)]);
     if (b.colour) col.lerp(new THREE.Color(0xffffff), 0.35); // mapped colours, softened toward the cel palette
     const wr = col.r, wg = col.g, wb = col.b;
     // shop fronts where the street is busy enough to have shops, on anything but houses
-    const hasShops = facade !== 'house' && height > STORE.height + 2 && (facade === 'shed' || density > 0.2 || /^(commercial|retail)$/.test(b.kind)) && b.minHeight < 1;
+    const hasShops = facade !== 'house' && facade !== 'stone' && height > STORE.height + 2 && (facade === 'shed' || density > 0.2 || /^(commercial|retail)$/.test(b.kind)) && b.minHeight < 1;
     const shopOff = Math.floor(rnd() * STORE.bays) * STORE.bayW;
     for (const ring of [b.outer, ...b.holes]) {
       const n = ring.length / 2;

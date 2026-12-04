@@ -11,7 +11,7 @@ import type { HouseStyle } from '../geo/region';
 
 const INK = '#1a1030';
 
-export type Facade = 'glass' | 'flats' | 'house' | 'shed';
+export type Facade = 'glass' | 'flats' | 'house' | 'shed' | 'stone';
 
 function tex(c: HTMLCanvasElement, opts: { clampT?: boolean; srgb?: boolean } = {}) {
   const t = new THREE.CanvasTexture(c);
@@ -179,6 +179,77 @@ function houseFacade(g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, r
 }
 
 /** Facade tile: 4 bays x 4 storeys (12 m x 12.8 m) plus a matching lit-window map for the night. */
+/**
+ * Monumental stone: a giant order of fluted columns between tall arched openings, a cornice with
+ * dentils, a balustrade and pedimented niches, over faint ashlar joints. One 12.8 m tile is one
+ * "storey" of the order, so tall landmarks stack it like a temple front. White, tinted by vertex colour.
+ */
+function stoneFacade(g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, r: () => number) {
+  const S = 512, B = 128;
+  const SH = 'rgba(70,50,120,0.22)', DEEP = 'rgba(50,35,100,0.38)', HI = 'rgba(255,255,255,0.9)';
+  // ashlar: faint horizontal courses and staggered joints
+  g.fillStyle = 'rgba(90,70,120,0.12)';
+  for (let y = 0; y < S; y += 32) {
+    g.fillRect(0, y, S, 2);
+    for (let x = ((y / 32) % 2) * 32; x < S; x += 64) g.fillRect(x, y, 2, 32);
+  }
+  // cornice band at the top of the tile: a projecting moulding, dentils, a shadow under it
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, S, 40);
+  g.fillStyle = INK; g.fillRect(0, 0, S, 3); g.fillRect(0, 38, S, 3);
+  g.fillStyle = HI; g.fillRect(0, 5, S, 5);
+  g.fillStyle = SH; g.fillRect(0, 14, S, 4);
+  g.fillStyle = DEEP; for (let x = 0; x < S; x += 16) g.fillRect(x + 4, 22, 8, 12);
+  g.fillStyle = DEEP; g.fillRect(0, 41, S, 10);
+  // a balustrade band two thirds down
+  const by = 318;
+  g.fillStyle = '#ffffff'; g.fillRect(0, by, S, 12); g.fillRect(0, by + 52, S, 10);
+  g.fillStyle = INK; g.fillRect(0, by, S, 2); g.fillRect(0, by + 12, S, 2); g.fillRect(0, by + 50, S, 2); g.fillRect(0, by + 62, S, 2);
+  g.fillStyle = DEEP; g.fillRect(0, by + 14, S, 36);
+  for (let x = 6; x < S; x += 14) {
+    g.fillStyle = '#ffffff';
+    g.beginPath(); g.ellipse(x + 4, by + 32, 5, 14, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = SH; g.fillRect(x + 5, by + 20, 3, 26);
+  }
+  g.fillStyle = SH; g.fillRect(0, by + 64, S, 6);
+  for (let bx = 0; bx < 4; bx++) {
+    const x = bx * B, cx = x + B / 2;
+    // tall arched opening between the columns
+    const aw = 56, ax = cx - aw / 2, top = 96, bot = 300;
+    g.fillStyle = '#f4f0fa';
+    g.beginPath(); g.moveTo(ax - 8, bot); g.lineTo(ax - 8, top); g.arc(cx, top, aw / 2 + 8, Math.PI, 0); g.lineTo(ax + aw + 8, bot); g.closePath(); g.fill();
+    g.strokeStyle = INK; g.lineWidth = 3; g.stroke();
+    g.fillStyle = '#3a3366';
+    g.beginPath(); g.moveTo(ax, bot); g.lineTo(ax, top); g.arc(cx, top, aw / 2, Math.PI, 0); g.lineTo(ax + aw, bot); g.closePath(); g.fill();
+    // inner depth: a lit sliver on one side, a keystone on top
+    g.fillStyle = 'rgba(140,130,210,0.55)'; g.fillRect(ax + aw - 10, top, 6, bot - top);
+    g.fillStyle = '#ffffff'; g.beginPath(); g.moveTo(cx - 8, top - aw / 2 - 10); g.lineTo(cx + 8, top - aw / 2 - 10); g.lineTo(cx + 5, top - aw / 2 + 4); g.lineTo(cx - 5, top - aw / 2 + 4); g.closePath(); g.fill();
+    g.strokeStyle = INK; g.lineWidth = 2; g.stroke();
+    if (r() < 0.3) { h.fillStyle = 'rgba(255,214,150,0.55)'; h.fillRect(ax, top, aw, bot - top); }
+    // a pedimented niche below the balustrade
+    const nw = 40, nx = cx - nw / 2, ny = 412, nh = 72;
+    g.fillStyle = '#ffffff';
+    g.beginPath(); g.moveTo(nx - 10, ny - 4); g.lineTo(cx, ny - 26); g.lineTo(nx + nw + 10, ny - 4); g.closePath(); g.fill();
+    g.strokeStyle = INK; g.lineWidth = 2.5; g.stroke();
+    g.fillStyle = SH; g.fillRect(nx - 10, ny - 4, nw + 20, 5);
+    inkRect(g, nx, ny, nw, nh, '#4a4378', 2.5);
+    g.fillStyle = 'rgba(160,150,220,0.5)'; g.fillRect(nx + nw - 8, ny + 2, 5, nh - 4);
+    // fluted column at the bay edge, with capital and base
+    const cw = 30, colX = x - cw / 2;
+    for (const ox of [0, S]) {
+      const X = colX + ox;
+      g.fillStyle = '#ffffff'; g.fillRect(X, 51, cw, S - 51);
+      g.fillStyle = SH; g.fillRect(X + cw - 8, 51, 8, S - 51);
+      g.fillStyle = 'rgba(90,70,140,0.25)'; for (let k = 5; k < cw - 8; k += 6) g.fillRect(X + k, 60, 2, S - 70);
+      g.fillStyle = INK; g.fillRect(X - 1, 51, 2, S - 51); g.fillRect(X + cw - 1, 51, 2, S - 51);
+      // capital under the cornice
+      inkRect(g, X - 6, 51, cw + 12, 14, '#ffffff', 2);
+      g.fillStyle = SH; g.fillRect(X - 4, 62, cw + 8, 3);
+      // plinth at the bottom of the tile
+      inkRect(g, X - 5, S - 18, cw + 10, 18, '#ffffff', 2);
+    }
+  }
+}
+
 export function facadeTextures(kind: Facade, seed: number, style?: HouseStyle): { map: THREE.CanvasTexture; lit: THREE.CanvasTexture } {
   const S = 512, B = 128;
   const [c, g] = cv(S, S), [e, h] = cv(S, S);
@@ -252,6 +323,8 @@ export function facadeTextures(kind: Facade, seed: number, style?: HouseStyle): 
     }
   } else if (kind === 'house') {
     houseFacade(g, h, r, style ?? 'siding', litCol);
+  } else if (kind === 'stone') {
+    stoneFacade(g, h, r);
   } else {
     // corrugated cladding: cel ribs, rust runs, a strip of high windows
     for (let x = 0; x < S; x += 16) {

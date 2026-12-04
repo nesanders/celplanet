@@ -3,7 +3,7 @@
 
 import type { OsmData, OsmWay, OsmRel } from './overpass';
 import { Proj } from './project';
-import { Pts, assembleRings, clipRing, clipLine, ringArea, orient, simplifyRing, bounds, lineLength, pointInRing } from './geom';
+import { Pts, assembleRings, clipRing, clipLine, ringArea, orient, simplifyRing, bounds, lineLength, pointInRing, ringCentroid, segDist } from './geom';
 
 export interface Building {
   id: number;
@@ -16,6 +16,8 @@ export interface Building {
   area: number;
   name?: string;
   colour?: string;
+  /** a monument, temple, museum, palace…: built in stone, dressed for show */
+  landmark?: boolean;
 }
 
 export type RoadClass =
@@ -109,6 +111,79 @@ function areaKind(t: Record<string, string>): AreaKind | null {
   return null;
 }
 
+// what makes a building a landmark: its own type, or a landmark point inside it (vector tiles carry
+// no building types, only these points)
+const LANDMARK_BUILDING = /^(church|cathedral|basilica|chapel|mosque|synagogue|monastery|civic|government|public|museum|palace|castle|monument|townhall|courthouse|parliament|fort)$/;
+const LANDMARK_POI = /^(monument|memorial|museum|place_of_worship|christian|muslim|jewish|townhall|town_hall|courthouse|castle|palace|ruins|archaeological_site|theatre|opera|library|fort|city_gate|attraction)$/;
+const STONE = /^(stone|marble|limestone|sandstone|granite|travertine)$/;
+// (wooden shrines and pagodas aren't classical stone: Buddhist, Shinto, Taoist, Hindu temples keep their ordinary look)
+const isLandmark = (t: Record<string, string>) => !/^(buddhist|shinto|taoist|hindu|jain|sikh)$/.test(t.religion ?? '') && (
+  LANDMARK_BUILDING.test(t.building ?? '') || STONE.test(t['building:material'] ?? '') || !!(t.historic && t.historic !== 'no')
+  || LANDMARK_POI.test(t.amenity ?? '') || LANDMARK_POI.test(t.tourism ?? ''));
+
+/**
+ * Mark landmark buildings: those tagged as such, and those holding a landmark point (within a few
+ * metres of the footprint). The mark then spreads through the stacked parts of the same structure
+ * (footprints that overlap rather than merely touch), so a monument mapped as a hundred parts is
+ * dressed as one. Tall towers are left alone when only a loose "attraction" point marks them.
+ */
+function markLandmarks(md: MapData, pts: { x: number; z: number; strong: boolean }[]) {
+  const bs = md.buildings;
+  const box = bs.map((b) => bounds(b.outer));
+  const cen = bs.map((b) => ringCentroid(b.outer));
+  const weak = new Set<number>();
+  for (const p of pts) {
+    for (let i = 0; i < bs.length; i++) {
+      const b = bs[i], bb = box[i];
+      if (b.landmark || p.x < bb.minX - 6 || p.x > bb.maxX + 6 || p.z < bb.minZ - 6 || p.z > bb.maxZ + 6) continue;
+      if (!p.strong && b.height > 60) continue;
+      if (pointInRing(p.x, p.z, b.outer) || ringDist(p.x, p.z, b.outer) < 6) { b.landmark = true; if (!p.strong) weak.add(i); }
+    }
+  }
+  // spread through overlapping parts (one centroid inside the other's footprint), within 250 m of a seed
+  const seeds = bs.map((b, i) => (b.landmark ? i : -1)).filter((i) => i >= 0);
+  const origin = new Map<number, number>(seeds.map((i) => [i, i]));
+  // stacked parts spread freely; parts that only share a wall spread one step, close to the seed
+  const hops = new Map<number, number>(seeds.map((i) => [i, 0]));
+  const queue = [...seeds];
+  while (queue.length) {
+    const i = queue.pop()!, a = box[i], o = cen[origin.get(i)!], h = hops.get(i)!;
+    for (let j = 0; j < bs.length; j++) {
+      if (bs[j].landmark) continue;
+      const c = box[j];
+      if (c.minX > a.maxX + 0.6 || c.maxX < a.minX - 0.6 || c.minZ > a.maxZ + 0.6 || c.maxZ < a.minZ - 0.6) continue;
+      const d = Math.hypot(cen[j][0] - o[0], cen[j][1] - o[1]);
+      if (d > 250) continue;
+      let nh = -1;
+      if (overlaps(bs[i].outer, bs[j].outer, cen[i], cen[j])) nh = h;
+      else if (h < 1 && d < 120 && !weak.has(origin.get(i)!) && touches(bs[i].outer, bs[j].outer)) nh = h + 1;
+      if (nh < 0) continue;
+      bs[j].landmark = true; origin.set(j, origin.get(i)!); hops.set(j, nh); queue.push(j);
+    }
+  }
+}
+
+/** footprints sharing a wall (some corner of one within 0.6 m of the other's outline) */
+function touches(a: Pts, b: Pts) {
+  for (let k = 0; k < b.length; k += 2) if (ringDist(b[k], b[k + 1], a) < 0.6) return true;
+  for (let k = 0; k < a.length; k += 2) if (ringDist(a[k], a[k + 1], b) < 0.6) return true;
+  return false;
+}
+
+/** footprints that overlap rather than share a wall: a centroid inside the other, or a corner well inside it */
+function overlaps(a: Pts, b: Pts, ca: [number, number], cb: [number, number]) {
+  if (pointInRing(cb[0], cb[1], a) || pointInRing(ca[0], ca[1], b)) return true;
+  const deep = (p: Pts, r: Pts) => { for (let k = 0; k < p.length; k += 2) if (pointInRing(p[k], p[k + 1], r) && ringDist(p[k], p[k + 1], r) > 1.2) return true; return false; };
+  return deep(b, a) || deep(a, b);
+}
+
+function ringDist(x: number, z: number, r: Pts) {
+  let d = Infinity;
+  const n = r.length / 2;
+  for (let k = 0; k < n; k++) { const f = (k + 1) % n; d = Math.min(d, segDist(x, z, r[k * 2], r[k * 2 + 1], r[f * 2], r[f * 2 + 1])[0]); }
+  return d;
+}
+
 function poiKind(t: Record<string, string>): PoiKind | null {
   if (t.natural === 'tree') return 'tree';
   if (t.highway === 'street_lamp') return 'lamp';
@@ -155,7 +230,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
         if (!isFinite(minHeight) && isFinite(minLevel)) minHeight = minLevel * 3.2;
         md.buildings.push({
           id, outer: ring, holes: ch, height: isFinite(height) ? Math.max(2.5, Math.min(height, 400)) : NaN, minHeight: isFinite(minHeight) ? minHeight : 0,
-          tagged, kind: t.building, area: Math.abs(ringArea(ring)), name: t.name, colour: t['building:colour'],
+          tagged, kind: t.building, area: Math.abs(ringArea(ring)), name: t.name, colour: t['building:colour'], landmark: isLandmark(t) || undefined,
         });
         continue;
       }
@@ -164,12 +239,14 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
     }
   };
 
+  const marks: { x: number; z: number; strong: boolean }[] = [];
   for (const e of osm.elements) {
     const t = e.tags ?? {};
     if (e.type === 'node') {
       const k = poiKind(t);
       const x = proj.x(e.lon), z = proj.z(e.lat);
       if (k && Math.abs(x) <= half && Math.abs(z) <= half) md.pois.push({ x, z, kind: k, name: t.name });
+      if (isLandmark(t) && Math.abs(x) <= half + 50 && Math.abs(z) <= half + 50) marks.push({ x, z, strong: !/^(attraction)$/.test(t.amenity ?? t.tourism ?? '') });
       if (k === 'station' && t.name) placeCounts.set(t.name, (placeCounts.get(t.name) ?? 0) + 5);
       continue;
     }
@@ -230,6 +307,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
   for (const [k, v] of placeCounts) if (v > bestN) { best = k; bestN = v; }
   md.label = best;
   dedupeBuildings(md);
+  markLandmarks(md, marks);
   return md;
 }
 
