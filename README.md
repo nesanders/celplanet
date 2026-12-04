@@ -80,6 +80,17 @@ speakers (London most of all), marches with placards, tai chi in East Asian park
 crowd goes wild (and you score); skate into them and they scatter like anyone else, then drift
 back.
 
+**Locals:** two dozen one-of-a-kind characters live somewhere on Earth, a few to each square and
+never the same one twice in it: the Balloon Seller, the Living Statue (gold, frozen, until it isn't),
+the Juggler, the Unicyclist, the Crossing Guard with the lollipop, the Pizza Chef, the Painter at
+an easel, the Saxophonist, the Mime, the Dog Walker with five dogs, the Angler at the water's edge,
+the Astronomer, the Mountaineer (out in the wilds — try Everest), the Bubble Maker, the Window
+Cleaner halfway up a tower, the Ice Cream Seller, the Conductor, the Pigeon Whisperer (whose birds
+scatter when you roll through), the Stilt Walker, the Astronaut, the Piper, the Roller Waiter, the
+Surveyor and the Kite Flyer. Each turns up where they belong and more often in some parts of the
+world than others. Roll up to one to say hello: they wave, you score, and they join the collection
+of locals you've met (kept in your browser).
+
 **BOOST** (pause menu › Settings › Gameplay) sets how long the boost tank lasts and how fast it refills: classic, or
 2×, 3× (the default) or 5× longer and faster.
 
@@ -195,6 +206,12 @@ an icon. Every wall you've hit shows your current tag.
   per-region mix. Each member has a role (clapper, b-boy, capoeirista, speaker on a crate, marcher
   with a placard, tai chi, drummer with a drum, dancer) with its own procedural moves; marches walk
   their pedestrian street up and back, or circle the plaza.
+- **Locals** (`src/sim/locals.ts`): spots are found from the map (plaza and park centres, a stretch
+  of footpath, the pavement of a street, the kerb at a crossing, outside a café, the water's edge,
+  the foot of a tall facade, open land in the wilds); three to six characters are drawn from those
+  that fit, weighted by region and time of day, each at most once, well apart. Each is its own
+  jointed rig (same proportions as the crowd) with hand-built props and a scripted routine, and is
+  only animated within 260 m. `?locals=juggler,kite` puts chosen ones near the start, for testing.
 - **Load profile** (`src/core/prof.ts`): add `?prof` to the URL to print how long each stage of
   building a square took (it's also on `window.prof`). In Shibuya the build went from 6.0 s to
   3.9 s of work after the first round of fixes: street clutter cached its object sizes instead of
