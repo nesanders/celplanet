@@ -237,6 +237,36 @@ an icon. Every wall you've hit shows your current tag.
 - **Home team** (`src/sim/locals.ts`): stadiums are `leisure=stadium` areas and `building=stadium`
   footprints; the team stands on a pitch inside one if there's open ground, otherwise out by the
   doors (clear of railway lines). `?locals=team` puts them near the start.
+- **Street surfaces** (`src/world/surfaces.ts`): the map's `surface` and `smoothness` tags sort
+  every road, path and plaza into smooth, paving, cobbles or loose ground, rasterised onto a 2 m
+  grid. Smooth asphalt is fastest; paving rolls a touch slower; cobbles (setts) rattle the camera,
+  roar under the wheels and cap your speed; gravel and dirt barely roll and kick up dust. The
+  ground painter draws slabs, setts and gravel where they're mapped.
+- **Shop signs** (`src/world/signs.ts`): every named shop, café, bar and restaurant within the
+  square (up to 120, nearest the middle first) gets a board with its real name over the shop front
+  of the nearest wall, in the local script where it has one, lit at night.
+- **Roofs** (`src/world/buildings.ts`): `roof:shape` is honoured: gabled and hipped (and mansard,
+  gambrel, saltbox…) roofs go on any building whose footprint is close to a rectangle, pyramids,
+  cones, domes and onions rise over rounder ones, all skateable. `roof:colour` and `roof:height`
+  are used where mapped.
+- **Trees** (`src/world/props.ts`): mapped trees and woods follow `leaf_type` (conifers are stacked
+  cones) and `leaf_cycle`; in the temperate belts, deciduous trees turn gold and red in autumn
+  (September to November up north, March to May down south).
+- **Streetlights** (`src/world/props.ts`): mapped lamps, plus lamps every 24–30 m along streets
+  tagged `lit=yes` where no lamp is mapped nearby (streets tagged `lit=no` stay dark). At night each
+  throws a warm pool of light on the pavement.
+- **Neighbourhoods** (`src/sim/districts.ts`): `place=neighbourhood`, `quarter`, `suburb` and so on,
+  fetched from a little beyond the square. The finest level with at least two names nearby is used;
+  its name sits under the street name, and skating into a new one flashes a title card.
+- **Tall structures and public art** (`src/world/mapfeatures.ts`): `man_made` cranes (a lattice mast,
+  a jib to skate out along with grindable chords, and pendant wires to grind down), water towers
+  (wooden tanks on New York roofs, steel tanks on legs elsewhere), chimneys, striped lighthouses
+  with a sweeping beam at night, lattice and TV towers, guyed masts (the guy wires grind), windmills
+  with turning sails, and cooling towers. Rooftop antennas stay small. A spring pad at the foot of
+  each crane, water tower, lighthouse and windmill launches you onto its jib or gallery. Statues
+  and busts (bronze or stone) and abstract sculptures stand on plinths with grindable coping;
+  mapped murals are painted on the nearest wall, and the walls around them are favoured for
+  graffiti. `?features=demo` plants one of each structure near the start.
 - **Load profile** (`src/core/prof.ts`): add `?prof` to the URL to print how long each stage of
   building a square took (it's also on `window.prof`). In Shibuya the build went from 6.0 s to
   3.9 s of work after the first round of fixes: street clutter cached its object sizes instead of

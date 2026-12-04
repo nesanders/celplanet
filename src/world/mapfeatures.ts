@@ -74,7 +74,7 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
   const inside = (x: number, z: number, m = 0) => Math.abs(x) < md.half - m && Math.abs(z) < md.half - m;
 
   /** a spring pad straight up under a deck at height `top` */
-  const pad = (px: number, pz: number, top: number, yaw: number) => {
+  const pad = (px: number, pz: number, top: number, yaw: number, aim?: { x: number; z: number; r: number }) => {
     const py = world.terrainAt(px, pz);
     const g = new THREE.Group();
     const plate = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.25, 0.25, 16), padMats[2]);
@@ -87,15 +87,27 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
     g.position.set(px, py, pz);
     group.add(g);
     world.add(new Oriented(px, pz, 0, py, -1.1, 1.1, -1.1, 1.1, () => 0.22, 'pad'));
-    pads.push({ x: px, z: pz, y: py + 0.22, yaw, vy: Math.sqrt(2 * G * (top - py + 2.4)), r: 1.25, mesh: g, cd: 0, h: 0 });
+    const vy = Math.sqrt(2 * G * (top - py + 2.4));
+    let h = 0;
+    if (aim) {
+      // lob toward a ring-shaped gallery: land on it just after the top of the jump
+      yaw = Math.atan2(aim.x - px, aim.z - pz);
+      h = Math.max(0, Math.hypot(aim.x - px, aim.z - pz) - aim.r) / (vy / G * 1.25);
+    }
+    pads.push({ x: px, z: pz, y: py + 0.22, yaw, vy, r: 1.25, mesh: g, cd: 0, h });
     count('structure pads');
   };
+  /** spots round a structure at distance d */
+  const around = (x: number, z: number, d: number): [number, number][] => Array.from({ length: 8 }, (_, k) => [x + Math.cos(k * TAU / 8) * d, z + Math.sin(k * TAU / 8) * d]);
   /** first open spot for a pad, from a list of candidates */
-  const padAt = (cands: [number, number][], top: number, yaw: number) => {
+  const padAt = (cands: [number, number][], top: number, yaw: number, aim?: { x: number; z: number; r: number }) => {
     for (const [px, pz] of cands) {
-      if (!inside(px, pz, 6) || !openGround(world, px, pz, 1.4) || roads.clearance(px, pz) < 0.5) continue;
+      // open at street level (the deck overhead doesn't count)
+      const t = world.terrainAt(px, pz);
+      const clear = [[0, 0], [1.1, 0], [-1.1, 0], [0, 1.1], [0, -1.1]].every(([dx, dz]) => world.groundAt(px + dx, pz + dz, t + 0.5) - world.terrainAt(px + dx, pz + dz) < 0.05 && isNaN(world.waterAt(px + dx, pz + dz)));
+      if (!inside(px, pz, 6) || !clear || roads.clearance(px, pz) < 0.5) continue;
       if (top - world.terrainAt(px, pz) > 75) return false;
-      pad(px, pz, top, yaw);
+      pad(px, pz, top, yaw, aim);
       return true;
     }
     return false;
@@ -257,7 +269,7 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
     world.add(disc(s.x, s.z, base + legH + th * 0.5 + 0.1, r * 1.25, 'water tower gallery', r * 0.98));
     world.add(column(s.x, s.z, base + legH, r * 0.98, th, 'water tank'));
     ringRail(s.x, s.z, base + legH + th * 0.5 + 1.05, r * 1.23, 'water tower rail', 16);
-    padAt([[s.x + r * 1.12, s.z], [s.x - r * 1.12, s.z], [s.x, s.z + r * 1.12], [s.x, s.z - r * 1.12]], base + legH + th * 0.5 + 0.1, 0);
+    padAt(around(s.x, s.z, r * 1.25 + 2), base + legH + th * 0.5 + 0.1, 0, { x: s.x, z: s.z, r: r * 1.12 });
   }
 
   /** a ring of grind rails with posts */
@@ -304,11 +316,7 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
     beam.userData.beam = true;
     group.add(beam);
     spinners.push({ obj: beam, speed: 0.9 });
-    padAt([[s.x + r0 + 2.2, s.z], [s.x - r0 - 2.2, s.z], [s.x, s.z + r0 + 2.2], [s.x, s.z - r0 - 2.2]].map(([px, pz]) => {
-      // pads hug the wall so the jump lands on the gallery
-      const dx = px - s.x, dz = pz - s.z, d = Math.hypot(dx, dz);
-      return [s.x + dx / d * (r1 * 1.25 + 0.3), s.z + dz / d * (r1 * 1.25 + 0.3)] as [number, number];
-    }).filter(([px, pz]) => Math.hypot(px - s.x, pz - s.z) > r0 + 0.2), gy + 0.12, 0);
+    padAt(around(s.x, s.z, r0 + 2), gy + 0.12, 0, { x: s.x, z: s.z, r: r1 * 1.25 });
   }
 
   function coolingTower(s: Structure, base: number) {
@@ -425,7 +433,7 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
     hub.add(rotor);
     group.add(hub);
     spinners.push({ obj: rotor, speed: 0.6 });
-    padAt([[s.x + r0 * 1.2, s.z], [s.x - r0 * 1.2, s.z], [s.x, s.z + r0 * 1.2], [s.x, s.z - r0 * 1.2]], gy + 0.12, 0);
+    padAt(around(s.x, s.z, r0 + 2), gy + 0.12, 0, { x: s.x, z: s.z, r: r0 * 1.15 });
   }
 
   // ---- public art ---------------------------------------------------------------------------
