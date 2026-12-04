@@ -156,6 +156,26 @@ export class Session implements SkateCtx {
     }
   }
 
+  private dustT = 0;
+  /**
+   * The wheels on the ground: a rolling hum that follows the speed, and the surface under them
+   * (a hiss on fresh asphalt, a buzz on paving, a rattle on cobbles that shakes the camera too, a
+   * crunch on gravel that kicks up dust).
+   */
+  private wheels(dt: number) {
+    const p = this.player, a = this.audio;
+    const on = p.grounded && p.state === 'skate';
+    const hs = on ? Math.hypot(p.vel.x, p.vel.z) : 0;
+    const k = p.rough;
+    if (a?.ready) {
+      const g = on && hs > 0.6 ? Math.min(1, hs / 12) * [0.1, 0.08, 0.14, 0.3, 0.22][k] : 0;
+      a.loop('roll', g, [0.9, 1.1, 1.3, 0.55, 0.7][k] * (0.6 + hs / 25), [900, 1400, 2200, 3200, 1100][k]);
+    }
+    if (on && k === 3 && hs > 2) this.camera.shake(0.012 + hs * 0.0035, 0.06);
+    this.dustT -= dt;
+    if (on && k === 4 && hs > 2 && this.dustT <= 0) { this.dustT = 0.12; this.puffs.ring(p.pos, 3, 0.8, 0.4); }
+  }
+
   /** feed one frame of input (null = nobody at the controls) */
   update(dt: number, f: Frame | null) {
     if (this.paused) return;
@@ -176,6 +196,7 @@ export class Session implements SkateCtx {
 
     this.world.focus(p.pos.x, p.pos.z, 26);
     p.update(dt, this);
+    this.wheels(dt);
 
     // spring pads
     for (const pad of this.city.kit.pads) {

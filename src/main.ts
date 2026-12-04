@@ -496,6 +496,7 @@ function teardown() {
   abort?.abort();
   city?.near.dispose();
   if (scene) disposeTree(scene);
+  audio?.loop('roll', 0);
   scene = null; city = null; session = null; traffic = null; crowd = null; locals = null; fauna = null; clutter = null; graffiti = null; hud.graffiti = null; sky = null;
 }
 

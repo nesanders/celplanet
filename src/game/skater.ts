@@ -7,6 +7,8 @@ import type { AnimInput, GrindStyle } from './anim';
 import { SkateCtx, Intent, emptyIntent } from './types';
 import { DEFAULT_STYLE, chooseTrick, trickById, type TrickStyle, type AirPose } from './tricks';
 import { blobShadowMaterial } from '../render/fx';
+import { SURFACE_FEEL } from '../world/surfaces';
+import type { SurfaceClass } from '../geo/mapdata';
 
 // The skater from Tokyo Sky Riot, off the court: same skating, grinding, wall rides, vert airs and
 // trick system, minus the ball. Walls can run at any angle (building facades), ground queries know
@@ -19,6 +21,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 const tmp = new THREE.Vector3();
 const tmp2 = new THREE.Vector3();
 const n2 = new THREE.Vector2();
+
 
 /** half the narrowest gap a skater fits through (m) */
 const TIGHT = 0.6;
@@ -162,6 +165,9 @@ export class Skater {
     return false;
   }
 
+  /** the surface class under the wheels this frame (0 = unknown or not on the ground) */
+  rough: SurfaceClass = 0;
+
   private unstick(ctx: SkateCtx) {
     if (this.state === 'grind' || this.state === 'wall') return;
     const w = ctx.world, p = this.pos;
@@ -213,6 +219,7 @@ export class Skater {
       default: this.updateFree(dt, ctx);
     }
 
+    if (!this.grounded || this.state !== 'skate') this.rough = 0;
     if (this.boosting) this.boost = Math.max(0, this.boost - (PHYS.boostDrain / TUNE.boost) * dt);
     else this.boost = Math.min(1, this.boost + PHYS.boostRegen * TUNE.boost * dt);
 
@@ -249,8 +256,11 @@ export class Skater {
       const steep = this.normal.y < 0.82;
       this.parked = false;
       const hs = hLen(this.vel);
+      // what's under the wheels (on the open ground; roofs, decks and ramps skate as they always have)
+      this.rough = (w.roughAt(this.pos.x, this.pos.z) as SurfaceClass) && !w.surfaceAt(this.pos.x, this.pos.z, this.pos.y + 0.1) ? w.roughAt(this.pos.x, this.pos.z) as SurfaceClass : 0;
+      const feel = SURFACE_FEEL[this.rough];
       if (!steep) {
-        const maxS = (this.boosting ? PHYS.boostSpeed : PHYS.maxSpeed * Math.max(0.35, mag));
+        const maxS = (this.boosting ? PHYS.boostSpeed * Math.min(1, feel.max + 0.15) : PHYS.maxSpeed * feel.max * Math.max(0.35, mag));
         let speed = hs;
         let yaw = hs > 0.6 ? Math.atan2(this.vel.x, this.vel.z) : this.facing;
         if (mag > 0.1) {
@@ -272,12 +282,12 @@ export class Skater {
             if (speed < 1) yaw = target;
             const tr = PHYS.turnRate + (PHYS.turnRateFast - PHYS.turnRate) * clamp(speed / PHYS.boostSpeed, 0, 1);
             yaw += clamp(diff, -tr * dt, tr * dt);
-            if (speed < maxS) speed = Math.min(maxS, speed + (this.boosting ? PHYS.boostAccel : PHYS.accel) * dt * (0.4 + 0.6 * mag));
-            else speed = damp(speed, maxS, 1.5, dt);
+            if (speed < maxS) speed = Math.min(maxS, speed + (this.boosting ? PHYS.boostAccel : PHYS.accel) * feel.accel * dt * (0.4 + 0.6 * mag));
+            else speed = damp(speed, maxS, 1.5 * feel.coast, dt);
           }
         } else {
           // rolling to a stop: ordinary friction, then a firmer stop once nearly there
-          speed = Math.max(0, speed - PHYS.coastDecel * dt * (speed < 1.5 ? 4 : 1));
+          speed = Math.max(0, speed - PHYS.coastDecel * feel.coast * dt * (speed < 1.5 ? 4 : 1));
           this.stopHold = 0;
         }
         // plant the feet once stopped with nothing on the stick (or still holding the brake)

@@ -142,6 +142,16 @@ export class World {
   allRails: Rail[] = [];
   /** water: surface height per terrain grid sample (NaN = dry) */
   waterY: Float32Array;
+  /** what the ground is made of, per 2 m cell (surfaces.ts); null until built */
+  rough: Uint8Array | null = null;
+  /** the surface class at a point on the ground (0 = unknown) */
+  roughAt(x: number, z: number): number {
+    const g = this.rough;
+    if (!g) return 0;
+    const n = Math.ceil(this.half);
+    const i = Math.floor((x + this.half) / 2), j = Math.floor((z + this.half) / 2);
+    return i < 0 || j < 0 || i >= n || j >= n ? 0 : g[j * n + i];
+  }
 
   constructor(public half: number, public terrain: Heightfield) {
     const size = half * 2 + 2;

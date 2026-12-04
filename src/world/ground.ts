@@ -121,7 +121,7 @@ export class GroundPainter {
     g.fillStyle = fill;
     g.fill('evenodd');
   }
-  line(p: Pts, width: number, color: string, dash?: number[], cap: CanvasLineCap = 'round') {
+  line(p: Pts, width: number, color: string | CanvasPattern, dash?: number[], cap: CanvasLineCap = 'round') {
     const g = this.g;
     g.beginPath();
     g.moveTo(this.px(p[0]), this.pz(p[1]));
@@ -133,6 +133,39 @@ export class GroundPainter {
     g.stroke();
     g.setLineDash([]);
   }
+}
+
+/** paving (2), cobbles (3) and gravel (4) as world-anchored fills */
+function surfacePatterns(g: CanvasRenderingContext2D, P: GroundPainter, k: number): Record<2 | 3 | 4, CanvasPattern> {
+  const at = (p: CanvasPattern, metres: number, px: number) => { p.setTransform(new DOMMatrix().translate(P.px(0), P.pz(0)).scale((metres * k) / px)); return p; };
+  // slabs: 0.6 m squares in a warm grey
+  const slabs = pattern((c, s) => {
+    c.fillStyle = '#d9cfc0'; c.fillRect(0, 0, s, s);
+    c.strokeStyle = 'rgba(90,70,60,0.35)'; c.lineWidth = 1.5;
+    for (let i = 0; i <= s; i += s / 2) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i, s); c.moveTo(0, i); c.lineTo(s, i); c.stroke(); }
+  }, 32, g);
+  // setts: rows of small stones, every other row offset, dark joints
+  const setts = pattern((c, s) => {
+    c.fillStyle = '#6a6472'; c.fillRect(0, 0, s, s);
+    const rows = 6, w = s / 5;
+    for (let r = 0; r < rows; r++) for (let i = -1; i < 6; i++) {
+      const x = i * w + (r % 2 ? w / 2 : 0), y = (r * s) / rows;
+      c.fillStyle = ['#a49cab', '#968ea0', '#b0a8b4', '#8c8496'][(r * 7 + i * 3 + 8) % 4];
+      c.beginPath(); c.roundRect(x + 1, y + 1, w - 2, s / rows - 2, 2.5); c.fill();
+    }
+  }, 48, g);
+  // gravel: speckle on tan
+  const gravel = pattern((c, s) => {
+    c.fillStyle = '#cdb894'; c.fillRect(0, 0, s, s);
+    let h = 7;
+    for (let i = 0; i < 140; i++) {
+      h = (h * 16807) % 2147483647;
+      const x = h % s; h = (h * 16807) % 2147483647; const y = h % s;
+      c.fillStyle = i % 3 ? 'rgba(120,96,70,0.5)' : 'rgba(250,240,220,0.7)';
+      c.fillRect(x, y, 1.6, 1.6);
+    }
+  }, 48, g);
+  return { 2: at(slabs, 1.2, 32), 3: at(setts, 0.9, 48), 4: at(gravel, 1.6, 48) };
 }
 
 function pattern(draw: (g: CanvasRenderingContext2D, s: number) => void, s: number, g0: CanvasRenderingContext2D) {
@@ -230,6 +263,8 @@ export class GroundArt {
       for (let i = 0; i <= s; i += s / 4) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i, s); c.moveTo(0, i); c.lineTo(s, i); c.stroke(); }
     }, 32, g);
     tiles.setTransform(new DOMMatrix().translate(P.px(0), P.pz(0)).scale((4 * k) / 32));
+    // what the surface tags say: setts and cobbles, paving slabs, gravel (anchored to the world too)
+    const surf = surfacePatterns(g, P, k);
     const order: Area['kind'][] = ['farmland', 'industrial', 'school', 'railway', 'grass', 'scrub', 'wetland', 'park', 'wood', 'sand', 'rock', 'snow', 'pitch', 'parking', 'plaza', 'water'];
     const fill: Record<Area['kind'], string | CanvasPattern> = {
       farmland: PAINT.farmland, industrial: PAINT.industrial, school: PAINT.school, railway: PAINT.railway, grass: '#9bd877', park: PAINT.park, wood: PAINT.wood,
@@ -241,7 +276,7 @@ export class GroundArt {
         if (a.kind !== kind) return;
         const b = bbox(a, a.outer);
         if (!P.sees(b, 4)) return;
-        P.poly(a, fill[kind]);
+        P.poly(a, kind === 'plaza' && a.surface && a.surface >= 2 ? surf[a.surface as 2 | 3 | 4] : fill[kind]);
         if (kind === 'pitch') { g.strokeStyle = 'rgba(255,255,255,0.8)'; g.lineWidth = Math.max(1, 0.2 * k); g.beginPath(); P.ring(a.outer); g.stroke(); }
         // dabs are seeded per area, so the far map and the near tiles put them in the same places
         const rnd = mulberry32(ai * 2654435761 + 17);
@@ -284,8 +319,9 @@ export class GroundArt {
       if (r.cls === 'steps') P.line(r.pts, r.width * 0.9, 'rgba(120,100,80,0.45)', [0.12, 0.28], 'butt');
     }
     for (const r of carV) P.line(r.pts, r.width, r.cls === 'service' ? PAINT.asphaltLight : PAINT.asphalt);
+    for (const r of [...footV, ...carV]) if (r.surface && r.surface >= 2 && !(r.surface === 2 && r.car)) P.line(r.pts, r.width * 0.96, surf[r.surface as 2 | 3 | 4]);
     for (const r of carV) {
-      if (r.width < 5.5 || r.cls === 'service') continue;
+      if (r.width < 5.5 || r.cls === 'service' || (r.surface ?? 0) >= 3) continue;
       const big = r.cls === 'motorway' || r.cls === 'trunk' || r.cls === 'primary';
       if (r.oneway === 0) P.line(r.pts, 0.18, big ? PAINT.yellow : PAINT.marking, big ? undefined : [3, 3], 'butt');
       else P.line(r.pts, 0.15, PAINT.marking, [3, 4], 'butt');

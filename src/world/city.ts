@@ -10,6 +10,7 @@ import { buildBuildings, BuildingSet } from './buildings';
 import { elevate, buildDecks, Elevation } from './bridges';
 import { buildProps, RoadIndex, Props, openGround } from './props';
 import { buildSkateKit, SkateKit } from './skatekit';
+import { buildRoughness } from './surfaces';
 import { toon } from '../render/toon';
 import { prof } from '../core/prof';
 
@@ -66,6 +67,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   const el = elevate(md, world);
   prof.mark('elevate');
   const groundRoads = md.roads.filter((r) => !el.decks.has(r));
+  world.rough = buildRoughness(md, groundRoads);
   const B = new Batcher();
   const asphalt = toon(0xffffff, { map: stripeTex((g) => { g.fillStyle = PAINT.asphalt; g.fillRect(0, 0, 64, 64); g.fillStyle = PAINT.marking; g.fillRect(31, 0, 2, 32); g.fillRect(0, 0, 3, 64); g.fillRect(61, 0, 3, 64); }), bands: 3 });
   const walk = toon(0xffffff, { map: stripeTex((g) => { g.fillStyle = PAINT.footway; g.fillRect(0, 0, 64, 64); g.strokeStyle = 'rgba(120,100,80,0.3)'; g.strokeRect(0, 0, 32, 32); g.strokeRect(32, 32, 32, 32); }), bands: 3 });
