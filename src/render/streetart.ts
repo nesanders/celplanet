@@ -580,16 +580,26 @@ export function addGroundDetail(m: THREE.Material) {
           vec3 c = diffuseColor.rgb;
           float lum = dot(c, vec3(0.299, 0.587, 0.114));
           float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
-          float grassW = smoothstep(0.05, 0.15, c.g - max(c.r, c.b));
+          float grassW = smoothstep(0.02, 0.09, c.g - c.r) * smoothstep(0.1, 0.2, c.g - c.b);
           float waterW = smoothstep(0.15, 0.3, c.b - c.r);
+          float grey = 1.0 - smoothstep(0.2, 0.35, mx - mn);
+          // snow and rock are painted cool (blue a touch over red); paving and plazas are warm
+          // (linear colour: rock ~0.18-0.37 lum, snow 0.7+; asphalt is darker, water has almost no red)
+          float coolW = smoothstep(0.015, 0.04, c.b - c.r) * smoothstep(0.1, 0.15, c.r) * smoothstep(0.14, 0.17, lum) * (1.0 - grassW);
+          float snowW = coolW * smoothstep(0.6, 0.7, lum);
+          float rockW = coolW - snowW;
           float asphW = (1.0 - grassW) * (1.0 - waterW) * (1.0 - smoothstep(0.1, 0.2, lum));
-          float paveW = (1.0 - grassW) * smoothstep(0.3, 0.5, lum) * (1.0 - smoothstep(0.2, 0.35, mx - mn));
+          float paveW = (1.0 - grassW) * (1.0 - coolW) * smoothstep(0.3, 0.5, lum) * grey;
           float fade = 1.0 - smoothstep(60.0, 160.0, length(vViewPosition));
           float a = texture2D(uGround, vWPos.xz / 9.0).r;
           float gr = texture2D(uGround, vWPos.xz / 7.0).g;
           float pv = texture2D(uGround, vWPos.xz / 4.0).b;
           vec3 k = vec3(mix(1.0, 0.35 + a * 1.3, asphW * fade), mix(1.0, 0.5 + gr, grassW * fade), mix(1.0, 0.55 + pv * 0.9, paveW * fade));
-          diffuseColor.rgb *= k.x * k.y * k.z;
+          // rock: coarse grit and cracks that read from further away; snow: a faint drifted sheen
+          float rk = texture2D(uGround, vWPos.xz / 5.0 + 0.37).r, rk2 = texture2D(uGround, vWPos.xz / 23.0).r;
+          float rockFade = 1.0 - smoothstep(120.0, 320.0, length(vViewPosition));
+          float sn = texture2D(uGround, vWPos.xz / 31.0 + 0.11).g;
+          diffuseColor.rgb *= k.x * k.y * k.z * mix(1.0, (0.55 + rk * 0.9) * (0.75 + rk2 * 0.5), rockW * rockFade) * mix(1.0, 0.93 + sn * 0.12, snowW * fade);
         }`);
   };
   m.customProgramCacheKey = () => `${prevKey()}|ground`;

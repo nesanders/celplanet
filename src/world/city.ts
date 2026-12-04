@@ -3,6 +3,7 @@ import type { MapData } from '../geo/mapdata';
 import type { Terrain } from '../geo/elevation';
 import { World } from './collision';
 import { Batcher } from './batcher';
+import { landCover } from './landcover';
 import { carveWater, paintGround, terrainMeshes, dioramaEdge, cloudSea, PAINT } from './ground';
 import { buildBuildings, BuildingSet } from './buildings';
 import { elevate, buildDecks, Elevation } from './bridges';
@@ -61,7 +62,8 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   buildDecks(md, world, el, B, { asphalt, walk, stairs });
   await frame();
   progress(0.45, 'painting the streets…');
-  const tex = paintGround(md, groundRoads, { sunDir: opts.sunDir, roofOf: (i) => buildings.infos[i].height, size: opts.texSize });
+  const cover = landCover(terrain, md.proj);
+  const tex = paintGround(md, groundRoads, { sunDir: opts.sunDir, roofOf: (i) => buildings.infos[i].height, size: opts.texSize, cover });
   await frame();
   progress(0.6, 'shaping the hills…');
   group.add(terrainMeshes(world, tex));
@@ -72,7 +74,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   await frame();
   progress(0.7, 'planting trees…');
   const roads = new RoadIndex(md.roads);
-  const props = buildProps(md, world, roads, groundRoads, B, opts.detail);
+  const props = buildProps(md, world, roads, groundRoads, B, opts.detail, cover.treeOk);
   group.add(props.group);
   await frame();
   progress(0.8, 'building the skate spots…');

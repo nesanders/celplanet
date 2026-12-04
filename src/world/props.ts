@@ -58,7 +58,7 @@ export class RoadIndex {
 
 export interface Props { group: THREE.Group; update(dt: number, t: number): void; setNight(k: number): void; trees: number }
 
-export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRoads: Road[], B: Batcher, detail: number): Props {
+export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRoads: Road[], B: Batcher, detail: number, treeOk: (x: number, z: number) => boolean = () => true): Props {
   const group = new THREE.Group();
   group.name = 'props';
   const rnd = mulberry32(2024);
@@ -66,7 +66,7 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
   const trees: [number, number, number][] = [];
   const tryTree = (x: number, z: number, s: number) => {
     if (Math.abs(x) > md.half - 2 || Math.abs(z) > md.half - 2) return;
-    if (!openGround(world, x, z, 1.2)) return;
+    if (!treeOk(x, z) || !openGround(world, x, z, 1.2)) return;
     if (roads.clearance(x, z) < 0.6) return;
     trees.push([x, z, s]);
   };

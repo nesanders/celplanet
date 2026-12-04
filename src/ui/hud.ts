@@ -6,7 +6,7 @@ import { CAN_MAX, type Graffiti, type Ahead } from '../game/graffiti';
 export const HELP_NAMES = ['ON', 'LESS', 'OFF'];
 
 /** map colours, shared with the legend */
-export const MAP_COLS = { water: '#2fb0ff', park: '#3e8a5a', grass: '#3e8a5a', wood: '#3e8a5a', pitch: '#3e8a5a', plaza: '#4a3a7a', parking: '#4a3a7a', building: '#7a5ad8', can: '#5cff6a' };
+export const MAP_COLS = { water: '#2fb0ff', park: '#3e8a5a', grass: '#3e8a5a', wood: '#3e8a5a', scrub: '#3e8a5a', wetland: '#3e8a5a', rock: '#5a5470', snow: '#c8d4f0', sand: '#8a7a5a', pitch: '#3e8a5a', plaza: '#4a3a7a', parking: '#4a3a7a', building: '#7a5ad8', can: '#5cff6a' };
 export const SPOT_COLS = { tag: '#ff2e88', piece: '#ffd400', roof: '#1ee3ff' };
 
 const el = (tag: string, cls: string, parent?: HTMLElement, html = '') => {

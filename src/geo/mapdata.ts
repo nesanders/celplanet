@@ -40,7 +40,7 @@ export interface Road {
   sidewalk: boolean;
 }
 
-export type AreaKind = 'park' | 'grass' | 'wood' | 'water' | 'sand' | 'parking' | 'plaza' | 'pitch' | 'industrial' | 'school' | 'farmland' | 'railway';
+export type AreaKind = 'park' | 'grass' | 'wood' | 'water' | 'sand' | 'parking' | 'plaza' | 'pitch' | 'industrial' | 'school' | 'farmland' | 'railway' | 'rock' | 'snow' | 'scrub' | 'wetland';
 export interface Area { kind: AreaKind; outer: Pts; holes: Pts[]; name?: string }
 
 export interface Waterline { pts: Pts; width: number }
@@ -91,9 +91,13 @@ const num = (s: string | undefined) => {
 function areaKind(t: Record<string, string>): AreaKind | null {
   const n = t.natural, lu = t.landuse, le = t.leisure, am = t.amenity;
   if (n === 'water' || t.water || lu === 'reservoir' || lu === 'basin' || t.waterway === 'riverbank' || t.waterway === 'dock' || am === 'fountain') return 'water';
-  if (n === 'wood' || lu === 'forest' || n === 'scrub' || n === 'heath' || n === 'wetland') return 'wood';
-  if (n === 'beach' || n === 'sand' || n === 'bare_rock' || lu === 'quarry') return 'sand';
-  if (le === 'park' || le === 'garden' || le === 'playground' || le === 'dog_park' || le === 'nature_reserve' || lu === 'recreation_ground' || lu === 'village_green' || le === 'golf_course' || lu === 'cemetery') return 'park';
+  if (n === 'glacier') return 'snow';
+  if (n === 'wood' || lu === 'forest') return 'wood';
+  if (n === 'scrub' || n === 'heath' || n === 'fell' || n === 'tundra') return 'scrub';
+  if (n === 'wetland' || n === 'mud') return 'wetland';
+  if (n === 'bare_rock' || n === 'scree' || n === 'shingle' || n === 'rock' || n === 'cliff' || n === 'stone' || lu === 'quarry') return 'rock';
+  if (n === 'beach' || n === 'sand' || n === 'dune') return 'sand';
+  if (le === 'park' || le === 'garden' || le === 'playground' || le === 'dog_park' || lu === 'recreation_ground' || lu === 'village_green' || le === 'golf_course' || lu === 'cemetery') return 'park';
   if (lu === 'grass' || n === 'grassland' || lu === 'meadow' || lu === 'allotments' || lu === 'orchard' || lu === 'vineyard' || lu === 'greenfield') return 'grass';
   if (lu === 'farmland' || lu === 'farmyard') return 'farmland';
   if (le === 'pitch' || le === 'track' || le === 'stadium' || le === 'sports_centre') return 'pitch';

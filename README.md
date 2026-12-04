@@ -95,6 +95,11 @@ an icon. Every wall you've hit shows your current tag.
   crossings, simplified shapes).
 - **Terrain** (`src/geo/elevation.ts`): Terrarium-encoded elevation tiles (AWS Open Data) sampled
   onto a 4 m grid, smoothed; rivers and lakes are carved in and filled with animated water.
+- **Land cover** (`src/world/landcover.ts`, `src/geo/climate.ts`): where the map has nothing to say,
+  the ground is chosen from height above sea level, slope and a rough climate (deserts, steppes,
+  tropics, polar cold): snow above a snowline that falls toward the poles, rock on cliffs, scree and
+  alpine meadow above the treeline, then sand, dry grass or green below. Trees stop at the treeline.
+  OSM glaciers, bare rock, scree, scrub and wetland are painted too.
 - **City** (`src/world/`): buildings are extruded with procedural facades (glass towers, flats,
   houses, sheds) and lit windows at night; heights come from OSM tags or are estimated from building
   type and neighbourhood density. Bridges become decks you can skate over *and under*. The ground is

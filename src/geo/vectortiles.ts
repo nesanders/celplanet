@@ -160,6 +160,7 @@ function tagsFor(layer: string, t: Record<string, Val>, type: number): Record<st
       else if (cls === 'sand') out.natural = 'sand';
       else if (cls === 'wetland') out.natural = 'wetland';
       else if (cls === 'rock') out.natural = 'bare_rock';
+      else if (cls === 'ice') out.natural = 'glacier';
       else if (cls === 'farmland') out.landuse = 'farmland';
       else if (cls === 'grass') { if (sub === 'park' || sub === 'garden') out.leisure = sub; else out.landuse = 'grass'; }
       else return null;
@@ -173,7 +174,8 @@ function tagsFor(layer: string, t: Record<string, Val>, type: number): Record<st
       else return null;
       return out;
     }
-    case 'park': if (type !== 3) return null; out.leisure = 'park'; return out;
+    // the park layer also holds national parks and nature reserves: those are protected land, not lawns
+    case 'park': if (type !== 3 || (cls && cls !== 'park')) return null; out.leisure = 'park'; return out;
     case 'poi': {
       if (type !== 1) return null;
       if (cls === 'shop' || /^(grocery|clothing_store|alcohol_shop|bakery|butcher|shoes|jewelry|hairdresser)$/.test(cls)) out.shop = sub || 'yes';

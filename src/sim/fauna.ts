@@ -209,7 +209,7 @@ class Animal {
   constructor(public sp: Spec, public home: Habitat, public group: number, public scale: number) {}
 }
 
-const NATURAL = new Set<AreaKind>(['park', 'grass', 'wood', 'water', 'sand', 'farmland', 'plaza']);
+const NATURAL = new Set<AreaKind>(['park', 'grass', 'wood', 'water', 'sand', 'farmland', 'plaza', 'scrub', 'wetland']);
 const mR = new THREE.Matrix4(), mL = new THREE.Matrix4(), mT = new THREE.Matrix4();
 const qa = new THREE.Quaternion(), ea = new THREE.Euler(0, 0, 0, 'YXZ'), va = new THREE.Vector3(), sa = new THREE.Vector3();
 

@@ -6,6 +6,7 @@ import { World } from './collision';
 import { toon } from '../render/toon';
 import { addGroundDetail } from '../render/streetart';
 import { mulberry32 } from '../core/math';
+import { paintCover, COVER_COLS, type LandCover } from './landcover';
 
 // The ground: real terrain from the DEM, lakes and rivers cut into it, and one big painted map
 // texture (land cover, roads with their markings, plazas, cast shadows) draped over it.
@@ -137,22 +138,25 @@ function pattern(draw: (g: CanvasRenderingContext2D, s: number) => void, s: numb
   return g0.createPattern(c, 'repeat')!;
 }
 
-export interface PaintOpts { sunDir: THREE.Vector3; roofOf: (i: number) => number; size: number }
+export interface PaintOpts { sunDir: THREE.Vector3; roofOf: (i: number) => number; size: number; cover?: LandCover }
 
 export function paintGround(md: MapData, roadsOnGround: Road[], opts: PaintOpts): THREE.CanvasTexture {
   const P = new GroundPainter(md.half, opts.size);
   const g = P.g, k = P.k;
   const rnd = mulberry32(7);
-  // base: grass, then paving wherever the city is
-  g.fillStyle = PAINT.grass;
-  g.fillRect(0, 0, opts.size, opts.size);
-  // speckle so big lawns aren't flat
-  for (let i = 0; i < 9000; i++) {
-    g.fillStyle = rnd() < 0.5 ? PAINT.grassDark : '#a5dc7c';
-    g.globalAlpha = 0.35;
-    g.fillRect(rnd() * opts.size, rnd() * opts.size, 2 + rnd() * 5 * k, 2 + rnd() * 5 * k);
+  // base: the land cover (grass, or snow, rock, sand… by altitude, slope and climate), then paving
+  if (opts.cover && !opts.cover.plain) paintCover(g, opts.size, md.half, opts.cover);
+  else {
+    g.fillStyle = PAINT.grass;
+    g.fillRect(0, 0, opts.size, opts.size);
+    // speckle so big lawns aren't flat
+    for (let i = 0; i < 9000; i++) {
+      g.fillStyle = rnd() < 0.5 ? PAINT.grassDark : '#a5dc7c';
+      g.globalAlpha = 0.35;
+      g.fillRect(rnd() * opts.size, rnd() * opts.size, 2 + rnd() * 5 * k, 2 + rnd() * 5 * k);
+    }
+    g.globalAlpha = 1;
   }
-  g.globalAlpha = 1;
   // paving around every building, as if the plots were paved
   g.fillStyle = PAINT.paving;
   for (const b of md.buildings) {
@@ -168,14 +172,27 @@ export function paintGround(md: MapData, roadsOnGround: Road[], opts: PaintOpts)
     c.strokeStyle = 'rgba(120,100,80,0.25)'; c.lineWidth = 1;
     for (let i = 0; i <= s; i += s / 4) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i, s); c.moveTo(0, i); c.lineTo(s, i); c.stroke(); }
   }, 32, g);
-  const order: Area['kind'][] = ['farmland', 'industrial', 'school', 'railway', 'grass', 'park', 'wood', 'sand', 'pitch', 'parking', 'plaza', 'water'];
+  const order: Area['kind'][] = ['farmland', 'industrial', 'school', 'railway', 'grass', 'scrub', 'wetland', 'park', 'wood', 'sand', 'rock', 'snow', 'pitch', 'parking', 'plaza', 'water'];
   const fill: Record<Area['kind'], string | CanvasPattern> = {
     farmland: PAINT.farmland, industrial: PAINT.industrial, school: PAINT.school, railway: PAINT.railway, grass: '#9bd877', park: PAINT.park, wood: PAINT.wood,
     sand: PAINT.sand, pitch: PAINT.pitch, parking: PAINT.parking, plaza: tiles, water: PAINT.water,
+    rock: COVER_COLS[1][0], snow: COVER_COLS[0][0], scrub: '#8fae5a', wetland: '#6fae86',
   };
   for (const kind of order) for (const a of md.areas) if (a.kind === kind) {
     P.poly(a, fill[kind]);
     if (kind === 'pitch') { g.strokeStyle = 'rgba(255,255,255,0.8)'; g.lineWidth = Math.max(1, 0.2 * k); g.beginPath(); P.ring(a.outer); g.stroke(); }
+    if (kind === 'scrub' || kind === 'wetland' || kind === 'rock') {
+      // low bushes, reed pools or boulders as little painted dabs
+      const b = bounds(a.outer);
+      const n = Math.min(600, ((b.maxX - b.minX) * (b.maxZ - b.minZ)) / 30);
+      const tones = kind === 'scrub' ? ['#6d9448', '#a3bf68'] : kind === 'wetland' ? ['#4f9cc4', '#8cc47a'] : [COVER_COLS[1][1], COVER_COLS[1][2]];
+      for (let i = 0; i < n; i++) {
+        const x = b.minX + rnd() * (b.maxX - b.minX), z = b.minZ + rnd() * (b.maxZ - b.minZ);
+        if (!pointInRing(x, z, a.outer)) continue;
+        g.fillStyle = tones[rnd() < 0.55 ? 0 : 1];
+        g.beginPath(); g.ellipse(P.px(x), P.pz(z), (1 + rnd() * 2) * k, (0.7 + rnd() * 1.4) * k, rnd() * 3, 0, Math.PI * 2); g.fill();
+      }
+    }
     if (kind === 'wood') {
       // painted canopy blobs
       const b = bounds(a.outer);
