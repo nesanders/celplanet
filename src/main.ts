@@ -22,6 +22,7 @@ import { DensityMap } from './sim/density';
 import { Traffic } from './sim/traffic';
 import { Crowd } from './sim/crowd';
 import { Locals, CHARACTERS } from './sim/locals';
+import { ROOMS } from './render/rooms';
 import { Fauna } from './sim/fauna';
 import { Clutter } from './sim/clutter';
 import { Graffiti } from './game/graffiti';
@@ -51,6 +52,8 @@ const settings: Settings = (() => {
 const save = () => { try { localStorage.setItem('celplanet-settings', JSON.stringify(settings)); } catch { /* private mode */ } };
 TUNE.boost = BOOST_LEVELS[settings.boost] ?? 3;
 const q = new URLSearchParams(location.search);
+// ?rooms=0: flat painted windows, for comparing with the rooms behind them
+if (q.get('rooms') === '0') ROOMS.uRoomsOn.value = 0;
 if (['live', 'day', 'sunset', 'night'].includes(q.get('time') ?? '')) settings.time = q.get('time') as TimeOfDay;
 
 // ---------------------------------------------------------------------------

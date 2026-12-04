@@ -5,6 +5,7 @@ import { pointInRing, ringCentroid, bounds } from '../geo/geom';
 import { toon, GRADIENT_3 } from '../render/toon';
 import { mulberry32 } from '../core/math';
 import { localeAt } from '../geo/locale';
+import { addRooms, ROOMS } from '../render/rooms';
 import { facadeTextures, storefrontTextures, roofTexture, shingleTexture, tinTexture, STORE, type Facade } from '../render/streetart';
 import { regionAt, pickWeighted, type Region, type HouseStyle } from '../geo/region';
 
@@ -129,6 +130,8 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
   const tex = kinds.map((k, i) => k.startsWith('house:') ? facadeTextures('house', 31 + i, k.slice(6) as HouseStyle) : facadeTextures(k as Facade, 31 + i));
   const wallMats = kinds.map((_, i) => {
     const m = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRADIENT_3, map: tex[i].map, vertexColors: true, emissive: 0xffffff, emissiveMap: tex[i].lit, emissiveIntensity: 0 });
+    // rooms behind the windows (towers get deeper office floors)
+    addRooms(m, tex[i].glass, kinds[i] === 'glass' ? 5 : 3.6);
     return m;
   });
   const roofMat = toon(0xffffff, { vertexColors: true, bands: 3, detail: true, map: roofTexture(77) });
@@ -427,7 +430,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
   }
   return {
     infos, group, materials: [...wallMats, storeMat],
-    setNight(k: number) { for (const m of wallMats) m.emissiveIntensity = k * 0.6; storeMat.emissiveIntensity = k * 0.9; },
+    setNight(k: number) { ROOMS.uRoomNight.value = k; for (const m of wallMats) m.emissiveIntensity = k * 0.6; storeMat.emissiveIntensity = k * 0.9; },
   };
 }
 

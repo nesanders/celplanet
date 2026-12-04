@@ -48,8 +48,17 @@ function drips(g: CanvasRenderingContext2D, r: () => number, x: number, y: numbe
   }
 }
 
+/**
+ * While a facade is painted, its glass is also drawn white into this mask (and anything painted
+ * over the glass afterwards, like curtains and glazing bars, black), so the wall shader knows where
+ * to show the rooms behind the windows.
+ */
+let GLASS: CanvasRenderingContext2D | null = null;
+function unglass(f: (m: CanvasRenderingContext2D) => void) { if (GLASS) { GLASS.fillStyle = '#000'; GLASS.strokeStyle = '#000'; f(GLASS); } }
+
 /** Glass with a two-tone cel highlight: a pale diagonal streak and a thin second one. */
 function pane(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, dark: string, light: string) {
+  if (GLASS) { GLASS.fillStyle = '#fff'; GLASS.fillRect(x, y, w, h); }
   g.fillStyle = dark; g.fillRect(x, y, w, h);
   g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
   g.fillStyle = light;
@@ -129,6 +138,7 @@ function houseFacade(g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, r
       inkRect(g, wx - 4, wy - 4, ww + 8, wh + 8, '#b8bcc8', 3);
       pane(g, wx, wy, ww, wh, '#3a4470', '#8a9ad8');
       g.fillStyle = '#b8bcc8'; g.fillRect(wx + ww / 2 - 2, wy, 4, wh);
+      unglass((m) => m.fillRect(wx + ww / 2 - 2, wy, 4, wh));
       if (fy < 3 && r() < 0.5) {
         const ry = wy + wh + 6;
         g.fillStyle = INK; g.fillRect(wx - 14, ry, ww + 28, 3); g.fillRect(wx - 14, ry + 26, ww + 28, 3);
@@ -163,12 +173,14 @@ function houseFacade(g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, r
     g.beginPath(); g.moveTo(wx + ww / 2, wy); g.lineTo(wx + ww / 2, wy + wh);
     if (style !== 'render') { g.moveTo(wx, wy + wh / 2); g.lineTo(wx + ww, wy + wh / 2); }
     g.stroke();
+    unglass((m) => { m.fillRect(wx + ww / 2 - 2, wy, 4, wh); if (style !== 'render') m.fillRect(wx, wy + wh / 2 - 2, ww, 4); });
     if (style === 'render' && fy < 3 && r() < 0.35) {
       // a wrought-iron rail across the lower window
       const ry = wy + wh - 26;
       g.fillStyle = INK; g.fillRect(wx - 8, ry, ww + 16, 3);
       for (let k = wx - 6; k < wx + ww + 8; k += 7) g.fillRect(k, ry, 2, 26);
       g.fillRect(wx - 8, wy + wh - 2, ww + 16, 3);
+      unglass((m) => { m.fillRect(wx - 8, ry, ww + 16, 3); for (let k = wx - 6; k < wx + ww + 8; k += 7) m.fillRect(k, ry, 2, 26); });
     } else if (style !== 'brick' && r() < 0.4) {
       // flower box
       inkRect(g, wx - 6, wy + wh + 4, ww + 12, 10, '#8a5a3c', 2);
@@ -251,9 +263,11 @@ function stoneFacade(g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, r
   }
 }
 
-export function facadeTextures(kind: Facade, seed: number, style?: HouseStyle): { map: THREE.CanvasTexture; lit: THREE.CanvasTexture } {
+export function facadeTextures(kind: Facade, seed: number, style?: HouseStyle): { map: THREE.CanvasTexture; lit: THREE.CanvasTexture; glass: THREE.CanvasTexture } {
   const S = 512, B = 128;
-  const [c, g] = cv(S, S), [e, h] = cv(S, S);
+  const [c, g] = cv(S, S), [e, h] = cv(S, S), [gm, gmc] = cv(S, S);
+  gmc.fillStyle = '#000'; gmc.fillRect(0, 0, S, S);
+  GLASS = gmc;
   const r = mulberry32(seed);
   g.fillStyle = '#ffffff'; g.fillRect(0, 0, S, S);
   h.fillStyle = '#000000'; h.fillRect(0, 0, S, S);
@@ -276,6 +290,7 @@ export function facadeTextures(kind: Facade, seed: number, style?: HouseStyle): 
     for (let bx = 0; bx <= 4; bx++) g.fillRect(bx * B - 2, 0, 4, S);
     g.fillStyle = 'rgba(255,255,255,0.7)';
     for (let bx = 0; bx < 4; bx++) g.fillRect(bx * B + 3, 0, 2, S);
+    unglass((m) => { for (let bx = 0; bx <= 4; bx++) m.fillRect(bx * B - 2, 0, 7, S); });
   } else if (kind === 'flats') {
     for (let fy = 0; fy < 4; fy++) {
       const y = fy * B;
@@ -294,14 +309,17 @@ export function facadeTextures(kind: Facade, seed: number, style?: HouseStyle): 
           g.fillStyle = CURTAINS[Math.floor(r() * CURTAINS.length)];
           const cw = ww * (0.18 + r() * 0.2);
           g.fillRect(wx, wy, cw, wh); g.fillRect(wx + ww - cw, wy, cw, wh);
+          unglass((m) => { m.fillRect(wx, wy, cw, wh); m.fillRect(wx + ww - cw, wy, cw, wh); });
           g.fillStyle = 'rgba(20,10,50,0.25)'; g.fillRect(wx + cw - 3, wy, 3, wh); g.fillRect(wx + ww - cw, wy, 3, wh);
         } else if (cur < 0.75) {
           // blinds half down
           const bh = wh * (0.3 + r() * 0.5);
           g.fillStyle = '#efe6d2'; g.fillRect(wx, wy, ww, bh);
+          unglass((m) => m.fillRect(wx, wy, ww, bh));
           g.fillStyle = 'rgba(40,25,80,0.25)'; for (let k = 4; k < bh; k += 6) g.fillRect(wx, wy + k, ww, 1.5);
         }
         g.strokeStyle = INK; g.lineWidth = 2; g.beginPath(); g.moveTo(wx + ww / 2, wy); g.lineTo(wx + ww / 2, wy + wh); g.stroke();
+        unglass((m) => m.fillRect(wx + ww / 2 - 1.5, wy, 3, wh));
         // sill and the grime it sheds
         inkRect(g, wx - 10, wy + wh + 6, ww + 20, 7, '#ffffff', 2);
         drips(g, r, wx - 6, wy + wh + 13, ww + 12, 26);
@@ -348,7 +366,8 @@ export function facadeTextures(kind: Facade, seed: number, style?: HouseStyle): 
       }
     }
   }
-  return { map: tex(c), lit: tex(e) };
+  GLASS = null;
+  return { map: tex(c), lit: tex(e), glass: tex(gm, { srgb: false }) };
 }
 
 // ---------------------------------------------------------------------------
