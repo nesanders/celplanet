@@ -40,7 +40,8 @@ Needs a WebGL2 browser and network access to the map services below.
 |---|---|---|---|
 | Skate | WASD / arrows | left stick | left-side stick |
 | Jump (near a rail = grind) | Space | A | JUMP |
-| Trick (in the air) | Q, E or left click | X / Y / LB | TRICK |
+| Trick (in the air) | Q or left click | X / LB | TRICK |
+| Fire a power-up (MAG) | E | Y | MAG (shows when you have one) |
 | Boost | Shift or right click | triggers | BOOST |
 | Spray paint | F or middle click | B | SPRAY |
 | Camera | mouse (click to lock); tilt right up to take in the skyline | right stick | drag on the right |
@@ -108,6 +109,24 @@ camera right up to look at the towers.
 
 **BOOST** (pause menu › Settings › Gameplay) sets how long the boost tank lasts and how fast it refills: classic, or
 2×, 3× (the default) or 5× longer and faster.
+
+### MAG traction
+
+Three horseshoe magnets are hidden in every square mile (`src/game/magnet.ts`): one on a roof only
+a spring pad throws you high enough to reach, one out along a high wire you have to grind to, and
+one tucked into a courtyard or the back of a park, as far from any street as the square allows. A
+faint shimmer rises over each when you're within 70 m, and it crackles when you're close. Take one
+and it waits in your pocket (one at a time; it comes back two minutes later); fire it with
+**E** (Y on a gamepad, MAG on touch) when you want it.
+
+For 30 seconds the wheels grip like magnets: you hop and spin as they light up cyan over a glowing
+hover disc with arcs of current up your legs. Steep roofs, pyramids and hillsides skate like flat
+ground (you can stop and stand on a slope), and skate into any wall and you're on it: forward goes
+up, sideways goes along and round corners onto the next face, boost goes faster, and with nothing
+on the stick you hold still. The camera drops below you, looking up the facade. Top out and you pop
+over the edge onto the roof (WALL CLIMB); jump to kick off (MAG KICK); come back down to the street
+and you roll away. The glow stutters for the last four seconds, and when it runs out on a wall you
+let go.
 
 ### Graffiti
 

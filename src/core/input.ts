@@ -1,6 +1,6 @@
 // Unified input: keyboard + mouse, gamepad and touch all feed the same action state.
 
-export type Action = 'jump' | 'shoot' | 'pass' | 'boost' | 'trick' | 'spray' | 'pause' | 'confirm' | 'back' | 'camReset' | 'track';
+export type Action = 'jump' | 'shoot' | 'pass' | 'boost' | 'trick' | 'spray' | 'power' | 'pause' | 'confirm' | 'back' | 'camReset' | 'track';
 
 export interface Frame {
   moveX: number; moveY: number; // -1..1, y = forward
@@ -10,7 +10,7 @@ export interface Frame {
   released: Record<Action, boolean>;
 }
 
-const ACTIONS: Action[] = ['jump', 'shoot', 'pass', 'boost', 'trick', 'spray', 'pause', 'confirm', 'back', 'camReset', 'track'];
+const ACTIONS: Action[] = ['jump', 'shoot', 'pass', 'boost', 'trick', 'spray', 'power', 'pause', 'confirm', 'back', 'camReset', 'track'];
 const blank = (): Record<Action, boolean> => Object.fromEntries(ACTIONS.map((a) => [a, false])) as Record<Action, boolean>;
 
 // ---------------------------------------------------------------------------
@@ -31,27 +31,27 @@ export interface KeyLayout {
 export const LAYOUTS: KeyLayout[] = [
   {
     id: 'mouse', name: 'KEYS + MOUSE', mouse: true,
-    blurb: 'WASD skate, Space jump, Shift boost, left click or Q trick, F or middle click spray paint, mouse looks, R recentres the camera, T skips to the next tune on the Walkman.',
+    blurb: 'WASD skate, Space jump, Shift boost, left click or Q trick, F or middle click spray paint, E fires a power-up, mouse looks, R recentres the camera, T skips to the next tune on the Walkman.',
     move: { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'] },
     keys: {
-      Space: ['jump', 'confirm'], ShiftLeft: ['boost'], KeyQ: ['trick'], KeyR: ['camReset'], KeyT: ['track'], KeyE: ['trick'], KeyF: ['spray'], KeyP: ['pause'],
+      Space: ['jump', 'confirm'], ShiftLeft: ['boost'], KeyQ: ['trick'], KeyR: ['camReset'], KeyT: ['track'], KeyE: ['power'], KeyF: ['spray'], KeyP: ['pause'],
     },
   },
   {
     id: 'twohand', name: 'TWO-HAND', mouse: false,
-    blurb: 'Both hands on the keys. Left: WASD skate, Space jump, Shift boost. Right: J or I trick, K or L spray paint, U / O turn the camera, ; recentres, T next tune.',
+    blurb: 'Both hands on the keys. Left: WASD skate, Space jump, Shift boost. Right: J or I trick, K or L spray paint, H power-up, U / O turn the camera, ; recentres, T next tune.',
     move: { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'] },
     keys: {
-      Space: ['jump', 'confirm'], ShiftLeft: ['boost'], KeyJ: ['trick'], KeyI: ['trick'], KeyK: ['spray'], KeyL: ['spray'], KeyT: ['track'],
+      Space: ['jump', 'confirm'], ShiftLeft: ['boost'], KeyJ: ['trick'], KeyI: ['trick'], KeyK: ['spray'], KeyL: ['spray'], KeyH: ['power'], KeyT: ['track'],
       KeyU: ['camLeft'], KeyO: ['camRight'], Semicolon: ['camReset'], KeyP: ['pause'],
     },
   },
   {
     id: 'arrows', name: 'ARROWS', mouse: false,
-    blurb: 'Classic arcade. Arrow keys skate; Space jump, Shift boost, Z or A trick, C or S spray paint, Q / E turn the camera, W recentres, T next tune.',
+    blurb: 'Classic arcade. Arrow keys skate; Space jump, Shift boost, Z or A trick, C or S spray paint, V power-up, Q / E turn the camera, W recentres, T next tune.',
     move: { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'] },
     keys: {
-      KeyZ: ['trick'], KeyA: ['trick'], KeyX: ['trick'], KeyC: ['spray'], KeyS: ['spray'], Space: ['jump', 'confirm'], ShiftLeft: ['boost'], KeyT: ['track'],
+      KeyZ: ['trick'], KeyA: ['trick'], KeyX: ['trick'], KeyC: ['spray'], KeyS: ['spray'], KeyV: ['power'], Space: ['jump', 'confirm'], ShiftLeft: ['boost'], KeyT: ['track'],
       KeyQ: ['camLeft'], KeyE: ['camRight'], KeyW: ['camReset'], KeyP: ['pause'],
     },
   },
@@ -185,7 +185,7 @@ export class Input {
       if (b(0)) { down.jump = true; down.confirm = true; }
       if (b(2)) down.trick = true;
       if (b(1)) { down.spray = true; down.back = true; }
-      if (b(3)) down.trick = true; // Y doubles LB
+      if (b(3)) down.power = true; // Y fires a power-up
       if (b(6) || b(7)) down.boost = true;
       if (b(4)) down.trick = true;
       if (b(5)) down.track = true;

@@ -270,6 +270,21 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .beatbar { position: absolute; left: 50%; bottom: 14%; width: min(520px, 86vw); transform: translateX(-50%); opacity: 0; transition: opacity .2s; pointer-events: none; }
 .beatbar.show { opacity: 1; }
 .b-spray { right: 214px; bottom: 54px; width: 58px; height: 58px; background: var(--lime); font-size: 11px; }
+.b-mag { right: 46px; bottom: 236px; width: 58px; height: 58px; background: var(--vio); color: var(--cream); font-size: 12px; display: none; animation: magpulse 1s ease-in-out infinite; }
+body.has-mag .b-mag { display: flex; }
+
+/* MAG traction: ready in the pocket, then a draining bar while it runs */
+.magslot { position: absolute; right: 18px; top: calc(12px + clamp(24px, 3.6vw, 40px) * 1.2 + 84px); display: none; flex-direction: column; align-items: flex-end; gap: 3px; }
+.magslot.show { display: flex; }
+.magslot .mlabel { font-family: var(--mono); font-size: 12px; letter-spacing: 1px; color: var(--ink); background: var(--cya); border: 2px solid var(--ink); border-radius: 4px; padding: 1px 6px; box-shadow: 2px 2px 0 var(--ink); transform: skewX(-8deg); }
+.magslot .mbar { width: 120px; height: 8px; border: 2px solid var(--ink); border-radius: 4px; background: rgba(20,8,43,.45); overflow: hidden; transform: skewX(-8deg); }
+.magslot .mbar i { display: block; height: 100%; background: linear-gradient(90deg, var(--vio), var(--cya), #e8ffff); transition: width .2s linear; }
+.magslot.ready .mbar { display: none; }
+.magslot.ready .mlabel { animation: magpulse 1s ease-in-out infinite; }
+.magslot.on .mlabel { color: var(--cya); background: var(--ink); text-shadow: 0 0 6px var(--cya); }
+.magslot.ending .mlabel { animation: magblink .25s steps(2) infinite; }
+@keyframes magpulse { 0%, 100% { box-shadow: 2px 2px 0 var(--ink), 0 0 0 rgba(34,228,255,0); } 50% { box-shadow: 2px 2px 0 var(--ink), 0 0 14px rgba(34,228,255,.9); } }
+@keyframes magblink { 50% { opacity: .35; } }
 
 /* ---------------------------------------------------------------- tag maker */
 .tagmaker { position: absolute; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; background: rgba(12,6,30,.72); backdrop-filter: blur(3px); user-select: text; touch-action: auto; }

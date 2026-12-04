@@ -136,6 +136,7 @@ export class Session implements SkateCtx {
       case 'skid': a.fx('sfxSqueak', 0.35 * v, 1, pan); break;
       case 'stroke': a.fx('sfxStroke', 0.22 * v, 1, pan); break;
       case 'pad': a.fx('thump', 0.7 * v, 1.8, pan); a.fx('whoosh', 0.6 * v, 1.3, pan); break;
+      case 'magGrab': a.fx('clank', 0.4 * v, 1.9, pan); a.fx('blipHi', 0.25 * v, 0.7, pan); break;
       // street life
       case 'screech': a.fx('sfxSqueak', 0.7 * v, 0.55, pan); a.fx('scr2', 0.25 * v, 0.7, pan); break;
       case 'horn': a.fx('brass', 0.32 * v, 0.84, pan); a.fx('brass', 0.22 * v, 1.06, pan); break;
@@ -239,7 +240,7 @@ export class Session implements SkateCtx {
     // wheel trail while going fast
     tmp.set(Math.cos(p.facing), 0, -Math.sin(p.facing));
     this.trail.update(p.pos, tmp);
-    this.trail.mesh.visible = hLen(p.vel) > 12 || p.state === 'grind';
+    this.trail.mesh.visible = hLen(p.vel) > 12 || p.state === 'grind' || p.state === 'climb' || (p.mag > 0 && hLen(p.vel) > 4);
     SEE_THROUGH.uSeeP.value.set(p.pos.x, p.pos.y + 1.0, p.pos.z).applyMatrix4(cam.cam.matrixWorldInverse);
     SEE_THROUGH.uSeeR.value = 1.35;
   }

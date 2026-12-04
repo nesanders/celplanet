@@ -28,6 +28,7 @@ import { SCENES } from './render/windowscenes';
 import { Fauna } from './sim/fauna';
 import { Clutter } from './sim/clutter';
 import { Graffiti } from './game/graffiti';
+import { MagPower } from './game/magnet';
 import { fontReady, loadDesign, saveDesign, type TagDesign } from './game/tagdesign';
 import { TagMaker } from './ui/tagmaker';
 import { regionAt, regionOf } from './geo/region';
@@ -454,6 +455,7 @@ let locals: Locals | null = null;
 let fauna: Fauna | null = null;
 let clutter: Clutter | null = null;
 let graffiti: Graffiti | null = null;
+let mag: MagPower | null = null;
 let design: TagDesign = loadDesign();
 let sky: THREE.Mesh | null = null;
 let hemi: THREE.HemisphereLight | null = null, sun: THREE.DirectionalLight | null = null;
@@ -497,6 +499,8 @@ function teardown() {
   abort?.abort();
   city?.near.dispose();
   if (scene) disposeTree(scene);
+  mag?.dispose(); mag = null;
+  document.body.classList.remove('has-mag');
   audio?.loop('roll', 0);
   scene = null; city = null; session = null; traffic = null; crowd = null; locals = null; fauna = null; clutter = null; graffiti = null; hud.graffiti = null; sky = null;
 }
@@ -633,8 +637,10 @@ async function startSkate(p0: Pick, bare = false) {
       if (!first) hud.announce(pl.name.toUpperCase(), '#22e4ff', pl.kind.replace('_', ' '), 2.6);
     });
     hud.setDistrict('');
-    session.actors.push(traffic, crowd, fauna, graffiti, clutter, locals, districts);
-    scene.add(session.group, traffic.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group);
+    // MAG traction: a power-up hidden a few places in the square
+    mag = new MagPower(c, seedFor(p.lat, p.lon) ^ 0x6a91, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4));
+    session.actors.push(traffic, crowd, fauna, graffiti, clutter, locals, districts, mag);
+    scene.add(session.group, traffic.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group, mag.group);
     await fontReady(design); await graffiti.setDesign(design);
     prof.mark('tag design');
     applyTime();
@@ -672,7 +678,7 @@ async function startSkate(p0: Pick, bare = false) {
     if (empty) hud.hint(input.lastDevice === 'touch' ? '<b>STICK</b> skate · roll down the slopes for speed · <b>JUMP</b> off the crests · <b>BOOST</b> to climb' : '<b>WASD</b> skate · roll down the slopes for speed · <b>SPACE</b> jump off the crests · <b>SHIFT</b> boost to climb · <b>ESC</b> menu', 14);
     else hud.hint(input.lastDevice === 'touch'
       ? '<b>STICK</b> skate · <b>JUMP</b> near rails to grind · <b>TRICK</b> in the air · <b>BOOST</b> to fly · ride along walls · yellow pads launch you up'
-      : `<b>WASD</b> skate · <b>SPACE</b> jump (near rails to grind) · <b>SHIFT</b> boost · <b>Q</b>/click trick · <b>${keysFor(input.layout, 'spray')[0] ?? 'F'}</b> spray paint at the pink and yellow pins · grab cans off rails and roofs · <b>T</b> next tune · <b>ESC</b> menu`, 14);
+      : `<b>WASD</b> skate · <b>SPACE</b> jump (near rails to grind) · <b>SHIFT</b> boost · <b>Q</b>/click trick · <b>${keysFor(input.layout, 'spray')[0] ?? 'F'}</b> spray paint at the pink and yellow pins · grab cans off rails and roofs · find a magnet, <b>${keysFor(input.layout, 'power')[0] ?? 'E'}</b> fires it · <b>T</b> next tune · <b>ESC</b> menu`, 14);
   } catch (e) {
     if (signal.aborted) return;
     console.error(e);
@@ -993,6 +999,10 @@ function frame(now: number) {
   walkman?.update();
   hud.jumpKey = input.lastDevice === 'touch' ? 'JUMP' : input.lastDevice === 'gamepad' ? 'A' : (keysFor(input.layout, 'jump')[0] ?? 'SPACE');
   hud.sprayKey = input.lastDevice === 'touch' ? 'SPRAY' : input.lastDevice === 'gamepad' ? 'B' : (keysFor(input.layout, 'spray')[0] ?? 'F');
+  if (mag) {
+    mag.keyLabel = input.lastDevice === 'touch' ? 'MAG' : input.lastDevice === 'gamepad' ? 'Y' : (keysFor(input.layout, 'power')[0] ?? 'E');
+    document.body.classList.toggle('has-mag', mag.held);
+  }
   hud.update(dt, session);
   {
     const pl = session.player, hs = Math.hypot(pl.vel.x, pl.vel.z);
@@ -1009,4 +1019,4 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, input, globe, startSkate };
+(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, input, globe, startSkate };
