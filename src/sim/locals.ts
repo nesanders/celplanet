@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mulberry32 } from '../core/math';
 import type { MapData } from '../geo/mapdata';
 import type { RegionId } from '../geo/region';
-import { pointInRing, lineLength } from '../geo/geom';
+import { pointInRing, lineLength, segDist, type Pts } from '../geo/geom';
 import type { World } from '../world/collision';
 import { openGround } from '../world/props';
 import type { Actor, Session } from '../game/session';
@@ -17,7 +17,7 @@ import { bake, box, sphere, personParts, RIG, type PersonParts } from './meshes'
 // and does their thing; roll up to one and they wave, and they join your collection of locals met.
 
 /** where someone can be: open plazas, parks, pavements, the water's edge, tall facades, the wilds */
-export type SpotKind = 'plaza' | 'park' | 'ped' | 'street' | 'crossing' | 'food' | 'water' | 'beach' | 'tall' | 'wild' | 'station';
+export type SpotKind = 'plaza' | 'park' | 'ped' | 'street' | 'crossing' | 'food' | 'water' | 'beach' | 'tall' | 'wild' | 'station' | 'arena';
 
 export interface Spot {
   kind: SpotKind; x: number; z: number; y: number; yaw: number;
@@ -25,6 +25,8 @@ export interface Spot {
   route?: number[];
   /** facades: the building's height above the ground here */
   top?: number;
+  /** stadiums: what the home team plays, and its colours */
+  sport?: Sport; kit?: [number, number];
 }
 
 interface Look {
@@ -202,7 +204,7 @@ export class Local {
   on = false;
   /** whatever the character keeps for its animation */
   d: Record<string, any> = {};
-  constructor(readonly def: CharDef, readonly spot: Spot, parts: PersonParts, readonly world: World, readonly rnd: () => number) {
+  constructor(readonly def: CharDef, readonly spot: Spot, readonly parts: PersonParts, readonly world: World, readonly rnd: () => number) {
     this.rig = new Rig(def.look, parts);
     this.x = spot.x; this.y = spot.y; this.z = spot.z; this.yaw = spot.yaw;
     this.base.position.set(spot.x, spot.y, spot.z);
@@ -937,12 +939,219 @@ export const CHARACTERS: CharDef[] = [
       c.rig.hand(0, v); c.rig.root.localToWorld(v);
       setLine(c.d.string, v, v2.set(kx, ky - 0.6, kz));
     },
+  },  {
+    // added on its own wherever there's a stadium (see Locals), never picked at random
+    id: 'team', name: 'The Home Team', blurb: 'training for Saturday', where: ['arena'], chance: 0,
+    look: { skin: 0xc68a5e, shirt: 0x1c1828, pants: 0x1c1828, shoe: WHITE, hair: 0 },
+    build(c) { buildTeam(c); },
+    anim(c, t, dt, ses) { animTeam(c, t, dt, ses); },
   },
 ];
 
+// ---- the home team -------------------------------------------------------------
+// Wherever the map has a stadium or an arena, its team is out training: half a dozen players in a
+// made-up club's colours running a drill of whatever the ground is for (the map's sport tag, or
+// failing that what the region plays), with the coach in the middle keeping an eye on it.
+
+export type Sport = 'soccer' | 'american_football' | 'baseball' | 'basketball' | 'ice_hockey' | 'cricket' | 'rugby' | 'aussie_rules' | 'field_hockey' | 'athletics';
+
+const SPORT_TAGS: Record<string, Sport> = {
+  soccer: 'soccer', football: 'soccer', futsal: 'soccer', american_football: 'american_football', canadian_football: 'american_football',
+  baseball: 'baseball', softball: 'baseball', basketball: 'basketball', ice_hockey: 'ice_hockey', cricket: 'cricket',
+  rugby: 'rugby', rugby_union: 'rugby', rugby_league: 'rugby', australian_football: 'aussie_rules', field_hockey: 'field_hockey',
+  hockey: 'field_hockey', athletics: 'athletics', running: 'athletics',
+};
+/** the first sport in an OSM sport= value that we have a drill for */
+export function parseSport(tag?: string): Sport | undefined {
+  for (const s of (tag ?? '').split(';')) { const k = SPORT_TAGS[s.trim()]; if (k) return k; }
+  return undefined;
+}
+/** what the home team plays when the map doesn't say */
+export function homeSport(region: RegionId, indoor: boolean): Sport {
+  if (indoor) return region === 'nordic' ? 'ice_hockey' : 'basketball';
+  switch (region) {
+    case 'na': return 'american_football';
+    case 'south_asia': return 'cricket';
+    case 'japan': return 'baseball';
+    case 'oceania': return 'rugby';
+    default: return 'soccer';
+  }
+}
+
+type Flight = 'ground' | 'arc' | 'bounce' | 'none';
+const SPORTS: Record<Sport, { label: string; blurb: string; flight: Flight; up: number; speed: number; style: 'kick' | 'throw' | 'pass' | 'stick' | 'run'; r: number; n: number }> = {
+  soccer: { label: 'football', blurb: 'passing drills before the big match', flight: 'ground', up: 0, speed: 9, style: 'kick', r: 5.5, n: 6 },
+  american_football: { label: 'football', blurb: 'running routes, the QB is on fire', flight: 'arc', up: 2.4, speed: 13, style: 'throw', r: 7, n: 6 },
+  baseball: { label: 'baseball', blurb: 'playing catch before first pitch', flight: 'arc', up: 1.3, speed: 15, style: 'throw', r: 7, n: 6 },
+  basketball: { label: 'basketball', blurb: 'out for some air between practice drills', flight: 'bounce', up: 0, speed: 8, style: 'pass', r: 4, n: 5 },
+  ice_hockey: { label: 'hockey', blurb: 'dry-land training, sticks out', flight: 'ground', up: 0, speed: 8, style: 'stick', r: 4.5, n: 6 },
+  cricket: { label: 'cricket', blurb: 'fielding practice: nothing gets past', flight: 'arc', up: 1.6, speed: 15, style: 'throw', r: 7.5, n: 7 },
+  rugby: { label: 'rugby', blurb: 'passing drills, hands like glue', flight: 'arc', up: 0.5, speed: 9, style: 'pass', r: 5, n: 6 },
+  aussie_rules: { label: 'footy', blurb: 'marking practice: up and over', flight: 'arc', up: 6, speed: 13, style: 'kick', r: 9, n: 6 },
+  field_hockey: { label: 'hockey', blurb: 'passing drills, quick sticks', flight: 'ground', up: 0, speed: 9, style: 'stick', r: 5, n: 6 },
+  athletics: { label: 'athletics', blurb: 'laps, laps and more laps', flight: 'none', up: 0, speed: 0, style: 'run', r: 6, n: 6 },
+};
+/** made-up club colours: a main colour and a second */
+const KITS: [number, number][] = [
+  [0xd8283a, WHITE], [0x2f5bd8, WHITE], [0xffd24a, 0x1a3a8a], [0x2a9a4a, WHITE], [0x6a2a8a, 0xffd24a],
+  [ORANGE, BLACK], [BLACK, WHITE], [0x8a1a2a, 0x7ab8ff], [0x1aa8c8, 0xff3b6e], [0xf6f0e0, 0x2a2a6a],
+];
+const SKINS = [0xf6d6b8, 0xf2c49b, 0xd8a070, 0xc68a5e, 0x8a5a3a, 0x5a3a24];
+const HAIRS = [0x1c1420, 0x3a2418, 0x6a3a1a, 0xe8c86a, 0x1c1420, 0xa83a1a];
+
+const CAP = (c: number): P[] => [[S(0.155, 0, 0.22, 0, 1, 0.6, 1), c], [C(0.12, 0.12, 0.02, 0, 0.22, 0.12, 12).scale(1, 1, 1.3), c]];
+
+/** one player's kit, for this sport in these colours */
+function kitLook(sp: Sport, A: number, Bc: number, rnd: () => number): Look {
+  const skin = SKINS[Math.floor(rnd() * SKINS.length)], hair = Math.floor(rnd() * 2), hairC = HAIRS[Math.floor(rnd() * HAIRS.length)];
+  const base: Look = { skin, shirt: A, sleeve: A, pants: Bc, shoe: BLACK, hair, hairC };
+  switch (sp) {
+    case 'american_football':
+      return { ...base, pants: WHITE, hair: -1,
+        hat: [[S(0.19, 0, 0.19, 0, 1, 1.05, 1.1, 12), A], [B(0.045, 0.03, 0.42, 0, 0.385, 0), Bc], [ROD(0.012, -0.11, 0.12, 0.19, 0.11, 0.12, 0.19), 0xd8d8e0], [ROD(0.012, -0.1, 0.05, 0.18, 0.1, 0.05, 0.18), 0xd8d8e0], [ROD(0.012, 0, 0.03, 0.18, 0, 0.14, 0.2), 0xd8d8e0]],
+        wear: [[S(0.2, 0, 0.5, 0, 1.6, 0.45, 1.05), A], [B(0.12, 0.12, 0.02, 0, 0.25, 0.14), Bc]] };
+    case 'baseball': return { ...base, shirt: WHITE, sleeve: A, pants: 0xe8e4dc, hat: CAP(A), wear: [[B(0.14, 0.04, 0.02, 0, 0.32, 0.15), A]] };
+    case 'basketball': return { ...base, sleeve: skin, pants: A, shoe: WHITE, wear: [[B(0.14, 0.12, 0.02, 0, 0.25, 0.14), Bc]] };
+    case 'ice_hockey': return { ...base, pants: BLACK, hands: A, hair: -1, hat: [[S(0.17, 0, 0.21, 0, 1, 0.85, 1.08, 12), A], [B(0.26, 0.05, 0.02, 0, 0.17, 0.17), 0xcfe8ff]] };
+    case 'cricket': return { ...base, shirt: WHITE, sleeve: WHITE, pants: WHITE, shoe: WHITE, hat: CAP(A) };
+    case 'aussie_rules': case 'athletics': return { ...base, sleeve: skin };
+    default: return base;
+  }
+}
+
+/** the team for this ground: name, blurb, and the coach in a club tracksuit */
+export function teamDef(base: CharDef, spot: Spot, rnd: () => number): CharDef {
+  const sp = spot.sport ?? 'soccer', info = SPORTS[sp];
+  const [A, Bc] = KITS[Math.floor(rnd() * KITS.length)];
+  spot.kit = [A, Bc];
+  return {
+    ...base, name: 'The Home Team', blurb: `${info.label}: ${info.blurb}`,
+    look: { skin: SKINS[Math.floor(rnd() * SKINS.length)], shirt: A === WHITE || A === 0xf6f0e0 ? Bc : A, sleeve: Bc, pants: BLACK, shoe: WHITE, hair: 0, hairC: 0x8a8a96,
+      hat: sp === 'baseball' || sp === 'cricket' ? CAP(A) : undefined, wear: [[S(0.03, 0.06, 0.3, 0.15), GOLD], [ROD(0.006, 0.06, 0.3, 0.15, -0.08, 0.55, 0.12), 0xd8283a]] },
+  };
+}
+
+function buildTeam(c: Local) {
+  const sp = c.spot.sport ?? 'soccer', info = SPORTS[sp];
+  const [A, Bc] = c.spot.kit ?? KITS[0];
+  // the drill's ring of players, on open ground (the ring shrinks to fit)
+  const pos: { x: number; z: number; y: number }[] = [];
+  for (const k of [1, 0.75, 0.55]) {
+    pos.length = 0;
+    for (let i = 0; i < info.n; i++) {
+      const a = c.yaw + (i / info.n) * Math.PI * 2, x = c.x + Math.sin(a) * info.r * k, z = c.z + Math.cos(a) * info.r * k;
+      if (openGround(c.world, x, z, 0.5)) pos.push({ x, z, y: c.world.groundAt(x, z, c.y + 2) });
+    }
+    if (pos.length >= Math.min(4, info.n)) break;
+  }
+  c.d.players = pos.map((p, i) => {
+    const rig = new Rig(kitLook(sp, A, Bc, c.rnd), c.parts);
+    if (sp === 'ice_hockey' || sp === 'field_hockey') rig.wr[1].add(mesh([[ROD(0.018, 0, 0, 0, 0, -0.74, 0.32), sp === 'ice_hockey' ? BLACK : 0x8a5a3a], [B(0.05, 0.07, 0.26, 0, -0.76, 0.44), sp === 'ice_hockey' ? BLACK : GOLD]]));
+    if (sp === 'baseball') rig.wr[0].add(mesh([[S(0.09, 0, -0.08, 0.02, 1, 1.25, 0.7), 0x8a5a2a]]));
+    rig.root.position.set(p.x, p.y, p.z);
+    c.g.add(rig.root);
+    return { rig, ...p, yaw: Math.atan2(c.x - p.x, c.z - p.z), i };
+  });
+  const ball: P[] = sp === 'soccer' ? [[S(0.11, 0, 0, 0, 1, 1, 1, 10), WHITE], [S(0.05, 0, 0.02, 0.08, 1, 1, 0.6), BLACK], [S(0.05, 0.08, 0.03, -0.03, 0.6, 1, 1), BLACK], [S(0.05, -0.07, -0.04, -0.04, 0.6, 1, 1), BLACK]]
+    : sp === 'basketball' ? [[S(0.12, 0, 0, 0, 1, 1, 1, 10), ORANGE], [TOR(0.121, 0.006, 0, 0, 0), BLACK]]
+    : sp === 'ice_hockey' ? [[C(0.04, 0.04, 0.025, 0, 0, 0, 10), BLACK]]
+    : sp === 'baseball' || sp === 'field_hockey' ? [[S(0.04, 0, 0, 0, 1, 1, 1, 8), WHITE]]
+    : sp === 'cricket' ? [[S(0.04, 0, 0, 0, 1, 1, 1, 8), 0xc8283a]]
+    : [[S(0.1, 0, 0, 0, 0.62, 0.62, 1, 10), sp === 'rugby' ? 0xf0ece0 : sp === 'aussie_rules' ? 0xc8283a : 0x8a4a2a]];
+  c.d.ball = mesh(ball);
+  c.d.ball.visible = info.flight !== 'none';
+  c.g.add(c.d.ball);
+  c.d.holder = 0; c.d.recv = Math.min(1, pos.length - 1); c.d.fly = false; c.d.tau = 0; c.d.dur = 1; c.d.spin = 0;
+}
+
+const bp = new THREE.Vector3();
+function animTeam(c: Local, t: number, dt: number, ses: Session) {
+  const sp = c.spot.sport ?? 'soccer', info = SPORTS[sp];
+  const pl = c.d.players as { rig: Rig; x: number; y: number; z: number; yaw: number; i: number }[];
+  const n = pl.length;
+  // the drill: hold, then the ball's in the air (or along the ground) to the next player
+  const d = c.d;
+  d.tau += dt;
+  if (n >= 2 && info.flight !== 'none') {
+    if (!d.fly && d.tau > 0.9) { d.fly = true; d.tau = 0; const a = pl[d.holder], b = pl[d.recv]; d.dur = Math.max(0.5, Math.hypot(a.x - b.x, a.z - b.z) / info.speed); }
+    else if (d.fly && d.tau >= d.dur) {
+      d.fly = false; d.tau = 0; d.holder = d.recv;
+      let r = Math.floor(c.rnd() * (n - 1)); if (r >= d.holder) r++;
+      d.recv = r;
+    }
+  }
+  const H = pl[d.holder], R = pl[d.recv];
+  // the ball
+  if (n >= 2 && info.flight !== 'none') {
+    if (d.fly) {
+      const s = Math.min(1, d.tau / d.dur);
+      const ground = info.flight === 'ground', y0 = ground ? 0.1 : info.style === 'kick' ? 0.3 : 1.25, y1 = ground ? 0.1 : 1.2;
+      bp.set(H.x + (R.x - H.x) * s, 0, H.z + (R.z - H.z) * s);
+      let y = H.y + (R.y - H.y) * s + y0 + (y1 - y0) * s;
+      if (info.flight === 'arc') y += 4 * info.up * s * (1 - s);
+      if (info.flight === 'bounce') y = H.y + 0.13 + 0.95 * Math.pow(Math.abs(1 - 2 * s), 0.8);
+      bp.y = y;
+      d.spin += dt * 14;
+    } else {
+      // held, or at the feet
+      const fx = Math.sin(H.yaw), fz = Math.cos(H.yaw);
+      if (info.style === 'kick' && sp === 'soccer' || info.style === 'stick') bp.set(H.x + fx * 0.45, H.y + (sp === 'ice_hockey' ? 0.015 : 0.1), H.z + fz * 0.45);
+      else { H.rig.hand(1, bp); H.rig.root.localToWorld(bp); }
+    }
+    d.ball.position.copy(bp);
+    d.ball.rotation.set(d.spin, H.yaw, 0);
+  }
+  for (const P of pl) {
+    const g = P.rig, p = g.rest();
+    let tx = bp.x, tz = bp.z;
+    if (P === H && !d.fly) { tx = R.x; tz = R.z; }
+    if (info.style === 'run') {
+      // laps round the coach
+      const a = c.yaw + (P.i / n) * Math.PI * 2 + t * 0.55, rr = Math.hypot(P.x - c.x, P.z - c.z) || info.r;
+      P.x = c.x + Math.sin(a) * rr; P.z = c.z + Math.cos(a) * rr;
+      P.y = c.world.groundAt(P.x, P.z, P.y + 1);
+      P.yaw = a + Math.PI / 2;
+      g.gait(t * 7.5 + P.i, 0.55, 1.2); p.lean = 0.15;
+    } else {
+      let dy = Math.atan2(tx - P.x, tz - P.z) - P.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      P.yaw += dy * Math.min(1, dt * 6);
+      // ready stance: knees soft, bouncing a little
+      p.kn[0] = p.kn[1] = 0.3; p.th[0] = p.th[1] = -0.15; p.lean = 0.15; p.ab[0] = p.ab[1] = 0.25; p.lift = -0.05 + Math.abs(Math.sin(t * 5 + P.i)) * 0.03;
+      if (info.style === 'stick') { p.sh[1] = -0.5; p.el[1] = -0.3; p.sh[0] = -0.4; p.ab[0] = -0.2; p.lean = 0.35; }
+      if (P === H) {
+        const w = d.fly ? Math.max(0, 1 - d.tau / 0.35) : Math.min(1, d.tau / 0.9);
+        const go = d.fly && d.tau < 0.35;
+        switch (info.style) {
+          case 'kick': p.th[1] = go ? -1.1 * w : 0.7 * w; p.kn[1] = go ? 0.15 : 1.1 * w; p.sh[0] = -0.5 * w; p.ab[0] = 0.6; if (sp === 'aussie_rules' && !d.fly) { p.sh[1] = -0.9; p.el[1] = -0.6; } break;
+          case 'throw': p.sh[1] = go ? -1.9 : 0.9 + 1.4 * w; p.el[1] = go ? -0.2 : -1.4 * w; p.ab[1] = 0.4; p.sh[0] = -1.2 * w; p.twist = go ? -0.5 : 0.5 * w; p.th[0] = -0.4 * w; break;
+          case 'pass': p.sh[0] = p.sh[1] = go ? -1.4 : -0.8; p.el[0] = p.el[1] = go ? -0.2 : -1.3; p.ab[0] = p.ab[1] = 0.1; p.twist = go ? 0 : 0.4 * w; break;
+          case 'stick': p.sh[1] = go ? -1.0 : 0.2 * w - 0.5; p.sh[0] = go ? -0.9 : -0.4 + 0.5 * w; break;
+        }
+      } else if (P === R && d.fly) {
+        // hands up to take it (or a foot out)
+        if (info.flight === 'ground') { p.th[1] = -0.5; p.kn[1] = 0.2; }
+        else { p.sh[0] = p.sh[1] = info.up > 3 ? -2.8 : -1.4; p.el[0] = p.el[1] = -0.3; p.ab[0] = p.ab[1] = 0.15; }
+      }
+    }
+    g.apply();
+    g.root.position.set(P.x, P.y, P.z);
+    g.root.rotation.y = P.yaw;
+  }
+  // the coach follows the play, or turns to a skater who rolls up; now and then, the whistle
+  const Pp = ses.player.pos, near = Math.hypot(Pp.x - c.x, Pp.z - c.z) < 9;
+  const want = near ? Math.atan2(Pp.x - c.x, Pp.z - c.z) : Math.atan2(bp.x - c.x, bp.z - c.z);
+  let dy = want - c.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+  c.yaw += dy * Math.min(1, dt * 3);
+  const p = c.rig.rest();
+  const blow = (t % 7) < 1.2;
+  p.sh[1] = blow ? -2.2 : -0.6; p.el[1] = blow ? -2.0 : -1.4; p.ab[1] = blow ? -0.25 : -0.5;
+  p.sh[0] = -0.6; p.el[0] = -1.4; p.ab[0] = -0.5;
+  c.rig.apply(); c.place();
+}
+
 // ---- where they can be -------------------------------------------------------
 
-function findSpots(md: MapData, world: World, rnd: () => number, near?: { x: number; z: number }): Spot[] {
+function findSpots(md: MapData, world: World, rnd: () => number, region: RegionId, near?: { x: number; z: number }): Spot[] {
   const out: Spot[] = [];
   const edge = md.half - 20;
   const inside = (x: number, z: number) => Math.abs(x) < edge && Math.abs(z) < edge;
@@ -1026,6 +1235,39 @@ function findSpots(md: MapData, world: World, rnd: () => number, near?: { x: num
       break;
     }
   }
+  // stadiums and arenas: the home team trains on the pitch inside, or out by the doors
+  const mid = (r: Pts) => { let x = 0, z = 0; const n = r.length / 2; for (let i = 0; i < n; i++) { x += r[i * 2]; z += r[i * 2 + 1]; } return [x / n, z / n]; };
+  const grounds = [
+    ...md.areas.filter((a) => a.kind === 'pitch' && a.stadium).map((a) => ({ outer: a.outer, sport: a.sport, building: false })),
+    ...md.buildings.filter((b) => b.arena && b.area > 1500).map((b) => ({ outer: b.outer, sport: b.sport, building: true })),
+  ];
+  // inside a ground (on its pitch) beats outside it; outside, keep off the railway lines
+  const offRail = (x: number, z: number) => md.railways.every((r) => {
+    for (let i = 0; i + 3 < r.pts.length; i += 2) if (segDist(x, z, r.pts[i], r.pts[i + 1], r.pts[i + 2], r.pts[i + 3])[0] < 10) return false;
+    return true;
+  });
+  const inner: Spot[] = [], outer: Spot[] = [];
+  for (const st of grounds) {
+    const [cx, cz] = mid(st.outer);
+    if (!inside(cx, cz)) continue;
+    const pitch = md.areas.find((a) => a.kind === 'pitch' && !a.stadium && pointInRing(mid(a.outer)[0], mid(a.outer)[1], st.outer));
+    const sport = parseSport(st.sport) ?? parseSport(pitch?.sport) ?? homeSport(region, st.building && !pitch);
+    const mk = (x: number, z: number): Spot => ({ kind: 'arena', x, z, y: y(x, z), yaw: Math.atan2(cx - x, cz - z), sport });
+    const tries: [number, number][] = [];
+    if (pitch) tries.push(mid(pitch.outer) as [number, number]);
+    tries.push([cx, cz]);
+    let at: [number, number] | null = null;
+    for (const [x, z] of tries) if ((at = nudge(x, z, 1.2)) && pointInRing(at[0], at[1], st.outer)) { inner.push(mk(at[0], at[1])); break; }
+    if (at && pointInRing(at[0], at[1], st.outer)) continue;
+    // round the outside: each corner, pushed out away from the middle
+    const n = st.outer.length / 2;
+    for (let i = 0; i < n; i++) {
+      const x = st.outer[i * 2], z = st.outer[i * 2 + 1], L = Math.hypot(x - cx, z - cz) || 1;
+      const q = nudge(x + ((x - cx) / L) * 12, z + ((z - cz) / L) * 12, 1.2);
+      if (q && offRail(q[0], q[1])) { outer.push(mk(q[0], q[1])); break; }
+    }
+  }
+  out.push(...(inner.length ? inner : outer));
   // the wilds: when hardly anything is mapped, open land around where the skater starts
   if (md.buildings.length < 40) {
     const cx = near?.x ?? 0, cz = near?.z ?? 0;
@@ -1083,7 +1325,7 @@ export class Locals implements Actor {
     h = Math.imul(h ^ (h >>> 16), 0x85ebca6b); h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35); h ^= h >>> 16;
     const rnd = mulberry32(h >>> 0);
     for (let i = 0; i < 4; i++) rnd();
-    const spots = findSpots(md, world, rnd, near);
+    const spots = findSpots(md, world, rnd, region, near);
     // three to six of them, more in busier places
     const want = Math.min(6, 2 + Math.round(rnd() * 2 + Math.min(2, md.buildings.length / 1500)));
     const pool = CHARACTERS.map((d) => {
@@ -1104,10 +1346,20 @@ export class Locals implements Actor {
       const spot = free[0] ? { ...free[0], route: o.d.walks ? free[0].route ?? [free[0].x - 8, free[0].z, free[0].x + 8, free[0].z] : free[0].route } : null;
       if (!spot) continue;
       taken.push(spot);
-      const c = new Local(o.d, spot, parts, world, rnd);
+      if (o.d.id === 'team') spot.sport ??= homeSport(region, false);
+      const c = new Local(o.d.id === 'team' ? teamDef(o.d, spot, rnd) : o.d, spot, parts, world, rnd);
       this.list.push(c); this.group.add(c.g); c.g.visible = false;
     }
-    while (!force.length && this.list.length < want) {
+    // a stadium in the square: its team is always out training (on top of the usual handful)
+    const team = pool.find((x) => x.d.id === 'team')!;
+    if (!force.length && team.fits.length) {
+      const spot = { ...team.fits[Math.floor(rnd() * team.fits.length)] };
+      taken.push(spot);
+      const c = new Local(teamDef(team.d, spot, rnd), spot, parts, world, rnd);
+      this.list.push(c); this.group.add(c.g); c.g.visible = false;
+    }
+    const extra = this.list.length;
+    while (!force.length && this.list.length < want + extra) {
       const tot = pool.reduce((s, o) => s + o.w, 0);
       if (tot <= 0) break;
       let r = rnd() * tot, k = 0;

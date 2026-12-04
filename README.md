@@ -43,7 +43,7 @@ Needs a WebGL2 browser and network access to the map services below.
 | Trick (in the air) | Q, E or left click | X / Y / LB | TRICK |
 | Boost | Shift or right click | triggers | BOOST |
 | Spray paint | F or middle click | B | SPRAY |
-| Camera | mouse (click to lock) | right stick | drag on the right |
+| Camera | mouse (click to lock); tilt right up to take in the skyline | right stick | drag on the right |
 | Recentre camera | R | stick click | ⟲ |
 | Next Walkman tune | T | RB | ⏭ on the Walkman |
 | Pause / menu | Esc or P | Start | II |
@@ -90,6 +90,21 @@ scatter when you roll through), the Stilt Walker, the Astronaut, the Piper, the 
 Surveyor and the Kite Flyer. Each turns up where they belong and more often in some parts of the
 world than others. Roll up to one to say hello: they wave, you score, and they join the collection
 of locals you've met (kept in your browser).
+
+**The Home Team:** wherever the square has a stadium or an arena, its team is out training: half a
+dozen players in a made-up club's colours running a drill of whatever the ground is for (from the
+map's sport tag, or what the region plays when it doesn't say): passing circles for football,
+throwing routes for American football, catch for baseball, fielding practice in whites for cricket,
+bounce passes for basketball, sticks out for hockey, laps for athletics, with the coach in the
+middle on the whistle.
+
+**Through the windows:** every window looks into a room. Rooms come in different depths, some wide
+open-plan floors span two windows, there's furniture (desks, sofas, beds, wardrobes, a telly that
+flickers, a lamp, a fish tank, a piano…), someone walking about in some lit rooms, and at night the
+lit ones glow. Very rarely (about one window in two thousand) a window shows a slice of life
+instead: a mad scientist's lab, a couple arguing, the nosy neighbour with binoculars, a living-room
+disco, a dog with the remote, a ghost, a flambé gone big and twenty more. Tilt the
+camera right up to look at the towers.
 
 **BOOST** (pause menu › Settings › Gameplay) sets how long the boost tank lasts and how fast it refills: classic, or
 2×, 3× (the default) or 5× longer and faster.
@@ -212,6 +227,16 @@ an icon. Every wall you've hit shows your current tag.
   that fit, weighted by region and time of day, each at most once, well apart. Each is its own
   jointed rig (same proportions as the crowd) with hand-built props and a scripted routine, and is
   only animated within 260 m. `?locals=juggler,kite` puts chosen ones near the start, for testing.
+- **Rooms behind the windows** (`src/render/rooms.ts`, `src/render/windowscenes.ts`): interior
+  mapping. Each facade texture is painted with a glass mask; the wall shader casts the view ray into
+  a box room behind each 3 × 3.2 m bay and paints the wall, floor or ceiling it hits in cel colours,
+  plus a furniture card and sometimes a walking figure, all from per-room dice (no extra geometry).
+  The slices of life are a canvas-painted atlas, a back wall and a cut-out layer per scene, the
+  cut-out moving a little. `?rooms=0` shows the old flat windows; `?scenes=all` puts a scene in
+  every room that can have one, `?scenes=lab` (or `nosy`, `disco`, `dogtv`…) that one everywhere.
+- **Home team** (`src/sim/locals.ts`): stadiums are `leisure=stadium` areas and `building=stadium`
+  footprints; the team stands on a pitch inside one if there's open ground, otherwise out by the
+  doors (clear of railway lines). `?locals=team` puts them near the start.
 - **Load profile** (`src/core/prof.ts`): add `?prof` to the URL to print how long each stage of
   building a square took (it's also on `window.prof`). In Shibuya the build went from 6.0 s to
   3.9 s of work after the first round of fixes: street clutter cached its object sizes instead of

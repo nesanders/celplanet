@@ -12,6 +12,8 @@ export interface Building {
   height: number; minHeight: number;
   /** whether height came from the map or was estimated */
   tagged: boolean;
+  /** a stadium or arena building, and the sport it hosts when the map says */
+  arena?: boolean; sport?: string;
   kind: string;
   area: number;
   name?: string;
@@ -43,7 +45,11 @@ export interface Road {
 }
 
 export type AreaKind = 'park' | 'grass' | 'wood' | 'water' | 'sand' | 'parking' | 'plaza' | 'pitch' | 'industrial' | 'school' | 'farmland' | 'railway' | 'rock' | 'snow' | 'scrub' | 'wetland';
-export interface Area { kind: AreaKind; outer: Pts; holes: Pts[]; name?: string }
+export interface Area {
+  kind: AreaKind; outer: Pts; holes: Pts[]; name?: string;
+  /** pitches: what's played here (OSM sport=, may list several: soccer;athletics), and whether it's a stadium */
+  sport?: string; stadium?: boolean;
+}
 
 export interface Waterline { pts: Pts; width: number }
 export interface Railway {
@@ -239,11 +245,12 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
         md.buildings.push({
           id, outer: ring, holes: ch, height: isFinite(height) ? Math.max(2.5, Math.min(height, 400)) : NaN, minHeight: isFinite(minHeight) ? minHeight : 0,
           tagged, kind: t.building, area: Math.abs(ringArea(ring)), name: t.name, colour: t['building:colour'], landmark: isLandmark(t) || undefined,
+          arena: t.building === 'stadium' || t.leisure === 'stadium' || undefined, sport: t.sport,
         });
         continue;
       }
       const k = areaKind(t);
-      if (k) md.areas.push({ kind: k, outer: ring, holes: ch, name: t.name });
+      if (k) md.areas.push({ kind: k, outer: ring, holes: ch, name: t.name, ...(k === 'pitch' ? { sport: t.sport, stadium: t.leisure === 'stadium' || undefined } : {}) });
     }
   };
 
