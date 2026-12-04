@@ -4,7 +4,7 @@ import type { Terrain } from '../geo/elevation';
 import { World } from './collision';
 import { Batcher } from './batcher';
 import { landCover } from './landcover';
-import { carveWater, paintGround, terrainMeshes, dioramaEdge, cloudSea, PAINT } from './ground';
+import { carveWater, GroundArt, NearGround, terrainMeshes, dioramaEdge, cloudSea, PAINT } from './ground';
 import { buildBuildings, BuildingSet } from './buildings';
 import { elevate, buildDecks, Elevation } from './bridges';
 import { buildProps, RoadIndex, Props, openGround } from './props';
@@ -21,6 +21,8 @@ export interface City {
   kit: SkateKit;
   roads: RoadIndex;
   spawn: THREE.Vector3;
+  /** sharp ground tiles around the skater */
+  near: NearGround;
   update(dt: number, t: number): void;
   setNight(k: number): void;
   stats: Record<string, number>;
@@ -63,10 +65,12 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   await frame();
   progress(0.45, 'painting the streets…');
   const cover = landCover(terrain, md.proj);
-  const tex = paintGround(md, groundRoads, { sunDir: opts.sunDir, roofOf: (i) => buildings.infos[i].height, size: opts.texSize, cover });
+  const art = new GroundArt(md, groundRoads, { sunDir: opts.sunDir, roofOf: (i) => buildings.infos[i].height, size: opts.texSize, cover });
+  const tex = art.paintAll();
+  const nearGround = new NearGround(art, opts.texSize >= 4096);
   await frame();
   progress(0.6, 'shaping the hills…');
-  group.add(terrainMeshes(world, tex));
+  group.add(terrainMeshes(world, tex, nearGround));
   group.add(dioramaEdge(world));
   let minY = Infinity;
   for (const v of terrain.hf.data) minY = Math.min(minY, v);
@@ -100,7 +104,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   };
   progress(0.9, 'ready');
   return {
-    md, world, group, el, buildings, props, kit, roads, spawn, stats,
+    md, world, group, el, buildings, props, kit, roads, spawn, stats, near: nearGround,
     update(dt, t) { props.update(dt, t); kit.update(dt, t); },
     setNight(k) { buildings.setNight(k); props.setNight(k); },
   };

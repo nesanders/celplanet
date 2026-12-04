@@ -460,6 +460,7 @@ function applyTime() {
 
 function teardown() {
   abort?.abort();
+  city?.near.dispose();
   if (scene) disposeTree(scene);
   scene = null; city = null; session = null; traffic = null; crowd = null; fauna = null; clutter = null; graffiti = null; hud.graffiti = null; sky = null;
 }
@@ -557,6 +558,8 @@ async function startSkate(p0: Pick) {
     applyTime();
     // warm up shaders and the first few frames of street life
     for (let i = 0; i < 20; i++) session.update(1 / 60, null);
+    // paint the sharp ground around the start before the curtain goes up
+    c.near.fill(renderer, session.player.pos.x, session.player.pos.z);
     renderer.compile(scene, session.camera.cam);
     if (q.has('bot')) {
       // test fingerprint: the generated city and the street life it starts with
@@ -887,6 +890,7 @@ function frame(now: number) {
     speedFx.update(dt);
   }
   if (sky) sky.position.copy(session.camera.cam.position);
+  city?.near.update(renderer, session.player.pos.x, session.player.pos.z);
   post.render(scene, session.camera.cam, session.time);
   if (q.has('bot')) {
     const w = window as unknown as Record<string, unknown>;

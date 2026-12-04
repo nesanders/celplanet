@@ -90,19 +90,23 @@ export function carveWater(world: World, md: MapData, terrain: Terrain) {
   }
 }
 
-/** Paints the whole square as one texture: x, z in [-half, half] -> pixels. */
+/** Paints a square window of the ground (x0..x0+span, z0..z0+span) into a size x size canvas. */
 export class GroundPainter {
   readonly c: HTMLCanvasElement;
   readonly g: CanvasRenderingContext2D;
   readonly k: number;
-  constructor(public half: number, public size: number) {
-    this.c = document.createElement('canvas');
+  constructor(public x0: number, public z0: number, public span: number, public size: number, canvas?: HTMLCanvasElement) {
+    this.c = canvas ?? document.createElement('canvas');
     this.c.width = this.c.height = size;
     this.g = this.c.getContext('2d')!;
-    this.k = size / (half * 2);
+    this.k = size / span;
   }
-  px(x: number) { return (x + this.half) * this.k; }
-  pz(z: number) { return (z + this.half) * this.k; }
+  px(x: number) { return (x - this.x0) * this.k; }
+  pz(z: number) { return (z - this.z0) * this.k; }
+  /** does a box (grown by m metres) touch the window? */
+  sees(b: { minX: number; maxX: number; minZ: number; maxZ: number }, m = 0) {
+    return b.maxX + m >= this.x0 && b.minX - m <= this.x0 + this.span && b.maxZ + m >= this.z0 && b.minZ - m <= this.z0 + this.span;
+  }
   ring(r: Pts) {
     const g = this.g;
     g.moveTo(this.px(r[0]), this.pz(r[1]));
@@ -140,165 +144,335 @@ function pattern(draw: (g: CanvasRenderingContext2D, s: number) => void, s: numb
 
 export interface PaintOpts { sunDir: THREE.Vector3; roofOf: (i: number) => number; size: number; cover?: LandCover }
 
-export function paintGround(md: MapData, roadsOnGround: Road[], opts: PaintOpts): THREE.CanvasTexture {
-  const P = new GroundPainter(md.half, opts.size);
-  const g = P.g, k = P.k;
-  const rnd = mulberry32(7);
-  // base: the land cover (grass, or snow, rock, sand… by altitude, slope and climate), then paving
-  if (opts.cover && !opts.cover.plain) paintCover(g, opts.size, md.half, opts.cover);
-  else {
-    g.fillStyle = PAINT.grass;
-    g.fillRect(0, 0, opts.size, opts.size);
-    // speckle so big lawns aren't flat
-    for (let i = 0; i < 9000; i++) {
-      g.fillStyle = rnd() < 0.5 ? PAINT.grassDark : '#a5dc7c';
+const boxCache = new WeakMap<object, { minX: number; maxX: number; minZ: number; maxZ: number }>();
+const bbox = (o: object, p: Pts) => { let b = boxCache.get(o); if (!b) boxCache.set(o, b = bounds(p)); return b; };
+
+/**
+ * Everything painted on the ground, for any window of it: the whole square once at load (the far
+ * texture), and small high-resolution tiles around the skater as they go (see NearGround).
+ * Painting is a generator so tiles can be spread over several frames.
+ */
+export class GroundArt {
+  private car: Road[];
+  private foot: Road[];
+  private coverC: HTMLCanvasElement | null = null;
+  constructor(private md: MapData, roadsOnGround: Road[], private opts: PaintOpts) {
+    this.car = roadsOnGround.filter((r) => r.car).sort((a, b) => a.width - b.width);
+    this.foot = roadsOnGround.filter((r) => !r.car);
+  }
+
+  /** the whole square at the configured size */
+  paintAll(): THREE.CanvasTexture {
+    const h = this.md.half;
+    const P = new GroundPainter(-h, -h, h * 2, this.opts.size);
+    for (const _ of this.paint(P)) { /* all at once */ }
+    const t = new THREE.CanvasTexture(P.c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 8;
+    t.generateMipmaps = true;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    return t;
+  }
+
+  *paint(P: GroundPainter): Generator<void> {
+    const { md, opts, car, foot } = this;
+    const g = P.g, k = P.k, half = md.half;
+    const full = P.span >= half * 2 - 1;
+    // base: the land cover (grass, or snow, rock, sand… by altitude, slope and climate)
+    if (opts.cover && !opts.cover.plain) {
+      if (full || !this.coverC) this.coverC = paintCover(g, P.size, half, opts.cover);
+      else {
+        const N = this.coverC.width, s = N / (half * 2);
+        g.imageSmoothingEnabled = true;
+        g.drawImage(this.coverC, (P.x0 + half) * s, (P.z0 + half) * s, P.span * s, P.span * s, 0, 0, P.size, P.size);
+      }
+    } else {
+      g.fillStyle = PAINT.grass;
+      g.fillRect(0, 0, P.size, P.size);
+      // speckle so big lawns aren't flat (seeded by window, a few per 100 m2)
+      const rnd = mulberry32(Math.round(P.x0 * 7 + P.z0 * 131) ^ 0x5eed);
+      const n = Math.min(40000, (P.span * P.span) / 72);
       g.globalAlpha = 0.35;
-      g.fillRect(rnd() * opts.size, rnd() * opts.size, 2 + rnd() * 5 * k, 2 + rnd() * 5 * k);
+      for (let i = 0; i < n; i++) {
+        g.fillStyle = rnd() < 0.5 ? PAINT.grassDark : '#a5dc7c';
+        g.fillRect(rnd() * P.size, rnd() * P.size, (0.8 + rnd() * 5) * k, (0.8 + rnd() * 5) * k);
+      }
+      g.globalAlpha = 1;
     }
+    yield;
+    // paving around every building, as if the plots were paved
+    g.fillStyle = PAINT.paving;
+    for (const b of md.buildings) {
+      if (!P.sees(bbox(b, b.outer), 5)) continue;
+      g.beginPath();
+      P.ring(b.outer);
+      // big buildings sit in paved plots; houses get a narrow path round them and keep their lawns
+      g.lineWidth = (b.area < 500 && /^(house|detached|semidetached_house|bungalow|terrace|residential|yes|garage|shed)$/.test(b.kind) ? 2.4 : 9) * k;
+      g.strokeStyle = PAINT.paving; g.lineJoin = 'round';
+      g.stroke(); g.fill();
+    }
+    // plaza slabs: a 1 m grid, anchored to the world so every window agrees
+    const tiles = pattern((c, s) => {
+      c.fillStyle = PAINT.plaza; c.fillRect(0, 0, s, s);
+      c.strokeStyle = 'rgba(120,100,80,0.25)'; c.lineWidth = 1;
+      for (let i = 0; i <= s; i += s / 4) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i, s); c.moveTo(0, i); c.lineTo(s, i); c.stroke(); }
+    }, 32, g);
+    tiles.setTransform(new DOMMatrix().translate(P.px(0), P.pz(0)).scale((4 * k) / 32));
+    const order: Area['kind'][] = ['farmland', 'industrial', 'school', 'railway', 'grass', 'scrub', 'wetland', 'park', 'wood', 'sand', 'rock', 'snow', 'pitch', 'parking', 'plaza', 'water'];
+    const fill: Record<Area['kind'], string | CanvasPattern> = {
+      farmland: PAINT.farmland, industrial: PAINT.industrial, school: PAINT.school, railway: PAINT.railway, grass: '#9bd877', park: PAINT.park, wood: PAINT.wood,
+      sand: PAINT.sand, pitch: PAINT.pitch, parking: PAINT.parking, plaza: tiles, water: PAINT.water,
+      rock: COVER_COLS[1][0], snow: COVER_COLS[0][0], scrub: '#8fae5a', wetland: '#6fae86',
+    };
+    for (const kind of order) {
+      md.areas.forEach((a, ai) => {
+        if (a.kind !== kind) return;
+        const b = bbox(a, a.outer);
+        if (!P.sees(b, 4)) return;
+        P.poly(a, fill[kind]);
+        if (kind === 'pitch') { g.strokeStyle = 'rgba(255,255,255,0.8)'; g.lineWidth = Math.max(1, 0.2 * k); g.beginPath(); P.ring(a.outer); g.stroke(); }
+        // dabs are seeded per area, so the far map and the near tiles put them in the same places
+        const rnd = mulberry32(ai * 2654435761 + 17);
+        if (kind === 'scrub' || kind === 'wetland' || kind === 'rock') {
+          // low bushes, reed pools or boulders as little painted dabs
+          const n = Math.min(600, ((b.maxX - b.minX) * (b.maxZ - b.minZ)) / 30);
+          const tones = kind === 'scrub' ? ['#6d9448', '#a3bf68'] : kind === 'wetland' ? ['#4f9cc4', '#8cc47a'] : [COVER_COLS[1][1], COVER_COLS[1][2]];
+          for (let i = 0; i < n; i++) {
+            const x = b.minX + rnd() * (b.maxX - b.minX), z = b.minZ + rnd() * (b.maxZ - b.minZ);
+            const t = rnd(), rx = (1 + rnd() * 2) * k, rz = (0.7 + rnd() * 1.4) * k, ro = rnd() * 3;
+            if (!pointInRing(x, z, a.outer)) continue;
+            g.fillStyle = tones[t < 0.55 ? 0 : 1];
+            g.beginPath(); g.ellipse(P.px(x), P.pz(z), rx, rz, ro, 0, Math.PI * 2); g.fill();
+          }
+        }
+        if (kind === 'wood') {
+          // painted canopy blobs
+          const n = Math.min(400, ((b.maxX - b.minX) * (b.maxZ - b.minZ)) / 40);
+          for (let i = 0; i < n; i++) {
+            const x = b.minX + rnd() * (b.maxX - b.minX), z = b.minZ + rnd() * (b.maxZ - b.minZ);
+            const t = rnd(), r = (2 + rnd() * 3) * k;
+            if (!pointInRing(x, z, a.outer)) continue;
+            g.fillStyle = t < 0.5 ? '#2f8044' : '#4fae5e';
+            g.beginPath(); g.arc(P.px(x), P.pz(z), r, 0, Math.PI * 2); g.fill();
+          }
+        }
+      });
+    }
+    for (const wl of md.waterlines) if (P.sees(bbox(wl, wl.pts), wl.width)) P.line(wl.pts, wl.width, PAINT.water);
+    yield;
+
+    // roads: sidewalks under everything, then asphalt, then markings
+    const seen = (r: Road, m: number) => P.sees(bbox(r, r.pts), m);
+    const carV = car.filter((r) => seen(r, r.width + 7)), footV = foot.filter((r) => seen(r, r.width + 1));
+    for (const r of carV) if (r.sidewalk) P.line(r.pts, r.width + 6.2, PAINT.sidewalk);
+    for (const r of carV) if (r.sidewalk) P.line(r.pts, r.width + 0.7, PAINT.curb);
+    for (const r of footV) {
+      const col = r.cls === 'cycleway' ? PAINT.cycle : r.cls === 'steps' ? PAINT.steps : r.cls === 'pedestrian' ? PAINT.plaza : r.cls === 'track' ? PAINT.sand : PAINT.footway;
+      P.line(r.pts, r.width, col);
+      if (r.cls === 'steps') P.line(r.pts, r.width * 0.9, 'rgba(120,100,80,0.45)', [0.12, 0.28], 'butt');
+    }
+    for (const r of carV) P.line(r.pts, r.width, r.cls === 'service' ? PAINT.asphaltLight : PAINT.asphalt);
+    for (const r of carV) {
+      if (r.width < 5.5 || r.cls === 'service') continue;
+      const big = r.cls === 'motorway' || r.cls === 'trunk' || r.cls === 'primary';
+      if (r.oneway === 0) P.line(r.pts, 0.18, big ? PAINT.yellow : PAINT.marking, big ? undefined : [3, 3], 'butt');
+      else P.line(r.pts, 0.15, PAINT.marking, [3, 4], 'butt');
+    }
+    // zebra crossings at crossing nodes, across the nearest road
+    for (const poi of md.pois) {
+      if (poi.kind !== 'crossing') continue;
+      if (poi.x < P.x0 - 10 || poi.x > P.x0 + P.span + 10 || poi.z < P.z0 - 10 || poi.z > P.z0 + P.span + 10) continue;
+      let best: Road | null = null, bd = 6, ang = 0;
+      for (const r of carV) {
+        const p = r.pts;
+        for (let i = 0; i < p.length / 2 - 1; i++) {
+          const [d] = segDist(poi.x, poi.z, p[i * 2], p[i * 2 + 1], p[i * 2 + 2], p[i * 2 + 3]);
+          if (d < bd) { bd = d; best = r; ang = Math.atan2(p[i * 2 + 3] - p[i * 2 + 1], p[i * 2 + 2] - p[i * 2]); }
+        }
+      }
+      if (!best) continue;
+      g.save();
+      g.translate(P.px(poi.x), P.pz(poi.z));
+      g.rotate(ang);
+      g.fillStyle = PAINT.marking;
+      const w = best.width;
+      for (let s = -w / 2 + 0.3; s < w / 2 - 0.3; s += 1.0) g.fillRect(-1.6 * k, s * k, 3.2 * k, 0.5 * k);
+      g.restore();
+    }
+    // parking stalls
+    for (const a of md.areas) if (a.kind === 'parking' && P.sees(bbox(a, a.outer))) { g.save(); g.beginPath(); P.ring(a.outer); g.clip(); const b = bbox(a, a.outer); g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = Math.max(1, 0.12 * k); for (let x = b.minX; x < b.maxX; x += 2.6) { g.beginPath(); g.moveTo(P.px(x), P.pz(b.minZ)); g.lineTo(P.px(x), P.pz(b.maxZ)); g.stroke(); } g.restore(); }
+    yield;
+
+    // cel cast shadows from the buildings, swept away from the sun
+    const sd = opts.sunDir;
+    const sl = Math.max(0.25, sd.y);
+    const ox = (-sd.x / sl), oz = (-sd.z / sl);
+    const reach = 90 * Math.max(Math.abs(ox), Math.abs(oz));
+    g.fillStyle = PAINT.shadow;
+    g.globalCompositeOperation = 'source-over';
+    const sh = document.createElement('canvas');
+    sh.width = sh.height = P.size;
+    const s2 = sh.getContext('2d')!;
+    s2.fillStyle = '#000';
+    md.buildings.forEach((b, i) => {
+      if (!P.sees(bbox(b, b.outer), reach)) return;
+      const h = Math.min(opts.roofOf(i), 90);
+      const dx = ox * h, dz = oz * h;
+      const r = b.outer, n = r.length / 2;
+      s2.beginPath();
+      for (let e = 0; e < n; e++) {
+        const f = (e + 1) % n;
+        s2.moveTo(P.px(r[e * 2]), P.pz(r[e * 2 + 1]));
+        s2.lineTo(P.px(r[f * 2]), P.pz(r[f * 2 + 1]));
+        s2.lineTo(P.px(r[f * 2] + dx), P.pz(r[f * 2 + 1] + dz));
+        s2.lineTo(P.px(r[e * 2] + dx), P.pz(r[e * 2 + 1] + dz));
+        s2.closePath();
+      }
+      s2.fill('nonzero');
+      s2.beginPath();
+      for (let e = 0; e < n; e++) { const X = P.px(r[e * 2] + dx), Z = P.pz(r[e * 2 + 1] + dz); if (e) s2.lineTo(X, Z); else s2.moveTo(X, Z); }
+      s2.closePath(); s2.fill();
+    });
+    g.globalAlpha = 0.28;
+    g.drawImage(sh, 0, 0);
     g.globalAlpha = 1;
+    sh.width = sh.height = 1;
+    // a dark contact line hugging each footprint
+    g.strokeStyle = 'rgba(30,15,70,0.45)';
+    g.lineWidth = Math.max(1, 0.5 * k);
+    for (const b of md.buildings) { if (!P.sees(bbox(b, b.outer), 1)) continue; g.beginPath(); P.ring(b.outer); g.stroke(); }
   }
-  // paving around every building, as if the plots were paved
-  g.fillStyle = PAINT.paving;
-  for (const b of md.buildings) {
-    g.beginPath();
-    P.ring(b.outer);
-    // big buildings sit in paved plots; houses get a narrow path round them and keep their lawns
-    g.lineWidth = (b.area < 500 && /^(house|detached|semidetached_house|bungalow|terrace|residential|yes|garage|shed)$/.test(b.kind) ? 2.4 : 9) * k;
-    g.strokeStyle = PAINT.paving; g.lineJoin = 'round';
-    g.stroke(); g.fill();
-  }
-  const tiles = pattern((c, s) => {
-    c.fillStyle = PAINT.plaza; c.fillRect(0, 0, s, s);
-    c.strokeStyle = 'rgba(120,100,80,0.25)'; c.lineWidth = 1;
-    for (let i = 0; i <= s; i += s / 4) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i, s); c.moveTo(0, i); c.lineTo(s, i); c.stroke(); }
-  }, 32, g);
-  const order: Area['kind'][] = ['farmland', 'industrial', 'school', 'railway', 'grass', 'scrub', 'wetland', 'park', 'wood', 'sand', 'rock', 'snow', 'pitch', 'parking', 'plaza', 'water'];
-  const fill: Record<Area['kind'], string | CanvasPattern> = {
-    farmland: PAINT.farmland, industrial: PAINT.industrial, school: PAINT.school, railway: PAINT.railway, grass: '#9bd877', park: PAINT.park, wood: PAINT.wood,
-    sand: PAINT.sand, pitch: PAINT.pitch, parking: PAINT.parking, plaza: tiles, water: PAINT.water,
-    rock: COVER_COLS[1][0], snow: COVER_COLS[0][0], scrub: '#8fae5a', wetland: '#6fae86',
+}
+
+/** for callers that only want the far texture */
+export function paintGround(md: MapData, roadsOnGround: Road[], opts: PaintOpts): THREE.CanvasTexture {
+  return new GroundArt(md, roadsOnGround, opts).paintAll();
+}
+
+/**
+ * Sharp ground near the skater: a 3 x 3 ring of tiles (about 10 cm a pixel) painted from the same
+ * map as the far texture, kept in one toroidal atlas (tile (i, j) lives in slot (i mod 3, j mod 3)),
+ * repainted a step at a time as the skater moves, and blended over the far texture by the terrain
+ * shader where it's valid.
+ */
+export class NearGround {
+  readonly T: number;
+  readonly S: number;
+  readonly atlas: THREE.DataTexture;
+  readonly uniforms = {
+    uNear: { value: null as THREE.Texture | null },
+    uNearC: { value: new THREE.Vector2(1e6, 1e6) },
+    uNearT: { value: 120 },
+    uNearTiles: { value: Array.from({ length: 9 }, () => new THREE.Vector2(1e5, 1e5)) },
   };
-  for (const kind of order) for (const a of md.areas) if (a.kind === kind) {
-    P.poly(a, fill[kind]);
-    if (kind === 'pitch') { g.strokeStyle = 'rgba(255,255,255,0.8)'; g.lineWidth = Math.max(1, 0.2 * k); g.beginPath(); P.ring(a.outer); g.stroke(); }
-    if (kind === 'scrub' || kind === 'wetland' || kind === 'rock') {
-      // low bushes, reed pools or boulders as little painted dabs
-      const b = bounds(a.outer);
-      const n = Math.min(600, ((b.maxX - b.minX) * (b.maxZ - b.minZ)) / 30);
-      const tones = kind === 'scrub' ? ['#6d9448', '#a3bf68'] : kind === 'wetland' ? ['#4f9cc4', '#8cc47a'] : [COVER_COLS[1][1], COVER_COLS[1][2]];
-      for (let i = 0; i < n; i++) {
-        const x = b.minX + rnd() * (b.maxX - b.minX), z = b.minZ + rnd() * (b.maxZ - b.minZ);
-        if (!pointInRing(x, z, a.outer)) continue;
-        g.fillStyle = tones[rnd() < 0.55 ? 0 : 1];
-        g.beginPath(); g.ellipse(P.px(x), P.pz(z), (1 + rnd() * 2) * k, (0.7 + rnd() * 1.4) * k, rnd() * 3, 0, Math.PI * 2); g.fill();
-      }
-    }
-    if (kind === 'wood') {
-      // painted canopy blobs
-      const b = bounds(a.outer);
-      const n = Math.min(400, ((b.maxX - b.minX) * (b.maxZ - b.minZ)) / 40);
-      for (let i = 0; i < n; i++) {
-        const x = b.minX + rnd() * (b.maxX - b.minX), z = b.minZ + rnd() * (b.maxZ - b.minZ);
-        if (!pointInRing(x, z, a.outer)) continue;
-        g.fillStyle = rnd() < 0.5 ? '#2f8044' : '#4fae5e';
-        g.beginPath(); g.arc(P.px(x), P.pz(z), (2 + rnd() * 3) * k, 0, Math.PI * 2); g.fill();
-      }
-    }
+  private tileCanvas = document.createElement('canvas');
+  private src: THREE.CanvasTexture;
+  private job: { si: number; sj: number; ti: number; tj: number; it: Generator<void>; P: GroundPainter } | null = null;
+  private ready = false;
+  constructor(private art: GroundArt, quality: boolean) {
+    this.T = 120;
+    this.S = quality ? 1200 : 600;
+    const W = this.S * 3;
+    this.atlas = new THREE.DataTexture(new Uint8Array(W * W * 4), W, W, THREE.RGBAFormat);
+    this.atlas.colorSpace = THREE.SRGBColorSpace;
+    this.atlas.wrapS = this.atlas.wrapT = THREE.RepeatWrapping;
+    this.atlas.magFilter = THREE.LinearFilter;
+    this.atlas.minFilter = THREE.LinearMipmapLinearFilter;
+    this.atlas.generateMipmaps = true;
+    this.atlas.anisotropy = 8;
+    this.atlas.needsUpdate = true;
+    this.uniforms.uNear.value = this.atlas;
+    this.uniforms.uNearT.value = this.T;
+    this.src = new THREE.CanvasTexture(this.tileCanvas);
   }
-  for (const wl of md.waterlines) P.line(wl.pts, wl.width, PAINT.water);
 
-  // roads: sidewalks under everything, then asphalt, then markings
-  const car = roadsOnGround.filter((r) => r.car).sort((a, b) => a.width - b.width);
-  const foot = roadsOnGround.filter((r) => !r.car);
-  for (const r of car) if (r.sidewalk) P.line(r.pts, r.width + 6.2, PAINT.sidewalk);
-  for (const r of car) if (r.sidewalk) P.line(r.pts, r.width + 0.7, PAINT.curb);
-  for (const r of foot) {
-    const col = r.cls === 'cycleway' ? PAINT.cycle : r.cls === 'steps' ? PAINT.steps : r.cls === 'pedestrian' ? PAINT.plaza : r.cls === 'track' ? PAINT.sand : PAINT.footway;
-    P.line(r.pts, r.width, col);
-    if (r.cls === 'steps') P.line(r.pts, r.width * 0.9, 'rgba(120,100,80,0.45)', [0.12, 0.28], 'butt');
-  }
-  for (const r of car) P.line(r.pts, r.width, r.cls === 'service' ? PAINT.asphaltLight : PAINT.asphalt);
-  for (const r of car) {
-    if (r.width < 5.5 || r.cls === 'service') continue;
-    const big = r.cls === 'motorway' || r.cls === 'trunk' || r.cls === 'primary';
-    if (r.oneway === 0) P.line(r.pts, 0.18, big ? PAINT.yellow : PAINT.marking, big ? undefined : [3, 3], 'butt');
-    else P.line(r.pts, 0.15, PAINT.marking, [3, 4], 'butt');
-    // edge lines: draw the road a touch narrower in asphalt over a marking-coloured band
-  }
-  // zebra crossings at crossing nodes, across the nearest road
-  for (const poi of md.pois) {
-    if (poi.kind !== 'crossing' && poi.kind !== 'signals') continue;
-    let best: Road | null = null, bd = 6, ang = 0;
-    for (const r of car) {
-      const p = r.pts;
-      for (let i = 0; i < p.length / 2 - 1; i++) {
-        const [d] = segDist(poi.x, poi.z, p[i * 2], p[i * 2 + 1], p[i * 2 + 2], p[i * 2 + 3]);
-        if (d < bd) { bd = d; best = r; ang = Math.atan2(p[i * 2 + 3] - p[i * 2 + 1], p[i * 2 + 2] - p[i * 2]); }
+  /** call each frame with the skater's position: paints at most one step of one tile */
+  update(renderer: THREE.WebGLRenderer, x: number, z: number) {
+    const T = this.T;
+    if (!this.ready) {
+      // upload the (blank) atlas once, then let go of its CPU copy
+      renderer.initTexture(this.atlas);
+      (this.atlas.image as { data: Uint8Array | null }).data = null;
+      this.ready = true;
+    }
+    const ci = Math.floor(x / T), cj = Math.floor(z / T);
+    this.uniforms.uNearC.value.set((ci + 0.5) * T, (cj + 0.5) * T);
+    if (!this.job) {
+      // the nearest tile of the 3 x 3 window that isn't in its slot yet
+      let best: [number, number] | null = null, bd = Infinity;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        const ti = ci + di, tj = cj + dj, si = ((ti % 3) + 3) % 3, sj = ((tj % 3) + 3) % 3;
+        const have = this.uniforms.uNearTiles.value[sj * 3 + si];
+        if (have.x === ti && have.y === tj) continue;
+        const d = Math.abs(di) + Math.abs(dj);
+        if (d < bd) { bd = d; best = [ti, tj]; }
       }
+      if (!best) return;
+      const [ti, tj] = best, si = ((ti % 3) + 3) % 3, sj = ((tj % 3) + 3) % 3;
+      // the slot is about to be overwritten: stop the shader using it
+      this.uniforms.uNearTiles.value[sj * 3 + si].set(1e5, 1e5);
+      const P = new GroundPainter(ti * T, tj * T, T, this.S, this.tileCanvas);
+      this.job = { si, sj, ti, tj, it: this.art.paint(P), P };
     }
-    if (!best || poi.kind === 'signals') continue;
-    g.save();
-    g.translate(P.px(poi.x), P.pz(poi.z));
-    g.rotate(ang);
-    g.fillStyle = PAINT.marking;
-    const w = best.width;
-    for (let s = -w / 2 + 0.3; s < w / 2 - 0.3; s += 1.0) g.fillRect(-1.6 * k, s * k, 3.2 * k, 0.5 * k);
-    g.restore();
+    const job = this.job;
+    if (!job.it.next().done) return;
+    // painted: copy it into its slot (and rebuild the atlas mipmaps)
+    renderer.copyTextureToTexture(this.src, this.atlas, null, new THREE.Vector2(job.si * this.S, job.sj * this.S));
+    this.uniforms.uNearTiles.value[job.sj * 3 + job.si].set(job.ti, job.tj);
+    this.job = null;
   }
-  // parking stalls
-  for (const a of md.areas) if (a.kind === 'parking') { g.save(); g.beginPath(); P.ring(a.outer); g.clip(); const b = bounds(a.outer); g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = Math.max(1, 0.12 * k); for (let x = b.minX; x < b.maxX; x += 2.6) { g.beginPath(); g.moveTo(P.px(x), P.pz(b.minZ)); g.lineTo(P.px(x), P.pz(b.maxZ)); g.stroke(); } g.restore(); }
 
-  // cel cast shadows from the buildings, swept away from the sun
-  const sd = opts.sunDir;
-  const sl = Math.max(0.25, sd.y);
-  const ox = (-sd.x / sl), oz = (-sd.z / sl);
-  g.fillStyle = PAINT.shadow;
-  g.globalCompositeOperation = 'source-over';
-  const sh = document.createElement('canvas');
-  sh.width = sh.height = opts.size;
-  const s2 = sh.getContext('2d')!;
-  s2.fillStyle = '#000';
-  md.buildings.forEach((b, i) => {
-    const h = Math.min(opts.roofOf(i), 90);
-    const dx = ox * h, dz = oz * h;
-    const r = b.outer, n = r.length / 2;
-    s2.beginPath();
-    for (let e = 0; e < n; e++) {
-      const f = (e + 1) % n;
-      s2.moveTo(P.px(r[e * 2]), P.pz(r[e * 2 + 1]));
-      s2.lineTo(P.px(r[f * 2]), P.pz(r[f * 2 + 1]));
-      s2.lineTo(P.px(r[f * 2] + dx), P.pz(r[f * 2 + 1] + dz));
-      s2.lineTo(P.px(r[e * 2] + dx), P.pz(r[e * 2 + 1] + dz));
-      s2.closePath();
+  /** paint the whole window now (loading) */
+  fill(renderer: THREE.WebGLRenderer, x: number, z: number) {
+    for (let i = 0; i < 9 * 8; i++) {
+      this.update(renderer, x, z);
+      if (!this.job && this.missing(x, z) === 0) break;
     }
-    s2.fill('nonzero');
-    s2.beginPath();
-    for (let e = 0; e < n; e++) { const X = P.px(r[e * 2] + dx), Z = P.pz(r[e * 2 + 1] + dz); if (e) s2.lineTo(X, Z); else s2.moveTo(X, Z); }
-    s2.closePath(); s2.fill();
-  });
-  g.globalAlpha = 0.28;
-  g.drawImage(sh, 0, 0);
-  g.globalAlpha = 1;
-  // a dark contact line hugging each footprint
-  g.strokeStyle = 'rgba(30,15,70,0.45)';
-  g.lineWidth = Math.max(1, 0.5 * k);
-  for (const b of md.buildings) { g.beginPath(); P.ring(b.outer); g.stroke(); }
+  }
+  private missing(x: number, z: number) {
+    const ci = Math.floor(x / this.T), cj = Math.floor(z / this.T);
+    let n = 0;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      const ti = ci + di, tj = cj + dj, h = this.uniforms.uNearTiles.value[(((tj % 3) + 3) % 3) * 3 + (((ti % 3) + 3) % 3)];
+      if (h.x !== ti || h.y !== tj) n++;
+    }
+    return n;
+  }
 
-  const t = new THREE.CanvasTexture(P.c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  t.generateMipmaps = true;
-  t.minFilter = THREE.LinearMipmapLinearFilter;
-  return t;
+  dispose() { this.atlas.dispose(); this.src.dispose(); this.tileCanvas.width = this.tileCanvas.height = 1; }
+}
+
+/** Patch the terrain material to show the near tiles where they're valid (before the ground detail). */
+export function addNearGround(m: THREE.Material, near: NearGround) {
+  const prev = m.onBeforeCompile;
+  const prevKey = m.customProgramCacheKey.bind(m);
+  m.onBeforeCompile = (shader, renderer) => {
+    prev.call(m, shader, renderer);
+    Object.assign(shader.uniforms, near.uniforms);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uNear; uniform vec2 uNearC; uniform float uNearT; uniform vec2 uNearTiles[9];')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        {
+          vec2 tile = floor(vWPos.xz / uNearT);
+          vec2 slot = mod(tile, 3.0);
+          vec2 have = uNearTiles[int(slot.y) * 3 + int(slot.x)];
+          vec2 d = abs(vWPos.xz - uNearC);
+          float inside = (1.0 - smoothstep(uNearT * 1.5 - 12.0, uNearT * 1.5 - 2.0, max(d.x, d.y))) * step(distance(have, tile), 0.5);
+          if (inside > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(uNear, fract(vWPos.xz / (uNearT * 3.0))).rgb, inside);
+        }`);
+  };
+  m.customProgramCacheKey = () => `${prevKey()}|near`;
+  m.needsUpdate = true;
 }
 
 /** The terrain as chunked grid meshes carrying the painted map. */
-export function terrainMeshes(world: World, tex: THREE.Texture, chunks = 8): THREE.Group {
+export function terrainMeshes(world: World, tex: THREE.Texture, near?: NearGround, chunks = 8): THREE.Group {
   const hf = world.terrain, half = world.half;
   const grp = new THREE.Group();
   grp.name = 'terrain';
   const mat = toon(0xffffff, { map: tex, bands: 3 });
   addGroundDetail(mat);
+  if (near) addNearGround(mat, near);
   const per = Math.ceil((hf.n - 1) / chunks);
   for (let cj = 0; cj < chunks; cj++) for (let ci = 0; ci < chunks; ci++) {
     const i0 = ci * per, j0 = cj * per;

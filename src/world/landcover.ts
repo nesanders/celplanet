@@ -104,7 +104,7 @@ export function landCover(terrain: Terrain, proj: Proj): LandCover {
 }
 
 /** Paint the land cover into a canvas (size × size covering ±half), hard-edged, with a little speckle. */
-export function paintCover(g: CanvasRenderingContext2D, size: number, half: number, cover: LandCover) {
+export function paintCover(g: CanvasRenderingContext2D, size: number, half: number, cover: LandCover): HTMLCanvasElement {
   // classify at half resolution, upscale with smoothing (crisp enough edges at ~0.8 m)
   const N = Math.max(256, size >> 1), m = (half * 2) / N;
   const rgb = COVER_COLS.map((t) => t.map((h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]));
@@ -127,4 +127,5 @@ export function paintCover(g: CanvasRenderingContext2D, size: number, half: numb
   cg.putImageData(img, 0, 0);
   g.imageSmoothingEnabled = true;
   g.drawImage(c, 0, 0, size, size);
+  return c;
 }
