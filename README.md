@@ -242,9 +242,12 @@ an icon. Every wall you've hit shows your current tag.
   grid. Smooth asphalt is fastest; paving rolls a touch slower; cobbles (setts) rattle the camera,
   roar under the wheels and cap your speed; gravel and dirt barely roll and kick up dust. The
   ground painter draws slabs, setts and gravel where they're mapped.
-- **Shop signs** (`src/world/signs.ts`): every named shop, café, bar and restaurant within the
-  square (up to 120, nearest the middle first) gets a board with its real name over the shop front
-  of the nearest wall, in the local script where it has one, lit at night.
+- **Shop signs** (`src/world/signs.ts`): named shops, cafés, bars and restaurants get a board with
+  their real name over the shop front of the nearest wall, in the local script where it has one,
+  lit at night. Dense squares map thousands (République about 3,600), so signs are cheap: the
+  lettering is a one-byte mask (board, outline, letters) shelf-packed into shared atlases and the
+  board colour is a vertex colour, about 15 KB of texture a sign; chains share one mask and keep
+  one colour. Up to 1,500 are shown, taken a 60 m cell at a time across the whole square.
 - **Roofs** (`src/world/buildings.ts`): `roof:shape` is honoured: gabled and hipped (and mansard,
   gambrel, saltbox…) roofs go on any building whose footprint is close to a rectangle, pyramids,
   cones, domes and onions rise over rounder ones, all skateable. `roof:colour` and `roof:height`

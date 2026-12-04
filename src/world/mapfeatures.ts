@@ -566,9 +566,9 @@ export interface WallSpot { d: number; mx: number; mz: number; nx: number; nz: n
  * The nearest stretch of real building wall to (x, z) that faces open ground, with the point on
  * it centred on (x, z) as far as `half` either way allows.
  */
-export function nearestWall(world: World, infos: BuildingInfo[], x: number, z: number, maxD: number, minRoom: number, half: number): WallSpot | null {
+export function nearestWall(world: World, infos: BuildingInfo[], x: number, z: number, maxD: number, minRoom: number, half: number, cand?: Iterable<number>): WallSpot | null {
   let best: WallSpot | null = null;
-  for (let bi = 0; bi < infos.length; bi++) {
+  for (const bi of cand ?? infos.keys()) {
     const info = infos[bi];
     if (Math.abs(info.cx - x) > 80 || Math.abs(info.cz - z) > 80) continue;
     const ring = info.b.outer, n = ring.length / 2;
