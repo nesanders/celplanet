@@ -1,13 +1,20 @@
 import type { MapData } from '../geo/mapdata';
 import type { Session } from '../game/session';
 import { CAN_MAX, type Graffiti, type Ahead } from '../game/graffiti';
+import { MARK, INK, drawPin, drawCan, drawYou, drawSkater, strokeRoute } from './mapmarks';
 
 /** HELP TIPS setting: 0 always, 1 each kind of tip a few times then quiet, 2 never */
 export const HELP_NAMES = ['ON', 'LESS', 'OFF'];
 
 /** map colours, shared with the legend */
-export const MAP_COLS = { water: '#2fb0ff', park: '#3e8a5a', grass: '#3e8a5a', wood: '#3e8a5a', scrub: '#3e8a5a', wetland: '#3e8a5a', rock: '#5a5470', snow: '#c8d4f0', sand: '#8a7a5a', pitch: '#3e8a5a', plaza: '#4a3a7a', parking: '#4a3a7a', building: '#7a5ad8', can: '#5cff6a' };
-export const SPOT_COLS = { tag: '#ff2e88', piece: '#ffd400', roof: '#1ee3ff' };
+// the base map stays calm (muted violets, cream streets) so the markers on top are the only loud things
+export const MAP_COLS = {
+  ground: '#251a4d', water: '#2f9ee8', park: '#356f55', grass: '#356f55', wood: '#356f55', scrub: '#356f55', wetland: '#356f55', rock: '#4c4766', snow: '#b8c2e0',
+  sand: '#7a6c52', pitch: '#356f55', plaza: '#372a66', parking: '#372a66', building: '#5d4aa6', major: '#f2d79a', street: '#e9e2cf', path: 'rgba(233,226,207,0.42)',
+};
+export const SPOT_COLS = { tag: MARK.tag, piece: MARK.piece, roof: MARK.roof };
+/** what else the street map shows: your recorded route and the other skaters (set by the game) */
+export interface MapExtras { route?: () => number[]; skaters?: () => { x: number; z: number; col: string }[] }
 
 const el = (tag: string, cls: string, parent?: HTMLElement, html = '') => {
   const e = document.createElement(tag);
@@ -116,7 +123,7 @@ export class HUD {
     for (const w of md.waterlines) { if (!near(w.pts)) continue; g.lineWidth = Math.max(2, w.width * k); line(w.pts); g.stroke(); }
     for (const r of md.roads) {
       if (!near(r.pts)) continue;
-      g.strokeStyle = r.car ? (/motorway|trunk|primary|secondary/.test(r.cls) ? '#ffe680' : '#fffbe0') : 'rgba(255,251,224,0.45)';
+      g.strokeStyle = r.car ? (/motorway|trunk|primary|secondary/.test(r.cls) ? MAP_COLS.major : MAP_COLS.street) : MAP_COLS.path;
       g.lineWidth = Math.max(1.2, r.width * k * (r.car ? 1 : 0.8));
       line(r.pts); g.stroke();
     }
@@ -132,7 +139,7 @@ export class HUD {
     c.width = c.height = S;
     const g = c.getContext('2d')!;
     const k = S / (md.half * 2);
-    g.fillStyle = '#2a1d5c'; g.fillRect(0, 0, S, S);
+    g.fillStyle = MAP_COLS.ground; g.fillRect(0, 0, S, S);
     this.paintBase(g, (x, z) => [(x + md.half) * k, (z + md.half) * k], k);
     // bare hills: contour lines are the only map there is
     if (ground && md.roads.length + md.buildings.length < 3) this.contours(g, md.half, S, ground);
@@ -200,6 +207,13 @@ export class HUD {
    * The square, north up, at any zoom (pause menu): streets and their names, tag spots, cans and
    * you. `view` is the centre in world metres and the zoom (1 = the whole square fills the canvas).
    */
+  extras: MapExtras = {};
+
+  /** draw a marker at a point of the rotated, scaled minimap, the right way up and at screen size */
+  private upright(g: CanvasRenderingContext2D, x: number, y: number, yaw: number, u: number, draw: (x: number, y: number) => void) {
+    g.save(); g.translate(x, y); g.rotate(Math.PI - yaw); g.scale(u, u); draw(0, 0); g.restore();
+  }
+
   drawBigMap(c: HTMLCanvasElement, s: Session, view = { cx: 0, cz: 0, zoom: 1 }) {
     const W = c.width, g = c.getContext('2d')!;
     if (!this.md) return;
@@ -207,65 +221,71 @@ export class HUD {
     const P = (x: number, z: number): [number, number] => [(x - view.cx) * k + W / 2, (z - view.cz) * k + W / 2];
     const span = W / 2 / k;
     const vb = { x0: view.cx - span - 20, z0: view.cz - span - 20, x1: view.cx + span + 20, z1: view.cz + span + 20 };
+    const inView = (x: number, z: number) => x > vb.x0 && x < vb.x1 && z > vb.z0 && z < vb.z1;
     g.fillStyle = '#140b33'; g.fillRect(0, 0, W, W);
     // the square itself, then everything on it
     const [sx0, sy0] = P(-this.half, -this.half);
-    g.fillStyle = '#2a1d5c'; g.fillRect(sx0, sy0, this.half * 2 * k, this.half * 2 * k);
+    g.fillStyle = MAP_COLS.ground; g.fillRect(sx0, sy0, this.half * 2 * k, this.half * 2 * k);
     this.paintBase(g, P, k, vb);
+    // the square's edge: where the world ends
+    g.strokeStyle = 'rgba(255,251,224,0.5)'; g.lineWidth = 3 * f; g.setLineDash([14 * f, 10 * f]);
+    g.strokeRect(sx0, sy0, this.half * 2 * k, this.half * 2 * k); g.setLineDash([]);
     // street names: denser as you zoom in
     const gap = Math.max(40, 150 / view.zoom);
     const placed: { x: number; z: number }[] = [];
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
     for (const l of this.labels) {
       if (placed.length >= 140) break;
-      if (l.x < vb.x0 || l.x > vb.x1 || l.z < vb.z0 || l.z > vb.z1) continue;
+      if (!inView(l.x, l.z)) continue;
       if (placed.some((p) => Math.hypot(p.x - l.x, p.z - l.z) < gap)) continue;
       placed.push(l);
       const [x, y] = P(l.x, l.z);
       g.save(); g.translate(x, y); g.rotate(l.a);
-      g.font = `${l.major ? 'bold ' : ''}${Math.round((l.major ? 22 : 18) * f)}px "Rubik Mono One", "Arial Black", sans-serif`;
-      g.lineWidth = 6 * f; g.strokeStyle = '#140b33';
+      g.font = `${Math.round((l.major ? 19 : 15) * f)}px "Rubik Mono One", "Arial Black", sans-serif`;
+      g.lineWidth = 5 * f; g.strokeStyle = 'rgba(20,11,51,0.9)';
       g.strokeText(l.text.toUpperCase(), 0, 0);
-      g.fillStyle = l.major ? '#ffd400' : '#fffbe0';
+      g.fillStyle = l.major ? '#fff1cc' : 'rgba(255,251,224,0.82)';
       g.fillText(l.text.toUpperCase(), 0, 0);
       g.restore();
     }
-    // tag spots: open ones as pins, yours filled in
-    const gr = this.graffiti;
-    const z = Math.min(1.5, 0.85 + view.zoom * 0.15);
-    if (gr) {
-      for (const cn of gr.cans) { if (cn.away > 0) continue; const [x, y] = P(cn.pos.x, cn.pos.z); g.fillStyle = MAP_COLS.can; g.strokeStyle = '#140b33'; g.lineWidth = 3 * f; g.beginPath(); g.arc(x, y, 6 * f * z, 0, 7); g.fill(); g.stroke(); }
-      for (const sp of gr.spots) {
-        const [x, y] = P(sp.c.x, sp.c.z), r = (sp.kind === 'tag' ? 11 : 15) * f * z;
-        g.save(); g.translate(x, y); g.rotate(Math.PI / 4);
-        g.fillStyle = SPOT_COLS[sp.kind];
-        g.strokeStyle = '#140b33'; g.lineWidth = 4 * f;
-        if (sp.tagged) g.globalAlpha = 0.45;
-        g.fillRect(-r, -r, r * 2, r * 2); g.strokeRect(-r, -r, r * 2, r * 2);
-        g.restore(); g.globalAlpha = 1;
-        if (sp.tagged) { g.strokeStyle = '#140b33'; g.lineWidth = 4 * f; g.beginPath(); g.moveTo(x - r * 0.6, y); g.lineTo(x - r * 0.1, y + r * 0.5); g.lineTo(x + r * 0.7, y - r * 0.5); g.stroke(); }
+    const ms = f * Math.min(1.35, 0.9 + view.zoom * 0.12); // marker scale
+    // your route, if you're recording one
+    const rt = this.extras.route?.();
+    if (rt && rt.length >= 4) {
+      let pts: [number, number][] = [];
+      for (let i = 0; i <= rt.length; i += 2) {
+        if (i === rt.length || Number.isNaN(rt[i])) { strokeRoute(g, pts, ms); pts = []; } else pts.push(P(rt[i], rt[i + 1]));
       }
-      g.font = `${Math.round(24 * f)}px "Rubik Mono One", sans-serif`; g.textAlign = 'right'; g.fillStyle = '#fffbe0'; g.strokeStyle = '#140b33'; g.lineWidth = 6 * f;
-      const txt = `WALLS ${gr.done}/${gr.spots.length}`;
-      if (gr.spots.length) { g.strokeText(txt, W - 30 * f, W - 40 * f); g.fillText(txt, W - 30 * f, W - 40 * f); }
-      g.textAlign = 'center';
     }
+    // paint cans, then walls: painted ones underneath, open ones drawn top to bottom so pins overlap cleanly
+    const gr = this.graffiti;
+    if (gr) {
+      for (const cn of gr.cans) { if (cn.away > 0 || !inView(cn.pos.x, cn.pos.z)) continue; const [x, y] = P(cn.pos.x, cn.pos.z); drawCan(g, x, y, ms * 1.1); }
+      const spots = gr.spots.filter((sp) => inView(sp.c.x, sp.c.z)).sort((a, b) => (+b.tagged - +a.tagged) || a.c.z - b.c.z);
+      for (const sp of spots) { const [x, y] = P(sp.c.x, sp.c.z); drawPin(g, x, y, ms * (sp.tagged ? 0.85 : sp.kind === 'tag' ? 1 : 1.15), sp.kind, sp.tagged); }
+    }
+    // other skaters
+    for (const o of this.extras.skaters?.() ?? []) { if (!inView(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawSkater(g, x, y, ms, o.col); }
     // you
     const p = s.player, [px, py] = P(p.pos.x, p.pos.z);
-    g.fillStyle = 'rgba(255,46,136,0.3)'; g.beginPath(); g.arc(px, py, 34 * f, 0, Math.PI * 2); g.fill();
-    g.save(); g.translate(px, py); g.rotate(Math.PI - p.facing); g.scale(1.4 * f, 1.4 * f);
-    g.fillStyle = '#ffd400'; g.strokeStyle = '#14082b'; g.lineWidth = 4;
-    g.beginPath(); g.moveTo(0, -20); g.lineTo(13, 15); g.lineTo(0, 8); g.lineTo(-13, 15); g.closePath(); g.fill(); g.stroke();
-    g.restore();
-    // north, and a scale bar of a round length about a sixth of the map across
-    g.font = `bold ${Math.round(42 * f)}px Bungee, sans-serif`; g.fillStyle = '#ff2e88'; g.lineWidth = 8 * f; g.strokeStyle = '#140b33';
-    g.strokeText('N', W - 40 * f, 44 * f); g.fillText('N', W - 40 * f, 44 * f);
+    drawYou(g, px, py, ms * 1.25, Math.PI - p.facing);
+    g.font = `${Math.round(15 * f)}px "Rubik Mono One", sans-serif`; g.textAlign = 'center'; g.lineWidth = 5 * f; g.strokeStyle = INK; g.fillStyle = MARK.you;
+    g.strokeText('YOU', px, py - 36 * ms); g.fillText('YOU', px, py - 36 * ms);
+    // compass and a scale bar of a round length about a sixth of the map across
+    const cx = W - 56 * f, cy = 76 * f;
+    g.fillStyle = 'rgba(20,11,51,0.85)'; g.strokeStyle = '#fffbe0'; g.lineWidth = 3 * f;
+    g.beginPath(); g.arc(cx, cy, 32 * f, 0, 7); g.fill(); g.stroke();
+    g.fillStyle = MARK.tag; g.beginPath(); g.moveTo(cx, cy - 25 * f); g.lineTo(cx + 8 * f, cy); g.lineTo(cx - 8 * f, cy); g.closePath(); g.fill();
+    g.fillStyle = '#fffbe0'; g.beginPath(); g.moveTo(cx, cy + 25 * f); g.lineTo(cx + 8 * f, cy); g.lineTo(cx - 8 * f, cy); g.closePath(); g.fill();
+    g.font = `${Math.round(17 * f)}px Bungee, sans-serif`; g.fillStyle = '#fffbe0'; g.textBaseline = 'middle';
+    g.lineWidth = 5 * f; g.strokeStyle = INK; g.strokeText('N', cx, cy - 46 * f); g.fillText('N', cx, cy - 46 * f);
     const want = (W / 6) / k, metres = [10, 20, 25, 50, 100, 200, 250, 500].reduce((b, m) => (Math.abs(m - want) < Math.abs(b - want) ? m : b), 200);
-    const bar = metres * k;
-    g.fillStyle = '#fffbe0'; g.fillRect(30 * f, W - 40 * f, bar, 10 * f);
-    g.strokeStyle = '#140b33'; g.lineWidth = 4 * f; g.strokeRect(30 * f, W - 40 * f, bar, 10 * f);
-    g.font = `${Math.round(22 * f)}px "Rubik Mono One", sans-serif`; g.textAlign = 'left'; g.lineWidth = 6 * f;
-    g.strokeText(`${metres} M`, 30 * f, W - 62 * f); g.fillText(`${metres} M`, 30 * f, W - 62 * f);
+    const bar = metres * k, bx = 30 * f, by = W - 38 * f;
+    g.fillStyle = 'rgba(20,11,51,0.85)'; g.beginPath(); g.roundRect(bx - 12 * f, by - 44 * f, bar + 24 * f, 64 * f, 10 * f); g.fill();
+    g.fillStyle = '#fffbe0'; g.fillRect(bx, by, bar / 2, 9 * f); g.fillStyle = MARK.tag; g.fillRect(bx + bar / 2, by, bar / 2, 9 * f);
+    g.strokeStyle = INK; g.lineWidth = 2.5 * f; g.strokeRect(bx, by, bar, 9 * f);
+    g.font = `${Math.round(17 * f)}px "Rubik Mono One", sans-serif`; g.textAlign = 'left'; g.fillStyle = '#fffbe0';
+    g.fillText(`${metres} M`, bx, by - 18 * f);
   }
 
   /** Contextual tips as you approach paint cans and tag spots. */
@@ -396,29 +416,23 @@ export class HUD {
         const u = 1 / scale, lim = span * 0.6;
         for (const c of gr.cans) {
           if (c.away > 0 || Math.abs(c.pos.x - p.pos.x) > lim || Math.abs(c.pos.z - p.pos.z) > lim) continue;
-          g.fillStyle = '#5cff6a'; g.strokeStyle = '#140b33'; g.lineWidth = 2.5 * u;
-          g.beginPath(); g.arc((c.pos.x - p.pos.x) * k, (c.pos.z - p.pos.z) * k, 5 * u, 0, 7); g.fill(); g.stroke();
+          this.upright(g, (c.pos.x - p.pos.x) * k, (c.pos.z - p.pos.z) * k, s.camera.yaw, u, (x, y) => drawCan(g, x, y, 1.15));
         }
         for (const sp of gr.spots) {
           if (sp.tagged || Math.abs(sp.c.x - p.pos.x) > lim || Math.abs(sp.c.z - p.pos.z) > lim) continue;
-          const r = (sp.kind === 'tag' ? 7 : 10) * u;
-          g.save(); g.translate((sp.c.x - p.pos.x) * k, (sp.c.z - p.pos.z) * k); g.rotate(Math.PI / 4);
-          g.fillStyle = sp.kind === 'tag' ? '#ff2e88' : sp.kind === 'piece' ? '#ffd400' : '#1ee3ff'; g.strokeStyle = '#140b33'; g.lineWidth = 3 * u;
-          g.fillRect(-r, -r, r * 2, r * 2); g.strokeRect(-r, -r, r * 2, r * 2);
-          g.restore();
+          this.upright(g, (sp.c.x - p.pos.x) * k, (sp.c.z - p.pos.z) * k, s.camera.yaw, u, (x, y) => drawPin(g, x, y, sp.kind === 'tag' ? 1.05 : 1.2, sp.kind));
         }
+      }
+      for (const o of this.extras.skaters?.() ?? []) {
+        if (Math.abs(o.x - p.pos.x) > span * 0.6 || Math.abs(o.z - p.pos.z) > span * 0.6) continue;
+        this.upright(g, (o.x - p.pos.x) * k, (o.z - p.pos.z) * k, s.camera.yaw, 1 / scale, (x, y) => drawSkater(g, x, y, 1.1, o.col));
       }
     }
     g.restore();
     // the edge of the world
     g.strokeStyle = '#14082b'; g.lineWidth = 8; g.beginPath(); g.arc(W / 2, W / 2, W / 2 - 4, 0, Math.PI * 2); g.stroke();
-    // player arrow
-    g.save();
-    g.translate(W / 2, W / 2);
-    g.rotate(-(p.facing - s.camera.yaw));
-    g.fillStyle = '#ffd400'; g.strokeStyle = '#14082b'; g.lineWidth = 4;
-    g.beginPath(); g.moveTo(0, -18); g.lineTo(12, 14); g.lineTo(0, 7); g.lineTo(-12, 14); g.closePath(); g.fill(); g.stroke();
-    g.restore();
+    // you
+    drawYou(g, W / 2, W / 2, 1.5, -(p.facing - s.camera.yaw), false);
     // north marker
     const na = -Math.PI / 2 + s.camera.yaw - Math.PI, nr = W / 2 - 26;
     g.fillStyle = '#ff2e88'; g.font = 'bold 26px Bungee, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';

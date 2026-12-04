@@ -36,7 +36,9 @@ import { GlobeView, DetailMap, type Pick } from './ui/globe';
 import { PLACES, PLACE_TYPES, REGION_LABELS, presetAt, type Place } from './ui/places';
 import { Overlay } from './render/fx';
 import { CrewPreview } from './ui/crewpreview';
-import { HUD, MAP_COLS, SPOT_COLS, HELP_NAMES } from './ui/hud';
+import { HUD, MAP_COLS, HELP_NAMES } from './ui/hud';
+import { MARK, markIcon, drawYou, drawCan, drawPin, drawSkater, strokeRoute } from './ui/mapmarks';
+import { RouteRecorder, ROUTES_KEPT, fmtDist, fmtTime, type SavedRoute } from './game/route';
 import { Walkman } from './ui/walkman';
 import { WhatsThis } from './ui/lookup';
 import { pointInRing } from './geo/geom';
@@ -112,32 +114,42 @@ app.appendChild(gscreen);
 const hud = new HUD(app);
 // manga speed lines over the 3D view when you're flying
 hud.helpers = settings.helpers;
+hud.extras.route = () => route?.path ?? [];
 const speedFx = new Overlay();
 app.appendChild(speedFx.canvas);
 const touch = new TouchControls(app, input, () => setPaused(true));
 const menu = h('<div class="menu hidden"><div class="mpanel"><div class="mtitle">PAUSED</div><div class="msub"></div><div class="mlist"></div><div class="mfoot"></div></div></div>');
 app.appendChild(menu);
 // the big street map, opened from the pause menu: drag to pan, wheel / pinch / buttons to zoom
-const legendRow = (sw: string, t: string) => `<div class="lgrow">${sw}<span>${t}</span></div>`;
-const pin = (c: string, extra = '') => `<i class="lg lgpin ${extra}" style="background:${c}"></i>`;
+const legendRow = (icon: string, t: string, note = '', count = '') =>
+  `<div class="lgrow"${count ? ` data-row="${count}"` : ''}>${icon}<span class="lgt">${t}${note ? `<small>${note}</small>` : ''}</span>${count ? `<b class="lgc" data-c="${count}"></b>` : ''}</div>`;
+const swatch = (bg: string, cls = '') => `<i class="lg ${cls}" style="background:${bg}"></i>`;
 const bigMap = h(`<div class="bigmap hidden"><div class="bmwrap">
   <div class="bmframe"><canvas width="1400" height="1400"></canvas>
     <div class="bmzoom"><button data-z="in">+</button><button data-z="out">−</button><button data-z="me" title="Centre on me">⌖</button><button data-z="what" title="What's here? Then tap the map">?</button></div>
 </div>
-  <div class="bmlegend"><div class="lgtitle">LEGEND</div>
-    ${legendRow('<i class="lg lgyou"></i>', 'YOU')}
-    ${legendRow(pin(SPOT_COLS.tag), 'TAG SPOT · 1 CAN')}
-    ${legendRow(pin(SPOT_COLS.piece), 'PIECE · 3 CANS')}
-    ${legendRow(pin(SPOT_COLS.roof), 'ROOFTOP PIECE')}
-    ${legendRow(pin(SPOT_COLS.tag, 'done'), 'PAINTED')}
-    ${legendRow(`<i class="lg lgdot" style="background:${MAP_COLS.can}"></i>`, 'PAINT CAN')}
-    ${legendRow('<i class="lg lgline" style="background:#ffe680"></i>', 'MAJOR ROAD')}
-    ${legendRow('<i class="lg lgline" style="background:#fffbe0"></i>', 'STREET')}
-    ${legendRow('<i class="lg lgline thin" style="background:rgba(255,251,224,0.45)"></i>', 'PATH')}
-    ${legendRow(`<i class="lg" style="background:${MAP_COLS.building}"></i>`, 'BUILDING')}
-    ${legendRow(`<i class="lg" style="background:${MAP_COLS.park}"></i>`, 'PARK')}
-    ${legendRow(`<i class="lg" style="background:${MAP_COLS.water}"></i>`, 'WATER')}
-    ${legendRow(`<i class="lg" style="background:${MAP_COLS.plaza}"></i>`, 'PLAZA · PARKING')}
+  <div class="bmlegend">
+    <div class="lgsec"><div class="lgtitle">ON THE MAP</div>
+      ${legendRow(markIcon((g, s) => drawYou(g, 15 * s, 15 * s, s * 0.95, 0.5, false)), 'YOU')}
+      ${legendRow(markIcon((g, s) => drawCan(g, 15 * s, 16 * s, s * 1.3)), 'PAINT CAN', 'skate through to grab', 'cans')}
+      ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'tag')), 'TAG SPOT', 'costs 1 can', 'tag')}
+      ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'piece')), 'PIECE', 'costs 3 cans', 'piece')}
+      ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'roof')), 'ROOFTOP PIECE', '3 cans · on a roof', 'roof')}
+      ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'tag', true)), 'PAINTED', 'your walls', 'done')}
+      ${legendRow(markIcon((g, s) => drawSkater(g, 15 * s, 15 * s, s * 1.3, MARK.skater)), 'SKATERS', 'locals out cruising', 'skaters')}
+      ${legendRow(markIcon((g, s) => strokeRoute(g, [[3 * s, 22 * s], [12 * s, 8 * s], [19 * s, 20 * s], [28 * s, 7 * s]], s * 0.7)), 'YOUR ROUTE', 'while the GPS track records', 'route')}
+    </div>
+    <div class="lgsec"><div class="lgtitle">STREETS</div><div class="lggrid">
+      ${legendRow(swatch(MAP_COLS.major, 'lgline'), 'MAJOR ROAD')}${legendRow(swatch(MAP_COLS.building), 'BUILDING')}
+      ${legendRow(swatch(MAP_COLS.street, 'lgline'), 'STREET')}${legendRow(swatch(MAP_COLS.park), 'PARK')}
+      ${legendRow(swatch(MAP_COLS.path, 'lgline thin'), 'PATH')}${legendRow(swatch(MAP_COLS.water), 'WATER')}
+      ${legendRow(swatch(MAP_COLS.plaza), 'PLAZA')}${legendRow('<i class="lg lgedge"></i>', 'EDGE')}
+    </div></div>
+    <div class="lgsec lgtrack"><div class="lgtitle">GPS TRACK</div>
+      <div class="trk"><button class="trec" title="Record your route">● REC</button><span class="tstat"></span></div>
+      <button class="tgpx" title="Download this route as a GPX file">⬇ DOWNLOAD GPX</button>
+      <div class="tnote">your last ${ROUTES_KEPT} routes stay in this browser · find them on the globe screen</div>
+    </div>
   </div></div>
   <button class="bmclose" title="Close">✕</button>
   <div class="bmhint">DRAG TO PAN · SCROLL OR PINCH TO ZOOM · ? THEN TAP TO LOOK SOMETHING UP · ESC TO CLOSE</div></div>`);
@@ -164,7 +176,29 @@ function zoomMap(by: number, px = 0.5, py = 0.5) {
   clampView();
 }
 function centreMapOnMe() { if (session) { mapView.cx = session.player.pos.x; mapView.cz = session.player.pos.z; clampView(); } }
-function redrawMap() { if (mapOpen && session) { hud.drawBigMap(bmCanvas, session, mapView); mapDirty = false; } }
+function redrawMap() { if (mapOpen && session) { hud.drawBigMap(bmCanvas, session, mapView); mapDirty = false; updateLegend(); } }
+/** the legend's live counts, and the GPS track controls */
+function updateLegend() {
+  const gr = graffiti, set = (k: string, v: string | null) => {
+    const c = bigMap.querySelector<HTMLElement>(`[data-c="${k}"]`)!;
+    c.textContent = v ?? '';
+    (c.parentElement as HTMLElement).classList.toggle('off', v === null);
+  };
+  const open = (k: string) => gr ? gr.spots.filter((sp) => sp.kind === k && !sp.tagged).length : 0;
+  set('cans', gr ? `${gr.cans.filter((c) => c.away <= 0).length}` : null);
+  set('tag', gr?.spots.length ? `${open('tag')} LEFT` : null);
+  set('piece', gr?.spots.length ? `${open('piece')} LEFT` : null);
+  set('roof', gr?.spots.length ? `${open('roof')} LEFT` : null);
+  set('done', gr?.spots.length ? `${gr.done}/${gr.spots.length}` : null);
+  const sk = hud.extras.skaters?.().length ?? 0;
+  set('skaters', sk ? `${sk}` : null);
+  set('route', route && route.points > 1 ? fmtDist(route.dist) : null);
+  const rec = bigMap.querySelector<HTMLElement>('.trec')!;
+  rec.classList.toggle('on', !!route?.recording);
+  rec.textContent = route?.recording ? '● REC' : '○ OFF';
+  bigMap.querySelector<HTMLElement>('.tstat')!.textContent = route ? `${fmtDist(route.dist)} · ${fmtTime(route.seconds)}${route.recording ? '' : ' · PAUSED'}` : '';
+  bigMap.querySelector<HTMLButtonElement>('.tgpx')!.disabled = !route || route.points < 2;
+}
 function showMap(on: boolean) {
   mapOpen = on;
   bigMap.classList.toggle('hidden', !on);
@@ -264,6 +298,13 @@ function lookUp(x: number, z: number) {
     if (z === 'in') zoomMap(1.6); else if (z === 'out') zoomMap(1 / 1.6); else if (z === 'me') { if (mapView.zoom < 3) mapView.zoom = 3; centreMapOnMe(); }
   });
   bigMap.querySelector('.bmclose')!.addEventListener('click', () => showMap(false));
+  bigMap.querySelector('.trec')!.addEventListener('click', () => {
+    if (!route) return;
+    route.setRecording(!route.recording);
+    hud.announce(route.recording ? 'GPS TRACK ON' : 'GPS TRACK PAUSED', '#ff2e88', route.recording ? 'recording your route' : 'switch it back on any time', 1.6);
+    mapDirty = true; redrawMap();
+  });
+  bigMap.querySelector('.tgpx')!.addEventListener('click', () => { if (route && route.points > 1) { route.save(); route.download(); } });
   // a click on the dark backdrop (not the map or legend) closes it
   bigMap.addEventListener('click', (e) => { if (e.target === bigMap) showMap(false); });
 }
@@ -356,6 +397,44 @@ function renderWalls() {
   }
 }
 renderWalls();
+// your GPS tracks: the last few routes, kept in this browser
+const groutes = h('<div class="gwalls groutes"></div>');
+gscreen.querySelector('.gside')!.insertBefore(groutes, gscreen.querySelector('.ghelp'));
+/** a little drawing of a route's shape */
+function routeThumb(r: SavedRoute) {
+  const c = document.createElement('canvas'), S = 34, k = 2;
+  c.width = c.height = S * k; c.className = 'rthumb';
+  const g = c.getContext('2d')!, pts = r.segs.flat();
+  if (!pts.length) return c;
+  const cl = Math.cos(r.lat * Math.PI / 180);
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const [la, lo] of pts) { x0 = Math.min(x0, lo * cl); x1 = Math.max(x1, lo * cl); y0 = Math.min(y0, -la); y1 = Math.max(y1, -la); }
+  const sc = (S - 8) * k / Math.max(1e-9, x1 - x0, y1 - y0), ox = (S * k - (x1 - x0) * sc) / 2, oy = (S * k - (y1 - y0) * sc) / 2;
+  g.lineJoin = g.lineCap = 'round'; g.lineWidth = 2.2 * k; g.strokeStyle = MARK.route;
+  for (const sg of r.segs) { g.beginPath(); sg.forEach(([la, lo], i) => { const x = ox + (lo * cl - x0) * sc, y = oy + (-la - y0) * sc; if (i) g.lineTo(x, y); else g.moveTo(x, y); }); g.stroke(); }
+  return c;
+}
+function renderRoutes() {
+  const list = RouteRecorder.saved();
+  groutes.innerHTML = `<div class="gw-h"><span>YOUR ROUTES</span><small>GPS · GPX</small></div>`;
+  if (!list.length) { groutes.insertAdjacentHTML('beforeend', '<div class="gw"><span>skate somewhere and your route shows up here</span></div>'); return; }
+  for (const r of list) {
+    const d = new Date(r.t0);
+    const row = h(`<div class="gw groute"><span class="rtxt"><span class="rname"></span><small></small></span><button class="rdl" title="Download GPX">⬇</button><button class="rdel" title="Forget this route">✕</button></div>`);
+    row.prepend(routeThumb(r));
+    row.querySelector('.rname')!.textContent = r.name.split(',')[0];
+    row.querySelector('small')!.textContent = `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} ${d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })} · ${fmtDist(r.dist)} · ${fmtTime((r.t1 - r.t0) / 1000)}`;
+    row.title = `${r.name}: skate it again`;
+    row.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('button');
+      if (b?.classList.contains('rdl')) { RouteRecorder.download(r); return; }
+      if (b?.classList.contains('rdel')) { RouteRecorder.remove(r.id); renderRoutes(); return; }
+      pickName = r.name; globe.select(r.lat, r.lon, r.name, true);
+    });
+    groutes.appendChild(row);
+  }
+}
+renderRoutes();
 // the presets, grouped by what kind of place they are or by where on Earth they are
 const pickPlace = (p: Place) => globe.select(p.lat, p.lon, `${p.name}, ${p.sub}`, true);
 let groupBy: 'type' | 'region' = localStorage.getItem('celplanet.presetGroups') === 'region' ? 'region' : 'type';
@@ -456,6 +535,9 @@ let fauna: Fauna | null = null;
 let clutter: Clutter | null = null;
 let graffiti: Graffiti | null = null;
 let mag: MagPower | null = null;
+/** your GPS track in this square */
+let route: RouteRecorder | null = null;
+addEventListener('pagehide', () => route?.save());
 let design: TagDesign = loadDesign();
 let sky: THREE.Mesh | null = null;
 let hemi: THREE.HemisphereLight | null = null, sun: THREE.DirectionalLight | null = null;
@@ -500,6 +582,7 @@ function teardown() {
   city?.near.dispose();
   if (scene) disposeTree(scene);
   mag?.dispose(); mag = null;
+  route?.save(); route = null;
   document.body.classList.remove('has-mag');
   audio?.loop('roll', 0);
   scene = null; city = null; session = null; traffic = null; crowd = null; locals = null; fauna = null; clutter = null; graffiti = null; hud.graffiti = null; sky = null;
@@ -639,7 +722,9 @@ async function startSkate(p0: Pick, bare = false) {
     hud.setDistrict('');
     // MAG traction: a power-up hidden a few places in the square
     mag = new MagPower(c, seedFor(p.lat, p.lon) ^ 0x6a91, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4));
-    session.actors.push(traffic, crowd, fauna, graffiti, clutter, locals, districts, mag);
+    // your GPS track: on unless you switched it off last time
+    route = new RouteRecorder(md.proj, terrain.ok ? terrain.base : 0, here.name, p.lat, p.lon);
+    session.actors.push(traffic, crowd, fauna, graffiti, clutter, locals, districts, mag, route);
     scene.add(session.group, traffic.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group, mag.group);
     await fontReady(design); await graffiti.setDesign(design);
     prof.mark('tag design');
@@ -721,6 +806,7 @@ function backToGlobe() {
   gscreen.querySelector('.gside')!.classList.remove('hidden');
   if (globe.pick) pickBox.classList.remove('hidden');
   renderWalls();
+  renderRoutes();
   globe.show(true);
   globe.zoomTo(1.6);
   input.exitPointerLock();
@@ -818,6 +904,7 @@ function setPaused(on: boolean) {
   if (mode !== 'play') { paused = false; menu.classList.add('hidden'); app.classList.remove('app-paused'); return; }
   paused = on;
   if (session) session.paused = on;
+  if (on) route?.save();
   menu.classList.toggle('hidden', !on);
   app.classList.toggle('app-paused', on);
   if (on) {
