@@ -1,6 +1,7 @@
 import type { Track } from './sequencer';
+import { SIDE_B } from './tracks2';
 
-// The Walkman tape: ten original tunes, hand-written in the tracker's grid notation (one token per
+// The Walkman tape: twenty original tunes (side B is in tracks2.ts), hand-written in the tracker's grid notation (one token per
 // 16th, '|' between bars). Breakbeats, slap bass, brass stabs, chopped vocals and scratches.
 
 const rest = (bars: number) => Array(bars * 16).fill('.').join(' ');
@@ -474,21 +475,21 @@ export const HARBOUR_LIGHTS: Track = {
   loopTo: 1,
 };
 
-export const TAPE: Track[] = [GLOBE_TROTTIN, SKYLINE_SPRINT, CONCRETE_CARNIVAL, TIDE_POOL, LATE_BUS_HOME, MILE_HIGH_RIOT, SOUK_SHUFFLE, UBAHN_UNION, OKADA_RUSH, HARBOUR_LIGHTS];
+export const TAPE: Track[] = [GLOBE_TROTTIN, SKYLINE_SPRINT, CONCRETE_CARNIVAL, TIDE_POOL, LATE_BUS_HOME, MILE_HIGH_RIOT, SOUK_SHUFFLE, UBAHN_UNION, OKADA_RUSH, HARBOUR_LIGHTS, ...SIDE_B];
 
 /** each region's favourite tunes: these are three times as likely to start the tape there */
 export const REGION_TRACKS: Record<string, string[]> = {
-  na: ['globe', 'riot', 'skyline', 'latebus'],
-  latam: ['carnival', 'okada'],
-  uk: ['ubahn', 'riot', 'latebus'],
-  nordic: ['ubahn', 'latebus'],
-  eu: ['ubahn', 'skyline'],
-  med: ['souk', 'carnival', 'latebus'],
+  na: ['globe', 'riot', 'skyline', 'latebus', 'godown', 'thisway', 'getdown', 'sundown'],
+  latam: ['carnival', 'okada', 'volar', 'handsup'],
+  uk: ['ubahn', 'riot', 'latebus', 'rightnow', 'feelbass'],
+  nordic: ['ubahn', 'latebus', 'feelbass'],
+  eu: ['ubahn', 'skyline', 'dancefloor', 'handsup'],
+  med: ['souk', 'carnival', 'latebus', 'volar'],
   mena: ['souk'],
-  africa: ['okada', 'carnival'],
+  africa: ['okada', 'carnival', 'shakeit', 'getdown'],
   south_asia: ['souk', 'globe'],
   se_asia: ['harbour', 'tidepool'],
   japan: ['tidepool', 'harbour'],
-  east_asia: ['harbour', 'tidepool'],
-  oceania: ['skyline', 'globe', 'harbour'],
+  east_asia: ['harbour', 'tidepool', 'dancefloor'],
+  oceania: ['skyline', 'globe', 'harbour', 'sundown'],
 };

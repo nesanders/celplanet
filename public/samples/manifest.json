@@ -381,5 +381,101 @@
  "berimbau": {
   "file": "berimbau.wav",
   "dur": 0.368
+ },
+ "shakeIt": {
+  "file": "shakeIt.wav",
+  "dur": 1.893
+ },
+ "dropFloor": {
+  "file": "dropFloor.wav",
+  "dur": 2.7
+ },
+ "goDown": {
+  "file": "goDown.wav",
+  "dur": 2.065
+ },
+ "makeNoise": {
+  "file": "makeNoise.wav",
+  "dur": 1.069
+ },
+ "oneMore": {
+  "file": "oneMore.wav",
+  "dur": 0.861
+ },
+ "bringBack": {
+  "file": "bringBack.wav",
+  "dur": 0.431
+ },
+ "feelBass": {
+  "file": "feelBass.wav",
+  "dur": 0.962
+ },
+ "ready": {
+  "file": "ready.wav",
+  "dur": 1.177
+ },
+ "letsRide": {
+  "file": "letsRide.wav",
+  "dur": 1.002
+ },
+ "turnUp": {
+  "file": "turnUp.wav",
+  "dur": 0.425
+ },
+ "holdUp": {
+  "file": "holdUp.wav",
+  "dur": 0.538
+ },
+ "waitForIt": {
+  "file": "waitForIt.wav",
+  "dur": 0.762
+ },
+ "goCrazy": {
+  "file": "goCrazy.wav",
+  "dur": 0.843
+ },
+ "rightNow": {
+  "file": "rightNow.wav",
+  "dur": 0.759
+ },
+ "letsGetIt": {
+  "file": "letsGetIt.wav",
+  "dur": 0.628
+ },
+ "handsUp": {
+  "file": "handsUp.wav",
+  "dur": 2.295
+ },
+ "getDown": {
+  "file": "getDown.wav",
+  "dur": 1.801
+ },
+ "quieroVolar": {
+  "file": "quieroVolar.wav",
+  "dur": 4.25
+ },
+ "turnThisWay": {
+  "file": "turnThisWay.wav",
+  "dur": 3.309
+ },
+ "lookThisWay": {
+  "file": "lookThisWay.wav",
+  "dur": 3.077
+ },
+ "rightOn": {
+  "file": "rightOn.wav",
+  "dur": 1.303
+ },
+ "welcome": {
+  "file": "welcome.wav",
+  "dur": 0.919
+ },
+ "danceFloor": {
+  "file": "danceFloor.wav",
+  "dur": 1.649
+ },
+ "everybody": {
+  "file": "everybody.wav",
+  "dur": 0.616
  }
 }

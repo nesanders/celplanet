@@ -67,3 +67,24 @@ Credit is not required but is given with thanks.
 - "bansuri grave" by PhonosUPF — https://freesound.org/s/490826/
 - "Cuica Low.wav" by karch — https://freesound.org/s/629398/
 - "berimbau-single-trippy.wav" by matiasromero — https://freesound.org/s/21707/
+- "Comon shake it off come with me" by Sadiquecat — https://freesound.org/s/802507/
+- "Drop it to the floor after the three and four" by Sadiquecat — https://freesound.org/s/802510/
+- "Its about to go down" by Sadiquecat — https://freesound.org/s/802523/
+- "Make some noise" by Sadiquecat — https://freesound.org/s/802529/
+- "One more time" by Sadiquecat — https://freesound.org/s/802533/
+- "Bring it back" by Sadiquecat — https://freesound.org/s/802506/
+- "Feel the bass" by Sadiquecat — https://freesound.org/s/802513/
+- "Are you ready (readee)" by Sadiquecat — https://freesound.org/s/802500/
+- "Lets ride" by Sadiquecat — https://freesound.org/s/802527/
+- "turn it up" by Sadiquecat — https://freesound.org/s/802539/
+- "Hold up" by Sadiquecat — https://freesound.org/s/802517/
+- "Wait for it" by Sadiquecat — https://freesound.org/s/802535/
+- "Go crazy" by Sadiquecat — https://freesound.org/s/802516/
+- "Right now" by Sadiquecat — https://freesound.org/s/802534/
+- "Lets get it" by Sadiquecat — https://freesound.org/s/802524/
+- "Party People, Put You Hands Up For DJ DaLexus" by unfa — https://freesound.org/s/216534/
+- "Get Down" by thef1like — https://freesound.org/s/427418/
+- "Acapella Spanish Latin America Vocal Sample-89 bpm" by Billyguiro — https://freesound.org/s/835681/
+- "DJ drops - dj strawbs.wav" by ellenmentor — https://freesound.org/s/436453/
+- "BOBARA 2, CHORUSED.wav" by beautifuldaymonster1968 — https://freesound.org/s/701671/
+- "Male announcer" by scotcampbell — https://freesound.org/s/264881/

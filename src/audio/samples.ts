@@ -453,6 +453,92 @@ const shaku = () => render(1.4, (c) => {
   o.stop(1.4); o2.stop(1.4); vib.stop(1.4);
 });
 
+
+// --- the second tape's funk section: clavinet, drawbar organ, Moog bass, talk box, cowbell, congas ----
+
+const clav = () => render(0.45, (c) => {
+  // a struck string with a bright, nasal pickup: narrow pulse through a peaky high-pass
+  const g = c.createGain(); env(g, 0, 0.001, 0.7, 0.4);
+  const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 420; hp.Q.value = 3;
+  const pk = c.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = 2400; pk.gain.value = 9; pk.Q.value = 1.4;
+  const o1 = c.createOscillator(); o1.type = 'sawtooth'; o1.frequency.value = C4;
+  const o2 = c.createOscillator(); o2.type = 'sawtooth'; o2.frequency.value = C4; // phase-shifted copy, inverted: a pulse wave
+  const inv = c.createGain(); inv.gain.value = -1;
+  const d = c.createDelay(); d.delayTime.value = 0.12 / C4;
+  o1.connect(hp); o2.connect(d).connect(inv).connect(hp);
+  hp.connect(pk).connect(shaper(c, 1.6)).connect(g).connect(c.destination);
+  for (const o of [o1, o2]) { o.start(0); o.stop(0.45); }
+  const n = c.createBufferSource(); n.buffer = noiseBuffer(c, 0.01, 81);
+  const ng = c.createGain(); env(ng, 0, 0.0004, 0.3, 0.006);
+  n.connect(ng).connect(c.destination); n.start(0);
+});
+
+const organ = () => render(1.6, (c) => {
+  // drawbars 8' 4' 2 2/3' 2' 1 3/5' with a percussive third harmonic and a slow rotary wobble
+  const g = c.createGain(); env(g, 0, 0.008, 0.32, 1.5, 0.3, 0.05);
+  const trem = c.createGain(); trem.gain.value = 1;
+  const lfo = c.createOscillator(); lfo.frequency.value = 6.4;
+  const lg = c.createGain(); lg.gain.value = 0.12; lfo.connect(lg).connect(trem.gain);
+  const bars: [number, number][] = [[0.5, 0.5], [1, 1], [2, 0.7], [3, 0.45], [4, 0.35], [5, 0.15]];
+  for (const [m, a] of bars) {
+    const o = c.createOscillator(); o.frequency.value = C4 * m;
+    const og = c.createGain(); og.gain.value = a * 0.3;
+    o.connect(og).connect(trem); o.start(0); o.stop(1.6);
+  }
+  const p = c.createOscillator(); p.frequency.value = C4 * 3;
+  const pg = c.createGain(); env(pg, 0, 0.002, 0.35, 0.25);
+  p.connect(pg).connect(trem); p.start(0); p.stop(0.4);
+  trem.connect(shaper(c, 1.3)).connect(g).connect(c.destination);
+  lfo.start(0); lfo.stop(1.6);
+});
+
+const moog = () => render(0.8, (c) => {
+  // fat mono synth bass: saw + square an octave down into a resonant, enveloped low-pass
+  const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 9;
+  lp.frequency.setValueAtTime(180, 0); lp.frequency.exponentialRampToValueAtTime(1900, 0.012); lp.frequency.exponentialRampToValueAtTime(260, 0.32);
+  const g = c.createGain(); env(g, 0, 0.003, 0.6, 0.75, 0.22, 0.08);
+  const o1 = c.createOscillator(); o1.type = 'sawtooth'; o1.frequency.value = C2;
+  const o2 = c.createOscillator(); o2.type = 'square'; o2.frequency.value = C2 / 2;
+  const o3 = c.createOscillator(); o3.type = 'sawtooth'; o3.frequency.value = C2; o3.detune.value = 7;
+  const m2 = c.createGain(); m2.gain.value = 0.6;
+  o1.connect(lp); o3.connect(lp); o2.connect(m2).connect(lp);
+  lp.connect(shaper(c, 2)).connect(g).connect(c.destination);
+  for (const o of [o1, o2, o3]) { o.start(0); o.stop(0.8); }
+});
+
+const talk = () => render(0.7, (c) => {
+  // a talk-box "wow": buzzy saw through two formant filters that glide from "oo" to "ah"
+  const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = C3;
+  const o2 = c.createOscillator(); o2.type = 'sawtooth'; o2.frequency.value = C3; o2.detune.value = 8;
+  const mix = c.createGain(); mix.gain.value = 0.5;
+  o.connect(mix); o2.connect(mix);
+  const g = c.createGain(); env(g, 0, 0.02, 0.9, 0.62, 0.4, 0.05);
+  const out = c.createGain(); out.gain.value = 1;
+  for (const [f0, f1, q, a] of [[300, 750, 7, 1], [870, 1150, 9, 0.7], [2250, 2500, 10, 0.35]] as [number, number, number, number][]) {
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = q;
+    bp.frequency.setValueAtTime(f0, 0); bp.frequency.linearRampToValueAtTime(f0, 0.04); bp.frequency.exponentialRampToValueAtTime(f1, 0.22);
+    const bg = c.createGain(); bg.gain.value = a * 3;
+    mix.connect(bp).connect(bg).connect(out);
+  }
+  out.connect(shaper(c, 1.4)).connect(g).connect(c.destination);
+  o.start(0); o2.start(0); o.stop(0.7); o2.stop(0.7);
+});
+
+const cowbell = () => render(0.35, (c) => {
+  const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 820; bp.Q.value = 2.5;
+  const g = c.createGain(); env(g, 0, 0.001, 0.8, 0.3);
+  for (const f of [545, 815]) { const o = c.createOscillator(); o.type = 'square'; o.frequency.value = f; o.connect(bp); o.start(0); o.stop(0.35); }
+  bp.connect(g).connect(c.destination);
+});
+
+const conga = (f: number, slap: boolean) => render(slap ? 0.18 : 0.5, (c) => {
+  const o = c.createOscillator(); o.type = 'sine';
+  o.frequency.setValueAtTime(f * 1.25, 0); o.frequency.exponentialRampToValueAtTime(f, 0.03);
+  const g = c.createGain(); env(g, 0, 0.001, 0.85, slap ? 0.12 : 0.45);
+  o.connect(g).connect(c.destination); o.start(0); o.stop(0.5);
+  noiseHit(c, 0, slap ? 0.06 : 0.02, 'bandpass', slap ? 2600 : 1200, 1.1, slap ? 0.9 : 0.35, slap ? 83 : 84);
+});
+
 export async function buildSampleBank(onProgress?: (p: number) => void): Promise<SampleBank> {
   const jobs: [string, () => Promise<AudioBuffer>][] = [
     ['kick', kick], ['snare', () => snare(190, 0.9, 0.24)], ['snare2', () => snare(240, 1, 0.16)], ['rim', () => snare(420, 0.4, 0.05)],
@@ -465,6 +551,8 @@ export async function buildSampleBank(onProgress?: (p: number) => void): Promise
     ['sfxPop', sfxPop], ['sfxWheels', sfxWheels], ['sfxCatch', sfxCatch], ['sfxFlick', sfxFlick], ['sfxSwat', sfxSwat], ['sfxSqueak', sfxSqueak],
     ['sfxJet', sfxJet], ['sfxRattle', sfxRattle], ['sfxStroke', sfxStroke],
     ['clank', clank], ['swish', swish], ['grind', grindLoop], ['roll', rollLoop], ['whoosh', whoosh],
+    ['clav', clav], ['organ', organ], ['moog', moog], ['talk', talk], ['cowbell', cowbell],
+    ['congaHi', () => conga(330, false)], ['congaLo', () => conga(220, false)], ['congaSlap', () => conga(340, true)],
     ['blipHi', () => blip(880)], ['blipLo', () => blip(440)], ['ding', () => blip(1320, 0.3, 'triangle')], ['tick', () => blip(2000, 0.03)],
   ];
   const bank: SampleBank = {};
