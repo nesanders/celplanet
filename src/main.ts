@@ -693,7 +693,14 @@ async function startSkate(p0: Pick, bare = false) {
   }
 }
 
+/**
+ * The globe's confirm (skate the picked square) waits for the key to come up first: the same
+ * press that chose NEW SQUARE MILE in the pause menu would otherwise land straight back here.
+ */
+let globeArmed = true;
 function backToGlobe() {
+  globeArmed = false;
+  input.consumeEdges();
   globe.locked = false;
   speedFx.speed = 0; speedFx.update(0);
   teardown();
@@ -924,7 +931,8 @@ function frame(now: number) {
       input.poll();
       const f = input.frame;
       if (Math.abs(f.moveX) + Math.abs(f.moveY) > 0.1) globe.rotate(f.moveX * dt * 40, f.moveY * dt * 30);
-      if (f.pressed.confirm && globe.pick && !maker.isOpen) void startSkate(globe.pick);
+      if (!f.down.confirm) globeArmed = true;
+      if (globeArmed && f.pressed.confirm && globe.pick && !maker.isOpen) void startSkate(globe.pick);
       input.consumeEdges();
     }
     return;
@@ -966,6 +974,8 @@ function frame(now: number) {
     if (held || (mapOpen && mapDirty)) requestAnimationFrame(frame); else park();
     return;
   }
+  // a menu action (NEW SQUARE MILE) may just have left the session: stop here, inputs spent
+  if (mode !== 'play' || !session) { input.consumeEdges(); requestAnimationFrame(frame); return; }
   requestAnimationFrame(frame);
   {
     if (f.pressed.track) walkman?.next();
