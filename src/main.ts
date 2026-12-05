@@ -100,6 +100,7 @@ const gscreen = h(`<div class="gscreen hidden">
     <div class="ghelp">DRAG to spin · SCROLL / PINCH to zoom<br/>CLICK the globe to drop a pin</div>
   </div>
   <div class="gpick hidden">
+    <button class="gpclose" title="Back to the globe" aria-label="Back to the globe">✕</button>
     <h2 class="pname">Somewhere</h2><div class="ll"></div>
     <div class="dslot"></div>
     <div class="attrib">drag the map to slide your square · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</div>
@@ -335,6 +336,12 @@ labels.style.display = 'none';
 const dmap = new DetailMap(300, HALF * 2);
 gscreen.querySelector('.dslot')!.appendChild(dmap.canvas);
 const pickBox = gscreen.querySelector<HTMLElement>('.gpick')!;
+/** the pick card; on a phone it takes the place of the search panel, so show one or the other */
+function showPick(on: boolean) {
+  pickBox.classList.toggle('hidden', !on);
+  gscreen.classList.toggle('picking', on);
+}
+pickBox.querySelector('.gpclose')!.addEventListener('click', () => showPick(false));
 const pname = pickBox.querySelector<HTMLElement>('.pname')!, pll = pickBox.querySelector<HTMLElement>('.ll')!;
 let reverseTimer = 0;
 let pickName = '';
@@ -370,7 +377,7 @@ async function reverse(lat: number, lon: number) {
   }, 900);
 }
 globe.onPick = (p: Pick) => {
-  if (mode !== 'loading') pickBox.classList.remove('hidden');
+  if (mode !== 'loading') showPick(true);
   pickName = p.name;
   pname.textContent = p.name || 'Somewhere…';
   showLL(p.lat, p.lon);
@@ -639,7 +646,7 @@ async function startSkate(p0: Pick, bare = false) {
   mode = 'loading';
   globe.locked = true;
   here = { lat: p.lat, lon: p.lon, name: pickName || p.name };
-  pickBox.classList.add('hidden');
+  showPick(false);
   gscreen.querySelector('.gside')!.classList.add('hidden');
   loadBox.classList.remove('hidden');
   loadErr.innerHTML = '';
@@ -811,7 +818,7 @@ function backToGlobe() {
   gscreen.classList.remove('hidden');
   loadBox.classList.add('hidden');
   gscreen.querySelector('.gside')!.classList.remove('hidden');
-  if (globe.pick) pickBox.classList.remove('hidden');
+  if (globe.pick) showPick(true);
   renderWalls();
   renderRoutes();
   globe.show(true);

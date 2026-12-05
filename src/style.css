@@ -195,11 +195,46 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .touch-on .walkman .wm-body { order: 2; }
 .touch-on .walkman .wm-flash { top: 44px; left: 0; bottom: auto; }
 
-@media (max-width: 760px) {
-  .gside { width: calc(100% - 36px); top: 78px; max-height: 38%; }
-  .gpick { left: 12px; right: 12px; width: auto; top: auto; bottom: 12px; max-height: 58%; }
-  .gpresets { max-height: 130px; }
+/* the pick card's close button: only needed where it covers the search panel */
+.gpclose { display: none; position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; padding: 0; border: 2px solid var(--ink); border-radius: 8px;
+  background: var(--cream); color: var(--ink); font-size: 16px; line-height: 1; cursor: pointer; z-index: 2; }
+
+/* phones and small windows: one solid panel at a time, scrolling inside itself, the globe left clear */
+@media (max-width: 760px), (max-height: 520px) {
+  .gtitle { left: 12px; top: 8px; }
+  .gtitle .l1 { font-size: 26px; -webkit-text-stroke-width: 2px; text-shadow: 3px 3px 0 var(--mag), 5px 5px 0 var(--ink); }
+  .gtitle .l2 { font-size: 13px; }
+  .gside { background: #170a33; border: 3px solid var(--ink); box-shadow: 4px 4px 0 var(--mag); padding: 8px; gap: 8px;
+    overflow-y: auto; overscroll-behavior: contain; }
+  .gside > * { flex: none; }
+  .gpresets { overflow: visible; max-height: none; min-height: 0; padding: 0; gap: 6px; }
+  /* each group of presets is one row you swipe along */
+  .gp-chips { flex-wrap: nowrap; overflow-x: auto; padding: 2px 2px 6px; scrollbar-width: none; }
+  .gp-chips::-webkit-scrollbar { display: none; }
+  .gp-chips > * { flex: none; }
+  .gwalls { margin-top: 2px; }
+  .groutes { max-height: none; overflow: visible; }
   .ghelp { display: none; }
+  .gscreen.picking .gside { display: none; }
+  .gpclose { display: block; }
+  .gpick { gap: 8px; padding: 10px; overscroll-behavior: contain; }
+  .gpick h2 { padding-right: 40px; font-size: 18px; }
+  .dmap { width: min(100%, 34vh); margin: 0 auto; }
+  .crewview { width: 96px; height: 112px; }
+  .crewblurb { font-size: 11px; }
+  .gpick .go { position: sticky; bottom: -10px; z-index: 2; box-shadow: 0 -8px 12px rgba(20,8,43,.9), 4px 4px 0 var(--ink); }
+}
+/* portrait phone: the panel across the top, the pick card a sheet from the bottom */
+@media (max-width: 760px) and (min-height: 521px) {
+  .gside { left: 10px; right: 10px; width: auto; top: 70px; max-height: calc(52% - 70px); }
+  .gpick { left: 10px; right: 10px; width: auto; top: auto; bottom: 10px; max-height: calc(100% - 80px); }
+}
+/* landscape phone: the panel down the left, the pick card down the right */
+@media (max-height: 520px) {
+  .gtitle .l1 { font-size: 22px; }
+  .gside { left: 10px; top: 54px; bottom: 10px; width: min(330px, 46vw); max-height: none; }
+  .gpick { top: 10px; bottom: 10px; right: 10px; width: min(360px, 50vw); max-height: none; }
+  .dmap { width: min(100%, 52vh); }
 }
 
 /* big street map from the pause menu */
