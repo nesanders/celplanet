@@ -47,13 +47,14 @@ async function earthTexture(maxTex: number): Promise<{ tex: THREE.CanvasTexture;
     data = await (await fetch('globe/earth.json')).json();
   } catch { /* offline: a blue marble it is */ }
   if (data) {
-    const path = (ring: number[]) => {
+    /** land rings are closed; borders are open lines (closing one would draw a chord from its last point back to its first) */
+    const path = (ring: number[], closed = true) => {
       g.beginPath();
       for (let i = 0; i < ring.length; i += 2) {
         const x = ((ring[i] + 180) / 360) * W, y = ((90 - ring[i + 1]) / 180) * H;
         if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
       }
-      g.closePath();
+      if (closed) g.closePath();
     };
     // shallow-water halo
     g.strokeStyle = 'rgba(120,230,255,0.55)'; g.lineWidth = 14 * k; g.lineJoin = 'round';
@@ -66,7 +67,7 @@ async function earthTexture(maxTex: number): Promise<{ tex: THREE.CanvasTexture;
     g.fillStyle = lg;
     for (const r of data.land) { path(r); g.fill(); }
     g.strokeStyle = 'rgba(20,8,43,0.35)'; g.lineWidth = 1.5 * k;
-    for (const r of data.borders) { path(r); g.stroke(); }
+    for (const r of data.borders) { path(r, false); g.stroke(); }
     g.strokeStyle = '#14082b'; g.lineWidth = 3 * k;
     for (const r of data.land) { path(r); g.stroke(); }
   }
