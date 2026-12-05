@@ -49,12 +49,33 @@ import { TouchControls } from './ui/touch';
 // settings
 // ---------------------------------------------------------------------------
 type TimeOfDay = 'live' | 'day' | 'sunset' | 'night';
-interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number }
+interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean }
 const mobile = matchMedia('(pointer: coarse)').matches;
-const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 0 };
+const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 0, full: true };
 const settings: Settings = (() => {
   try { return { ...defaults, ...JSON.parse(localStorage.getItem('celplanet-settings') ?? '{}') }; } catch { return { ...defaults }; }
 })();
+/** on phones and tablets, skating goes fullscreen (it has to be asked for from a tap, so SKATE IT and RESUME ask) */
+type FsDoc = Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => Promise<void> };
+type FsEl = HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
+const fsDoc = document as FsDoc;
+const isFull = () => !!(fsDoc.fullscreenElement ?? fsDoc.webkitFullscreenElement);
+const canFull = () => !!(document.documentElement.requestFullscreen || (document.documentElement as FsEl).webkitRequestFullscreen);
+const touchy = () => mobile || matchMedia('(pointer: coarse)').matches;
+function enterFull() {
+  if (isFull() || !canFull()) return;
+  const el = document.documentElement as FsEl;
+  try {
+    const p = el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }) : el.webkitRequestFullscreen?.();
+    if (p && 'catch' in p) p.catch(() => { /* refused: carry on in the page */ });
+  } catch { /* not allowed here */ }
+}
+function exitFull() {
+  if (!isFull()) return;
+  try { const p = document.exitFullscreen ? document.exitFullscreen() : fsDoc.webkitExitFullscreen?.(); if (p) p.catch(() => {}); } catch { /* ignore */ }
+}
+/** go fullscreen if this is a touch device and the setting is on */
+const autoFull = () => { if (settings.full && touchy()) enterFull(); };
 const save = () => { try { localStorage.setItem('celplanet-settings', JSON.stringify(settings)); } catch { /* private mode */ } };
 TUNE.boost = BOOST_LEVELS[settings.boost] ?? 3;
 const q = new URLSearchParams(location.search);
@@ -526,7 +547,7 @@ const drawTimes = () => {
   }
 };
 drawTimes();
-pickBox.querySelector('.go')!.addEventListener('click', () => { if (globe.pick) void startSkate(globe.pick); });
+pickBox.querySelector('.go')!.addEventListener('click', () => { if (globe.pick) { autoFull(); void startSkate(globe.pick); } });
 
 // ---------------------------------------------------------------------------
 // the skate session
@@ -875,7 +896,7 @@ function buildMenu(page: 'main' | 'settings') {
   const bar = (v: number) => '█'.repeat(v) + '░'.repeat(10 - v);
   if (page === 'main') {
     items = [
-      { label: 'RESUME', act: () => setPaused(false) },
+      { label: 'RESUME', act: () => { autoFull(); setPaused(false); } },
       { label: 'SKATE', head: true },
       { label: 'STREET MAP', act: () => showMap(true) },
       { label: "WHAT'S THIS?", value: () => 'TAP TO LOOK UP', act: () => startViewPick() },
@@ -895,6 +916,11 @@ function buildMenu(page: 'main' | 'settings') {
       { label: 'HELP TIPS', value: () => HELP_NAMES[settings.helpers] ?? 'ON', change: (d) => { settings.helpers = cycle(HELP_NAMES.length, settings.helpers, d); hud.helpers = settings.helpers; save(); } },
       { label: 'VIEW', head: true },
       { label: 'TIME OF DAY', value: () => (settings.time === 'live' ? 'LOCAL' : settings.time.toUpperCase()), change: (d) => { settings.time = TIMES[cycle(TIMES.length, TIMES.indexOf(settings.time), d)]; save(); applyTime(); setLink(here.lat, here.lon, here.name); } },
+      ...(canFull() ? [{ label: 'FULLSCREEN', note: touchy() ? 'on: skating fills the screen' : undefined, value: () => (isFull() ? 'ON' : 'OFF'), change: () => {
+        const on = !isFull(); settings.full = on; save();
+        if (on) enterFull(); else exitFull();
+        setTimeout(drawMenu, 300);
+      } }] : []),
       { label: 'CAMERA', value: () => ['CLOSE', 'NORMAL', 'WIDE'][settings.cam], change: (d) => { settings.cam = cycle(3, settings.cam, d); save(); if (session) session.camera.zoom = [0.8, 1, 1.3][settings.cam]; } },
       { label: 'QUALITY', note: 'crowds and detail apply to the next square', value: () => (settings.quality ? 'HIGH' : 'LOW'), change: () => { settings.quality = settings.quality ? 0 : 1; save(); renderer.setPixelRatio(basePR()); post.setSize(); } },
       { label: 'CONTROLS', head: true },

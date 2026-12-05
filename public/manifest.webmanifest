@@ -1,0 +1,12 @@
+{
+  "name": "CEL PLANET",
+  "short_name": "CEL PLANET",
+  "description": "Skate any square mile on Earth.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "background_color": "#1a0f3d",
+  "theme_color": "#1a0f3d",
+  "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

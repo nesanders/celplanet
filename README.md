@@ -123,6 +123,11 @@ instead: a mad scientist's lab, a couple arguing, the nosy neighbour with binocu
 disco, a dog with the remote, a ghost, a flambé gone big and twenty more. Tilt the
 camera right up to look at the towers.
 
+**On a phone or tablet** the game goes fullscreen when you tap SKATE IT (and again on RESUME if you
+left it); switch that off under pause menu › Settings › View › Fullscreen. Added to the home
+screen it opens fullscreen too (`public/manifest.webmanifest`). iPhones don't let web pages go
+fullscreen, so there, add it to the home screen.
+
 **BOOST** (pause menu › Settings › Gameplay) sets how long the boost tank lasts and how fast it refills: classic, or
 2×, 3× (the default) or 5× longer and faster.
 
