@@ -54,6 +54,12 @@ function aside(h: number, dist: number) {
   return Math.atan2(h, dist) > 0.9 ? 0 : 0.16;
 }
 
+/** nothing to squeeze the camera against for a few metres behind the skater */
+function roomBehind(c: City, x: number, z: number, y: number, facing: number) {
+  for (const d of [2, 4, 6, 8]) if (c.world.groundAt(x - Math.sin(facing) * d, z - Math.cos(facing) * d, y + 6) > y + 1.5) return false;
+  return true;
+}
+
 function pitchFor(h: number, dist: number) {
   // aim the middle of the screen about halfway up (a tower much taller than it is far just tilts all the way)
   const a = Math.atan2(Math.min(h, dist * 2.5) * 0.5 - 1.5, Math.max(dist, 1));
@@ -77,6 +83,8 @@ export function startView(c: City, place: Place | undefined): StartView | null {
       const x = tx + Math.sin(b) * d, z = tz - Math.cos(b) * d;
       if (pass === 0 ? !ok(x, z) : !(Math.abs(x) < half && Math.abs(z) < half && openGround(w, x, z, 1.5))) continue;
       const y = w.groundAt(x, z);
+      // room behind for the camera
+      if (pass < 2 && !roomBehind(c, x, z, y, Math.atan2(tx - x, tz - z))) continue;
       // see it halfway up, or at least its top (a temple up on a hill); failing all that, the spot
       // nearest the one asked for (ruins in front of ruins still read as the place)
       if (pass < 2 && !clearView(c, x, z, y + 1.6, tx, tz, g0 + h * 0.5, skip, sz.rings) && !clearView(c, x, z, y + 1.6, tx, tz, g0 + h * 0.95, skip, sz.rings)) continue;
@@ -88,16 +96,26 @@ export function startView(c: City, place: Place | undefined): StartView | null {
   }
   if (!place) return null;
   // no landmark named: the tallest tower you can see from the usual start
-  const s = c.spawn;
+  const s0 = c.spawn;
   let best: StartView | null = null, bs = 0;
-  for (const i of c.buildings.infos) {
-    const d = Math.hypot(i.cx - s.x, i.cz - s.z), h = i.top - w.terrainAt(i.cx, i.cz);
-    if (h < 35 || d < 40 || d > 420) continue;
-    // tall and near beats taller and further
-    const score = h / Math.sqrt(d);
-    if (score <= bs || !clearView(c, s.x, s.z, s.y + 1.6, i.cx, i.cz, i.base + h * 0.6, Math.sqrt(i.b.area) * 0.7)) continue;
-    bs = score;
-    best = { pos: s.clone(), facing: Math.atan2(i.cx - s.x, i.cz - s.z), pitch: pitchFor(h, d), target: i.b.name ?? 'tallest' };
+  const tall = c.buildings.infos.filter((i) => i.top - w.terrainAt(i.cx, i.cz) >= 35);
+  // the usual start, or a few steps round it where there's a better view
+  for (let k = 0; k < 9; k++) {
+    const a = (k / 8) * Math.PI * 2, r = k ? 18 : 0;
+    const x = s0.x + Math.cos(a) * r, z = s0.z + Math.sin(a) * r;
+    if (k && !ok(x, z)) continue;
+    const y = w.groundAt(x, z);
+    for (const i of tall) {
+      const d = Math.hypot(i.cx - x, i.cz - z), h = i.top - w.terrainAt(i.cx, i.cz);
+      if (d < Math.max(60, h * 0.6) || d > 420) continue;
+      // tall and near beats taller and further; the usual start a little ahead of moving
+      const score = (h / Math.sqrt(d)) * (k ? 0.92 : 1);
+      if (score <= bs) continue;
+      const f = Math.atan2(i.cx - x, i.cz - z);
+      if (!roomBehind(c, x, z, y, f) || !clearView(c, x, z, y + 1.6, i.cx, i.cz, i.base + h * 0.6, 3, [i.b.outer])) continue;
+      bs = score;
+      best = { pos: new THREE.Vector3(x, y, z), facing: f + aside(h, d), pitch: Math.max(-0.6, pitchFor(h, d)), target: i.b.name ?? 'tallest' };
+    }
   }
   return best;
 }
