@@ -37,6 +37,7 @@ import { TagMaker } from './ui/tagmaker';
 import { regionAt, regionOf } from './geo/region';
 import { GlobeView, DetailMap, type Pick } from './ui/globe';
 import { PLACES, PLACE_TYPES, REGION_LABELS, presetAt, type Place } from './ui/places';
+import { startView } from './game/startview';
 import { Overlay } from './render/fx';
 import { CrewPreview } from './ui/crewpreview';
 import { HUD, MAP_COLS, HELP_NAMES } from './ui/hud';
@@ -606,6 +607,8 @@ let mode: Mode = 'boot';
 let paused = false;
 let scene: THREE.Scene | null = null;
 let city: City | null = null;
+/** which way the start faces (a preset faces its landmark), for BACK TO START */
+let startFacing: number | null = null;
 let session: Session | null = null;
 let traffic: Traffic | null = null;
 let crowd: Crowd | null = null;
@@ -764,6 +767,10 @@ async function startSkate(p0: Pick, bare = false) {
     }
     const c = await buildCity(md, terrain, { detail: settings.quality ? 1 : 0.6, texSize: settings.quality ? 4096 : 2048, sunDir: DAYSKY.sunDir }, (pp, m) => status(m, 0.35 + pp * 0.55));
     if (signal.aborted) return;
+    // presets start you looking at their landmark (before anything settles round the spawn)
+    const view = startView(c, presetAt(p.lat, p.lon));
+    if (view) c.spawn.copy(view.pos);
+    startFacing = view?.facing ?? null;
     status('waking up the city…', 0.93);
     await new Promise((r) => setTimeout(r, 0));
     prof.mark('city (rest)');
@@ -786,6 +793,11 @@ async function startSkate(p0: Pick, bare = false) {
     });
     prof.mark('crowd+session');
     session.camera.zoom = [0.8, 1, 1.3][settings.cam] ?? 1;
+    if (view) {
+      session.player.spawn(c.spawn, view.facing);
+      session.camera.snapBehind(session.player);
+      session.camera.setView(view.pitch);
+    }
     fauna = new Fauna(md, c.world, region, settings.quality ? 130 : 70, seedFor(p.lat, p.lon) ^ 0x51ed27);
     prof.mark('fauna');
     graffiti = new Graffiti(c, design, { lat: p.lat, lon: p.lon, name: here.name, seed: seedFor(p.lat, p.lon) });
@@ -838,7 +850,7 @@ async function startSkate(p0: Pick, bare = false) {
       for (const r of c.world.allRails) { mix(r.a.x); mix(r.a.y); mix(r.b.z); }
       for (const pad of c.kit.pads) { mix(pad.x); mix(pad.z); mix(pad.vy); }
       for (const car of (traffic as unknown as { cars: { active: boolean; x: number; z: number; colour: THREE.Color }[] }).cars) if (car.active) { mix(car.x); mix(car.z); mix(car.colour.r); }
-      (window as unknown as Record<string, unknown>).fp = { hash: h.toString(16), spawn: c.spawn.toArray().map((v) => +v.toFixed(2)), stats: c.stats, cars: traffic.activeCount, peds: crowd.activeCount, region: region.id, animals: fauna.species, walls: graffiti.spots.length, cans: graffiti.cans.length, clutter: clutter.items.length + clutter.fixed.length, signals: traffic.signals.count, gatherings: crowd.gatherings.map((g) => g.g.kind), locals: locals.ids, skaters: gangs.count, ladders: ladder.count, urban: +dens.urban.toFixed(2) };
+      (window as unknown as Record<string, unknown>).fp = { hash: h.toString(16), view: view?.target, spawn: c.spawn.toArray().map((v) => +v.toFixed(2)), stats: c.stats, cars: traffic.activeCount, peds: crowd.activeCount, region: region.id, animals: fauna.species, walls: graffiti.spots.length, cans: graffiti.cans.length, clutter: clutter.items.length + clutter.fixed.length, signals: traffic.signals.count, gatherings: crowd.gatherings.map((g) => g.g.kind), locals: locals.ids, skaters: gangs.count, ladders: ladder.count, urban: +dens.urban.toFixed(2) };
     }
     hud.setMap(md, (x, z) => c.world.groundAt(x, z));
     prof.mark('minimap');
@@ -961,7 +973,7 @@ function buildMenu(page: 'main' | 'settings') {
       { label: "WHAT'S THIS?", value: () => 'TAP TO LOOK UP', act: () => startViewPick() },
       { label: 'TAG MAKER', value: () => design.text, act: () => openMaker() },
       { label: 'NEXT TUNE', value: () => walkman?.track.title ?? '—', act: () => { walkman?.next(); if (paused) { walkman?.seq?.hold(true); audio?.suspend(); } } },
-      { label: 'BACK TO START', act: () => { if (session && city) { session.player.spawn(city.spawn, session.player.facing); session.camera.snapBehind(session.player); } setPaused(false); } },
+      { label: 'BACK TO START', act: () => { if (session && city) { session.player.spawn(city.spawn, startFacing ?? session.player.facing); session.camera.snapBehind(session.player); } setPaused(false); } },
       { label: 'THIS SQUARE', head: true },
       { label: 'COPY LINK TO THIS SQUARE', act: () => { void copyLink(); setPaused(false); } },
       { label: 'NEW SQUARE MILE', act: backToGlobe },

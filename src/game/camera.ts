@@ -32,6 +32,12 @@ export class ChaseCamera {
   punch(amount: number) { this.punchV = Math.max(this.punchV, amount); }
   shake(amp: number, t = 0.3) { this.shakeAmp = Math.max(this.shakeAmp, amp); this.shakeT = Math.max(this.shakeT, t); }
 
+  /** start out looking this way: the pitch held a few seconds before the follow takes over */
+  setView(pitch: number, hold = 5) {
+    this.pitch = pitch;
+    this.manualT = pitch < -0.25 ? -hold + 4 : -hold + 0.9;
+  }
+
   snapBehind(s: Skater) {
     this.yaw = s.facing;
     this.manualT = 99;
