@@ -48,8 +48,9 @@ export function carveWater(world: World, md: MapData, terrain: Terrain) {
       }
     }
   }
-  // the sea: deep negative DEM heights with no streets or buildings nearby
-  if (terrain.ok) {
+  // the sea: deep negative DEM heights, or the far side of the mapped coastline, with no streets
+  // or buildings nearby
+  {
     const landGrid = new Uint8Array(n * n);
     const mark = (x: number, z: number) => {
       const i = Math.round((x - hf.x0) / hf.step), j = Math.round((z - hf.z0) / hf.step);
@@ -60,7 +61,10 @@ export function carveWater(world: World, md: MapData, terrain: Terrain) {
     };
     for (const b of md.buildings) for (let k = 0; k < b.outer.length; k += 2) mark(b.outer[k], b.outer[k + 1]);
     for (const r of md.roads) if (!r.bridge) for (let k = 0; k < r.pts.length; k += 2) mark(r.pts[k], r.pts[k + 1]);
-    for (let k = 0; k < n * n; k++) if (terrain.raw.data[k] < -2 && !landGrid[k]) wet[k] = 1;
+    if (terrain.ok) for (let k = 0; k < n * n; k++) if (terrain.raw.data[k] < -2 && !landGrid[k]) wet[k] = 1;
+    // the DEM isn't always right near the shore (off Copacabana it reads 20 m of dry land a long way
+    // out to sea), but the coastline is: it runs with the land on its left
+    if (md.coast?.length) for (const k of seaFromCoast(md.coast, hf, landGrid)) wet[k] = 1;
   }
   // connected bodies, each levelled at its lowest dry neighbour
   const comp = new Int32Array(n * n).fill(-1);
@@ -88,6 +92,52 @@ export function carveWater(world: World, md: MapData, terrain: Terrain) {
     for (const c of cells) { world.waterY[c] = level; hf.data[c] = level - 2.2; }
     id++;
   }
+}
+
+/**
+ * Grid cells on the sea side of the coastline: a band either side of the line says which side is
+ * which, then the sea floods out from its side of the band (the land side stops it), keeping off
+ * anything built on.
+ */
+function seaFromCoast(coast: Pts[], hf: Terrain['hf'], landGrid: Uint8Array): number[] {
+  const n = hf.n, step = hf.step, R = step * 4;
+  // 1 = sea side, 2 = land side, by the nearest stretch of coast
+  const side = new Uint8Array(n * n), best = new Float32Array(n * n).fill(Infinity);
+  for (const p of coast) {
+    for (let s = 0; s < p.length / 2 - 1; s++) {
+      const ax = p[s * 2], az = p[s * 2 + 1], bx = p[s * 2 + 2], bz = p[s * 2 + 3];
+      const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - R - hf.x0) / step)), i1 = Math.min(n - 1, Math.ceil((Math.max(ax, bx) + R - hf.x0) / step));
+      const j0 = Math.max(0, Math.floor((Math.min(az, bz) - R - hf.z0) / step)), j1 = Math.min(n - 1, Math.ceil((Math.max(az, bz) + R - hf.z0) / step));
+      if (i0 > i1 || j0 > j1) continue;
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const x = hf.x0 + i * step, z = hf.z0 + j * step;
+        const d = segDist(x, z, ax, az, bx, bz)[0];
+        const k = j * n + i;
+        if (d > R || d >= best[k]) continue;
+        best[k] = d;
+        // z runs south, so the map's left-hand side is a negative cross product here
+        side[k] = (bx - ax) * (z - az) - (bz - az) * (x - ax) > 0 ? 1 : 2;
+      }
+    }
+  }
+  const out: number[] = [], seen = new Uint8Array(n * n), stack: number[] = [];
+  for (let k = 0; k < n * n; k++) if (side[k] === 1 && !landGrid[k]) { seen[k] = 1; stack.push(k); }
+  while (stack.length) {
+    const c = stack.pop()!;
+    out.push(c);
+    const ci = c % n, cj = (c / n) | 0;
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const ii = ci + di, jj = cj + dj;
+      if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue;
+      const nk = jj * n + ii;
+      if (seen[nk] || side[nk] === 2 || landGrid[nk]) continue;
+      seen[nk] = 1; stack.push(nk);
+    }
+  }
+  // a coastline that stops inside the square lets the flood round its end and over the land: if
+  // it's taken most of the square, something's off, so trust only the band beside the line
+  if (out.length > n * n * 0.7) return out.filter((k) => side[k] === 1);
+  return out;
 }
 
 /** Paints a square window of the ground (x0..x0+span, z0..z0+span) into a size x size canvas. */

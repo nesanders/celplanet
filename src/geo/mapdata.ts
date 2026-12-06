@@ -135,6 +135,8 @@ export interface MapData {
   roads: Road[];
   areas: Area[];
   waterlines: Waterline[];
+  /** the shoreline of the sea (natural=coastline), drawn with the land on its left */
+  coast?: Pts[];
   railways: Railway[];
   pois: Poi[];
   barriers: Barrier[];
@@ -375,8 +377,10 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
         let minHeight = num(t.min_height);
         if (!isFinite(minHeight) && isFinite(minLevel)) minHeight = minLevel * 3.2;
         if (canopy) {
-          // the roof sits at its mapped height (or a storey and a bit up), a slab about a metre thick
-          if (!isFinite(height)) height = Math.max(4.5, (num(t.layer) || 0) * 4 + 4.5);
+          // the roof sits at its mapped height (or its storeys, or one storey up), a slab about a metre
+          // thick. `layer` only says what's drawn over what on a map (a kiosk awning tagged layer=1 is
+          // still at head height), so it says nothing about how high it is
+          if (!isFinite(height)) height = num(t['building:levels']) > 0 ? num(t['building:levels']) * 3 + 0.4 : 3.4;
           if (!isFinite(minHeight) || minHeight > height - 0.4) minHeight = Math.max(2.6, height - 1);
         }
         const kind = canopy ? 'roof' : part ? (t.building && t.building !== 'yes' ? t.building : t['building:part']) : t.building;
@@ -446,6 +450,11 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
     const w = e as OsmWay;
     const pts = geomPts(w.geometry);
     if (pts.length < 4) continue;
+    if (t.natural === 'coastline') {
+      // kept whole (not clipped): which side is sea is read off the nearest stretch of it
+      (md.coast ??= []).push(pts);
+      continue;
+    }
     const hw = t.highway;
     if (hw && (CAR[hw] || FOOT[hw]) && t.area !== 'yes') {
       if (t.tunnel === 'yes' || t.tunnel === 'building_passage' || t.location === 'underground' || t.indoor === 'yes' || t.level?.startsWith('-') || num(t.layer) < 0) continue;

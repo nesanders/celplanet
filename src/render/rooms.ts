@@ -19,7 +19,7 @@ import { SCENE_ATLAS, SCENE_COUNT, sceneAnims, sceneAtlas } from './windowscenes
  */
 export const ROOMS = {
   uRoomNight: { value: 0 }, uRoomsOn: { value: 1 }, uRoomTime: { value: 0 },
-  uSceneRate: { value: 1 / 2000 }, uSceneForce: { value: -1 },
+  uSceneRate: { value: 1 / 1500 }, uSceneForce: { value: -1 },
 };
 
 const VERT_DECL = 'varying vec3 vRWPos; varying vec3 vRWNrm;';
@@ -164,7 +164,10 @@ if (uRoomsOn > 0.5) {
     float h4 = rh(rid * 2.3 + 11.0 + seed), h5 = rh(rid * 0.37 + 5.7 + seed * 1.9);
     // a slice of life (rare): one of the painted scenes instead of an ordinary room
     float scene = -1.0;
-    if (!wide && rh(rid * 0.71 + 19.0 + seed * 2.9) < uSceneRate)
+    // (two dice, each against the square root: a single sin-hash is only good to about 1/256 in
+    // float, so one roll against 1/1500 came up either never or far too often depending on the GPU)
+    float sr = sqrt(uSceneRate);
+    if (!wide && rh(rid * 0.71 + 19.0 + seed * 2.9) < sr && rh(rid.yx * 1.93 + 41.0 + seed * 0.37) < sr)
       scene = uSceneForce >= 0.0 ? uSceneForce : floor(rh(rid * 1.37 + 3.3 + seed * 0.5) * ${SCENE_COUNT}.0 * 0.9999);
     bool isScene = scene >= 0.0;
     vec3 sz = vec3(wide ? 6.0 : 3.0, 3.2, isScene ? 3.2 : uRoomDepth * mix(0.7, 1.4, h4));

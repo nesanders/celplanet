@@ -120,7 +120,7 @@ middle on the whistle.
 **Through the windows:** every window looks into a room. Rooms come in different depths, some wide
 open-plan floors span two windows, there's furniture (desks, sofas, beds, wardrobes, a telly that
 flickers, a lamp, a fish tank, a piano…), someone walking about in some lit rooms, and at night the
-lit ones glow. Very rarely (about one window in two thousand) a window shows a slice of life
+lit ones glow. Very rarely (about one window in fifteen hundred) a window shows a slice of life
 instead: a mad scientist's lab, a couple arguing, the nosy neighbour with binoculars, a living-room
 disco, a dog with the remote, a ghost, a flambé gone big and twenty more. Tilt the
 camera right up to look at the towers.
@@ -347,7 +347,11 @@ an icon. Every wall you've hit shows your current tag.
   maps about 3,000: about 130 KB more to download and a third more vertices, about 10% more build
   time). Buildings run up to 850 m (Burj Khalifa). Masses with no floors inside (pyramids, tombs,
   obelisks, columns) get plain walls without windows, and `building=roof` canopies (petrol
-  stations, market halls) are raised slabs you can skate on and under.
+  stations, market halls, beach kiosks) are raised slabs you can skate on and under, at their
+  mapped height or storeys, else one storey up (`layer` is ignored: it's map draw order, not height).
+- **The sea** (`src/world/ground.ts`): from negative heights in the elevation tiles and from the
+  mapped coastline (`natural=coastline`, land on its left), which wins where the tiles are wrong
+  near the shore (off Copacabana they read 20 m of dry land well out to sea).
 - **Trees** (`src/world/props.ts`): mapped trees and woods follow `leaf_type` (conifers are stacked
   cones) and `leaf_cycle`; in the temperate belts, deciduous trees turn gold and red in autumn
   (September to November up north, March to May down south).

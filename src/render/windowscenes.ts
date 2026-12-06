@@ -4,7 +4,7 @@ import * as THREE from 'three';
 // atlas. The back layer covers the room's back wall (its top-left pixel is the room's wall colour and
 // its bottom strip the floor's); the front layer is a cut-out standing partway into the room, so the
 // figures shift against the wall behind them as you skate past. rooms.ts picks about one room in
-// two thousand to show one, so finding one is a small event.
+// fifteen hundred to show one, so finding one is a small event.
 //
 // Everything is drawn in metres, y up: a back wall is 3 m wide and 3.2 m tall, the floor at y = 0.
 
@@ -84,66 +84,128 @@ interface Who {
   mouth?: 'smile' | 'open' | 'flat' | 'shout';
 }
 
-/** a cel person; returns where the hands and head ended up, to hang props on */
+/** a limb from a to b that tapers from width w0 to w1, ink-outlined, rounded at both ends */
+function limb(g: G, ax: number, ay: number, bx: number, by: number, w0: number, w1: number, c: string) {
+  const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy) || 1e-3, nx = -dy / L, ny = dx / L;
+  g.beginPath();
+  g.moveTo(ax + nx * w0 / 2, ay + ny * w0 / 2);
+  g.lineTo(bx + nx * w1 / 2, by + ny * w1 / 2);
+  g.arc(bx, by, w1 / 2, Math.atan2(ny, nx), Math.atan2(-ny, -nx), true);
+  g.lineTo(ax - nx * w0 / 2, ay - ny * w0 / 2);
+  g.arc(ax, ay, w0 / 2, Math.atan2(-ny, -nx), Math.atan2(ny, nx), true);
+  g.closePath(); g.fillStyle = c; g.fill(); ink(g, 0.03);
+}
+/** shade the far side of whatever path was just filled (the light comes from the left) */
+function shade(g: G, x: number, y0: number, y1: number, k = 0.16) {
+  g.save(); g.clip();
+  g.fillStyle = `rgba(30,10,60,${k})`; g.fillRect(x, y0, 2, y1 - y0);
+  g.restore();
+}
+
+/** a cel person: rounded, in clothes, with a face; returns where the hands and head ended up, to hang props on */
 function person(g: G, o: Who) {
   const s = (o.h ?? 1.7) / 1.7, x = o.x, y = o.y ?? 0;
-  const skin = o.skin ?? '#f0b98a', top = o.top ?? '#4a7ad8', legs = o.legs ?? '#2a2a48', hair = o.hair ?? '#3a2418';
-  const hipY = y + (o.sit ? 0.48 : 0.85) * s;
+  const skin = o.skin ?? '#f0b98a', top = o.top ?? '#4a7ad8', legs = o.legs ?? '#2a2a48', hair = o.hair ?? '#3a2418', shoes = o.shoes ?? '#1e1a2a';
+  const hipY = y + (o.sit ? 0.48 : 0.86) * s;
   const sp = (o.stride ?? 0.08) * s;
-  // legs
+  // which way they face, for knees and feet
+  const dir = o.face === 'l' ? -1 : o.face === 'r' ? 1 : 0;
+  // legs: thigh to knee, shin to foot, a shoe pointing the way they face
   for (const side of [-1, 1]) {
-    line(g, x + side * 0.07 * s, hipY, x + side * (0.07 * s + sp), y + 0.06 * s, 0.13 * s, legs);
-    ell(g, x + side * (0.07 * s + sp) + side * 0.03 * s, y + 0.04 * s, 0.08 * s, 0.045 * s, o.shoes ?? '#1e1a2a');
+    const hx = x + side * 0.075 * s;
+    let kx: number, ky: number, fx: number;
+    if (o.sit) {
+      kx = dir ? hx + dir * 0.36 * s : hx + side * 0.04 * s; ky = dir ? hipY + 0.02 * s : hipY - 0.14 * s;
+      fx = kx + side * 0.01 * s;
+    } else {
+      fx = x + side * (0.075 * s + sp); kx = (hx + fx) / 2 + dir * 0.02 * s; ky = (hipY + y) / 2 + 0.02 * s;
+    }
+    const fy = y + 0.07 * s;
+    limb(g, kx, ky, fx, fy, 0.135 * s, 0.11 * s, legs);
+    limb(g, hx, hipY, kx, ky, 0.165 * s, 0.135 * s, legs);
+    ell(g, fx + (dir || side) * 0.04 * s, y + 0.045 * s, 0.095 * s, 0.05 * s, shoes);
   }
-  const shY = hipY + 0.55 * s;
+  const shY = hipY + 0.56 * s;
   // coat tails behind the body
-  if (o.coat) poly(g, [x - 0.21 * s, shY, x + 0.21 * s, shY, x + 0.25 * s, hipY - 0.38 * s, x - 0.25 * s, hipY - 0.38 * s], o.coat);
-  // body
-  if (o.dress) poly(g, [x - 0.17 * s, shY, x + 0.17 * s, shY, x + 0.28 * s, hipY - 0.3 * s, x - 0.28 * s, hipY - 0.3 * s], top);
-  else {
-    g.beginPath(); g.roundRect(x - 0.18 * s, hipY - 0.06 * s, 0.36 * s, shY - hipY + 0.1 * s, 0.08 * s);
-    g.fillStyle = top; g.fill(); ink(g);
+  if (o.coat) poly(g, [x - 0.22 * s, shY - 0.02 * s, x + 0.22 * s, shY - 0.02 * s, x + 0.26 * s, hipY - 0.38 * s, x - 0.26 * s, hipY - 0.38 * s], o.coat);
+  // body: rounded shoulders, in to the waist, out a little at the hips (or a dress flaring out)
+  g.beginPath();
+  if (o.dress) {
+    g.moveTo(x - 0.15 * s, shY);
+    g.quadraticCurveTo(x - 0.2 * s, shY - 0.02 * s, x - 0.2 * s, shY - 0.1 * s);
+    g.lineTo(x - 0.14 * s, hipY + 0.1 * s);
+    g.quadraticCurveTo(x - 0.3 * s, hipY - 0.2 * s, x - 0.3 * s, hipY - 0.32 * s);
+    g.lineTo(x + 0.3 * s, hipY - 0.32 * s);
+    g.quadraticCurveTo(x + 0.3 * s, hipY - 0.2 * s, x + 0.14 * s, hipY + 0.1 * s);
+    g.lineTo(x + 0.2 * s, shY - 0.1 * s);
+    g.quadraticCurveTo(x + 0.2 * s, shY - 0.02 * s, x + 0.15 * s, shY);
+  } else {
+    g.moveTo(x - 0.15 * s, shY);
+    g.quadraticCurveTo(x - 0.22 * s, shY, x - 0.215 * s, shY - 0.1 * s);
+    g.quadraticCurveTo(x - 0.15 * s, hipY + 0.25 * s, x - 0.17 * s, hipY - 0.04 * s);
+    g.lineTo(x + 0.17 * s, hipY - 0.04 * s);
+    g.quadraticCurveTo(x + 0.15 * s, hipY + 0.25 * s, x + 0.215 * s, shY - 0.1 * s);
+    g.quadraticCurveTo(x + 0.22 * s, shY, x + 0.15 * s, shY);
   }
-  if (o.coat) { line(g, x, shY - 0.05 * s, x, hipY - 0.3 * s, 0.01, INK, false); }
-  // arms
+  g.closePath();
+  g.fillStyle = top; g.fill();
+  shade(g, x + 0.06 * s, hipY - 0.4 * s, shY + 0.05 * s);
+  ink(g, 0.03);
+  // a collar line, a belt
+  if (!o.dress && !o.coat) line(g, x - 0.165 * s, hipY + 0.03 * s, x + 0.165 * s, hipY + 0.03 * s, 0.035 * s, 'rgba(0,0,0,0.25)', false);
+  if (o.coat) line(g, x, shY - 0.05 * s, x, hipY - 0.3 * s, 0.01, INK, false);
+  // arms: a rounded shoulder, upper arm, forearm, a hand
   const [aL, aR] = o.arms ?? [0.12, 0.12], [bL, bR] = o.bend ?? [0, 0];
   const hands: [number, number][] = [];
   for (const [side, a, b] of [[-1, aL, bL], [1, aR, bR]] as const) {
-    const sx = x + side * 0.17 * s, sy = shY - 0.04 * s;
+    const sx = x + side * 0.175 * s, sy = shY - 0.07 * s;
     const ex = sx + side * Math.sin(a) * 0.3 * s, ey = sy - Math.cos(a) * 0.3 * s;
     const a2 = a - b;
-    const hx = ex + side * Math.sin(a2) * 0.28 * s, hy = ey - Math.cos(a2) * 0.28 * s;
+    const hx = ex + side * Math.sin(a2) * 0.27 * s, hy = ey - Math.cos(a2) * 0.27 * s;
     const sleeve = o.coat ?? top;
-    line(g, sx, sy, ex, ey, 0.11 * s, sleeve);
-    line(g, ex, ey, hx, hy, 0.095 * s, sleeve);
-    circ(g, hx, hy, 0.05 * s, skin);
+    limb(g, ex, ey, hx, hy, 0.11 * s, 0.09 * s, sleeve);
+    limb(g, sx, sy, ex, ey, 0.13 * s, 0.11 * s, sleeve);
+    circ(g, hx + side * Math.sin(a2) * 0.03 * s, hy - Math.cos(a2) * 0.03 * s, 0.055 * s, skin);
     hands.push([hx, hy]);
   }
-  // head
-  const hx = x, hy = shY + 0.2 * s, r = 0.13 * s;
-  line(g, x, shY - 0.02, x, shY + 0.08 * s, 0.08 * s, skin);
+  // neck and head
+  const hx = x, hy = shY + 0.21 * s, r = 0.14 * s;
+  limb(g, x, shY - 0.02 * s, x, shY + 0.08 * s, 0.085 * s, 0.085 * s, skin);
   const style = o.hairdo ?? 'short';
-  if (style === 'long') rect(g, hx - r * 1.1, hy - r * 1.6, r * 2.2, r * 1.9, hair);
+  if (style === 'long') { g.beginPath(); g.roundRect(hx - r * 1.12, hy - r * 1.7, r * 2.24, r * 2.1, [r, r, r * 0.4, r * 0.4]); g.fillStyle = hair; g.fill(); ink(g, 0.03); }
   if (style === 'wild') {
     const pts: number[] = [];
     for (let i = 0; i < 18; i++) { const t = (i / 18) * Math.PI * 2, rr = r * (i % 2 ? 1.25 : 1.75); pts.push(hx + Math.cos(t) * rr, hy + 0.02 + Math.sin(t) * rr * 0.9); }
     poly(g, pts, hair);
   }
   if (style === 'curly') for (let i = 0; i < 7; i++) { const t = Math.PI * (0.05 + i * 0.15); circ(g, hx + Math.cos(t) * r * 1.05, hy + Math.sin(t) * r * 1.05, r * 0.45, hair); }
-  circ(g, hx, hy, r, o.face === 'b' ? hair : skin);
+  // ears, then the face (a little taller than wide, the chin a touch narrower)
+  if (o.face !== 'b') for (const e of dir ? [-dir] : [-1, 1]) circ(g, hx + e * r * 0.95, hy - r * 0.05, r * 0.24, skin);
+  g.beginPath(); g.ellipse(hx, hy - r * 0.04, r, r * 1.08, 0, 0, Math.PI * 2);
+  g.fillStyle = o.face === 'b' ? hair : skin; g.fill();
+  if (o.face !== 'b') shade(g, hx + r * 0.45, hy - r * 1.2, hy + r * 1.2, 0.12);
+  ink(g, 0.03);
   if (o.face !== 'b') {
     if (style === 'short' || style === 'long' || style === 'bun' || style === 'cap') {
-      g.beginPath(); g.arc(hx, hy + r * 0.1, r * 1.02, 0.15, Math.PI - 0.15); g.closePath(); g.fillStyle = hair; g.fill(); ink(g);
+      // hair over the top, a fringe swept to one side
+      g.beginPath(); g.arc(hx, hy + r * 0.05, r * 1.06, 0.1, Math.PI - 0.1);
+      g.quadraticCurveTo(hx - r * 0.7, hy + r * 0.2, hx - r * 0.2, hy + r * 0.45);
+      g.quadraticCurveTo(hx + r * 0.4, hy + r * 0.25, hx + r * 1.05, hy + r * 0.15);
+      g.closePath(); g.fillStyle = hair; g.fill(); ink(g, 0.03);
     }
-    if (style === 'bun') circ(g, hx, hy + r * 1.2, r * 0.45, hair);
-    if (style === 'cap') { rect(g, hx - r, hy + r * 0.35, r * 2, r * 0.5, '#d83a3a'); rect(g, hx + (o.face === 'l' ? -r * 1.8 : 0), hy + r * 0.3, r * 1.8, r * 0.15, '#d83a3a'); }
-    // face
-    const fx = o.face === 'l' ? -0.5 : o.face === 'r' ? 0.5 : 0;
-    g.fillStyle = INK;
-    for (const e of o.face === 'f' || !o.face ? [-0.38, 0.38] : [0.2]) {
-      g.beginPath(); g.arc(hx + (e + fx) * r, hy - 0.05 * r, r * 0.11, 0, Math.PI * 2); g.fill();
+    if (style === 'bun') circ(g, hx, hy + r * 1.25, r * 0.45, hair);
+    if (style === 'cap') { rect(g, hx - r * 1.05, hy + r * 0.35, r * 2.1, r * 0.55, '#d83a3a'); rect(g, hx + (o.face === 'l' ? -r * 1.85 : 0), hy + r * 0.3, r * 1.85, r * 0.15, '#d83a3a'); }
+    const fx = dir * 0.5;
+    // eyes with a glint, brows, a nose, cheeks, the mouth
+    for (const e of dir ? [0.2] : [-0.38, 0.38]) {
+      const ex = hx + (e + fx) * r, ey = hy - 0.02 * r;
+      g.fillStyle = INK; g.beginPath(); g.ellipse(ex, ey, r * 0.1, r * 0.14, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#fff'; g.beginPath(); g.arc(ex - r * 0.03, ey + r * 0.05, r * 0.04, 0, Math.PI * 2); g.fill();
+      line(g, ex - r * 0.14, ey + r * 0.27, ex + r * 0.14, ey + r * 0.3, 0.022, hair, false);
+      g.fillStyle = 'rgba(240,90,110,0.35)'; g.beginPath(); g.arc(ex + (e < 0 ? -1 : 1) * r * 0.08, ey - r * 0.3, r * 0.13, 0, Math.PI * 2); g.fill();
     }
-    const m = o.mouth ?? 'smile', mx = hx + fx * r * 0.8, my = hy - r * 0.48;
+    line(g, hx + fx * r * 1.05, hy - r * 0.12, hx + fx * r * 1.05 + (dir || 1) * r * 0.06, hy - r * 0.26, 0.02, 'rgba(120,60,50,0.6)', false);
+    const m = o.mouth ?? 'smile', mx = hx + fx * r * 0.8, my = hy - r * 0.5;
     g.beginPath();
     if (m === 'smile') g.arc(mx, my + r * 0.12, r * 0.26, Math.PI * 1.15, Math.PI * 1.85);
     else if (m === 'flat') { g.moveTo(mx - r * 0.2, my); g.lineTo(mx + r * 0.2, my); }
