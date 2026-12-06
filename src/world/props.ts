@@ -162,18 +162,32 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
   // real woods are thickets: tall trees packed close, undergrowth between, and no way through
   // except the mapped paths (a Thicket surface makes the inside solid up to the canopy)
   const dense: [number, number, number, boolean][] = [], bushes: [number, number, number][] = [];
-  const DENSE_MAX = Math.round(6000 * detail), BUSH_MAX = Math.round(4000 * detail);
+  // (only the trees near the player are drawn, so the budget can be generous)
+  const DENSE_MAX = Math.round(14000 * detail), BUSH_MAX = Math.round(6000 * detail);
+  const woods: { th: Thicket; needles: number }[] = [];
   for (const a of md.areas) {
     if (a.kind !== 'wood' || polyArea(a.outer) < 1500) continue;
     const th = new Thicket(a.outer, a.holes, world, (x, z) => roads.clearance(x, z) > 1.8 && isNaN(world.waterAt(x, z)) && treeOk(x, z) && world.groundAt(x, z) - world.terrainAt(x, z) < 0.05);
     if (!th.cells) continue;
     world.add(th);
-    const needles = a.leaf === 'needle' ? 1 : a.leaf === 'mixed' ? 0.5 : 0;
-    // close together near the edges and paths (what you see from the ground), sparser deep inside
+    woods.push({ th, needles: a.leaf === 'needle' ? 1 : a.leaf === 'mixed' ? 0.5 : 0 });
+  }
+  // close together near the edges and paths (what you see from the ground), sparser deep inside.
+  // The budget is shared across every wood, edges first: where there isn't enough for all, the
+  // insides thin out (evenly, everywhere), never whole woods left bare
+  const WANT = [0.6, 0.3, 0.12], cls = (d: number) => (d <= 3 ? 0 : d <= 6 ? 1 : 2);
+  const expect = [0, 0, 0];
+  let edgeCells = 0;
+  for (const { th } of woods) th.each((_x, _z, d) => { expect[cls(d)] += WANT[cls(d)]; if (d <= 2) edgeCells++; });
+  const share = [0, 0, 0];
+  let left = DENSE_MAX;
+  for (let c = 0; c < 3; c++) { share[c] = expect[c] > 0 ? Math.min(1, left / expect[c]) : 0; left = Math.max(0, left - expect[c] * share[c]); }
+  const bushP = 0.55 * Math.min(1, BUSH_MAX / Math.max(1, edgeCells * 0.55));
+  for (const { th, needles } of woods) {
     th.each((x, z, depth) => {
-      const want = depth <= 3 ? 0.6 : depth <= 6 ? 0.3 : 0.12;
-      if (dense.length < DENSE_MAX && rnd() < want) dense.push([x + (rnd() - 0.5) * th.cell, z + (rnd() - 0.5) * th.cell, 1.35 + rnd() * 0.9, rnd() < needles]);
-      if (depth <= 2 && bushes.length < BUSH_MAX && rnd() < 0.55) bushes.push([x + (rnd() - 0.5) * th.cell, z + (rnd() - 0.5) * th.cell, 0.7 + rnd() * 0.6]);
+      const c = cls(depth);
+      if (dense.length < DENSE_MAX && rnd() < WANT[c] * share[c]) dense.push([x + (rnd() - 0.5) * th.cell, z + (rnd() - 0.5) * th.cell, 1.35 + rnd() * 0.9, rnd() < needles]);
+      if (depth <= 2 && bushes.length < BUSH_MAX && rnd() < bushP) bushes.push([x + (rnd() - 0.5) * th.cell, z + (rnd() - 0.5) * th.cell, 0.7 + rnd() * 0.6]);
     });
   }
   for (const a of md.areas) {
@@ -192,11 +206,18 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
   // meadows and scrub get tufts of long grass; marshes get reeds (and swamps and mangroves trees)
   const tufts: [number, number, number, number][] = [], reeds: [number, number, number][] = [];
   const TUFT_MAX = Math.round(12000 * detail), REED_MAX = Math.round(5000 * detail);
+  // shared out over every meadow and marsh alike (about 3.5 blades of grass or reeds to a clump)
+  let wantT = 0, wantR = 0;
+  for (const a of md.areas) {
+    if (a.kind === 'wetland') wantR += polyArea(a.outer) / 18 * detail * 3.5;
+    else if ((a.kind === 'grass' && a.wild) || a.kind === 'scrub') wantT += polyArea(a.outer) / 14 * detail * 3.5;
+  }
+  const fT = Math.min(1, TUFT_MAX / Math.max(1, wantT)), fR = Math.min(1, REED_MAX / Math.max(1, wantR));
   for (const a of md.areas) {
     const grassy = (a.kind === 'grass' && a.wild) || a.kind === 'scrub', wet = a.kind === 'wetland';
     if (!grassy && !wet) continue;
     const b = bounds(a.outer), area = polyArea(a.outer);
-    const n = Math.floor(area / (wet ? 18 : 14) * detail);
+    const n = Math.floor(area / (wet ? 18 : 14) * detail * (wet ? fR : fT));
     const treed = wet && /swamp|mangrove/.test(a.wet ?? '');
     for (let i = 0; i < n; i++) {
       if ((wet ? reeds.length >= REED_MAX : tufts.length >= TUFT_MAX)) break;
