@@ -22,6 +22,8 @@ export interface Building {
   colour?: string;
   /** a monument, temple, museum, palace…: built in stone, dressed for show */
   landmark?: boolean;
+  /** how a landmark is dressed, where the map says (otherwise the region decides) */
+  lstyle?: LStyle;
   /** one piece of a building mapped in 3D (building:part): drawn instead of the outline it sits in */
   part?: boolean;
   /** a mass with no floors inside (a pyramid, an obelisk's base, a tomb, a canopy's fascia): no windows */
@@ -223,10 +225,21 @@ function areaKind(t: Record<string, string>): AreaKind | null {
 const LANDMARK_BUILDING = /^(church|cathedral|basilica|chapel|mosque|synagogue|monastery|civic|government|public|museum|palace|castle|monument|townhall|courthouse|parliament|fort)$/;
 const LANDMARK_POI = /^(monument|memorial|museum|place_of_worship|christian|muslim|jewish|townhall|town_hall|courthouse|castle|palace|ruins|archaeological_site|theatre|opera|library|fort|city_gate|attraction)$/;
 const STONE = /^(stone|marble|limestone|sandstone|granite|travertine)$/;
-// (wooden shrines and pagodas aren't classical stone: Buddhist, Shinto, Taoist, Hindu temples keep their ordinary look)
-const isLandmark = (t: Record<string, string>) => !/^(buddhist|shinto|taoist|hindu|jain|sikh)$/.test(t.religion ?? '') && (
+// (Hindu, Jain and Sikh temples keep their ordinary look: none of the styles below fits them)
+const isLandmark = (t: Record<string, string>) => !/^(hindu|jain|sikh)$/.test(t.religion ?? '') && (
   LANDMARK_BUILDING.test(t.building ?? '') || STONE.test(t['building:material'] ?? '') || !!(t.historic && t.historic !== 'no')
-  || LANDMARK_POI.test(t.amenity ?? '') || LANDMARK_POI.test(t.tourism ?? ''));
+  || LANDMARK_POI.test(t.amenity ?? '') || LANDMARK_POI.test(t.tourism ?? '') || /^(temple|shrine|pagoda)$/.test(t.building ?? ''));
+
+/** the way a landmark is built: classical stone, Gothic, Islamic, East Asian timber and lacquer, a castle */
+export type LStyle = 'classical' | 'gothic' | 'islamic' | 'eastasian' | 'castle';
+export function lstyleOf(t: Record<string, string>): LStyle | undefined {
+  const rel = t.religion ?? '', b = t.building ?? '', h = t.historic ?? '';
+  if (rel === 'muslim' || b === 'mosque' || t.amenity === 'mosque') return 'islamic';
+  if (/^(buddhist|shinto|taoist|confucian)$/.test(rel) || /^(temple|shrine|pagoda)$/.test(b) || h === 'pagoda') return 'eastasian';
+  if (/^(castle|fort|city_gate|city_walls|tower)$/.test(h) || /^(castle|fort)$/.test(b) || t.amenity === 'fort') return 'castle';
+  if (/^(church|cathedral|basilica|chapel|monastery)$/.test(b) || rel === 'christian') return 'gothic';
+  return undefined;
+}
 
 /**
  * Mark landmark buildings: those tagged as such, and those holding a landmark point (within a few
@@ -234,7 +247,7 @@ const isLandmark = (t: Record<string, string>) => !/^(buddhist|shinto|taoist|hin
  * (footprints that overlap rather than merely touch), so a monument mapped as a hundred parts is
  * dressed as one. Tall towers are left alone when only a loose "attraction" point marks them.
  */
-function markLandmarks(md: MapData, pts: { x: number; z: number; strong: boolean }[]) {
+function markLandmarks(md: MapData, pts: { x: number; z: number; strong: boolean; style?: LStyle }[]) {
   const bs = md.buildings;
   const box = bs.map((b) => bounds(b.outer));
   const cen = bs.map((b) => ringCentroid(b.outer));
@@ -245,7 +258,7 @@ function markLandmarks(md: MapData, pts: { x: number; z: number; strong: boolean
       if (b.landmark || p.x < bb.minX - 6 || p.x > bb.maxX + 6 || p.z < bb.minZ - 6 || p.z > bb.maxZ + 6) continue;
       // a point inside a tower (a museum floor, a chapel in a mall) doesn't make the tower a monument
       if (b.height > (p.strong ? 50 : 40) && !LANDMARK_BUILDING.test(b.kind)) continue;
-      if (pointInRing(p.x, p.z, b.outer) || ringDist(p.x, p.z, b.outer) < 6) { b.landmark = true; if (!p.strong) weak.add(i); }
+      if (pointInRing(p.x, p.z, b.outer) || ringDist(p.x, p.z, b.outer) < 6) { b.landmark = true; b.lstyle ??= p.style; if (!p.strong) weak.add(i); }
     }
   }
   // spread through overlapping parts (one centroid inside the other's footprint), within 250 m of a seed
@@ -266,7 +279,7 @@ function markLandmarks(md: MapData, pts: { x: number; z: number; strong: boolean
       if (overlaps(bs[i].outer, bs[j].outer, cen[i], cen[j])) nh = h;
       else if (h < 1 && d < 120 && !weak.has(origin.get(i)!) && touches(bs[i].outer, bs[j].outer)) nh = h + 1;
       if (nh < 0) continue;
-      bs[j].landmark = true; origin.set(j, origin.get(i)!); hops.set(j, nh); queue.push(j);
+      bs[j].landmark = true; bs[j].lstyle ??= bs[i].lstyle; origin.set(j, origin.get(i)!); hops.set(j, nh); queue.push(j);
     }
   }
 }
@@ -370,7 +383,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
         const mat = (t['building:material'] ?? t.material)?.split(';')[0];
         md.buildings.push({
           id, outer: ring, holes: ch, height: isFinite(height) ? Math.max(canopy ? 3.6 : part ? 0.5 : 2.5, Math.min(height, 850)) : NaN, minHeight: isFinite(minHeight) ? minHeight : 0,
-          tagged, kind, area: Math.abs(ringArea(ring)), name: t.name, colour: t['building:colour'] ?? t.colour, landmark: isLandmark(t) || undefined,
+          tagged, kind, area: Math.abs(ringArea(ring)), name: t.name, colour: t['building:colour'] ?? t.colour, landmark: isLandmark(t) || undefined, lstyle: isLandmark(t) ? lstyleOf(t) : undefined,
           arena: t.building === 'stadium' || t.leisure === 'stadium' || undefined, sport: t.sport,
           roofShape: t['roof:shape'], roofColour: t['roof:colour'], roofHeight,
           part: part || undefined, roofIncluded,
@@ -396,7 +409,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
     }
   };
 
-  const marks: { x: number; z: number; strong: boolean }[] = [];
+  const marks: { x: number; z: number; strong: boolean; style?: LStyle }[] = [];
   for (const e of osm.elements) {
     const t = e.tags ?? {};
     if (e.type === 'node') {
@@ -419,7 +432,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
         continue;
       }
       if (k && Math.abs(x) <= half && Math.abs(z) <= half) md.pois.push({ x, z, kind: k, name: t.name, sub: t.amenity ?? t.shop ?? (t.emergency === 'fire_hydrant' ? 'fire_hydrant' : t.barrier === 'bollard' ? 'bollard' : t.railway) });
-      if (isLandmark(t) && Math.abs(x) <= half + 50 && Math.abs(z) <= half + 50) marks.push({ x, z, strong: !/^(attraction)$/.test(t.amenity ?? t.tourism ?? '') });
+      if (isLandmark(t) && Math.abs(x) <= half + 50 && Math.abs(z) <= half + 50) marks.push({ x, z, strong: !/^(attraction)$/.test(t.amenity ?? t.tourism ?? ''), style: lstyleOf(t) });
       if (k === 'station' && t.name) placeCounts.set(t.name, (placeCounts.get(t.name) ?? 0) + 5);
       continue;
     }
@@ -564,6 +577,7 @@ function mergeParts(md: MapData) {
       // what the parts don't say, the outline does
       if (!isFinite(p.height) && isFinite(o.height)) { p.height = o.height; p.tagged = o.tagged; p.roofIncluded = o.roofIncluded; }
       p.landmark ||= o.landmark;
+      p.lstyle ??= o.lstyle;
       p.name ??= o.name;
       p.colour ??= o.colour; p.roofColour ??= o.roofColour;
       p.material ??= o.material; p.roofMaterial ??= o.roofMaterial;

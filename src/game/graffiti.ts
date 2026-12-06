@@ -6,6 +6,7 @@ import { bake, type Part } from '../sim/meshes';
 import type { City } from '../world/city';
 import type { Actor, Session } from './session';
 import { drawTag, fontReady, type TagDesign } from './tagdesign';
+import { MONUMENT } from '../render/streetart';
 
 // Paint cans and tag spots. Every square mile gets the same set of spots for everyone, picked
 // from its real walls and roofs: blank walls on busy streets take a quick TAG (one can, sprayed
@@ -151,7 +152,7 @@ export class Graffiti implements Actor {
     const solid = (x: number, z: number) => { const t = world.terrainAt(x, z); return world.groundAt(x, z, t + 1) - t > 0.5; };
     for (const info of buildings.infos) {
       const b = info.b;
-      if (info.facade === 'glass' || info.facade === 'stone' || b.minHeight > 1) continue;
+      if (info.facade === 'glass' || MONUMENT.has(info.facade) || b.minHeight > 1) continue;
       const height = info.top - info.base;
       // walls: blank stretches facing open, reachable ground near a street
       if (info.facade !== 'house' && height >= 3.2) {

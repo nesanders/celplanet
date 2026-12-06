@@ -12,7 +12,9 @@ import { type Locale, localeAt, scriptFont, nonLatin } from '../geo/locale';
 
 const INK = '#1a1030';
 
-export type Facade = 'glass' | 'flats' | 'house' | 'shed' | 'stone';
+export type Facade = 'glass' | 'flats' | 'house' | 'shed' | 'stone' | 'gothic' | 'islamic' | 'eastasian' | 'castle';
+/** the landmark dresses: no shops, no tags, no rooms behind the windows */
+export const MONUMENT = new Set<Facade>(['stone', 'gothic', 'islamic', 'eastasian', 'castle']);
 
 function tex(c: HTMLCanvasElement, opts: { clampT?: boolean; srgb?: boolean } = {}) {
   const t = new THREE.CanvasTexture(c);
@@ -263,6 +265,226 @@ function stoneFacade(g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, r
   }
 }
 
+/** ashlar courses with staggered joints, `ch` px high */
+function ashlar(g: CanvasRenderingContext2D, r: () => number, ch: number, alpha: number, rough = 0) {
+  const S = 512;
+  for (let y = 0, row = 0; y < S; y += ch, row++) {
+    g.fillStyle = `rgba(90,70,120,${alpha})`;
+    g.fillRect(0, y, S, 2);
+    let x = (row % 2) * ch * 0.9;
+    while (x < S) {
+      const w = ch * (1.4 + (rough ? r() * rough : 0.6));
+      g.fillRect(x, y, 2, ch);
+      if (rough && r() < 0.5) { g.fillStyle = `rgba(90,70,120,${alpha * (0.3 + r() * 0.5)})`; g.fillRect(x + 2, y + 2, w - 4, ch - 4); g.fillStyle = `rgba(90,70,120,${alpha})`; }
+      x += w;
+    }
+  }
+}
+
+/** a pointed (two-centred) arch: springing at y, `w` wide, `rise` the pointed part's height */
+function lancet(g: CanvasRenderingContext2D, x: number, y: number, w: number, bot: number) {
+  g.beginPath();
+  g.moveTo(x, bot); g.lineTo(x, y);
+  g.arc(x + w, y, w, Math.PI, Math.PI * 5 / 3);
+  g.arc(x, y, w, Math.PI * 4 / 3, 0);
+  g.lineTo(x + w, bot); g.closePath();
+}
+
+const JEWELS = ['#2f4fd8', '#d8304a', '#f2b632', '#2fae6a', '#7a3cd8', '#3cb8e8'];
+
+/**
+ * Gothic: grey ashlar, a buttress at every bay edge with stepped set-offs, a tall lancet of stained
+ * glass in leaded panes with tracery, a quatrefoil over it, and a string course.
+ */
+function gothicFacade(g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, r: () => number) {
+  const S = 512, B = 128, SH = 'rgba(60,45,110,0.28)';
+  ashlar(g, r, 28, 0.13);
+  // string course near the top
+  g.fillStyle = '#f4f2f8'; g.fillRect(0, 16, S, 12);
+  g.fillStyle = INK; g.fillRect(0, 16, S, 2); g.fillRect(0, 28, S, 2);
+  g.fillStyle = SH; g.fillRect(0, 30, S, 6);
+  for (let bx = 0; bx < 4; bx++) {
+    const x = bx * B, cx = x + B / 2;
+    const ww = 26, wx = cx - ww, top = 150, bot = 470;
+    // deep reveal, then the glass
+    g.fillStyle = '#e8e4f0'; lancet(g, wx - 9, top, ww + 9, bot + 8); g.fill(); g.strokeStyle = INK; g.lineWidth = 3; g.stroke();
+    g.save(); lancet(g, wx, top, ww, bot); g.clip();
+    for (let py = top - ww * 1.8; py < bot; py += 18) for (let px = wx; px < wx + ww * 2; px += 13) {
+      g.fillStyle = JEWELS[Math.floor(r() * JEWELS.length)]; g.fillRect(px, py, 13, 18);
+      if (r() < 0.6) { h.fillStyle = g.fillStyle; h.globalAlpha = 0.8; h.fillRect(px, py, 13, 18); h.globalAlpha = 1; }
+    }
+    g.strokeStyle = 'rgba(26,16,48,0.85)'; g.lineWidth = 1.5;
+    for (let py = top - ww * 1.8; py < bot; py += 18) { g.beginPath(); g.moveTo(wx, py); g.lineTo(wx + ww * 2, py); g.stroke(); }
+    for (let px = wx; px < wx + ww * 2; px += 13) { g.beginPath(); g.moveTo(px, top - ww * 2); g.lineTo(px, bot); g.stroke(); }
+    // a cel glint
+    g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(wx + 5, top, 5, bot - top);
+    g.restore();
+    // mullion and tracery
+    g.fillStyle = '#f4f2f8'; g.fillRect(cx - 3, top - 4, 6, bot - top + 4);
+    g.strokeStyle = INK; g.lineWidth = 2; g.strokeRect(cx - 3, top - 4, 6, bot - top + 4);
+    g.lineWidth = 4; g.strokeStyle = '#f4f2f8';
+    g.beginPath(); g.arc(cx, top - 6, 10, 0, Math.PI * 2); g.stroke();
+    g.lineWidth = 1.5; g.strokeStyle = INK; g.beginPath(); g.arc(cx, top - 6, 12, 0, Math.PI * 2); g.stroke();
+    // quatrefoil above
+    const qy = 80;
+    g.fillStyle = '#f4f2f8';
+    for (const [ox, oy] of [[-9, 0], [9, 0], [0, -9], [0, 9]]) { g.beginPath(); g.arc(cx + ox, qy + oy, 10, 0, Math.PI * 2); g.fill(); }
+    g.fillStyle = '#3a3366';
+    for (const [ox, oy] of [[-7, 0], [7, 0], [0, -7], [0, 7]]) { g.beginPath(); g.arc(cx + ox, qy + oy, 6, 0, Math.PI * 2); g.fill(); }
+    // buttress at the bay edge: a pier with two sloped set-offs
+    for (const ox of [0, S]) {
+      const X = x - 14 + ox;
+      g.fillStyle = '#fbfaff'; g.fillRect(X, 36, 28, S - 36);
+      g.fillStyle = SH; g.fillRect(X + 18, 36, 10, S - 36);
+      g.fillStyle = INK; g.fillRect(X - 1, 36, 2, S - 36); g.fillRect(X + 27, 36, 2, S - 36);
+      for (const sy of [200, 380]) {
+        g.fillStyle = '#ffffff'; g.beginPath(); g.moveTo(X - 4, sy); g.lineTo(X + 32, sy); g.lineTo(X + 32, sy + 10); g.lineTo(X - 4, sy + 10); g.closePath(); g.fill();
+        g.strokeStyle = INK; g.lineWidth = 2; g.stroke();
+        g.fillStyle = SH; g.fillRect(X - 4, sy + 10, 36, 5);
+      }
+    }
+  }
+}
+
+/**
+ * Islamic: smooth plaster, a frieze of eight-pointed star tiles in blue and turquoise under the
+ * parapet, and in every bay a pointed horseshoe arch framed in tile, with a carved lattice screen.
+ */
+function islamicFacade(g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, r: () => number) {
+  const S = 512, B = 128, SH = 'rgba(80,50,110,0.22)';
+  g.fillStyle = 'rgba(120,90,60,0.06)'; for (let i = 0; i < 40; i++) g.fillRect(r() * S, r() * S, 20 + r() * 60, 2);
+  // the tile frieze
+  const fy = 18, fh = 44;
+  g.fillStyle = '#1f4fa8'; g.fillRect(0, fy, S, fh);
+  g.fillStyle = INK; g.fillRect(0, fy - 2, S, 3); g.fillRect(0, fy + fh, S, 3);
+  for (let x = 16; x < S + 32; x += 32) {
+    const cy = fy + fh / 2;
+    g.fillStyle = '#3cc8d8';
+    g.beginPath();
+    for (let k = 0; k < 16; k++) { const a = (k / 16) * Math.PI * 2, rr = k % 2 ? 8 : 15; g.lineTo(x + Math.cos(a) * rr, cy + Math.sin(a) * rr); }
+    g.closePath(); g.fill();
+    g.fillStyle = '#ffffff'; g.beginPath(); g.arc(x, cy, 4, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#f2c24a'; g.fillRect(x + 14, cy - 2, 4, 4);
+  }
+  // a band of muqarnas-ish teeth under the frieze
+  g.fillStyle = SH; for (let x = 0; x < S; x += 16) { g.beginPath(); g.moveTo(x, fy + fh + 3); g.lineTo(x + 16, fy + fh + 3); g.lineTo(x + 8, fy + fh + 16); g.closePath(); g.fill(); }
+  for (let bx = 0; bx < 4; bx++) {
+    const x = bx * B, cx = x + B / 2;
+    const aw = 34, top = 190, bot = 486;
+    // tile frame
+    inkRect(g, cx - aw - 18, top - aw - 50, (aw + 18) * 2, bot - top + aw + 50, '#2a62c0', 3);
+    g.fillStyle = '#3cc8d8'; for (let y = top - aw - 44; y < bot; y += 12) { g.fillRect(cx - aw - 14, y, 6, 6); g.fillRect(cx + aw + 8, y, 6, 6); }
+    // the arch: pointed horseshoe
+    const arch = (w: number, lift: number) => {
+      g.beginPath();
+      g.moveTo(cx - w * 0.86, bot); g.lineTo(cx - w * 0.86, top);
+      g.bezierCurveTo(cx - w * 1.15, top - w * 0.9 - lift, cx - w * 0.2, top - w * 1.15 - lift, cx, top - w * 1.35 - lift);
+      g.bezierCurveTo(cx + w * 0.2, top - w * 1.15 - lift, cx + w * 1.15, top - w * 0.9 - lift, cx + w * 0.86, top);
+      g.lineTo(cx + w * 0.86, bot); g.closePath();
+    };
+    g.fillStyle = '#fbf6ea'; arch(aw + 8, 4); g.fill(); g.strokeStyle = INK; g.lineWidth = 3; g.stroke();
+    g.fillStyle = '#4a3a6a'; arch(aw, 0); g.fill();
+    // lattice screen in the lower part
+    g.save(); arch(aw, 0); g.clip();
+    g.strokeStyle = '#c89a5a'; g.lineWidth = 3;
+    for (let k = -200; k < 300; k += 12) {
+      g.beginPath(); g.moveTo(cx - aw + k, top + 40); g.lineTo(cx - aw + k + 200, bot + 40); g.stroke();
+      g.beginPath(); g.moveTo(cx + aw - k, top + 40); g.lineTo(cx + aw - k - 200, bot + 40); g.stroke();
+    }
+    g.fillStyle = 'rgba(255,255,255,0.25)'; g.fillRect(cx + aw - 12, top - 60, 5, bot - top + 60);
+    g.restore();
+    if (r() < 0.5) { h.fillStyle = 'rgba(255,200,120,0.6)'; h.fillRect(cx - aw * 0.8, top, aw * 1.6, bot - top); }
+    // a little star roundel over the arch
+    g.fillStyle = '#f2c24a'; g.beginPath();
+    for (let k = 0; k < 16; k++) { const a = (k / 16) * Math.PI * 2, rr = k % 2 ? 6 : 11; g.lineTo(cx + Math.cos(a) * rr, top - aw - 72 + Math.sin(a) * rr); }
+    g.closePath(); g.fill(); g.strokeStyle = INK; g.lineWidth = 1.5; g.stroke();
+  }
+}
+
+/**
+ * East Asian halls: vermilion columns on a pale stone plinth, gilded and painted bracket sets in
+ * blue-green under the eaves, and folding lattice doors between the columns.
+ */
+function eastAsianFacade(g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, r: () => number) {
+  const S = 512, B = 128, RED = '#c8322c', DARK = '#8a1f22';
+  g.fillStyle = RED; g.fillRect(0, 0, S, S);
+  // painted beams and brackets under the eaves
+  g.fillStyle = '#1e7a6e'; g.fillRect(0, 0, S, 26);
+  g.fillStyle = '#2b5fb0'; g.fillRect(0, 26, S, 22);
+  g.fillStyle = '#f2c24a'; for (let x = 0; x < S; x += 32) { g.fillRect(x + 4, 6, 24, 4); g.beginPath(); g.arc(x + 16, 37, 6, 0, Math.PI * 2); g.fill(); }
+  g.fillStyle = INK; g.fillRect(0, 0, S, 3); g.fillRect(0, 25, S, 2); g.fillRect(0, 47, S, 3);
+  for (let x = 0; x < S; x += 32) {
+    inkRect(g, x + 8, 50, 16, 14, '#1e7a6e', 2);
+    inkRect(g, x + 4, 64, 24, 8, '#f2c24a', 2);
+  }
+  g.fillStyle = 'rgba(40,10,20,0.35)'; g.fillRect(0, 72, S, 10);
+  // stone plinth
+  inkRect(g, 0, 470, S, 42, '#e8e2d6', 3);
+  g.fillStyle = 'rgba(90,70,120,0.18)'; for (let x = 0; x < S; x += 64) g.fillRect(x, 472, 2, 40);
+  for (let bx = 0; bx < 4; bx++) {
+    const x = bx * B;
+    // lattice doors: four leaves, a grid over paper
+    const dx = x + 24, dw = B - 48, dy = 110, dh = 340;
+    inkRect(g, dx - 4, dy - 4, dw + 8, dh + 8, DARK, 3);
+    const lw = dw / 4;
+    for (let k = 0; k < 4; k++) {
+      const lx = dx + k * lw;
+      g.fillStyle = '#f4e6c8'; g.fillRect(lx + 2, dy + 2, lw - 4, dh * 0.62);
+      if (r() < 0.4) { h.fillStyle = 'rgba(255,210,140,0.7)'; h.fillRect(lx + 2, dy + 2, lw - 4, dh * 0.62); }
+      g.strokeStyle = DARK; g.lineWidth = 2;
+      for (let yy = dy + 10; yy < dy + dh * 0.62; yy += 10) { g.beginPath(); g.moveTo(lx + 2, yy); g.lineTo(lx + lw - 2, yy); g.stroke(); }
+      for (let xx = lx + 7; xx < lx + lw - 2; xx += 7) { g.beginPath(); g.moveTo(xx, dy + 2); g.lineTo(xx, dy + dh * 0.62); g.stroke(); }
+      // panelled lower half
+      inkRect(g, lx + 3, dy + dh * 0.66, lw - 6, dh * 0.3, '#a82a28', 2);
+      g.strokeStyle = INK; g.lineWidth = 2; g.strokeRect(lx, dy, lw, dh);
+    }
+    g.fillStyle = '#f2c24a'; g.fillRect(dx + dw / 2 - 3, dy + dh * 0.55, 6, 10);
+    // the column at the bay edge
+    for (const ox of [0, S]) {
+      const X = x - 11 + ox;
+      g.fillStyle = '#d83a32'; g.fillRect(X, 82, 22, 388);
+      g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(X + 4, 82, 4, 388);
+      g.fillStyle = 'rgba(60,10,20,0.35)'; g.fillRect(X + 15, 82, 7, 388);
+      g.fillStyle = INK; g.fillRect(X - 1, 82, 2, 388); g.fillRect(X + 21, 82, 2, 388);
+      inkRect(g, X - 5, 458, 32, 14, '#d6d0c4', 2);
+    }
+  }
+}
+
+/** Castles and city walls: rough-faced blocks, arrow slits, the odd small round-headed window. */
+function castleFacade(g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, r: () => number) {
+  const S = 512, B = 128;
+  ashlar(g, r, 32, 0.2, 1.2);
+  // weathering
+  for (let i = 0; i < 14; i++) {
+    const x = r() * S, y = r() * S, l = 60 + r() * 140;
+    const gr = g.createLinearGradient(0, y, 0, y + l);
+    gr.addColorStop(0, 'rgba(60,70,50,0.2)'); gr.addColorStop(1, 'rgba(60,70,50,0)');
+    g.fillStyle = gr; g.fillRect(x, y, 6 + r() * 14, l);
+  }
+  for (let bx = 0; bx < 4; bx++) {
+    const cx = bx * B + B / 2;
+    if (bx % 2 === 0) {
+      // arrow slit: a cross loop
+      inkRect(g, cx - 5, 150, 10, 150, '#241a3a', 2);
+      inkRect(g, cx - 18, 218, 36, 8, '#241a3a', 2);
+      g.fillStyle = '#f0ece4'; g.fillRect(cx - 12, 142, 24, 8); g.fillRect(cx - 12, 300, 24, 8);
+    } else {
+      // small window, round-headed, deep set
+      const w = 30, top = 210, bot = 300;
+      g.fillStyle = '#efeae0'; g.beginPath(); g.moveTo(cx - w / 2 - 8, bot + 8); g.lineTo(cx - w / 2 - 8, top); g.arc(cx, top, w / 2 + 8, Math.PI, 0); g.lineTo(cx + w / 2 + 8, bot + 8); g.closePath(); g.fill();
+      g.strokeStyle = INK; g.lineWidth = 3; g.stroke();
+      g.fillStyle = '#2c2448'; g.beginPath(); g.moveTo(cx - w / 2, bot); g.lineTo(cx - w / 2, top); g.arc(cx, top, w / 2, Math.PI, 0); g.lineTo(cx + w / 2, bot); g.closePath(); g.fill();
+      if (r() < 0.45) { h.fillStyle = 'rgba(255,190,110,0.75)'; h.fillRect(cx - w / 2, top - w / 2, w, bot - top + w / 2); }
+    }
+  }
+  // a corbelled band at the top of each tile
+  g.fillStyle = '#f0ece4'; g.fillRect(0, 0, S, 14);
+  g.fillStyle = INK; g.fillRect(0, 14, S, 2);
+  for (let x = 0; x < S; x += 32) { inkRect(g, x + 8, 16, 16, 14, '#e6e0d4', 2); }
+  g.fillStyle = 'rgba(50,35,90,0.3)'; g.fillRect(0, 30, S, 6);
+}
+
 export function facadeTextures(kind: Facade, seed: number, style?: HouseStyle): { map: THREE.CanvasTexture; lit: THREE.CanvasTexture; glass: THREE.CanvasTexture } {
   const S = 512, B = 128;
   const [c, g] = cv(S, S), [e, h] = cv(S, S), [gm, gmc] = cv(S, S);
@@ -344,6 +566,14 @@ export function facadeTextures(kind: Facade, seed: number, style?: HouseStyle): 
     houseFacade(g, h, r, style ?? 'siding', litCol);
   } else if (kind === 'stone') {
     stoneFacade(g, h, r);
+  } else if (kind === 'gothic') {
+    gothicFacade(g, h, r);
+  } else if (kind === 'islamic') {
+    islamicFacade(g, h, r);
+  } else if (kind === 'eastasian') {
+    eastAsianFacade(g, h, r);
+  } else if (kind === 'castle') {
+    castleFacade(g, h, r);
   } else {
     // corrugated cladding: cel ribs, rust runs, a strip of high windows
     for (let x = 0; x < S; x += 16) {
