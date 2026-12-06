@@ -36,7 +36,29 @@ export interface Building {
   ridge?: number; across?: boolean;
   /** the outline of an obelisk (drawn as one, unless it's mapped in parts) */
   obelisk?: boolean;
+  /** what it's for, where that changes how it's built: from its own tags, or the grounds or point it's in */
+  use?: Use;
+  /** the brand or operator (a petrol station's colours come from it) */
+  brand?: string;
 }
+
+/** building uses that get their own look */
+export type Use = 'church' | 'mosque' | 'school' | 'hospital' | 'fuel' | 'parking' | 'fire' | 'greenhouse' | 'market';
+function useOf(t: Record<string, string>): Use | undefined {
+  const b = t.building ?? '', a = t.amenity ?? '', rel = t.religion ?? '';
+  if (b === 'mosque' || (a === 'place_of_worship' && rel === 'muslim')) return 'mosque';
+  if (/^(church|cathedral|chapel|basilica)$/.test(b) || (a === 'place_of_worship' && rel === 'christian')) return 'church';
+  if (a === 'fuel') return 'fuel';
+  if (b === 'fire_station' || a === 'fire_station') return 'fire';
+  if (b === 'hospital' || a === 'hospital') return 'hospital';
+  if (/^(school|kindergarten)$/.test(b) || /^(school|kindergarten)$/.test(a)) return 'school';
+  if (b === 'parking' || (a === 'parking' && !!b) || t.parking === 'multi-storey') return 'parking';
+  if (/^(greenhouse|glasshouse)$/.test(b)) return 'greenhouse';
+  if (b === 'supermarket' || /^(supermarket|department_store|mall|hardware|doityourself|wholesale)$/.test(t.shop ?? '')) return 'market';
+  return undefined;
+}
+/** grounds and points that say what the buildings on or around them are */
+interface UseMark { use: Use; ring?: Pts; x: number; z: number; brand?: string }
 
 export type RoadClass =
   | 'motorway' | 'trunk' | 'primary' | 'secondary' | 'tertiary' | 'unclassified' | 'residential' | 'living_street' | 'service'
@@ -395,12 +417,16 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
           material: mat, roofMaterial: t['roof:material']?.split(';')[0],
           ridge: compass(t['roof:direction']), across: t['roof:orientation'] === 'across' || undefined,
           obelisk: t.man_made === 'obelisk' || undefined,
+          use: useOf(t), brand: t.brand ?? t.operator,
         });
         // a shop or café mapped on the building itself
         const pk = (t.shop || t.amenity) && t.name ? poiKind(t) : null;
         if (pk === 'shop' || pk === 'food') { const [cx, cz] = ringCentroid(ring); md.pois.push({ x: cx, z: cz, kind: pk, name: t.name, sub: t.shop ?? t.amenity }); }
         continue;
       }
+      // school grounds, a hospital's, a petrol station's forecourt: their buildings take the use
+      const u = !t.building ? useOf(t) : undefined;
+      if (u && u !== 'parking') { const [x, z] = ringCentroid(ring); useMarks.push({ use: u, ring, x, z, brand: t.brand ?? t.operator }); }
       const k = areaKind(t);
       if (k) md.areas.push({
         kind: k, outer: ring, holes: ch, name: t.name,
@@ -414,6 +440,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
   };
 
   const marks: { x: number; z: number; strong: boolean; style?: LStyle }[] = [];
+  const useMarks: UseMark[] = [];
   for (const e of osm.elements) {
     const t = e.tags ?? {};
     if (e.type === 'node') {
@@ -436,6 +463,8 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
         continue;
       }
       if (k && Math.abs(x) <= half && Math.abs(z) <= half) md.pois.push({ x, z, kind: k, name: t.name, sub: t.amenity ?? t.shop ?? (t.emergency === 'fire_hydrant' ? 'fire_hydrant' : t.barrier === 'bollard' ? 'bollard' : t.railway) });
+      const nu = useOf(t);
+      if (nu && nu !== 'parking' && Math.abs(x) <= half + 40 && Math.abs(z) <= half + 40) useMarks.push({ use: nu, x, z, brand: t.brand ?? t.operator });
       if (isLandmark(t) && Math.abs(x) <= half + 50 && Math.abs(z) <= half + 50) marks.push({ x, z, strong: !/^(attraction)$/.test(t.amenity ?? t.tourism ?? ''), style: lstyleOf(t) });
       if (k === 'station' && t.name) placeCounts.set(t.name, (placeCounts.get(t.name) ?? 0) + 5);
       continue;
@@ -519,6 +548,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
   mergeParts(md);
   dedupeBuildings(md);
   markLandmarks(md, marks);
+  assignUses(md, useMarks);
   return md;
 }
 
@@ -595,6 +625,7 @@ function mergeParts(md: MapData) {
       p.colour ??= o.colour; p.roofColour ??= o.roofColour;
       p.material ??= o.material; p.roofMaterial ??= o.roofMaterial;
       p.solid ||= o.solid;
+      p.use ??= o.use; p.brand ??= o.brand;
       if (p.kind === 'yes') p.kind = o.kind;
       if (covered) continue;
       // the outline stays: parts below its roof are hidden inside it, the rest stand on top
@@ -642,4 +673,49 @@ function dedupeBuildings(md: MapData) {
     }
   }
   if (gone.size) md.buildings = bs.filter((_, i) => !gone.has(i));
+}
+
+/**
+ * Buildings that don't say what they're for take it from what they stand in or hold: the halls on
+ * school grounds, a hospital's wards, the canopy over a petrol station's pumps (the station is often
+ * a point beside it), a church or mosque mapped as a point inside a plain outline.
+ */
+function assignUses(md: MapData, marks: UseMark[]) {
+  if (!marks.length) return;
+  const homely = /^(house|detached|semidetached_house|bungalow|terrace|apartments|residential|garage|garages|shed|hut|cabin|carport)$/;
+  // a churchyard or a mosque's courtyard: only its biggest building is the church or the mosque
+  // (not the hall, the vicarage, the school next door)
+  const worship = marks.filter((m) => m.ring && (m.use === 'church' || m.use === 'mosque'));
+  marks = marks.filter((m) => !worship.includes(m));
+  for (const m of worship) {
+    let best: Building | null = null;
+    for (const b of md.buildings) {
+      if (b.part || b.area < 60 || homely.test(b.kind)) continue;
+      const [cx, cz] = ringCentroid(b.outer);
+      if (pointInRing(cx, cz, m.ring!) && (!best || b.area > best.area)) best = b;
+    }
+    if (best && !best.use) best.use = m.use;
+  }
+  for (const b of md.buildings) {
+    if (b.use) continue;
+    const bb = bounds(b.outer), [cx, cz] = ringCentroid(b.outer);
+    for (const m of marks) {
+      if (m.ring) {
+        // grounds: the building stands on them (and isn't someone's house or shed)
+        if (homely.test(b.kind) || !pointInRing(cx, cz, m.ring)) continue;
+        if ((m.use === 'school' && b.area < 120) || (m.use === 'hospital' && b.area < 200) || (m.use === 'fuel' && b.area > 1500)) continue;
+      } else {
+        // a point: inside the outline, or (a petrol station) a canopy or kiosk next to it
+        const inside = m.x >= bb.minX && m.x <= bb.maxX && m.z >= bb.minZ && m.z <= bb.maxZ && pointInRing(m.x, m.z, b.outer);
+        const near = m.use === 'fuel' && b.area < 1200 && Math.hypot(m.x - cx, m.z - cz) < 30 && (b.kind === 'roof' || b.area < 250);
+        if (!inside && !near) continue;
+        if (!inside && homely.test(b.kind)) continue;
+        if (m.use === 'market' && b.area < 800) continue;
+        // a chapel or prayer room inside an office block or a hospital doesn't make it a church
+        if ((m.use === 'church' || m.use === 'mosque') && (b.area > 5000 || b.height > 40)) continue;
+      }
+      b.use = m.use; b.brand ??= m.brand ?? `${Math.round(m.x)},${Math.round(m.z)}`;
+      break;
+    }
+  }
 }

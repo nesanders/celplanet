@@ -42,7 +42,7 @@ export function overpassQuery(lat: number, lon: number) {
   way["waterway"](${bb});
   way["landuse"](${bb});
   way["leisure"](${bb});
-  way["amenity"~"^(parking|school|university|college|hospital|fountain)$"](${bb});
+  way["amenity"~"^(parking|school|kindergarten|university|college|hospital|fountain|fuel|fire_station|place_of_worship)$"](${bb});
   way["place"="square"](${bb});
   way["man_made"~"^(bridge|pier)$"](${bb});
   way["barrier"~"^(wall|retaining_wall|fence|hedge)$"](${bb});

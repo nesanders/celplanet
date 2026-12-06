@@ -361,6 +361,19 @@ an icon. Every wall you've hit shows your current tag.
   stations, market halls, beach kiosks) are striped fabric awnings on thin poles (a low tent peak on simple
   outlines, a scalloped valance round the edge) that you can skate on and under, at their
   mapped height or storeys, else one storey up (`layer` is ignored: it's map draw order, not height).
+- **What a building is for** (`src/geo/mapdata.ts`, `src/world/civic.ts`): from its own tags
+  (`building`, `amenity`, `shop`, `religion`), else from the grounds it stands on (school and
+  hospital grounds, a petrol station's forecourt; a churchyard or mosque courtyard gives its use to
+  its biggest building only) or a point inside it (a petrol station's point also claims the canopy
+  and kiosk beside it). Churches get a steep gable roof and a bell tower at the west end with
+  louvres, clock faces, a spire and a cross; mosques a dome on a drum and a minaret; petrol
+  stations a canopy in the brand's two colours (picked from the brand name: a livery, no logos)
+  over pump islands, with grindable edges and a price sign at the corner, and a fascia round the
+  kiosk; schools warm brick tints, a clock over the front and a flagpole; hospitals white walls,
+  red crosses and a helipad on a big flat roof; car parks open decks; fire stations red bay doors;
+  supermarkets a big fascia over the front; greenhouses glass. Unmeasured ones get a height to
+  suit (a one-storey petrol station, a two-storey fire station, a four-storey car park). Tower,
+  minaret, pumps, islands and sign are solid.
 - **The sea** (`src/world/ground.ts`): from negative heights in the elevation tiles and from the
   mapped coastline (`natural=coastline`, land on its left), which wins where the tiles are wrong
   near the shore (off Copacabana they read 20 m of dry land well out to sea).
