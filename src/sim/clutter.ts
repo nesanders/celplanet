@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { nearOnly, type NearInstances } from '../render/nearinst';
 import type { MapData } from '../geo/mapdata';
 import type { RegionId } from '../geo/region';
 import { World, Oriented, Rail } from '../world/collision';
@@ -334,6 +335,8 @@ export class Clutter implements Actor {
   /** placed count per kind id (tests, stats) */
   readonly counts: Record<string, number> = {};
   private meshes: THREE.InstancedMesh[] = [];
+  /** each kind drawn only near the player */
+  private near: NearInstances[] = [];
   private grid = new Map<number, number[]>();
   private fgrid = new Map<number, number[]>();
   private active: Item[] = [];
@@ -607,6 +610,7 @@ export class Clutter implements Actor {
       mesh.visible = list.length + spare > 0;
       this.meshes.push(mesh);
       this.group.add(mesh);
+      this.near.push(nearOnly(mesh, 130));
     }
   }
 
@@ -639,8 +643,9 @@ export class Clutter implements Actor {
   private write(it: Item, mesh = this.meshes[it.k]) {
     if (it.st === 3) mtx.makeScale(0, 0, 0).setPosition(0, -999, 0);
     else mtx.compose(v1.set(it.x, it.y, it.z), it.q, scl.set(1, it.sy, 1));
-    mesh.setMatrixAt(it.idx, mtx);
-    mesh.instanceMatrix.needsUpdate = true;
+    const near = this.near[it.k];
+    if (near && mesh === near.mesh) near.setMatrix(it.idx, mtx);
+    else { mesh.setMatrixAt(it.idx, mtx); mesh.instanceMatrix.needsUpdate = true; }
   }
 
   /** how far below its centre the lowest corner of the bounding box sits, at the current orientation */

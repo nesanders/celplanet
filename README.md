@@ -30,7 +30,7 @@ Needs a WebGL2 browser and network access to the map services below.
 
 1. Click / tap to start (unlocks audio).
 2. **Pick a square mile**: drag to spin the globe, scroll or pinch to zoom, click to drop a pin — or
-   use the search box or a preset (grouped **by type** — downtown, landmarks, waterfronts, skate
+   use the search box (results take over the side panel until you pick one or close them) or a preset (grouped **by type** — downtown, landmarks, waterfronts, skate
    spots, wild places — or **by region**; the toggle remembers your choice). Slide the OpenStreetMap detail map to put the yellow square
    exactly where you want it. Choose a skater and a time of day (*local time* uses the real
    solar time at that spot), then **SKATE IT!**
@@ -42,10 +42,11 @@ Needs a WebGL2 browser and network access to the map services below.
 | Jump (near a rail = grind) | Space | A | JUMP |
 | Trick (in the air) | Q or left click | X / LB | TRICK |
 | Fire a power-up (MAG) | E | Y | MAG (shows when you have one) |
+| Put up a ladder | G (two-hand: N, arrows: B) | left stick click | LADDER (shows when you carry one) |
 | Boost | Shift or right click | triggers | BOOST |
 | Spray paint | F or middle click | B | SPRAY |
 | Camera | mouse (click to lock); tilt right up to take in the skyline | right stick | drag on the right |
-| Recentre camera | R | stick click | ⟲ |
+| Recentre camera | R | right stick click | ⟲ |
 | Next Walkman tune | T | RB | ⏭ on the Walkman |
 | Pause / menu | Esc or P | Start | II |
 
@@ -149,6 +150,20 @@ over the edge onto the roof (WALL CLIMB); jump to kick off (MAG KICK); come back
 and you roll away. The glow stutters for the last four seconds, and when it runs out on a wall you
 let go.
 
+### Ladders
+
+Ladders lie about on the pavements beside buildings (`src/game/ladder.ts`), as many as the place is
+built up: none out in the fields or in a village, one in a suburb, three or so in a mid-rise
+district and ten in a dense downtown (about 2.5 per unit of the square's floor-area ratio), more of
+them by the denser blocks. A faint gold shimmer marks each from 90 m. Skate over one to pick it up
+and it rides on your back for as long as you like (one at a time). Face a wall two or three storeys
+high (2.4–11.5 m, with a roof to step onto) from up close and press **G** (N on the two-hand
+layout, B on arrows, left stick click on a gamepad, LADDER on touch) to lean it there. Skate into
+it and you climb, no MAG needed: push on the stick to go up (boost goes faster), pull away to go
+down, jump to let go; at the top you pop over the edge onto the roof (LADDER). A ladder you leave
+standing stays five minutes, flickers for its last few seconds, then goes and turns up as a pickup
+somewhere else in the square.
+
 ### Graffiti
 
 Every square mile has about 40 tag spots on its real walls and flat roofs, the same for everyone,
@@ -196,8 +211,16 @@ an icon. Every wall you've hit shows your current tag.
   onto a 4 m grid, smoothed; rivers and lakes are carved in and filled with animated water.
 - **Landmarks** (`markLandmarks` in `src/geo/mapdata.ts`): churches, monuments, museums, palaces,
   town halls, ruins and the like (from the building's own tags, or a landmark point inside it, since
-  vector tiles carry no building types) get a stone facade with a giant order of columns, arches,
-  cornices and balustrades, in travertine and marble tints, with no shop fronts or tag spots. The
+  vector tiles carry no building types) are dressed for show, with no shop fronts or tag spots, in
+  one of five styles (`src/render/streetart.ts`): **classical** stone (a giant order of columns,
+  arches, cornices and balustrades, in travertine and marble tints); **Gothic** for churches and
+  cathedrals (buttresses, stained-glass lancets with tracery, quatrefoils, grey and honey
+  limestone); **Islamic** for mosques (a frieze of star tiles, pointed horseshoe arches framed in
+  blue tile, lattice screens); **East Asian** for Buddhist, Shinto and Taoist temples, pagodas and
+  shrines (vermilion columns, lattice doors, painted brackets under the eaves, a stone plinth); and
+  **castle** for castles, forts, city gates and walls (rough-faced blocks, arrow slits). Where the
+  map doesn't say, the region decides: East Asian in China, Japan and Korea (gates and walls
+  included), Islamic in the Middle East and North Africa, classical elsewhere. The
   mark spreads through the stacked parts of the same structure, so a monument mapped as a hundred
   pieces is dressed as one.
 - **Local language** (`src/geo/locale.ts`): shop signs, gig posters and some graffiti use the local
@@ -274,7 +297,9 @@ an icon. Every wall you've hit shows your current tag.
 - **Rooms behind the windows** (`src/render/rooms.ts`, `src/render/windowscenes.ts`): interior
   mapping. Each facade texture is painted with a glass mask; the wall shader casts the view ray into
   a box room behind each 3 × 3.2 m bay and paints the wall, floor or ceiling it hits in cel colours,
-  plus a furniture card and sometimes a walking figure, all from per-room dice (no extra geometry).
+  plus a furniture card and sometimes someone walking across the room (a rounded figure with skin,
+  hair, a coloured top and trousers, arms and legs swinging as they go), all from per-room dice (no
+  extra geometry).
   The slices of life are a canvas-painted atlas, a back wall and a cut-out layer per scene, the
   cut-out moving a little. `?rooms=0` shows the old flat windows; `?scenes=all` puts a scene in
   every room that can have one, `?scenes=lab` (or `nosy`, `disco`, `dogtv`…) that one everywhere.
@@ -310,6 +335,12 @@ an icon. Every wall you've hit shows your current tag.
 - **Trees** (`src/world/props.ts`): mapped trees and woods follow `leaf_type` (conifers are stacked
   cones) and `leaf_cycle`; in the temperate belts, deciduous trees turn gold and red in autumn
   (September to November up north, March to May down south).
+- **Woods, grassland and wetland** (`src/world/props.ts`): woods of at least 1,500 m² are dense
+  thickets of tall trees (thickest in the middle) with bushes along the edges, and you can't skate
+  through them: they're solid 9 m up, except where a path or road runs through (smaller woods,
+  parks and lawns keep a few trees you weave between). Wild grassland, meadows and scrub grow
+  clumps of long grass, and wetlands (`wetland=*`) grow reeds, with a few trees in swamps and
+  mangroves; both roll slow, like loose ground.
 - **Streetlights** (`src/world/props.ts`): mapped lamps, plus lamps every 24–30 m along streets
   tagged `lit=yes` where no lamp is mapped nearby (streets tagged `lit=no` stay dark). At night each
   throws a warm pool of light on the pavement.
@@ -377,6 +408,24 @@ OpenStreetMap's Nominatim, the Wikipedia summary when the place has an article (
 `wikipedia`/`wikidata` tags, else the nearest article within ~70 m), photos taken there from Wikimedia
 Commons, nearby articles, and links to Wikipedia, Google Maps and OpenStreetMap. Nothing is fetched
 until you ask.
+
+### Performance
+
+Profiled with a dense square (République, Paris) in software GL, where the cost of each part is easy
+to see; the frame went from about 426 ms to 234 ms there, and the simulation from 1.5 to 0.8 ms:
+
+- **Draw what's near** (`src/render/nearinst.ts`): trees, grass, reeds, bushes, streetlights and all
+  the street clutter are instanced across the whole square, so they were never frustum culled and
+  every one of them cost vertex work every frame. Now only those within a radius of the player
+  (450 m for trees, 220 m for lamps, 130 m for clutter, 70 m for grass) are packed into the drawn
+  buffer, repacked every few metres. People more than 120 m off or behind the camera aren't drawn
+  (they still walk about). Together that took the frame from 2.8 M triangles to 0.9 M.
+- **Ground shader**: the detail textures (asphalt grain, grass, paving, rock, snow) are only sampled
+  where that kind of ground is and within the distance it shows; the terrain went from 127 ms to
+  65 ms of the frame.
+- **Rooms behind the windows** cost about 6% of a frame in a dense city: the shader only runs on
+  glass pixels and fades out past 180–260 m, so fewer windows wouldn't buy much. `?rooms=0` turns
+  them off.
 
 ## Data sources and attribution
 

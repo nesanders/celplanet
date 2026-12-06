@@ -101,14 +101,30 @@ vec4 furn(float kind, vec2 p, float h, float t, out float glow) {
   if (box2(p, vec2(0.6, 0.72), vec2(1.9, 0.78)) > 0.5) return vec4(fract(p.x * 12.0) < 0.85 ? vec3(0.95) : dark, 1.0);
   return vec4(vec3(0.12, 0.08, 0.1), max(box2(p, vec2(0.5, 0.0), vec2(2.0, 1.3)), 0.0) * (1.0 - box2(p, vec2(0.6, 0.0), vec2(1.9, 0.6)) * step(0.1, p.y)));
 }
-// someone standing in the room, as a dark shape against the lit wall
-float figure(vec2 p) {
-  float a = disc(p, vec2(0.0, 1.57), 0.13);
-  a = max(a, box2(p, vec2(-0.18, 0.8), vec2(0.18, 1.42)));
-  a = max(a, box2(p, vec2(-0.15, 0.0), vec2(-0.02, 0.85)));
-  a = max(a, box2(p, vec2(0.02, 0.0), vec2(0.15, 0.85)));
-  a = max(a, box2(p, vec2(-0.27, 0.86), vec2(-0.19, 1.38)));
-  return max(a, box2(p, vec2(0.19, 0.86), vec2(0.27, 1.38)));
+float capsule(vec2 p, vec2 a, vec2 b, float r) {
+  vec2 pa = p - a, ba = b - a;
+  return step(length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)), r);
+}
+// someone up and about in the room: a rounded cel figure in clothes. Returns which part was hit
+// (0 nothing, 1 skin, 2 top, 3 trousers, 4 hair); w swings the arms and legs as they walk.
+float figure(vec2 p, float w) {
+  // hair over the top and back of the head, then the face
+  if (length((p - vec2(0.0, 1.6)) * vec2(1.0, 1.15)) < 0.125 && p.y > 1.58) return 4.0;
+  if (length((p - vec2(0.0, 1.55)) * vec2(1.0, 0.85)) < 0.112) return 1.0;
+  if (box2(p, vec2(-0.045, 1.36), vec2(0.045, 1.46)) > 0.5) return 1.0;
+  // hands, then sleeves
+  vec2 hl = vec2(-0.25 - 0.03 * w, 0.88 + 0.02 * abs(w)), hr = vec2(0.25 - 0.03 * w, 0.88 + 0.02 * abs(w));
+  hl.x += 0.08 * w; hr.x -= 0.08 * w;
+  if (length(p - hl) < 0.055 || length(p - hr) < 0.055) return 1.0;
+  if (capsule(p, vec2(-0.19, 1.3), hl + vec2(0.0, 0.05), 0.058) + capsule(p, vec2(0.19, 1.3), hr + vec2(0.0, 0.05), 0.058) > 0.5) return 2.0;
+  // shoulders and a torso narrowing to the waist
+  if (length((p - vec2(0.0, 1.3)) * vec2(1.0, 1.9)) < 0.21) return 2.0;
+  float hw = mix(0.15, 0.2, clamp((p.y - 0.88) / 0.44, 0.0, 1.0));
+  if (p.y > 0.86 && p.y < 1.34 && abs(p.x) < hw) return 2.0;
+  // hips and legs, the feet a stride apart
+  if (p.y > 0.7 && p.y < 0.9 && abs(p.x) < 0.155) return 3.0;
+  if (capsule(p, vec2(-0.08, 0.78), vec2(-0.09 + 0.12 * w, 0.06), 0.072) + capsule(p, vec2(0.08, 0.78), vec2(0.09 - 0.12 * w, 0.06), 0.072) > 0.5) return 3.0;
+  return 0.0;
 }
 vec4 scn(float i, vec2 uv, float layer) {
   uv = clamp(uv, vec2(0.004), vec2(0.996));
@@ -215,8 +231,22 @@ if (uRoomsOn > 0.5) {
         float tf = sz.z * mix(0.3, 0.8, fract(h5 * 31.0)) / d.z;
         if (tf < t) {
           vec2 fp = (p + d * tf).xy;
-          float px = sz.x * 0.5 + sin(uRoomTime * 0.25 + h4 * 40.0) * (sz.x * 0.5 - 0.4);
-          if (figure(fp - vec2(px, 0.0)) > 0.5) { col = wall * 0.22 + vec3(0.03, 0.02, 0.06); t = tf; glow = 0.0; }
+          float ph = uRoomTime * 0.25 + h4 * 40.0;
+          float px = sz.x * 0.5 + sin(ph) * (sz.x * 0.5 - 0.4);
+          // a stride while they cross the room, standing still at either end
+          float walk = sin(uRoomTime * 5.0 + h4 * 9.0) * clamp(abs(cos(ph)) * 2.0, 0.0, 1.0);
+          float part = figure(fp - vec2(px, 0.0), walk);
+          if (part > 0.5) {
+            float k = fract(h5 * 57.0), k2 = fract(h5 * 113.0);
+            vec3 skin = mix(vec3(0.96, 0.78, 0.62), vec3(0.45, 0.28, 0.18), k2);
+            vec3 top = 0.5 + 0.45 * cos(6.2832 * (k + vec3(0.0, 0.33, 0.67)));
+            vec3 legs = mix(vec3(0.16, 0.16, 0.3), vec3(0.42, 0.36, 0.3), step(0.6, k));
+            vec3 hair = mix(vec3(0.1, 0.07, 0.06), vec3(0.6, 0.4, 0.2), step(0.75, k2));
+            col = part < 1.5 ? skin : part < 2.5 ? top : part < 3.5 ? legs : hair;
+            // the room light falls from the ceiling: a little shading toward the feet
+            col *= 0.75 + 0.25 * clamp(fp.y / 1.6, 0.0, 1.0);
+            t = tf; glow = 0.0;
+          }
         }
       }
     }

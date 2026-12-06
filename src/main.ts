@@ -30,6 +30,7 @@ import { Clutter } from './sim/clutter';
 import { Graffiti } from './game/graffiti';
 import { MagPower } from './game/magnet';
 import { LadderPower } from './game/ladder';
+import { cullNear, clearNear } from './render/nearinst';
 import { fontReady, loadDesign, saveDesign, type TagDesign } from './game/tagdesign';
 import { TagMaker } from './ui/tagmaker';
 import { regionAt, regionOf } from './geo/region';
@@ -497,29 +498,40 @@ function renderPresets() {
 renderPresets();
 // search (OpenStreetMap Nominatim; one request per submit)
 const form = gscreen.querySelector<HTMLFormElement>('.gsearch')!, results = gscreen.querySelector<HTMLElement>('.gresults')!;
+const gsideEl = gscreen.querySelector<HTMLElement>('.gside')!;
+/** while results are up they get the whole panel (the presets come back when they close) */
+const showResults = (on: boolean) => { results.classList.toggle('hidden', !on); gsideEl.classList.toggle('searching', on); };
+const resultsHead = (text: string) => {
+  const head = h(`<div class="grhead"><span></span><b class="grclose">✕ CLOSE</b></div>`);
+  head.querySelector('span')!.textContent = text;
+  head.querySelector('.grclose')!.addEventListener('click', () => showResults(false));
+  results.appendChild(head);
+};
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const v = form.querySelector('input')!.value.trim();
   if (!v) return;
-  results.classList.remove('hidden');
-  results.innerHTML = '<div>searching…</div>';
+  showResults(true);
+  results.innerHTML = '';
+  resultsHead('searching…');
   try {
     await swReady;
-    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q=${encodeURIComponent(v)}`);
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=12&q=${encodeURIComponent(v)}`);
     const list = (await r.json()) as { lat: string; lon: string; display_name: string; name?: string }[];
     results.innerHTML = '';
-    if (!list.length) results.innerHTML = '<div>nothing found</div>';
+    resultsHead(list.length ? `${list.length} place${list.length > 1 ? 's' : ''}` : 'nothing found');
     for (const it of list) {
-      const d = h(`<div></div>`);
-      d.textContent = it.display_name;
+      const parts = it.display_name.split(',').map((s) => s.trim());
+      const d = h(`<div class="gres"><b></b><small></small></div>`);
+      d.querySelector('b')!.textContent = parts[0];
+      d.querySelector('small')!.textContent = parts.slice(1).join(', ');
       d.addEventListener('click', () => {
-        results.classList.add('hidden');
-        const parts = it.display_name.split(',').map((s) => s.trim());
+        showResults(false);
         globe.select(+it.lat, +it.lon, parts.slice(0, 2).join(', '), true);
       });
       results.appendChild(d);
     }
-  } catch { results.innerHTML = '<div>search is offline — click the globe instead</div>'; }
+  } catch { results.innerHTML = ''; resultsHead('search is offline — click the globe instead'); }
 });
 form.addEventListener('keydown', (e) => e.stopPropagation());
 // crew + time pickers
@@ -615,6 +627,7 @@ function teardown() {
   city?.near.dispose();
   if (scene) disposeTree(scene);
   mag?.dispose(); mag = null;
+  clearNear();
   ladder?.dispose(); ladder = null;
   route?.save(); route = null; gangs = null;
   document.body.classList.remove('has-mag', 'has-ladder');
@@ -773,6 +786,7 @@ async function startSkate(p0: Pick, bare = false) {
     prof.mark('warm-up sim');
     // paint the sharp ground around the start before the curtain goes up
     c.near.fill(renderer, session.player.pos.x, session.player.pos.z);
+    cullNear(session.player.pos.x, session.player.pos.z, 0, true);
     prof.mark('near ground');
     renderer.compile(scene, session.camera.cam);
     prof.mark('compile shaders');
@@ -1147,6 +1161,7 @@ function frame(now: number) {
   }
   if (sky) sky.position.copy(session.camera.cam.position);
   city?.near.update(renderer, session.player.pos.x, session.player.pos.z);
+  cullNear(session.player.pos.x, session.player.pos.z, session.time);
   post.render(scene, session.camera.cam, session.time);
   if (q.has('bot')) {
     const w = window as unknown as Record<string, unknown>;
@@ -1154,4 +1169,4 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, input, globe, startSkate };
+(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, input, globe, startSkate };

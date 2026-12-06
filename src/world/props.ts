@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { nearOnly } from '../render/nearinst';
 import type { MapData, Road } from '../geo/mapdata';
 import { World, Oriented, Rail, type Surface } from './collision';
 import { Batcher } from './batcher';
@@ -283,7 +284,7 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
     }
     if (i < solid) world.add(new Oriented(x, z, 0, y, -0.28 * s, 0.28 * s, -0.28 * s, 0.28 * s, () => 2.4 * s, 'tree'));
   });
-  for (const im of [trunks, crowns, pines]) { if (!im.count) continue; im.computeBoundingSphere(); group.add(im); }
+  for (const im of [trunks, crowns, pines]) { if (!im.count) continue; im.computeBoundingSphere(); group.add(im); nearOnly(im, 450); }
   // long grass: three crossed blades; reeds: a bunch of tall stalks with dark heads
   if (tufts.length) {
     const blades: THREE.BufferGeometry[] = [];
@@ -301,7 +302,7 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
       const cols = scrub ? scrubCols : grassCols;
       tm.setColorAt(i, new THREE.Color(cols[Math.floor(rnd() * cols.length)]));
     });
-    tm.computeBoundingSphere(); group.add(tm);
+    tm.computeBoundingSphere(); group.add(tm); nearOnly(tm, 70);
   }
   if (reeds.length) {
     const parts: THREE.BufferGeometry[] = [];
@@ -320,7 +321,7 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
       rm.setMatrixAt(i, m);
       rm.setColorAt(i, new THREE.Color(reedCols[Math.floor(rnd() * reedCols.length)]));
     });
-    rm.computeBoundingSphere(); group.add(rm);
+    rm.computeBoundingSphere(); group.add(rm); nearOnly(rm, 90);
   }
   // undergrowth along the woods' edges
   if (bushes.length) {
@@ -333,7 +334,7 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
       bm.setMatrixAt(i, m);
       bm.setColorAt(i, new THREE.Color(bushCols[Math.floor(rnd() * bushCols.length)]));
     });
-    bm.computeBoundingSphere(); group.add(bm);
+    bm.computeBoundingSphere(); group.add(bm); nearOnly(bm, 160);
   }
 
   // ---- street lamps: mapped ones, plus a lamp every ~32 m along bigger streets
@@ -375,7 +376,7 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
     poles.setMatrixAt(i, m); heads.setMatrixAt(i, m);
     world.add(new Oriented(x, z, 0, y, -0.14, 0.14, -0.14, 0.14, () => 6, 'lamp'));
   });
-  for (const im of [poles, heads]) { im.computeBoundingSphere(); group.add(im); }
+  for (const im of [poles, heads]) { im.computeBoundingSphere(); group.add(im); nearOnly(im, 220); }
   // pools of warm light on the pavement under each lamp, faded in at night
   const poolTex = (() => {
     const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -395,7 +396,7 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
     pools.setMatrixAt(i, m);
   });
   pools.visible = false; pools.renderOrder = 2;
-  if (lamps.length) { pools.computeBoundingSphere(); group.add(pools); }
+  if (lamps.length) { pools.computeBoundingSphere(); group.add(pools); nearOnly(pools, 160); }
 
   // ---- walls (ledges you can grind), hedges and fences
   const wallMat = toon(0xe6dccd, { bands: 3 });

@@ -919,16 +919,24 @@ export function addGroundDetail(m: THREE.Material) {
           float rockW = coolW - snowW;
           float asphW = (1.0 - grassW) * (1.0 - waterW) * (1.0 - smoothstep(0.1, 0.2, lum));
           float paveW = (1.0 - grassW) * (1.0 - coolW) * smoothstep(0.3, 0.5, lum) * grey;
-          float fade = 1.0 - smoothstep(60.0, 160.0, length(vViewPosition));
-          float a = texture2D(uGround, vWPos.xz / 9.0).r;
-          float gr = texture2D(uGround, vWPos.xz / 7.0).g;
-          float pv = texture2D(uGround, vWPos.xz / 4.0).b;
-          vec3 k = vec3(mix(1.0, 0.35 + a * 1.3, asphW * fade), mix(1.0, 0.5 + gr, grassW * fade), mix(1.0, 0.55 + pv * 0.9, paveW * fade));
+          float vd = length(vViewPosition);
+          float fade = 1.0 - smoothstep(60.0, 160.0, vd);
+          // (each lookup only where it shows: most of the ground on screen needs one or none)
+          vec3 k = vec3(1.0);
+          if (fade > 0.0) {
+            if (asphW > 0.001) k.x = mix(1.0, 0.35 + texture2D(uGround, vWPos.xz / 9.0).r * 1.3, asphW * fade);
+            if (grassW > 0.001) k.y = mix(1.0, 0.5 + texture2D(uGround, vWPos.xz / 7.0).g, grassW * fade);
+            if (paveW > 0.001) k.z = mix(1.0, 0.55 + texture2D(uGround, vWPos.xz / 4.0).b * 0.9, paveW * fade);
+          }
+          float m = k.x * k.y * k.z;
           // rock: coarse grit and cracks that read from further away; snow: a faint drifted sheen
-          float rk = texture2D(uGround, vWPos.xz / 5.0 + 0.37).r, rk2 = texture2D(uGround, vWPos.xz / 23.0).r;
-          float rockFade = 1.0 - smoothstep(120.0, 320.0, length(vViewPosition));
-          float sn = texture2D(uGround, vWPos.xz / 31.0 + 0.11).g;
-          diffuseColor.rgb *= k.x * k.y * k.z * mix(1.0, (0.55 + rk * 0.9) * (0.75 + rk2 * 0.5), rockW * rockFade) * mix(1.0, 0.93 + sn * 0.12, snowW * fade);
+          float rockFade = 1.0 - smoothstep(120.0, 320.0, vd);
+          if (rockW * rockFade > 0.001) {
+            float rk = texture2D(uGround, vWPos.xz / 5.0 + 0.37).r, rk2 = texture2D(uGround, vWPos.xz / 23.0).r;
+            m *= mix(1.0, (0.55 + rk * 0.9) * (0.75 + rk2 * 0.5), rockW * rockFade);
+          }
+          if (snowW * fade > 0.001) m *= mix(1.0, 0.93 + texture2D(uGround, vWPos.xz / 31.0 + 0.11).g * 0.12, snowW * fade);
+          diffuseColor.rgb *= m;
         }`);
   };
   m.customProgramCacheKey = () => `${prevKey()}|ground`;

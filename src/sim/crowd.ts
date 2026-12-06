@@ -24,6 +24,9 @@ interface Walk {
 
 type PedState = 'walk' | 'idle' | 'dive' | 'down' | 'getup' | 'return' | 'gather';
 
+/** people further off than this aren't drawn */
+const DRAW_DIST = 120;
+
 class Ped {
   active = false;
   walk!: Walk; s = 0; dir: 1 | -1 = 1; off = 0;
@@ -671,7 +674,7 @@ export class Crowd implements Actor {
         }
       }
     }
-    this.draw();
+    this.draw(ses);
   }
 
   private turnAtEnd(p: Ped) {
@@ -691,8 +694,11 @@ export class Crowd implements Actor {
     }
   }
 
-  private draw() {
+  private draw(ses: Session) {
     let n = 0, nb = 0;
+    // nobody behind the camera or too far off to make out gets drawn (they still walk about)
+    const cp = ses.camera.cam.position, cd = ses.camera.cam.getWorldDirection(this.look);
+    const fl = Math.hypot(cd.x, cd.z) || 1, fx = cd.x / fl, fz = cd.z / fl;
     const hairUsed = this.hairMesh.map(() => 0);
     const M = this.mesh;
     const put = (m: THREE.InstancedMesh, i: number, mat: THREE.Matrix4, col: THREE.Color) => { m.setMatrixAt(i, mat); m.setColorAt(i, col); };
@@ -706,6 +712,8 @@ export class Crowd implements Actor {
     const PR = this.props;
     for (const p of this.peds) {
       if (!p.active) continue;
+      const dx = p.x - cp.x, dz = p.z - cp.z;
+      if (dx * dx + dz * dz > DRAW_DIST * DRAW_DIST || dx * fx + dz * fz < -4) continue;
       const rp = this.rolePose(p);
       const walking = p.state === 'walk' || p.state === 'return' || !!rp?.walk;
       const g = walking ? 1 - p.still : 0; // how much gait shows
@@ -818,5 +826,6 @@ export class Crowd implements Actor {
     }
   }
 
+  private look = new THREE.Vector3();
   get activeCount() { return this.peds.filter((p) => p.active).length; }
 }
