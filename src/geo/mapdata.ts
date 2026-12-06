@@ -574,13 +574,17 @@ function mergeParts(md: MapData) {
     const ground = ps.filter((p) => p.minHeight <= 3);
     const pb = ground.map((p) => bounds(p.outer));
     const st = Math.max(0.5, Math.sqrt(((bb.maxX - bb.minX) * (bb.maxZ - bb.minZ)) / 150));
-    let n = 0, k = 0;
+    const ab = ps.map((p) => bounds(p.outer));
+    let n = 0, k = 0, ka = 0;
     for (let x = bb.minX + st / 2; x < bb.maxX; x += st) for (let z = bb.minZ + st / 2; z < bb.maxZ; z += st) {
       if (!pointInRing(x, z, o.outer)) continue;
       n++;
       if (ground.some((p, j) => x >= pb[j].minX && x <= pb[j].maxX && z >= pb[j].minZ && z <= pb[j].maxZ && pointInRing(x, z, p.outer))) k++;
+      else if (ps.some((p, j) => x >= ab[j].minX && x <= ab[j].maxX && z >= ab[j].minZ && z <= ab[j].maxZ && pointInRing(x, z, p.outer))) ka++;
     }
-    const covered = n > 0 && k / n >= 0.5;
+    // (or it's all held up in the air, an arch or a bridge mapped in pieces, and the pieces fill the
+    // plan: the outline would be a solid wall where there's sky)
+    const covered = n > 0 && (k / n >= 0.5 || (k + ka) / n >= 0.75);
     if (covered) drop.add(i);
     for (const p of ps) {
       // what the parts don't say, the outline does

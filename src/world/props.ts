@@ -16,7 +16,8 @@ export function openGround(world: World, x: number, z: number, clear = 0) {
   const t = world.terrainAt(x, z);
   if (!isNaN(world.waterAt(x, z))) return false;
   if (clear <= 0) return world.groundAt(x, z) - t < 0.05;
-  for (const [dx, dz] of [[0, 0], [clear, 0], [-clear, 0], [0, clear], [0, -clear]]) if (world.groundAt(x + dx, z + dz) - t > 0.05) return false;
+  // (each against the terrain under it: on a hillside the ground a metre uphill is higher anyway)
+  for (const [dx, dz] of [[0, 0], [clear, 0], [-clear, 0], [0, clear], [0, -clear]]) if (world.groundAt(x + dx, z + dz) - (dx || dz ? world.terrainAt(x + dx, z + dz) : t) > 0.05) return false;
   return true;
 }
 

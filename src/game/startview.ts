@@ -17,29 +17,41 @@ export interface StartView {
   target?: string;
 }
 
-/** how tall the thing at (x, z) is above the ground there, from what's built on that spot */
-function heightAt(c: City, x: number, z: number, r: number): number {
+/** how tall the thing at (x, z) is above the ground there, and how far it spreads, from what's built on that spot */
+function sizeAt(c: City, x: number, z: number, r: number): { h: number; R: number; rings: number[][] } {
   const g = c.world.terrainAt(x, z);
-  let h = 0;
+  let h = 0, R = 4;
+  const rings: number[][] = [];
   for (const i of c.buildings.infos) {
-    if (Math.abs(i.cx - x) > r + 60 || Math.abs(i.cz - z) > r + 60) continue;
-    if (Math.hypot(i.cx - x, i.cz - z) < r || pointInRing(x, z, i.b.outer)) h = Math.max(h, i.top - g);
+    if (Math.abs(i.cx - x) > r + 120 || Math.abs(i.cz - z) > r + 120) continue;
+    if (Math.hypot(i.cx - x, i.cz - z) < r || pointInRing(x, z, i.b.outer)) {
+      h = Math.max(h, i.top - g);
+      rings.push(i.b.outer);
+      for (let k = 0; k < i.b.outer.length; k += 2) R = Math.max(R, Math.hypot(i.b.outer[k] - x, i.b.outer[k + 1] - z));
+    }
   }
-  for (const s of c.md.structures) if (Math.hypot(s.x - x, s.z - z) < r) h = Math.max(h, s.height);
+  for (const s of c.md.structures) if (Math.hypot(s.x - x, s.z - z) < r) { h = Math.max(h, s.height); R = Math.max(R, s.radius); }
   for (const p of c.md.pois) if (p.h && Math.hypot(p.x - x, p.z - z) < r) h = Math.max(h, p.h);
-  return h;
+  return { h, R: Math.min(R, 160), rings };
 }
 
 /** nothing taller than the sight line between the eye and a point partway up the target */
-function clearView(c: City, x: number, z: number, eye: number, tx: number, tz: number, ty: number, skip: number) {
+function clearView(c: City, x: number, z: number, eye: number, tx: number, tz: number, ty: number, skip: number, rings: number[][] = []) {
   const w = c.world, L = Math.hypot(tx - x, tz - z), n = Math.ceil(L / 4);
   for (let i = 1; i < n; i++) {
     const f = i / n;
-    // the last stretch is the landmark itself (its plinth, its own courtyard walls)
+    // reaching the landmark itself means nothing was in the way (or, with no outline, the last stretch)
     if (L * (1 - f) < skip) break;
+    if (rings.some((r) => pointInRing(x + (tx - x) * f, z + (tz - z) * f, r))) break;
     if (w.groundAt(x + (tx - x) * f, z + (tz - z) * f) > eye + (ty - eye) * f) return false;
   }
   return true;
+}
+
+/** turn a few degrees off it, so the skater (in the middle of the screen) stands beside it, not in
+ * front of it; a tower tall enough to rise over their head stays dead ahead */
+function aside(h: number, dist: number) {
+  return Math.atan2(h, dist) > 0.9 ? 0 : 0.16;
 }
 
 function pitchFor(h: number, dist: number) {
@@ -54,21 +66,25 @@ export function startView(c: City, place: Place | undefined): StartView | null {
   if (place?.at) {
     const tx = c.md.proj.x(place.at[1]), tz = c.md.proj.z(place.at[0]);
     if (Math.abs(tx) > w.half || Math.abs(tz) > w.half) return null;
-    const h = place.h ?? Math.max(8, heightAt(c, tx, tz, 30));
+    const sz = sizeAt(c, tx, tz, 30), h = place.h ?? Math.max(8, sz.h);
     const d0 = place.d ?? 90, b0 = ((place.dir ?? 180) * Math.PI) / 180;
-    const ty = w.terrainAt(tx, tz) + h * 0.5;
-    // the named spot first, then round about it, nearer and further
-    for (const k of [1, 0.85, 1.2, 0.7, 1.45, 0.55, 1.8]) for (const db of [0, 8, -8, 16, -16, 25, -25, 35, -35, 50, -50, 70, -70]) {
-      const b = b0 + (db * Math.PI) / 180, d = d0 * k;
+    const g0 = w.terrainAt(tx, tz);
+    const skip = sz.rings.length ? 3 : sz.R + 3;
+    // the named spot first, then round about it, nearer and further; off the street if we can, but a
+    // square or a crossing will do
+    for (const pass of [0, 1, 2]) for (const k of [1, 0.85, 1.2, 0.7, 1.45, 0.55, 1.8]) for (const db of [0, 8, -8, 16, -16, 25, -25, 35, -35, 50, -50, 70, -70]) {
+      const b = b0 + (db * Math.PI) / 180, d = Math.max(d0 * k, (sz.rings.length ? 0 : sz.R) + 15);
       const x = tx + Math.sin(b) * d, z = tz - Math.cos(b) * d;
-      if (!ok(x, z)) continue;
+      if (pass === 0 ? !ok(x, z) : !(Math.abs(x) < half && Math.abs(z) < half && openGround(w, x, z, 1.5))) continue;
       const y = w.groundAt(x, z);
-      if (!clearView(c, x, z, y + 1.6, tx, tz, ty, Math.max(12, d * 0.12))) continue;
-      return { pos: new THREE.Vector3(x, y, z), facing: Math.atan2(tx - x, tz - z), pitch: pitchFor(h, d), target: place.name };
+      // see it halfway up, or at least its top (a temple up on a hill); failing all that, the spot
+      // nearest the one asked for (ruins in front of ruins still read as the place)
+      if (pass < 2 && !clearView(c, x, z, y + 1.6, tx, tz, g0 + h * 0.5, skip, sz.rings) && !clearView(c, x, z, y + 1.6, tx, tz, g0 + h * 0.95, skip, sz.rings)) continue;
+      return { pos: new THREE.Vector3(x, y, z), facing: Math.atan2(tx - x, tz - z) + aside(h, d), pitch: pitchFor(h, d - sz.R * 0.5), target: `${place.name} (${Math.round(h)} m at ${Math.round(d)} m)` };
     }
     // nowhere with a clear view: start where we would have, at least facing it
     const s = c.spawn;
-    return { pos: s.clone(), facing: Math.atan2(tx - s.x, tz - s.z), pitch: pitchFor(h, Math.hypot(tx - s.x, tz - s.z)), target: place.name };
+    return { pos: s.clone(), facing: Math.atan2(tx - s.x, tz - s.z), pitch: pitchFor(h, Math.hypot(tx - s.x, tz - s.z)), target: `${place.name} (no clear view)` };
   }
   if (!place) return null;
   // no landmark named: the tallest tower you can see from the usual start

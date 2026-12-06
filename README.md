@@ -211,6 +211,14 @@ an icon. Every wall you've hit shows your current tag.
   (buildings with heights/levels, roads with lanes/one-way/bridge/layer, railways, water, land
   use, barriers, trees, lamps, shops, stations…), cached in the browser's Cache API. The data is
   projected to local metres (x east, z south) and clipped to the square.
+  **Preset starts** (`src/game/startview.ts`, `at`/`dir`/`d`/`h` in `src/ui/places.ts`): a preset
+  with a landmark starts you stood back from it on the named side with a clear line of sight (the
+  sight line may stop at the landmark's own walls), turned a few degrees so you're beside it rather
+  than in front of it, and the camera tilted up to fit it in and held there a few seconds. The TV
+  tower at Alexanderplatz, Burj Khalifa, the Gateway Arch, Big Ben across the Thames, the Hall of
+  Supreme Harmony and so on. Presets without one face the tallest tower in sight. An outline whose
+  pieces are all raised (an arch mapped in segments) now gives way to them instead of standing as a
+  solid wall.
   The menu's presets ship with their maps: `tools/fetch_presets.ts` downloads each one from an
   Overpass mirror (one request at a time, with pauses), keeps only the tags the game reads, and
   writes `public/presets/<slug>.json.gz` (about 0.2–0.5 MB each). Picking a preset loads that file
