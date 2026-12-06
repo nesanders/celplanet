@@ -220,7 +220,8 @@ an icon. Every wall you've hit shows your current tag.
   shrines (vermilion columns, lattice doors, painted brackets under the eaves, a stone plinth); and
   **castle** for castles, forts, city gates and walls (rough-faced blocks, arrow slits). Where the
   map doesn't say, the region decides: East Asian in China, Japan and Korea (gates and walls
-  included), Islamic in the Middle East and North Africa, classical elsewhere. The
+  included), Islamic in the Middle East and North Africa, classical elsewhere. A landmark over 60 m with no style
+  of its own on the map (the Burj Khalifa, say) stays a glass tower. The
   mark spreads through the stacked parts of the same structure, so a monument mapped as a hundred
   pieces is dressed as one.
 - **Local language** (`src/geo/locale.ts`): shop signs, gig posters and some graffiti use the local

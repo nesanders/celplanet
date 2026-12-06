@@ -44,6 +44,8 @@ const MONUMENT_TINTS: Partial<Record<Facade, string[]>> = {
 };
 /** how a landmark is dressed: as the map says, else as the region builds them */
 function monumentStyle(b: Building, region: Region): Facade {
+  // a skyscraper that happens to be famous is still a glass tower (unless the map says otherwise)
+  if (!b.lstyle && isFinite(b.height) && b.height > 60) return 'glass';
   const asia = region.id === 'east_asia' || region.id === 'japan';
   // (gates, walls and castles in China and Japan are timber and lacquer on a stone base too)
   const s = asia && (!b.lstyle || b.lstyle === 'castle') ? 'eastasian' : b.lstyle ?? (region.id === 'mena' ? 'islamic' : 'classical');
@@ -185,7 +187,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     dens[j * G + i] = Math.min(1, (s / w) * 1.6);
   }
   // houses come in the region's wall finishes, each its own texture
-  const kinds: string[] = ['glass', 'flats', 'shed', ...new Set(md.buildings.filter((b) => b.landmark).map((b) => monumentStyle(b, region))), ...region.houseStyles.map(([st]) => 'house:' + st)];
+  const kinds: string[] = [...new Set(['glass', 'flats', 'shed', ...md.buildings.filter((b) => b.landmark).map((b) => monumentStyle(b, region)), ...region.houseStyles.map(([st]) => 'house:' + st)])];
   const tex = kinds.map((k, i) => k.startsWith('house:') ? facadeTextures('house', 31 + i, k.slice(6) as HouseStyle) : facadeTextures(k as Facade, 31 + i));
   const wallMats = kinds.map((_, i) => {
     const m = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRADIENT_3, map: tex[i].map, vertexColors: true, emissive: 0xffffff, emissiveMap: tex[i].lit, emissiveIntensity: 0 });
