@@ -159,6 +159,72 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
   };
   // mapped trees, as mapped: conifers where leaf_type says so
   for (const p of md.pois) if (p.kind === 'tree') tryTree(p.x, p.z, 0.8 + rnd() * 0.5, p.leaf === 'needle', p.evergreen ?? p.leaf === 'needle');
+  // gardens round the houses: shrubs and flowering bushes by the walls, a hedge along the front,
+  // now and then a little tree in the yard
+  const garden: [number, number, number, number][] = [], hedges: [number, number, number, number, number][] = [];
+  {
+    const GARDEN_MAX = Math.round(16000 * detail), HEDGE_MAX = Math.round(900 * detail);
+    const HOUSE = /^(house|detached|semidetached_house|bungalow|terrace|residential|farm|cabin)$/;
+    const houses = md.buildings.filter((b) => !b.part && b.minHeight <= 0.5 && (HOUSE.test(b.kind) ? b.area < 500 : b.kind === 'yes' && b.area > 35 && b.area < 220 && !(b.height >= 10)));
+    // the budget shared fairly: a big suburb gets fewer shrubs a house, not gardens only at one end
+    const each = Math.max(1, GARDEN_MAX / Math.max(1, houses.length));
+    const hedgeP = Math.min(0.45, (HEDGE_MAX / Math.max(1, houses.length)) * 1.2);
+    for (const b of houses) {
+      if (garden.length >= GARDEN_MAX) break;
+      const r = b.outer, n = r.length / 2;
+      let A = 0;
+      for (let i = 0; i < n; i++) { const j = (i + 1) % n; A += r[i * 2] * r[j * 2 + 1] - r[j * 2] * r[i * 2 + 1]; }
+      const sgn = A > 0 ? 1 : -1;
+      // the house's own yard: points just out from its walls
+      const tries = Math.round(Math.min(14, 4 + b.area / 25));
+      let placed = 0;
+      const stop = Math.min(GARDEN_MAX, garden.length + Math.max(2, Math.round(each * (0.8 + rnd() * 0.6))));
+      for (let t = 0; t < tries && garden.length < stop; t++) {
+        const e = Math.floor(rnd() * n), f = (e + 1) % n;
+        const ax = r[e * 2], az = r[e * 2 + 1], bx = r[f * 2], bz = r[f * 2 + 1], len = Math.hypot(bx - ax, bz - az);
+        if (len < 1.5) continue;
+        // outward normal (the ring's winding says which side that is)
+        const nx = ((bz - az) / len) * sgn, nz = (-(bx - ax) / len) * sgn;
+        const u = 0.15 + rnd() * 0.7, out = 1.0 + rnd() * (rnd() < 0.6 ? 1.6 : 5);
+        const x = ax + (bx - ax) * u + nx * out, z = az + (bz - az) * u + nz * out;
+        if (Math.abs(x) > md.half - 2 || Math.abs(z) > md.half - 2) continue;
+        if (roads.clearance(x, z) < 1.6 || !openGround(world, x, z, 0.5)) continue;
+        if (out > 3.5 && rnd() < 0.18) { tryTree(x, z, 0.45 + rnd() * 0.3); continue; }
+        // 0 shrub, 1 flowering
+        const kind = rnd() < 0.35 ? 1 : 0, sz = 0.35 + rnd() * 0.5;
+        garden.push([x, z, sz, kind]);
+        placed++;
+        // close to the wall: a short row of them along it (foundation planting)
+        if (out < 2.6) for (const step of [0.95, -0.95, 1.9]) {
+          const u2 = u + step / len;
+          if (garden.length >= stop || u2 < 0.05 || u2 > 0.95 || rnd() < 0.35) continue;
+          const x2 = ax + (bx - ax) * u2 + nx * out, z2 = az + (bz - az) * u2 + nz * out;
+          if (roads.clearance(x2, z2) < 1.6 || !openGround(world, x2, z2, 0.5)) continue;
+          garden.push([x2, z2, sz * (0.85 + rnd() * 0.3), kind]);
+        }
+      }
+      // a hedge along the side nearest the street, set back a few metres
+      if (placed && hedges.length < HEDGE_MAX && rnd() < hedgeP) {
+        let best = -1, bd = Infinity, bnx = 0, bnz = 0;
+        for (let e = 0; e < n; e++) {
+          const f = (e + 1) % n, ax = r[e * 2], az = r[e * 2 + 1], bx = r[f * 2], bz = r[f * 2 + 1], len = Math.hypot(bx - ax, bz - az);
+          if (len < 4) continue;
+          const nx = ((bz - az) / len) * sgn, nz = (-(bx - ax) / len) * sgn;
+          const d = roads.clearance((ax + bx) / 2 + nx * 3, (az + bz) / 2 + nz * 3);
+          if (d < bd) { bd = d; best = e; bnx = nx; bnz = nz; }
+        }
+        if (best >= 0 && bd > 2.5 && bd < 12) {
+          const f = (best + 1) % n, ax = r[best * 2], az = r[best * 2 + 1], bx = r[f * 2], bz = r[f * 2 + 1];
+          const off = Math.min(bd - 1.4 + 3, 3 + rnd() * 2);
+          const x0 = ax + bnx * off, z0 = az + bnz * off, x1 = bx + bnx * off, z1 = bz + bnz * off;
+          // only where the whole run is clear lawn
+          let ok = true;
+          for (let k = 0; k <= 4 && ok; k++) { const x = x0 + ((x1 - x0) * k) / 4, z = z0 + ((z1 - z0) * k) / 4; ok = openGround(world, x, z, 0.4) && roads.clearance(x, z) > 1.2; }
+          if (ok) hedges.push([x0, z0, x1, z1, 0.8 + rnd() * 0.5]);
+        }
+      }
+    }
+  }
   // real woods are thickets: tall trees packed close, undergrowth between, and no way through
   // except the mapped paths (a Thicket surface makes the inside solid up to the canopy)
   const dense: [number, number, number, boolean][] = [], bushes: [number, number, number][] = [];
@@ -356,6 +422,56 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
       bm.setColorAt(i, new THREE.Color(bushCols[Math.floor(rnd() * bushCols.length)]));
     });
     bm.computeBoundingSphere(); group.add(bm); nearOnly(bm, 160);
+  }
+
+  // the gardens' shrubs (round, leafy) and flowering bushes (in blossom colours)
+  if (garden.length) {
+    const sg = new THREE.IcosahedronGeometry(1, 1); sg.translate(0, 0.62, 0);
+    const gm = new THREE.InstancedMesh(sg, toon(0xffffff, { bands: 3, rim: 0.25, rimColor: 0xe0ffe0 }), garden.length);
+    const leaf = ['#3f8a4a', '#4f9a52', '#5aa858', '#6bb85a', '#2f7a46'], bloom = ['#f27aa8', '#f4f1ea', '#f2c84a', '#b88ae8', '#ef6a5a', '#f6a0c8'];
+    garden.forEach(([x, z, s, kind], i) => {
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28);
+      m.compose(ps.set(x, world.terrainAt(x, z) - 0.08, z), q, sc.set(s * (1 + rnd() * 0.4), s * (0.75 + rnd() * 0.35), s));
+      gm.setMatrixAt(i, m);
+      gm.setColorAt(i, new THREE.Color(leaf[Math.floor(rnd() * leaf.length)]));
+    });
+    gm.computeBoundingSphere(); group.add(gm); nearOnly(gm, 150);
+    // blossom: little clusters dotted over the top of the flowering ones
+    const flowering = garden.filter((g) => g[3] === 1);
+    if (flowering.length) {
+      const fg = new THREE.IcosahedronGeometry(1, 0);
+      const fm = new THREE.InstancedMesh(fg, toon(0xffffff, { bands: 3, rim: 0.3, rimColor: 0xffffff }), flowering.length * 5);
+      let n = 0;
+      for (const [x, z, sz] of flowering) {
+        const c = new THREE.Color(bloom[Math.floor(rnd() * bloom.length)]), y = world.terrainAt(x, z) - 0.08;
+        for (let k = 0; k < 5; k++) {
+          const a = rnd() * 6.28, el = 0.35 + rnd() * 0.9;
+          const r = sz * 1.02;
+          ps.set(x + Math.cos(a) * Math.cos(el) * r, y + 0.62 * sz + Math.sin(el) * r * 0.9, z + Math.sin(a) * Math.cos(el) * r);
+          q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28);
+          m.compose(ps, q, sc.setScalar(sz * (0.16 + rnd() * 0.08)));
+          fm.setMatrixAt(n, m); fm.setColorAt(n, c); n++;
+        }
+      }
+      fm.computeBoundingSphere(); group.add(fm); nearOnly(fm, 110);
+    }
+  }
+  // hedges: trimmed shrubs packed shoulder to shoulder along the run, so the top is lumpy, not a beam
+  if (hedges.length) {
+    const pts: [number, number, number, number, number][] = [];
+    for (const [x0, z0, x1, z1, h] of hedges) {
+      const len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(2, Math.round(len / 0.6)), ang = Math.atan2(x1 - x0, z1 - z0);
+      for (let i = 0; i <= n; i++) pts.push([x0 + ((x1 - x0) * i) / n, z0 + ((z1 - z0) * i) / n, h, ang, rnd()]);
+    }
+    const hg = new THREE.IcosahedronGeometry(1, 1); hg.translate(0, 0.62, 0);
+    const hm = new THREE.InstancedMesh(hg, toon(0xffffff, { bands: 3, rim: 0.2, rimColor: 0xd8ffe0 }), pts.length);
+    pts.forEach(([x, z, h, ang, k], i) => {
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), ang + k);
+      m.compose(ps.set(x, world.terrainAt(x, z) - 0.1, z), q, sc.set(0.5, h * (0.78 + k * 0.08), 0.45));
+      hm.setMatrixAt(i, m);
+      hm.setColorAt(i, new THREE.Color(k < 0.5 ? '#3a8448' : '#418c4a'));
+    });
+    hm.computeBoundingSphere(); group.add(hm); nearOnly(hm, 160);
   }
 
   // ---- street lamps: mapped ones, plus a lamp every ~32 m along bigger streets

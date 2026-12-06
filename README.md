@@ -350,7 +350,8 @@ an icon. Every wall you've hit shows your current tag.
   maps about 3,000: about 130 KB more to download and a third more vertices, about 10% more build
   time). Buildings run up to 850 m (Burj Khalifa). Masses with no floors inside (pyramids, tombs,
   obelisks, columns) get plain walls without windows, and `building=roof` canopies (petrol
-  stations, market halls, beach kiosks) are thin awning-coloured slabs on posts you can skate on and under, at their
+  stations, market halls, beach kiosks) are striped fabric awnings on thin poles (a low tent peak on simple
+  outlines, a scalloped valance round the edge) that you can skate on and under, at their
   mapped height or storeys, else one storey up (`layer` is ignored: it's map draw order, not height).
 - **The sea** (`src/world/ground.ts`): from negative heights in the elevation tiles and from the
   mapped coastline (`natural=coastline`, land on its left), which wins where the tiles are wrong
@@ -358,6 +359,10 @@ an icon. Every wall you've hit shows your current tag.
 - **Trees** (`src/world/props.ts`): mapped trees and woods follow `leaf_type` (conifers are stacked
   cones) and `leaf_cycle`; in the temperate belts, deciduous trees turn gold and red in autumn
   (September to November up north, March to May down south).
+- **Gardens** (`src/world/props.ts`): houses get shrubs along their walls (some in flower: pink, white,
+  yellow, lilac), the odd small tree in the yard, and sometimes a trimmed hedge along the side facing
+  the street. The budget is shared over every house in the square, so a big suburb gets fewer shrubs
+  a house rather than gardens only at one end.
 - **Woods, grassland and wetland** (`src/world/props.ts`): woods of at least 1,500 m² are dense
   thickets of tall trees (thickest in the middle) with bushes along the edges, and you can't skate
   through them: they're solid 9 m up, except where a path or road runs through (smaller woods,

@@ -458,7 +458,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
         const f = (e + 1) % n;
         const ax = ring[e * 2], az = ring[e * 2 + 1], bx = ring[f * 2], bz = ring[f * 2 + 1];
         const len = Math.hypot(bx - ax, bz - az);
-        if (len < 0.01) continue;
+        if (len < 0.01 || canopy) continue;
         const dx = (bx - ax) / len, dz = (bz - az) / len;
         // outward: the side of the edge that isn't the building
         const mx = (ax + bx) / 2, mz = (az + bz) / 2;
@@ -476,7 +476,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
         const [ix, iz, jx, jz] = [R[e * 2], R[e * 2 + 1], R[f * 2], R[f * 2 + 1]];
         const P = [[ix, lo, iz, u0, v0], [jx, lo, jz, u1, v0], [jx, top, jz, u1, v1], [ix, top, iz, u0, v1]];
         const tri = out > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
-        for (const t of tri) { const q = P[t]; wa.pos.push(q[0], q[1], q[2]); wa.nor.push(nx, 0, nz); if (canopy) wa.uv.push(0.5, 0.5); else wa.uv.push(q[3], q[4]); wa.col.push(wr, wg, wb); }
+        for (const t of tri) { const q = P[t]; wa.pos.push(q[0], q[1], q[2]); wa.nor.push(nx, 0, nz); wa.uv.push(q[3], q[4]); wa.col.push(wr, wg, wb); }
         if (shop) {
           // a random starting bay per building, so neighbours don't repeat the same shops
           const s0 = (fu * (u + shopOff)) / STORE.bayW / STORE.bays, s1 = (fu * (u + shopOff + len)) / STORE.bayW / STORE.bays;
@@ -505,18 +505,80 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     if (canopy) col.setRGB(wr, wg, wb);
     const ra = roofs[ci];
     if (canopy) {
-      // posts under it: at the corners and every few metres along the edges, just inside
+      // cloth stretched over a frame: a low peak in the middle (on simple outlines), striped, with
+      // a scalloped valance hanging round the edge and posts down to the ground
+      const fab = canopyCloth(b.roofColour || b.colour ? `#${col.getHexString()}` : CANOPY_TINTS[Math.floor(rnd() * CANOPY_TINTS.length)]);
+      const peakOk = !b.holes.length && pointInRing(cx, cz, b.outer) && convexish(b.outer);
+      const rise = peakOk ? Math.min(0.55, Math.sqrt(b.area) * 0.07) : 0;
+      // (the edge drops and the peak rises about the slab you skate on, so neither strays far from it)
+      const edgeY = top - rise * 0.5, peakY = top + rise * 0.5;
+      // stripes run across the longest edge
+      let ux = 1, uz = 0, best = 0;
+      for (let e = 0; e < b.outer.length / 2; e++) {
+        const f = (e + 1) % (b.outer.length / 2), dx = b.outer[f * 2] - b.outer[e * 2], dz = b.outer[f * 2 + 1] - b.outer[e * 2 + 1], l = Math.hypot(dx, dz);
+        if (l > best) { best = l; ux = dx / l; uz = dz / l; }
+      }
+      const U = (x: number, z: number) => (x * ux + z * uz) / 1.3;
+      const A = fab.acc;
+      const tri = (P: number[][], under: boolean) => {
+        // normal from the triangle, flipped to face up (or down, underneath)
+        const e1 = [P[1][0] - P[0][0], P[1][1] - P[0][1], P[1][2] - P[0][2]], e2 = [P[2][0] - P[0][0], P[2][1] - P[0][1], P[2][2] - P[0][2]];
+        let nx = e1[1] * e2[2] - e1[2] * e2[1], ny = e1[2] * e2[0] - e1[0] * e2[2], nz = e1[0] * e2[1] - e1[1] * e2[0];
+        const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+        const flip = (ny < 0) !== under;
+        const ord = flip ? [0, 2, 1] : [0, 1, 2], sg = flip ? -1 : 1;
+        const shadeK = under ? 0.78 : 1;
+        for (const k of ord) { const q = P[k]; A.pos.push(q[0], q[1], q[2]); A.nor.push(nx * sg, ny * sg, nz * sg); A.uv.push(U(q[0], q[2]), 0.5); A.col.push(shadeK, shadeK, shadeK * 0.97); }
+      };
+      if (peakOk) {
+        const r = b.outer, n = r.length / 2;
+        for (let e = 0; e < n; e++) {
+          const f = (e + 1) % n;
+          const P = [[cx, peakY, cz], [r[e * 2], edgeY, r[e * 2 + 1]], [r[f * 2], edgeY, r[f * 2 + 1]]];
+          tri(P, false); tri(P, true);
+        }
+      } else for (const t of tris) {
+        const P = t.map((k) => [all[k].x, edgeY, all[k].y]);
+        tri(P, false); tri(P, true);
+      }
+      // the valance: a strip hanging from the edge, its hem cut in scallops
+      const drop = 0.32;
+      for (const ring of [b.outer, ...b.holes]) {
+        const n = ring.length / 2;
+        for (let e = 0; e < n; e++) {
+          const f = (e + 1) % n, ax = ring[e * 2], az = ring[e * 2 + 1], bx = ring[f * 2], bz = ring[f * 2 + 1];
+          const len = Math.hypot(bx - ax, bz - az);
+          if (len < 0.05) continue;
+          const nx = -(bz - az) / len, nz = (bx - ax) / len;
+          const m = Math.max(1, Math.round(len / 0.65)) * 4;
+          for (let i = 0; i < m; i++) {
+            const t0 = i / m, t1 = (i + 1) / m;
+            // each scallop is four slices: shallow at the seams, deepest in the middle
+            const hem = (k: number) => edgeY - drop * (0.55 + 0.45 * Math.sin(((k % 4) / 4) * Math.PI));
+            const x0 = ax + (bx - ax) * t0, z0 = az + (bz - az) * t0, x1 = ax + (bx - ax) * t1, z1 = az + (bz - az) * t1;
+            const y0 = hem(i), y1 = (i + 1) % 4 === 0 ? edgeY - drop * 0.55 : hem(i + 1);
+            const Q = [[x0, edgeY + 0.02, z0], [x1, edgeY + 0.02, z1], [x1, y1, z1], [x0, y0, z0]];
+            for (const k of [0, 1, 2, 0, 2, 3]) {
+              const q = Q[k];
+              A.pos.push(q[0], q[1], q[2]); A.nor.push(nx, 0, nz); A.uv.push(((t0 + (k === 1 || k === 2 ? t1 - t0 : 0)) * len) / 0.65, 0.5); A.col.push(0.94, 0.94, 0.92);
+            }
+          }
+        }
+      }
+      // posts: at the corners and every few metres along the edges, just inside
       const ring = b.outer, n = ring.length / 2, R = insetRing(ring, 0.35);
-      const pc: [number, number, number] = [0.32, 0.33, 0.42];
+      const pc: [number, number, number] = [0.36, 0.37, 0.46];
       for (let e = 0; e < n; e++) {
         const f = (e + 1) % n, ax = R[e * 2], az = R[e * 2 + 1], bx = R[f * 2], bz = R[f * 2 + 1];
         const len = Math.hypot(bx - ax, bz - az), k = Math.max(1, Math.round(len / 6));
         if (len < 1.2) continue;
         for (let i = 0; i < k; i++) {
           const x = ax + ((bx - ax) * i) / k, z = az + ((bz - az) * i) / k;
-          postBox(ra, x, z, world.terrainAt(x, z) - 0.2, bottom, 0.09, pc);
+          postBox(ra, x, z, world.terrainAt(x, z) - 0.2, edgeY, 0.06, pc);
         }
       }
+      if (peakOk) { info.ridge = peakY; }
+      continue;
     }
     if (apexOk) {
       const r = apexRise;
@@ -529,17 +591,15 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
       // up-facing winding
       const cross = (bq.x - a.x) * (c.y - a.y) - (bq.y - a.y) * (c.x - a.x);
       const ord = cross < 0 ? [a, bq, c] : [a, c, bq];
-      for (const q of ord) { ra.pos.push(q.x, top + step * 0.02, q.y); ra.nor.push(0, 1, 0); if (canopy) ra.uv.push(0.5, 0.5); else ra.uv.push(q.x / 8, q.y / 8); ra.col.push(col.r, col.g, col.b); }
+      for (const q of ord) { ra.pos.push(q.x, top + step * 0.02, q.y); ra.nor.push(0, 1, 0); ra.uv.push(q.x / 8, q.y / 8); ra.col.push(col.r, col.g, col.b); }
     }
     // raised parts get an underside
     if (raised) for (const t of tris) {
       const [a, bq, c] = [all[t[0]], all[t[1]], all[t[2]]];
       const cross = (bq.x - a.x) * (c.y - a.y) - (bq.y - a.y) * (c.x - a.x);
       const ord = cross < 0 ? [a, c, bq] : [a, bq, c];
-      for (const q of ord) { ra.pos.push(q.x, bottom, q.y); ra.nor.push(0, -1, 0); ra.uv.push(0, 0); ra.col.push(canopy ? 0.93 : col.r * 0.7, canopy ? 0.9 : col.g * 0.7, canopy ? 0.86 : col.b * 0.7); }
+      for (const q of ord) { ra.pos.push(q.x, bottom, q.y); ra.nor.push(0, -1, 0); ra.uv.push(0, 0); ra.col.push(col.r * 0.7, col.g * 0.7, col.b * 0.7); }
     }
-    // a canopy has no parapet: its edge is the fascia
-    if (canopy) continue;
     // a parapet lip around the roof edge (visual) and grindable coping just inside it
     const ring = b.outer, n = ring.length / 2;
     const inset: THREE.Vector3[] = [];
@@ -598,6 +658,8 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     g.computeBoundingSphere();
     group.add(new THREE.Mesh(g, mat));
   };
+  for (const c of CLOTH.values()) { mk(c.acc, c.mat); c.acc = { pos: [], nor: [], uv: [], col: [] }; }
+  CLOTH.clear();
   for (let i = 0; i < C * C; i++) {
     walls[i].forEach((a, k) => mk(a, wallMats[k]));
     mk(roofs[i], roofMat);
@@ -612,7 +674,27 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
 }
 
 /** awnings and canopies: white, teal, red, orange, sky, sunflower */
-const CANOPY_TINTS = ['#f4f1ea', '#f4f1ea', '#3fb7a8', '#e8534a', '#f39a3c', '#5aa9e6', '#f2c84a'];
+const CANOPY_TINTS = ['#f4f1ea', '#3fb7a8', '#e8534a', '#f39a3c', '#5aa9e6', '#f2c84a'];
+
+/** awning cloth by colour: stripes of the colour and cream (white ones: white and pale blue) */
+const CLOTH = new Map<string, { acc: Acc; mat: THREE.Material }>();
+function canopyCloth(hex: string) {
+  let c = CLOTH.get(hex);
+  if (c) return c;
+  const cv = document.createElement('canvas');
+  cv.width = 64; cv.height = 4;
+  const g = cv.getContext('2d')!;
+  const plain = new THREE.Color(hex).getHSL({ h: 0, s: 0, l: 0 }).l > 0.88;
+  g.fillStyle = hex; g.fillRect(0, 0, 64, 4);
+  g.fillStyle = plain ? '#d6dfea' : '#f6f0e2'; g.fillRect(32, 0, 32, 4);
+  // a soft seam between the stripes, so they read as sewn panels
+  g.fillStyle = 'rgba(40,25,80,0.18)'; g.fillRect(31, 0, 2, 4); g.fillRect(63, 0, 1, 4); g.fillRect(0, 0, 1, 4);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  c = { acc: { pos: [], nor: [], uv: [], col: [] }, mat: toon(0xffffff, { map: tex, vertexColors: true, bands: 3, side: THREE.DoubleSide, detail: false }) };
+  CLOTH.set(hex, c);
+  return c;
+}
 
 /** a square post from y0 to y1 (four sides, no caps: the ground and the slab hide them) */
 function postBox(a: Acc, x: number, z: number, y0: number, y1: number, r: number, c: [number, number, number]) {
