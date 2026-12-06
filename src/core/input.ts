@@ -1,6 +1,6 @@
 // Unified input: keyboard + mouse, gamepad and touch all feed the same action state.
 
-export type Action = 'jump' | 'shoot' | 'pass' | 'boost' | 'trick' | 'spray' | 'power' | 'ladder' | 'pause' | 'confirm' | 'back' | 'camReset' | 'track';
+export type Action = 'jump' | 'shoot' | 'pass' | 'boost' | 'trick' | 'spray' | 'power' | 'ladder' | 'map' | 'pause' | 'confirm' | 'back' | 'camReset' | 'track';
 
 export interface Frame {
   moveX: number; moveY: number; // -1..1, y = forward
@@ -10,7 +10,7 @@ export interface Frame {
   released: Record<Action, boolean>;
 }
 
-const ACTIONS: Action[] = ['jump', 'shoot', 'pass', 'boost', 'trick', 'spray', 'power', 'ladder', 'pause', 'confirm', 'back', 'camReset', 'track'];
+const ACTIONS: Action[] = ['jump', 'shoot', 'pass', 'boost', 'trick', 'spray', 'power', 'ladder', 'map', 'pause', 'confirm', 'back', 'camReset', 'track'];
 const blank = (): Record<Action, boolean> => Object.fromEntries(ACTIONS.map((a) => [a, false])) as Record<Action, boolean>;
 
 // ---------------------------------------------------------------------------
@@ -56,7 +56,7 @@ export const LAYOUTS: KeyLayout[] = [
     },
   },
 ];
-const ALWAYS: Record<string, Action[]> = { Escape: ['pause', 'back'], Enter: ['confirm'], Backspace: ['back'] };
+const ALWAYS: Record<string, Action[]> = { Escape: ['pause', 'back'], Enter: ['confirm'], Backspace: ['back'], Tab: ['map'], KeyM: ['map'] };
 
 /** Human-readable name for a key code. */
 export function keyLabel(code: string): string {
@@ -190,6 +190,7 @@ export class Input {
       if (b(4)) down.trick = true;
       if (b(5)) down.track = true;
       if (b(9)) down.pause = true;
+      if (b(8)) down.map = true; // Back / Select: hold for the map
       if (b(11)) down.camReset = true;
       if (b(10)) down.ladder = true; // left stick click puts up a ladder
       if (b(12)) my += 1;

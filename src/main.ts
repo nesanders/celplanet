@@ -30,6 +30,7 @@ import { Clutter } from './sim/clutter';
 import { Graffiti } from './game/graffiti';
 import { MagPower } from './game/magnet';
 import { LadderPower } from './game/ladder';
+import { Sights } from './game/sights';
 import { cullNear, clearNear } from './render/nearinst';
 import { fontReady, loadDesign, saveDesign, type TagDesign } from './game/tagdesign';
 import { TagMaker } from './ui/tagmaker';
@@ -51,9 +52,9 @@ import { TouchControls } from './ui/touch';
 // settings
 // ---------------------------------------------------------------------------
 type TimeOfDay = 'live' | 'day' | 'sunset' | 'night';
-interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean }
+interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean }
 const mobile = matchMedia('(pointer: coarse)').matches;
-const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 0, full: true };
+const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 0, full: true, sights: true };
 const settings: Settings = (() => {
   try { return { ...defaults, ...JSON.parse(localStorage.getItem('celplanet-settings') ?? '{}') }; } catch { return { ...defaults }; }
 })();
@@ -237,6 +238,41 @@ function setMapPick(on: boolean) {
   mapPick = on;
   bigMap.querySelector('[data-z="what"]')!.classList.toggle('on', on);
   bigMap.classList.toggle('picking', on);
+}
+
+// Hold Tab / M (Select on a pad, or press and hold the minimap) for the whole square over the live
+// game: where you are, the walls left to paint, cans, skaters and your route. Let go and it's gone.
+const peek = h(`<div class="peek hidden"><canvas width="900" height="900"></canvas><div class="pkinfo"></div></div>`);
+app.appendChild(peek);
+const peekCanvas = peek.querySelector('canvas')!, peekInfo = peek.querySelector<HTMLElement>('.pkinfo')!;
+let peekOn = false, peekT = 0;
+function showPeek(on: boolean) {
+  if (on === peekOn) return;
+  peekOn = on; peekT = 0;
+  peek.classList.toggle('hidden', !on);
+}
+function drawPeek(dt: number) {
+  if (!peekOn || !session) return;
+  peekT -= dt;
+  if (peekT > 0) return;
+  peekT = 0.25;
+  hud.drawBigMap(peekCanvas, session, { cx: 0, cz: 0, zoom: 1 });
+  const gr = graffiti, bits: string[] = [];
+  if (gr?.spots.length) bits.push(`<b>${gr.spots.length - gr.done}</b> walls left`);
+  if (gr) bits.push(`<b>${gr.cans.filter((c) => c.away <= 0).length}</b> cans`);
+  const sk = hud.extras.skaters?.().length ?? 0;
+  if (sk) bits.push(`<b>${sk}</b> skaters`);
+  if (ladder?.pickups.length) bits.push(`<b>${ladder.pickups.length}</b> ladders lying about`);
+  if (route && route.points > 1) bits.push(`${route.recording ? '● ' : ''}<b>${fmtDist(route.dist)}</b> skated`);
+  peekInfo.innerHTML = bits.join(' · ');
+}
+{
+  // press and hold the minimap (touch or mouse)
+  const mm = hud.root.querySelector<HTMLElement>('.minimap')!;
+  const on = (e: PointerEvent) => { e.preventDefault(); e.stopPropagation(); input.setTouchButton('map', true); };
+  const off = () => input.setTouchButton('map', false);
+  mm.addEventListener('pointerdown', on);
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave'] as const) mm.addEventListener(ev, off);
 }
 
 // "What's this?": look a spot up in the real world (from the paused view or the street map)
@@ -579,6 +615,7 @@ let clutter: Clutter | null = null;
 let graffiti: Graffiti | null = null;
 let mag: MagPower | null = null;
 let ladder: LadderPower | null = null;
+let sights: Sights | null = null;
 /** your GPS track in this square */
 let route: RouteRecorder | null = null;
 let gangs: Gangs | null = null;
@@ -629,6 +666,8 @@ function teardown() {
   mag?.dispose(); mag = null;
   clearNear();
   ladder?.dispose(); ladder = null;
+  sights?.dispose(); sights = null;
+  showPeek(false);
   route?.save(); route = null; gangs = null;
   document.body.classList.remove('has-mag', 'has-ladder');
   audio?.loop('roll', 0);
@@ -769,6 +808,8 @@ async function startSkate(p0: Pick, bare = false) {
     hud.setDistrict('');
     // MAG traction: a power-up hidden a few places in the square
     mag = new MagPower(c, seedFor(p.lat, p.lon) ^ 0x6a91, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4));
+    sights = new Sights(c, hud.root);
+    sights.enabled = settings.sights;
     ladder = new LadderPower(c, dens, seedFor(p.lat, p.lon) ^ 0x1add, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4));
     // your GPS track: always on when you start skating
     route = new RouteRecorder(md.proj, terrain.ok ? terrain.base : 0, here.name, p.lat, p.lon);
@@ -776,7 +817,7 @@ async function startSkate(p0: Pick, bare = false) {
     gangs = new Gangs(md, c.world, c.el, dens, seedFor(p.lat, p.lon) ^ 0x5a7e, c.spawn, settings.quality ? 1 : 0.6,
       (crew) => hud.announce(crew.name.toUpperCase(), crew.css, `${crew.motto} · say hi!`, 2.4));
     prof.mark('gangs');
-    session.actors.push(traffic, crowd, fauna, graffiti, clutter, locals, districts, mag, ladder, route, gangs);
+    session.actors.push(traffic, crowd, fauna, graffiti, clutter, locals, districts, mag, ladder, route, gangs, sights);
     scene.add(session.group, traffic.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group, mag.group, ladder.group, gangs.group);
     await fontReady(design); await graffiti.setDesign(design);
     prof.mark('tag design');
@@ -816,7 +857,7 @@ async function startSkate(p0: Pick, bare = false) {
     if (empty) hud.hint(input.lastDevice === 'touch' ? '<b>STICK</b> skate · roll down the slopes for speed · <b>JUMP</b> off the crests · <b>BOOST</b> to climb' : '<b>WASD</b> skate · roll down the slopes for speed · <b>SPACE</b> jump off the crests · <b>SHIFT</b> boost to climb · <b>ESC</b> menu', 14);
     else hud.hint(input.lastDevice === 'touch'
       ? '<b>STICK</b> skate · <b>JUMP</b> near rails to grind · <b>TRICK</b> in the air · <b>BOOST</b> to fly · ride along walls · yellow pads launch you up'
-      : `<b>WASD</b> skate · <b>SPACE</b> jump (near rails to grind) · <b>SHIFT</b> boost · <b>Q</b>/click trick · <b>${keysFor(input.layout, 'spray')[0] ?? 'F'}</b> spray paint at the pink and yellow pins · grab cans off rails and roofs · find a magnet, <b>${keysFor(input.layout, 'power')[0] ?? 'E'}</b> fires it · carry a ladder, <b>${keysFor(input.layout, 'ladder')[0] ?? 'G'}</b> leans it on a wall · <b>T</b> next tune · <b>ESC</b> menu`, 14);
+      : `<b>WASD</b> skate · <b>SPACE</b> jump (near rails to grind) · <b>SHIFT</b> boost · <b>Q</b>/click trick · <b>${keysFor(input.layout, 'spray')[0] ?? 'F'}</b> spray paint at the pink and yellow pins · grab cans off rails and roofs · find a magnet, <b>${keysFor(input.layout, 'power')[0] ?? 'E'}</b> fires it · carry a ladder, <b>${keysFor(input.layout, 'ladder')[0] ?? 'G'}</b> leans it on a wall · hold <b>TAB</b> for the map · <b>T</b> next tune · <b>ESC</b> menu`, 14);
   } catch (e) {
     if (signal.aborted) return;
     console.error(e);
@@ -939,6 +980,7 @@ function buildMenu(page: 'main' | 'settings') {
         if (on) enterFull(); else exitFull();
         setTimeout(drawMenu, 300);
       } }] : []),
+      { label: 'NAME TAGS', note: 'names what you look at; cards for landmarks', value: () => (settings.sights ? 'ON' : 'OFF'), change: () => { settings.sights = !settings.sights; if (sights) sights.enabled = settings.sights; save(); } },
       { label: 'CAMERA', value: () => ['CLOSE', 'NORMAL', 'WIDE'][settings.cam], change: (d) => { settings.cam = cycle(3, settings.cam, d); save(); if (session) session.camera.zoom = [0.8, 1, 1.3][settings.cam]; } },
       { label: 'QUALITY', note: 'crowds and detail apply to the next square', value: () => (settings.quality ? 'HIGH' : 'LOW'), change: () => { settings.quality = settings.quality ? 0 : 1; save(); renderer.setPixelRatio(basePR()); post.setSize(); } },
       { label: 'CONTROLS', head: true },
@@ -958,6 +1000,7 @@ function menuBack() {
   else setPaused(false);
 }
 function setPaused(on: boolean) {
+  if (on) showPeek(false);
   if (!on && mapOpen) showMap(false);
   if (mode !== 'play') { paused = false; menu.classList.add('hidden'); app.classList.remove('app-paused'); return; }
   paused = on;
@@ -1141,6 +1184,8 @@ function frame(now: number) {
     }
   }
   input.consumeEdges();
+  showPeek(!!f.down.map && !paused);
+  drawPeek(dt);
   walkman?.update();
   hud.jumpKey = input.lastDevice === 'touch' ? 'JUMP' : input.lastDevice === 'gamepad' ? 'A' : (keysFor(input.layout, 'jump')[0] ?? 'SPACE');
   hud.sprayKey = input.lastDevice === 'touch' ? 'SPRAY' : input.lastDevice === 'gamepad' ? 'B' : (keysFor(input.layout, 'spray')[0] ?? 'F');
@@ -1169,4 +1214,4 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, input, globe, startSkate };
+(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, input, globe, startSkate };

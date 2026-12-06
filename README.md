@@ -48,6 +48,7 @@ Needs a WebGL2 browser and network access to the map services below.
 | Camera | mouse (click to lock); tilt right up to take in the skyline | right stick | drag on the right |
 | Recentre camera | R | right stick click | ⟲ |
 | Next Walkman tune | T | RB | ⏭ on the Walkman |
+| Peek at the map (hold) | Tab or M | Back / Select | press and hold the minimap |
 | Pause / menu | Esc or P | Start | II |
 
 Other keyboard layouts (two-hand, arrows) are under Settings in the pause menu (Controls › Layout, along with Invert camera Y).
@@ -149,6 +150,20 @@ on the stick you hold still. The camera drops below you, looking up the facade. 
 over the edge onto the roof (WALL CLIMB); jump to kick off (MAG KICK); come back down to the street
 and you roll away. The glow stutters for the last four seconds, and when it runs out on a wall you
 let go.
+
+### Name tags, landmark cards and the peek map
+
+Rest the camera on something with a name for half a second (a named building, a station, a museum
+or artwork, a shop or café up close) and a small tag appears over it with what it is and how tall
+(`src/game/sights.ts`). Skate within a few dozen metres of a big named landmark and a card slides in
+under the street name. Both are kept moderate so a dense old town doesn't chatter: one tag at a time
+and six quiet seconds after each, cards at least 25 s apart and only for landmarks of some size,
+nothing named again within a couple of minutes, and no tags while the camera's swinging round.
+Settings › View › NAME TAGS turns them off.
+
+Hold **Tab** or **M** (Back/Select on a gamepad; press and hold the minimap on touch or with the
+mouse) and the whole square's street map comes up over the live game, with the walls left to paint,
+cans, skaters, ladders and how far you've skated; let go and it's gone. Nothing pauses.
 
 ### Ladders
 
