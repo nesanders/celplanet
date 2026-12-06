@@ -431,7 +431,9 @@ an icon. Every wall you've hit shows your current tag.
 - **Other skaters** (`src/sim/gangs.ts`): the rideable ways (no motorways, steps or rough surfaces)
   are split at shared OSM nodes into a graph; each crew's leader rides it keeping right, choosing
   turns weighted towards straight on and busy streets, and the others follow its trail at their own
-  distance and offset, swerving round you. The number of crews comes from the square's overall
+  distance and offset, swerving round you. Each rider stands on the ground under its own wheels (the
+  trail's height is only known at the mapped nodes), eased over kerbs, unless that's more than 2.5 m
+  off the trail (a bridge deck, a road below). The number of crews comes from the square's overall
   floor-area ratio (see Density). Only the nearest eight are drawn.
 - **GPS track** (`src/game/route.ts`): a point every 4 m (or 10 s), a new segment after a rescue or
   a respawn, thinned past 6000 points; saved in `localStorage` every 30 s, on pause and on leaving.

@@ -279,9 +279,13 @@ export class Gangs implements Actor {
         const turnRate = dt > 0 ? wrapAngle(yaw - r.yaw) / dt : 0;
         r.x = nx; r.z = nz;
         r.yaw = moved > 5 ? yaw : dampAngle(r.yaw, yaw, 8, dt);
-        // ground: the road's own height, or whatever's on it (a kerb, a ramp) if that's only a step up
-        const gy = this.world.groundAt(nx, nz, y + 0.5);
-        const ground = gy - y < 0.6 ? Math.max(y, gy) : y;
+        // ground: whatever's under this rider's own wheels (they ride beside the leader's line, and the
+        // street slopes across as well as along; the line's height is only known at the mapped nodes),
+        // unless that's far off the line's height: under a bridge deck, or the deck over a road below
+        const gy = this.world.groundAt(nx, nz, y + 1.2);
+        const target = Math.abs(gy - y) < 2.5 ? gy : y;
+        // eased, so a kerb is a quick step rather than a jump cut (a big change, or a new rider, snaps)
+        const ground = !r.visible || Math.abs(target - r.gy) > 1.5 ? target : r.gy + (target - r.gy) * Math.min(1, dt * 14);
         if (r.hop < 0 && this.rnd() < dt * 0.04 && speed > 4) { r.hop = 0; if (r.visible) r.model.animator.trigger('jump'); }
         let air = 0;
         if (r.hop >= 0) {
