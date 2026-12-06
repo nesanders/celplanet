@@ -442,6 +442,10 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     const matCol = !hex && !named ? MATERIAL_TINTS[(b.material ?? '').toLowerCase()] : undefined;
     col.set(hex ?? named ?? matCol ?? pal[Math.floor(rnd() * pal.length)]);
     if (b.colour || matCol) col.lerp(new THREE.Color(0xffffff), 0.35); // mapped colours, softened toward the cel palette
+    // a canopy: a thin awning-coloured slab on posts, not a floating block
+    const canopy = raised && b.kind === 'roof';
+    if (canopy && !b.colour && !roofTint) col.set(CANOPY_TINTS[Math.floor(rnd() * CANOPY_TINTS.length)]);
+    else if (canopy && roofTint && !b.colour) col.copy(roofTint);
     const wr = col.r, wg = col.g, wb = col.b;
     // shop fronts where the street is busy enough to have shops, on anything but houses
     const hasShops = !b.solid && facade !== 'house' && !MONUMENT.has(facade) && height > STORE.height + 2 && (facade === 'shed' || density > 0.2 || /^(commercial|retail)$/.test(b.kind)) && b.minHeight < 1;
@@ -472,7 +476,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
         const [ix, iz, jx, jz] = [R[e * 2], R[e * 2 + 1], R[f * 2], R[f * 2 + 1]];
         const P = [[ix, lo, iz, u0, v0], [jx, lo, jz, u1, v0], [jx, top, jz, u1, v1], [ix, top, iz, u0, v1]];
         const tri = out > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
-        for (const t of tri) { const q = P[t]; wa.pos.push(q[0], q[1], q[2]); wa.nor.push(nx, 0, nz); wa.uv.push(q[3], q[4]); wa.col.push(wr, wg, wb); }
+        for (const t of tri) { const q = P[t]; wa.pos.push(q[0], q[1], q[2]); wa.nor.push(nx, 0, nz); if (canopy) wa.uv.push(0.5, 0.5); else wa.uv.push(q[3], q[4]); wa.col.push(wr, wg, wb); }
         if (shop) {
           // a random starting bay per building, so neighbours don't repeat the same shops
           const s0 = (fu * (u + shopOff)) / STORE.bayW / STORE.bays, s1 = (fu * (u + shopOff + len)) / STORE.bayW / STORE.bays;
@@ -498,7 +502,22 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     const all = contour.concat(...holes);
     col.set(ROOF_TINTS[Math.floor(rnd() * ROOF_TINTS.length)]);
     if (roofTint) col.copy(roofTint);
+    if (canopy) col.setRGB(wr, wg, wb);
     const ra = roofs[ci];
+    if (canopy) {
+      // posts under it: at the corners and every few metres along the edges, just inside
+      const ring = b.outer, n = ring.length / 2, R = insetRing(ring, 0.35);
+      const pc: [number, number, number] = [0.32, 0.33, 0.42];
+      for (let e = 0; e < n; e++) {
+        const f = (e + 1) % n, ax = R[e * 2], az = R[e * 2 + 1], bx = R[f * 2], bz = R[f * 2 + 1];
+        const len = Math.hypot(bx - ax, bz - az), k = Math.max(1, Math.round(len / 6));
+        if (len < 1.2) continue;
+        for (let i = 0; i < k; i++) {
+          const x = ax + ((bx - ax) * i) / k, z = az + ((bz - az) * i) / k;
+          postBox(ra, x, z, world.terrainAt(x, z) - 0.2, bottom, 0.09, pc);
+        }
+      }
+    }
     if (apexOk) {
       const r = apexRise;
       const tint = roofTint ?? new THREE.Color(apex === 'dome' ? (rnd() < 0.5 ? '#7fc4a8' : '#e8e4dc') : apex === 'onion' ? (rnd() < 0.5 ? '#f2c84a' : '#5ab89a') : region.roofTints[Math.floor(rnd() * region.roofTints.length)]);
@@ -510,15 +529,17 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
       // up-facing winding
       const cross = (bq.x - a.x) * (c.y - a.y) - (bq.y - a.y) * (c.x - a.x);
       const ord = cross < 0 ? [a, bq, c] : [a, c, bq];
-      for (const q of ord) { ra.pos.push(q.x, top + step * 0.02, q.y); ra.nor.push(0, 1, 0); ra.uv.push(q.x / 8, q.y / 8); ra.col.push(col.r, col.g, col.b); }
+      for (const q of ord) { ra.pos.push(q.x, top + step * 0.02, q.y); ra.nor.push(0, 1, 0); if (canopy) ra.uv.push(0.5, 0.5); else ra.uv.push(q.x / 8, q.y / 8); ra.col.push(col.r, col.g, col.b); }
     }
     // raised parts get an underside
     if (raised) for (const t of tris) {
       const [a, bq, c] = [all[t[0]], all[t[1]], all[t[2]]];
       const cross = (bq.x - a.x) * (c.y - a.y) - (bq.y - a.y) * (c.x - a.x);
       const ord = cross < 0 ? [a, c, bq] : [a, bq, c];
-      for (const q of ord) { ra.pos.push(q.x, bottom, q.y); ra.nor.push(0, -1, 0); ra.uv.push(0, 0); ra.col.push(col.r * 0.7, col.g * 0.7, col.b * 0.7); }
+      for (const q of ord) { ra.pos.push(q.x, bottom, q.y); ra.nor.push(0, -1, 0); ra.uv.push(0, 0); ra.col.push(canopy ? 0.93 : col.r * 0.7, canopy ? 0.9 : col.g * 0.7, canopy ? 0.86 : col.b * 0.7); }
     }
+    // a canopy has no parapet: its edge is the fascia
+    if (canopy) continue;
     // a parapet lip around the roof edge (visual) and grindable coping just inside it
     const ring = b.outer, n = ring.length / 2;
     const inset: THREE.Vector3[] = [];
@@ -588,6 +609,18 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     infos, group, materials: [...wallMats, storeMat],
     setNight(k: number) { ROOMS.uRoomNight.value = k; for (const m of wallMats) m.emissiveIntensity = k * 0.6; storeMat.emissiveIntensity = k * 0.9; },
   };
+}
+
+/** awnings and canopies: white, teal, red, orange, sky, sunflower */
+const CANOPY_TINTS = ['#f4f1ea', '#f4f1ea', '#3fb7a8', '#e8534a', '#f39a3c', '#5aa9e6', '#f2c84a'];
+
+/** a square post from y0 to y1 (four sides, no caps: the ground and the slab hide them) */
+function postBox(a: Acc, x: number, z: number, y0: number, y1: number, r: number, c: [number, number, number]) {
+  const S = [[-r, -r, r, -r, 0, -1], [r, -r, r, r, 1, 0], [r, r, -r, r, 0, 1], [-r, r, -r, -r, -1, 0]];
+  for (const [x0, z0, x1, z1, nx, nz] of S) {
+    const P = [[x + x0, y0, z + z0], [x + x1, y0, z + z1], [x + x1, y1, z + z1], [x + x0, y1, z + z0]];
+    for (const t of [0, 2, 1, 0, 3, 2]) { const q = P[t]; a.pos.push(q[0], q[1], q[2]); a.nor.push(nx, 0, nz); a.uv.push(0, 0); a.col.push(c[0], c[1], c[2]); }
+  }
 }
 
 /**

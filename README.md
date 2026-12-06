@@ -268,7 +268,10 @@ an icon. Every wall you've hit shows your current tag.
   Mapped buildings still overlap and leave slivers between walls, so the skater is also watched
   (`src/game/skater.ts`): steer for 2.5 s without getting anywhere with hardly a way out, and you're
   lifted to the nearest roomy open ground. When walls squeeze the chase camera against your back
-  and the sky is open, it rises and looks down over them (`src/game/camera.ts`).
+  it widens its lens (zooms out) and lifts only a little, rather than swinging overhead. The boom
+  pulls in quickly when a wall slides behind you and lets out slowly, and the yaw follows your
+  heading on a critically damped spring, so bounces and tight corners don't jerk the view
+  (`src/game/camera.ts`).
 - **Mending** (`src/geo/mend.ts`): OSM splits viaducts and skywalks into many pieces whose tags
   don't always agree. Before decks are lifted, connectors between decks become decks, dangling
   deck ends facing each other across a small gap get joined, rail viaduct ends stay up where
@@ -347,7 +350,7 @@ an icon. Every wall you've hit shows your current tag.
   maps about 3,000: about 130 KB more to download and a third more vertices, about 10% more build
   time). Buildings run up to 850 m (Burj Khalifa). Masses with no floors inside (pyramids, tombs,
   obelisks, columns) get plain walls without windows, and `building=roof` canopies (petrol
-  stations, market halls, beach kiosks) are raised slabs you can skate on and under, at their
+  stations, market halls, beach kiosks) are thin awning-coloured slabs on posts you can skate on and under, at their
   mapped height or storeys, else one storey up (`layer` is ignored: it's map draw order, not height).
 - **The sea** (`src/world/ground.ts`): from negative heights in the elevation tiles and from the
   mapped coastline (`natural=coastline`, land on its left), which wins where the tiles are wrong

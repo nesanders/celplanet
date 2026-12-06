@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp, damp, dampAngle, hLen, wrapAngle } from '../core/math';
+import { clamp, damp, hLen, wrapAngle } from '../core/math';
 import type { World } from '../world/collision';
 import type { Skater } from './skater';
 
@@ -18,6 +18,12 @@ export class ChaseCamera {
   private punchV = 0;
   /** pull back for a wider view (set from settings) */
   zoom = 1;
+  /** how much of the boom is free of walls, smoothed: pulls in quickly, lets out slowly */
+  private frac = 1;
+  /** the yaw's own speed: it eases in and out of a turn instead of snapping to a new heading */
+  private yawV = 0;
+  /** a squeezed boom widens the lens instead (0..1, smoothed) */
+  private squeeze = 0;
 
   constructor(aspect: number) {
     this.cam = new THREE.PerspectiveCamera(62, aspect, 0.1, 2600);
@@ -31,15 +37,16 @@ export class ChaseCamera {
     this.manualT = 99;
     this.pos.set(0, 0, 0);
     this.look.set(NaN, 0, 0);
+    this.frac = 1; this.yawV = 0; this.squeeze = 0;
   }
 
   update(dt: number, s: Skater, world: World, camX: number, camY: number, reset: boolean) {
     if (Math.abs(camX) + Math.abs(camY) > 1e-4) {
       this.yaw -= camX;
       this.pitch = clamp(this.pitch + camY, -1.25, 1.2);
-      this.manualT = 0;
+      this.manualT = 0; this.yawV = 0;
     } else this.manualT += dt;
-    if (reset) { this.yaw = s.facing; this.manualT = 99; }
+    if (reset) { this.yaw = s.facing; this.manualT = 99; this.yawV = 0; }
 
     const hs = hLen(s.vel);
     // gazing up while rolling slowly: hold the view a while longer before swinging back behind
@@ -48,8 +55,13 @@ export class ChaseCamera {
       if (s.state === 'grind' || s.state === 'wall' || s.state === 'climb') heading = s.facing;
       if (s.state === 'air' && s.vertAir) heading = this.yaw;
       if (s.state === 'air' && hs < 3) heading = this.yaw; // straight up off a spring pad: hold still
-      const k = s.state === 'grind' ? 4 : hs > 6 ? 2.6 : 1.4;
-      this.yaw = dampAngle(this.yaw, heading, k, dt);
+      // a critically damped spring on the yaw: it picks up speed into a turn and settles out of it,
+      // so a glancing bounce off a wall or a wobble in the heading doesn't jerk the view round
+      const w = s.state === 'grind' ? 5 : hs > 6 ? 3.6 : 2.2;
+      const err = wrapAngle(heading - this.yaw);
+      const h = Math.min(dt, 0.05);
+      this.yawV += (w * w * err - 2 * w * this.yawV) * h;
+      this.yaw += this.yawV * h;
       // look down a little more when high up, so the street below stays in view
       const high = clamp((s.pos.y - world.groundAt(s.pos.x, s.pos.z, s.pos.y)) / 30, 0, 1);
       // on a facade: level with the climber, looking at the wall going by
@@ -70,36 +82,38 @@ export class ChaseCamera {
     // tilts the view up instead: drag the mouse down far enough and you're looking at the skyline
     const orbit = Math.max(this.pitch, -0.25), tilt = orbit - this.pitch;
     const cp = Math.cos(orbit), sp = Math.sin(orbit);
-    let px = this.look.x - Math.sin(this.yaw) * cp * dist;
-    let pz = this.look.z - Math.cos(this.yaw) * cp * dist;
-    let py = this.look.y + sp * dist + 0.6;
-    const steps = 12;
+    const fx = this.look.x - Math.sin(this.yaw) * cp * dist;
+    const fz = this.look.z - Math.cos(this.yaw) * cp * dist;
+    const fy = this.look.y + sp * dist + 0.6;
+    // how far out the boom can go before it meets something: march out, then narrow it down, so
+    // the length changes smoothly as a wall slides in (not in twelfths)
+    const blocked = (t: number) => {
+      const x = this.look.x + (fx - this.look.x) * t, y = this.look.y + (fy - this.look.y) * t, z = this.look.z + (fz - this.look.z) * t;
+      return world.groundAt(x, z, y + 0.3) > y - 0.35;
+    };
+    let free = 1;
+    const steps = 16;
     for (let i = 1; i <= steps; i++) {
-      const t = i / steps;
-      const x = this.look.x + (px - this.look.x) * t;
-      const y = this.look.y + (py - this.look.y) * t;
-      const z = this.look.z + (pz - this.look.z) * t;
-      if (world.groundAt(x, z, y + 0.3) > y - 0.35) {
-        const tt = Math.max(0.18, (i - 1) / steps);
-        px = this.look.x + (px - this.look.x) * tt;
-        py = this.look.y + (py - this.look.y) * tt + 0.25;
-        pz = this.look.z + (pz - this.look.z) * tt;
-        break;
-      }
+      if (!blocked(i / steps)) continue;
+      let lo = (i - 1) / steps, hi = i / steps;
+      for (let k = 0; k < 5; k++) { const m = (lo + hi) / 2; if (blocked(m)) hi = m; else lo = m; }
+      free = Math.max(0.18, lo - 0.4 / Math.max(dist, 1));
+      break;
     }
+    // pull in briskly, let out gently; but never sit inside a wall waiting for the damping
+    if (free < this.frac) { this.frac = damp(this.frac, free, 12, dt); if (blocked(this.frac)) this.frac = free; }
+    else this.frac = damp(this.frac, free, 2.2, dt);
+    let px = this.look.x + (fx - this.look.x) * this.frac;
+    let py = this.look.y + (fy - this.look.y) * this.frac + 0.25 * (1 - this.frac);
+    let pz = this.look.z + (fz - this.look.z) * this.frac;
     py = Math.max(py, world.groundAt(px, pz, py) + 0.45);
-    // walls squeezed the boom right up against the skater (a narrow slot between buildings): if the
-    // sky is open overhead, rise above them and look down instead of staring into the back of a head
+    // walls squeezed the boom right up against the skater (a narrow slot, a tight corner): widen
+    // the lens rather than swinging overhead, and only rise a little, smoothly, where the sky's open
     const boom = Math.hypot(px - s.pos.x, pz - s.pos.z);
-    if (boom < 1.8 && world.groundAt(s.pos.x, s.pos.z, s.pos.y + 5) <= s.pos.y + 0.6) {
-      const k = clamp((1.8 - boom) / 1.2, 0, 1);
-      const bx = s.pos.x - Math.sin(this.yaw) * 0.6, bz = s.pos.z - Math.cos(this.yaw) * 0.6;
-      const free = world.groundAt(bx, bz, s.pos.y + 5) <= s.pos.y + 0.6;
-      const lift = this.look.y + 3.6;
-      if (lift > py) {
-        const nx = free ? px + (bx - px) * k : px, nz = free ? pz + (bz - pz) * k : pz, ny = py + (lift - py) * k;
-        if (world.groundAt(nx, nz, ny + 0.3) < ny - 0.35) { px = nx; py = ny; pz = nz; }
-      }
+    this.squeeze = damp(this.squeeze, clamp((3.2 - boom) / 2.4, 0, 1), boom < 3.2 ? 6 : 2, dt);
+    if (this.squeeze > 0.01) {
+      const ny = py + this.squeeze * 1.1;
+      if (world.groundAt(px, pz, ny + 0.3) < ny - 0.35 && world.groundAt(s.pos.x, s.pos.z, s.pos.y + 4) <= s.pos.y + 0.6) py = ny;
     }
     // up a facade (MAG traction): hang back off the wall below the climber, looking up past them
     // (or above, looking down, on the way back down)
@@ -124,8 +138,8 @@ export class ChaseCamera {
     this.cam.lookAt(this.look);
     if (tilt > 0) this.cam.rotateX(tilt);
     this.punchV = Math.max(0, this.punchV - dt * 4);
-    const fov = (62 + this.fovKick * 5) * (1 - 0.12 * this.punchV);
-    if (Math.abs(this.cam.fov - fov) > 0.05) { this.cam.fov = this.punchV > 0 ? fov : damp(this.cam.fov, fov, 6, dt); this.cam.updateProjectionMatrix(); }
+    const fov = (62 + this.fovKick * 5 + this.squeeze * 10) * (1 - 0.12 * this.punchV);
+    if (Math.abs(this.cam.fov - fov) > 0.05) { this.cam.fov = this.punchV > 0 ? fov : damp(this.cam.fov, fov, 4, dt); this.cam.updateProjectionMatrix(); }
   }
 
   /** Camera-relative forward/right on the ground plane. */

@@ -377,11 +377,11 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
         let minHeight = num(t.min_height);
         if (!isFinite(minHeight) && isFinite(minLevel)) minHeight = minLevel * 3.2;
         if (canopy) {
-          // the roof sits at its mapped height (or its storeys, or one storey up), a slab about a metre
+          // the roof sits at its mapped height (or its storeys, or one storey up), a thin slab
           // thick. `layer` only says what's drawn over what on a map (a kiosk awning tagged layer=1 is
           // still at head height), so it says nothing about how high it is
-          if (!isFinite(height)) height = num(t['building:levels']) > 0 ? num(t['building:levels']) * 3 + 0.4 : 3.4;
-          if (!isFinite(minHeight) || minHeight > height - 0.4) minHeight = Math.max(2.6, height - 1);
+          if (!isFinite(height)) height = num(t['building:levels']) > 0 ? num(t['building:levels']) * 3 + 0.6 : 3.6;
+          if (!isFinite(minHeight) || minHeight > height - 0.3) minHeight = Math.max(2.4, height - 0.3);
         }
         const kind = canopy ? 'roof' : part ? (t.building && t.building !== 'yes' ? t.building : t['building:part']) : t.building;
         const mat = (t['building:material'] ?? t.material)?.split(';')[0];
