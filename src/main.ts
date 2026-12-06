@@ -29,6 +29,7 @@ import { Fauna } from './sim/fauna';
 import { Clutter } from './sim/clutter';
 import { Graffiti } from './game/graffiti';
 import { MagPower } from './game/magnet';
+import { LadderPower } from './game/ladder';
 import { fontReady, loadDesign, saveDesign, type TagDesign } from './game/tagdesign';
 import { TagMaker } from './ui/tagmaker';
 import { regionAt, regionOf } from './geo/region';
@@ -565,6 +566,7 @@ let fauna: Fauna | null = null;
 let clutter: Clutter | null = null;
 let graffiti: Graffiti | null = null;
 let mag: MagPower | null = null;
+let ladder: LadderPower | null = null;
 /** your GPS track in this square */
 let route: RouteRecorder | null = null;
 let gangs: Gangs | null = null;
@@ -613,8 +615,9 @@ function teardown() {
   city?.near.dispose();
   if (scene) disposeTree(scene);
   mag?.dispose(); mag = null;
+  ladder?.dispose(); ladder = null;
   route?.save(); route = null; gangs = null;
-  document.body.classList.remove('has-mag');
+  document.body.classList.remove('has-mag', 'has-ladder');
   audio?.loop('roll', 0);
   scene = null; city = null; session = null; traffic = null; crowd = null; locals = null; fauna = null; clutter = null; graffiti = null; hud.graffiti = null; sky = null;
 }
@@ -753,14 +756,15 @@ async function startSkate(p0: Pick, bare = false) {
     hud.setDistrict('');
     // MAG traction: a power-up hidden a few places in the square
     mag = new MagPower(c, seedFor(p.lat, p.lon) ^ 0x6a91, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4));
+    ladder = new LadderPower(c, dens, seedFor(p.lat, p.lon) ^ 0x1add, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4));
     // your GPS track: always on when you start skating
     route = new RouteRecorder(md.proj, terrain.ok ? terrain.base : 0, here.name, p.lat, p.lon);
     // other skaters: none on bare land, a pair in quiet streets, a few crews downtown
     gangs = new Gangs(md, c.world, c.el, dens, seedFor(p.lat, p.lon) ^ 0x5a7e, c.spawn, settings.quality ? 1 : 0.6,
       (crew) => hud.announce(crew.name.toUpperCase(), crew.css, `${crew.motto} · say hi!`, 2.4));
     prof.mark('gangs');
-    session.actors.push(traffic, crowd, fauna, graffiti, clutter, locals, districts, mag, route, gangs);
-    scene.add(session.group, traffic.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group, mag.group, gangs.group);
+    session.actors.push(traffic, crowd, fauna, graffiti, clutter, locals, districts, mag, ladder, route, gangs);
+    scene.add(session.group, traffic.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group, mag.group, ladder.group, gangs.group);
     await fontReady(design); await graffiti.setDesign(design);
     prof.mark('tag design');
     applyTime();
@@ -779,7 +783,7 @@ async function startSkate(p0: Pick, bare = false) {
       for (const r of c.world.allRails) { mix(r.a.x); mix(r.a.y); mix(r.b.z); }
       for (const pad of c.kit.pads) { mix(pad.x); mix(pad.z); mix(pad.vy); }
       for (const car of (traffic as unknown as { cars: { active: boolean; x: number; z: number; colour: THREE.Color }[] }).cars) if (car.active) { mix(car.x); mix(car.z); mix(car.colour.r); }
-      (window as unknown as Record<string, unknown>).fp = { hash: h.toString(16), spawn: c.spawn.toArray().map((v) => +v.toFixed(2)), stats: c.stats, cars: traffic.activeCount, peds: crowd.activeCount, region: region.id, animals: fauna.species, walls: graffiti.spots.length, cans: graffiti.cans.length, clutter: clutter.items.length + clutter.fixed.length, signals: traffic.signals.count, gatherings: crowd.gatherings.map((g) => g.g.kind), locals: locals.ids, skaters: gangs.count, urban: +dens.urban.toFixed(2) };
+      (window as unknown as Record<string, unknown>).fp = { hash: h.toString(16), spawn: c.spawn.toArray().map((v) => +v.toFixed(2)), stats: c.stats, cars: traffic.activeCount, peds: crowd.activeCount, region: region.id, animals: fauna.species, walls: graffiti.spots.length, cans: graffiti.cans.length, clutter: clutter.items.length + clutter.fixed.length, signals: traffic.signals.count, gatherings: crowd.gatherings.map((g) => g.g.kind), locals: locals.ids, skaters: gangs.count, ladders: ladder.count, urban: +dens.urban.toFixed(2) };
     }
     hud.setMap(md, (x, z) => c.world.groundAt(x, z));
     prof.mark('minimap');
@@ -798,7 +802,7 @@ async function startSkate(p0: Pick, bare = false) {
     if (empty) hud.hint(input.lastDevice === 'touch' ? '<b>STICK</b> skate · roll down the slopes for speed · <b>JUMP</b> off the crests · <b>BOOST</b> to climb' : '<b>WASD</b> skate · roll down the slopes for speed · <b>SPACE</b> jump off the crests · <b>SHIFT</b> boost to climb · <b>ESC</b> menu', 14);
     else hud.hint(input.lastDevice === 'touch'
       ? '<b>STICK</b> skate · <b>JUMP</b> near rails to grind · <b>TRICK</b> in the air · <b>BOOST</b> to fly · ride along walls · yellow pads launch you up'
-      : `<b>WASD</b> skate · <b>SPACE</b> jump (near rails to grind) · <b>SHIFT</b> boost · <b>Q</b>/click trick · <b>${keysFor(input.layout, 'spray')[0] ?? 'F'}</b> spray paint at the pink and yellow pins · grab cans off rails and roofs · find a magnet, <b>${keysFor(input.layout, 'power')[0] ?? 'E'}</b> fires it · <b>T</b> next tune · <b>ESC</b> menu`, 14);
+      : `<b>WASD</b> skate · <b>SPACE</b> jump (near rails to grind) · <b>SHIFT</b> boost · <b>Q</b>/click trick · <b>${keysFor(input.layout, 'spray')[0] ?? 'F'}</b> spray paint at the pink and yellow pins · grab cans off rails and roofs · find a magnet, <b>${keysFor(input.layout, 'power')[0] ?? 'E'}</b> fires it · carry a ladder, <b>${keysFor(input.layout, 'ladder')[0] ?? 'G'}</b> leans it on a wall · <b>T</b> next tune · <b>ESC</b> menu`, 14);
   } catch (e) {
     if (signal.aborted) return;
     console.error(e);
@@ -1130,6 +1134,10 @@ function frame(now: number) {
     mag.keyLabel = input.lastDevice === 'touch' ? 'MAG' : input.lastDevice === 'gamepad' ? 'Y' : (keysFor(input.layout, 'power')[0] ?? 'E');
     document.body.classList.toggle('has-mag', mag.held);
   }
+  if (ladder) {
+    ladder.keyLabel = input.lastDevice === 'touch' ? 'LADDER' : input.lastDevice === 'gamepad' ? 'L3' : (keysFor(input.layout, 'ladder')[0] ?? 'G');
+    document.body.classList.toggle('has-ladder', ladder.held);
+  }
   hud.update(dt, session);
   {
     const pl = session.player, hs = Math.hypot(pl.vel.x, pl.vel.z);
@@ -1146,4 +1154,4 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, input, globe, startSkate };
+(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, input, globe, startSkate };

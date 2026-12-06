@@ -119,6 +119,13 @@ export class Grid<T> {
     const i0 = this.ci(minX), i1 = this.ci(maxX), j0 = this.ci(minZ), j1 = this.ci(maxZ);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) this.cells[j * this.n + i].push(item);
   }
+  remove(item: T, minX: number, minZ: number, maxX: number, maxZ: number) {
+    const i0 = this.ci(minX), i1 = this.ci(maxX), j0 = this.ci(minZ), j1 = this.ci(maxZ);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const c = this.cells[j * this.n + i], k = c.indexOf(item);
+      if (k >= 0) c.splice(k, 1);
+    }
+  }
   at(x: number, z: number): T[] { return this.cells[this.ci(z) * this.n + this.ci(x)]; }
   /** unique items in cells overlapping the rectangle */
   query(minX: number, minZ: number, maxX: number, maxZ: number, out: T[] = [], seen = new Set<T>()): T[] {
@@ -170,7 +177,10 @@ export class World {
     this.allRails.push(r);
     return r;
   }
-  addWall(w: WallSeg) { this.wallGrid.add(w, Math.min(w.ax, w.bx), Math.min(w.az, w.bz), Math.max(w.ax, w.bx), Math.max(w.az, w.bz)); return w; }
+  addWall(w: WallSeg) { this.wallGrid.add(w, Math.min(w.ax, w.bx), Math.min(w.az, w.bz), Math.max(w.ax, w.bx), Math.max(w.az, w.bz)); if (w.name === 'ladder') this.ladders++; return w; }
+  removeWall(w: WallSeg) { this.wallGrid.remove(w, Math.min(w.ax, w.bx), Math.min(w.az, w.bz), Math.max(w.ax, w.bx), Math.max(w.az, w.bz)); if (w.name === 'ladder') this.ladders--; }
+  /** ladders standing anywhere: walls you can climb without MAG */
+  ladders = 0;
 
   /** gather the rails and walls around a point (call once per frame, before the skater steps) */
   focus(x: number, z: number, r = 40) {

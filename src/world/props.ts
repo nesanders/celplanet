@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { MapData, Road } from '../geo/mapdata';
-import { World, Oriented, Rail } from './collision';
+import { World, Oriented, Rail, type Surface } from './collision';
 import { Batcher } from './batcher';
 import { toon } from '../render/toon';
 import { mulberry32 } from '../core/math';
@@ -73,6 +73,74 @@ export class RoadIndex {
   }
 }
 
+/** merge non-indexed geometries' positions into one, with fresh normals */
+const mergeTris = (gs: THREE.BufferGeometry[], up = false) => {
+  const pos: number[] = [];
+  for (const g of gs) pos.push(...(g.getAttribute('position').array as Float32Array));
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  // thin blades and stalks: light them like the ground they grow from, not as solids
+  if (up) { const n = new Float32Array(pos.length); for (let i = 1; i < n.length; i += 3) n[i] = 1; g.setAttribute('normal', new THREE.BufferAttribute(n, 3)); }
+  else g.computeVertexNormals();
+  return g;
+};
+const polyArea = (r: number[]) => { let a = 0; for (let i = 0, n = r.length / 2; i < n; i++) { const j = (i + 1) % n; a += r[i * 2] * r[j * 2 + 1] - r[j * 2] * r[i * 2 + 1]; } return Math.abs(a) / 2; };
+
+/**
+ * The inside of a wood: solid from the ground to the canopy, on a 2.5 m grid of cells (paths, water
+ * and anything built are left open). `depth` counts cells in from the nearest open one.
+ */
+export class Thicket implements Surface {
+  readonly cell = 2.5;
+  minX: number; maxX: number; minZ: number; maxZ: number;
+  name = 'woods';
+  private nx: number; private nz: number;
+  private top: Float32Array;
+  private depth: Uint8Array;
+  cells = 0;
+  constructor(outer: number[], holes: number[][], world: World, ok: (x: number, z: number) => boolean) {
+    const b = bounds(outer), c = this.cell;
+    this.minX = b.minX; this.minZ = b.minZ;
+    this.nx = Math.max(1, Math.ceil((b.maxX - b.minX) / c)); this.nz = Math.max(1, Math.ceil((b.maxZ - b.minZ) / c));
+    this.maxX = this.minX + this.nx * c; this.maxZ = this.minZ + this.nz * c;
+    const N = this.nx * this.nz;
+    this.top = new Float32Array(N).fill(-Infinity);
+    this.depth = new Uint8Array(N);
+    for (let j = 0; j < this.nz; j++) for (let i = 0; i < this.nx; i++) {
+      const x = this.minX + (i + 0.5) * c, z = this.minZ + (j + 0.5) * c;
+      if (!pointInRing(x, z, outer) || holes.some((h) => pointInRing(x, z, h)) || !ok(x, z)) continue;
+      this.top[j * this.nx + i] = world.terrainAt(x, z) + 9;
+      this.cells++;
+    }
+    // depth: steps in from the nearest open cell (a breadth-first sweep)
+    const q: number[] = [];
+    for (let k = 0; k < N; k++) {
+      if (this.top[k] === -Infinity) continue;
+      const i = k % this.nx, j = (k / this.nx) | 0;
+      const edge = i === 0 || j === 0 || i === this.nx - 1 || j === this.nz - 1 || [k - 1, k + 1, k - this.nx, k + this.nx].some((o) => this.top[o] === -Infinity);
+      if (edge) { this.depth[k] = 1; q.push(k); }
+    }
+    for (let h = 0; h < q.length; h++) {
+      const k = q[h], i = k % this.nx, d = this.depth[k];
+      for (const o of [i > 0 ? k - 1 : -1, i < this.nx - 1 ? k + 1 : -1, k - this.nx, k + this.nx]) {
+        if (o < 0 || o >= N || this.top[o] === -Infinity || this.depth[o]) continue;
+        this.depth[o] = Math.min(255, d + 1); q.push(o);
+      }
+    }
+  }
+  height(x: number, z: number) {
+    const i = Math.floor((x - this.minX) / this.cell), j = Math.floor((z - this.minZ) / this.cell);
+    if (i < 0 || j < 0 || i >= this.nx || j >= this.nz) return -Infinity;
+    return this.top[j * this.nx + i];
+  }
+  each(f: (x: number, z: number, depth: number) => void) {
+    for (let j = 0; j < this.nz; j++) for (let i = 0; i < this.nx; i++) {
+      const k = j * this.nx + i;
+      if (this.top[k] !== -Infinity) f(this.minX + (i + 0.5) * this.cell, this.minZ + (j + 0.5) * this.cell, this.depth[k]);
+    }
+  }
+}
+
 export interface Props { group: THREE.Group; update(dt: number, t: number): void; setNight(k: number): void; trees: number }
 
 export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRoads: Road[], B: Batcher, detail: number, treeOk: (x: number, z: number) => boolean = () => true): Props {
@@ -90,8 +158,26 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
   };
   // mapped trees, as mapped: conifers where leaf_type says so
   for (const p of md.pois) if (p.kind === 'tree') tryTree(p.x, p.z, 0.8 + rnd() * 0.5, p.leaf === 'needle', p.evergreen ?? p.leaf === 'needle');
+  // real woods are thickets: tall trees packed close, undergrowth between, and no way through
+  // except the mapped paths (a Thicket surface makes the inside solid up to the canopy)
+  const dense: [number, number, number, boolean][] = [], bushes: [number, number, number][] = [];
+  const DENSE_MAX = Math.round(6000 * detail), BUSH_MAX = Math.round(4000 * detail);
+  for (const a of md.areas) {
+    if (a.kind !== 'wood' || polyArea(a.outer) < 1500) continue;
+    const th = new Thicket(a.outer, a.holes, world, (x, z) => roads.clearance(x, z) > 1.8 && isNaN(world.waterAt(x, z)) && treeOk(x, z) && world.groundAt(x, z) - world.terrainAt(x, z) < 0.05);
+    if (!th.cells) continue;
+    world.add(th);
+    const needles = a.leaf === 'needle' ? 1 : a.leaf === 'mixed' ? 0.5 : 0;
+    // close together near the edges and paths (what you see from the ground), sparser deep inside
+    th.each((x, z, depth) => {
+      const want = depth <= 3 ? 0.6 : depth <= 6 ? 0.3 : 0.12;
+      if (dense.length < DENSE_MAX && rnd() < want) dense.push([x + (rnd() - 0.5) * th.cell, z + (rnd() - 0.5) * th.cell, 1.35 + rnd() * 0.9, rnd() < needles]);
+      if (depth <= 2 && bushes.length < BUSH_MAX && rnd() < 0.55) bushes.push([x + (rnd() - 0.5) * th.cell, z + (rnd() - 0.5) * th.cell, 0.7 + rnd() * 0.6]);
+    });
+  }
   for (const a of md.areas) {
     if (a.kind !== 'park' && a.kind !== 'wood' && a.kind !== 'grass') continue;
+    if (a.kind === 'wood' && polyArea(a.outer) >= 1500) continue;
     const needles = a.leaf === 'needle' ? 1 : a.leaf === 'mixed' ? 0.5 : 0;
     const b = bounds(a.outer);
     const area = (b.maxX - b.minX) * (b.maxZ - b.minZ);
@@ -100,6 +186,30 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
     for (let i = 0; i < n; i++) {
       const x = b.minX + rnd() * (b.maxX - b.minX), z = b.minZ + rnd() * (b.maxZ - b.minZ);
       if (pointInRing(x, z, a.outer) && !a.holes.some((h) => pointInRing(x, z, h))) tryTree(x, z, 0.8 + rnd() * 0.7, rnd() < needles);
+    }
+  }
+  // meadows and scrub get tufts of long grass; marshes get reeds (and swamps and mangroves trees)
+  const tufts: [number, number, number, number][] = [], reeds: [number, number, number][] = [];
+  const TUFT_MAX = Math.round(12000 * detail), REED_MAX = Math.round(5000 * detail);
+  for (const a of md.areas) {
+    const grassy = (a.kind === 'grass' && a.wild) || a.kind === 'scrub', wet = a.kind === 'wetland';
+    if (!grassy && !wet) continue;
+    const b = bounds(a.outer), area = polyArea(a.outer);
+    const n = Math.floor(area / (wet ? 18 : 14) * detail);
+    const treed = wet && /swamp|mangrove/.test(a.wet ?? '');
+    for (let i = 0; i < n; i++) {
+      if ((wet ? reeds.length >= REED_MAX : tufts.length >= TUFT_MAX)) break;
+      const x = b.minX + rnd() * (b.maxX - b.minX), z = b.minZ + rnd() * (b.maxZ - b.minZ);
+      if (!pointInRing(x, z, a.outer) || a.holes.some((h) => pointInRing(x, z, h)) || roads.clearance(x, z) < 0.4 || !openGround(world, x, z)) continue;
+      // in clumps, the way it grows
+      const k = 2 + Math.floor(rnd() * 4);
+      for (let c = 0; c < k; c++) {
+        const cx = x + (rnd() - 0.5) * 2.4, cz = z + (rnd() - 0.5) * 2.4;
+        if (c && (!pointInRing(cx, cz, a.outer) || roads.clearance(cx, cz) < 0.4)) continue;
+        if (wet) reeds.push([cx, cz, 0.8 + rnd() * 0.7]);
+        else tufts.push([cx, cz, 1.1 + rnd() * 0.8, a.kind === 'scrub' ? 1 : 0]);
+      }
+      if (wet && treed && rnd() < 0.05) tryTree(x, z, 0.8 + rnd() * 0.5);
     }
   }
   // street trees along leafy streets
@@ -143,6 +253,8 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
     g.computeVertexNormals();
     return g;
   })();
+  const solid = trees.length;
+  for (const [x, z, sc, needle] of dense) trees.push([x, z, sc, needle, needle]);
   const nBroad = trees.filter((t) => !t[3]).length, nPine = trees.length - nBroad;
   const trunks = new THREE.InstancedMesh(trunkGeo, toon(0x7a4a3a), trees.length);
   const crowns = new THREE.InstancedMesh(crownGeo, toon(0xffffff, { bands: 3, rim: 0.25, rimColor: 0xeaffc0 }), Math.max(1, nBroad));
@@ -169,9 +281,60 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
       // the odd cherry tree in spring pink; in autumn the deciduous ones go gold and red
       crowns.setColorAt(bi++, new THREE.Color(autumn && !evergreen ? fall[Math.floor(rnd() * fall.length)] : greens[rnd() < 0.06 ? 5 : Math.floor(rnd() * 5)]));
     }
-    world.add(new Oriented(x, z, 0, y, -0.28 * s, 0.28 * s, -0.28 * s, 0.28 * s, () => 2.4 * s, 'tree'));
+    if (i < solid) world.add(new Oriented(x, z, 0, y, -0.28 * s, 0.28 * s, -0.28 * s, 0.28 * s, () => 2.4 * s, 'tree'));
   });
   for (const im of [trunks, crowns, pines]) { if (!im.count) continue; im.computeBoundingSphere(); group.add(im); }
+  // long grass: three crossed blades; reeds: a bunch of tall stalks with dark heads
+  if (tufts.length) {
+    const blades: THREE.BufferGeometry[] = [];
+    for (let k = 0; k < 9; k++) { const h = 0.5 + (k % 4) * 0.14, a = k * 0.7; const g = new THREE.ConeGeometry(0.07, h, 3, 1, true); g.rotateZ(0.12 + (k % 3) * 0.12); g.rotateY(a); g.translate(0.22 * Math.cos(a), h / 2, 0.22 * Math.sin(a)); blades.push(g.toNonIndexed()); }
+    const tg = mergeTris(blades, true);
+    const tm = new THREE.InstancedMesh(tg, toon(0xffffff, { bands: 2 }), tufts.length);
+    (tm.material as THREE.Material).side = THREE.DoubleSide;
+    // drawn after the solids without writing depth, so the ink-edge pass doesn't scribble over every blade
+    (tm.material as THREE.Material).depthWrite = false; tm.renderOrder = 2;
+    const grassCols = ['#a8d468', '#bfe07a', '#94c85c', '#d4e48a', '#e0d890'], scrubCols = ['#7a9a50', '#8aa858', '#a0a860', '#6a8a48'];
+    tufts.forEach(([x, z, s, scrub], i) => {
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28);
+      m.compose(ps.set(x, world.terrainAt(x, z), z), q, sc.set(s, s * (0.8 + rnd() * 0.6), s));
+      tm.setMatrixAt(i, m);
+      const cols = scrub ? scrubCols : grassCols;
+      tm.setColorAt(i, new THREE.Color(cols[Math.floor(rnd() * cols.length)]));
+    });
+    tm.computeBoundingSphere(); group.add(tm);
+  }
+  if (reeds.length) {
+    const parts: THREE.BufferGeometry[] = [];
+    for (let k = 0; k < 5; k++) {
+      const a = k * 1.26, r = 0.12 + (k % 2) * 0.1, h = 1.3 + (k % 3) * 0.3;
+      const stalk = new THREE.CylinderGeometry(0.02, 0.03, h, 3, 1, true); stalk.translate(Math.cos(a) * r, h / 2, Math.sin(a) * r); parts.push(stalk.toNonIndexed());
+      if (k % 2 === 0) { const head = new THREE.CylinderGeometry(0.05, 0.05, 0.28, 4); head.translate(Math.cos(a) * r, h - 0.1, Math.sin(a) * r); parts.push(head.toNonIndexed()); }
+    }
+    const rm = new THREE.InstancedMesh(mergeTris(parts, true), toon(0xffffff, { bands: 2 }), reeds.length);
+    (rm.material as THREE.Material).side = THREE.DoubleSide;
+    (rm.material as THREE.Material).depthWrite = false; rm.renderOrder = 2;
+    const reedCols = ['#8aa858', '#a8b868', '#c0b870', '#7a9850'];
+    reeds.forEach(([x, z, s], i) => {
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28);
+      m.compose(ps.set(x, world.terrainAt(x, z) - 0.05, z), q, sc.set(s, s, s));
+      rm.setMatrixAt(i, m);
+      rm.setColorAt(i, new THREE.Color(reedCols[Math.floor(rnd() * reedCols.length)]));
+    });
+    rm.computeBoundingSphere(); group.add(rm);
+  }
+  // undergrowth along the woods' edges
+  if (bushes.length) {
+    const bg = new THREE.IcosahedronGeometry(1, 0); bg.translate(0, 0.55, 0);
+    const bm = new THREE.InstancedMesh(bg, toon(0xffffff, { bands: 3, rim: 0.2, rimColor: 0xd8ffe0 }), bushes.length);
+    const bushCols = ['#3f8a4a', '#4f9a52', '#357a44', '#5aa858'];
+    bushes.forEach(([x, z, s], i) => {
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28);
+      m.compose(ps.set(x, world.terrainAt(x, z), z), q, sc.set(s * (1 + rnd() * 0.5), s * 0.8, s));
+      bm.setMatrixAt(i, m);
+      bm.setColorAt(i, new THREE.Color(bushCols[Math.floor(rnd() * bushCols.length)]));
+    });
+    bm.computeBoundingSphere(); group.add(bm);
+  }
 
   // ---- street lamps: mapped ones, plus a lamp every ~32 m along bigger streets
   const lamps: [number, number, number][] = [];

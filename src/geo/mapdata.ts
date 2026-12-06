@@ -89,6 +89,10 @@ export interface Area {
   sport?: string; stadium?: boolean;
   /** plazas and pedestrian areas: how it skates; woods: needle- or broad-leaved */
   surface?: SurfaceClass; leaf?: 'needle' | 'broad' | 'mixed';
+  /** wetlands: marsh, reedbed, swamp, bog, mangrove… (OSM wetland=) */
+  wet?: string;
+  /** grass left to grow (natural=grassland, landuse=meadow), not a mown lawn */
+  wild?: boolean;
 }
 
 export interface Waterline { pts: Pts; width: number }
@@ -385,6 +389,8 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
         kind: k, outer: ring, holes: ch, name: t.name,
         ...(k === 'pitch' ? { sport: t.sport, stadium: t.leisure === 'stadium' || undefined } : {}),
         ...(k === 'plaza' && t.surface ? { surface: surfaceClass(t) } : {}),
+        ...(k === 'wetland' && t.wetland ? { wet: t.wetland } : {}),
+        ...(k === 'grass' && (t.natural === 'grassland' || t.landuse === 'meadow') ? { wild: true } : {}),
         ...(k === 'wood' && t.leaf_type ? { leaf: t.leaf_type === 'needleleaved' ? 'needle' as const : t.leaf_type === 'broadleaved' ? 'broad' as const : 'mixed' as const } : {}),
       });
     }

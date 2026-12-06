@@ -38,6 +38,7 @@ export class TouchControls {
     btn('boost', 'BOOST', 'b-boost');
     btn('spray', 'SPRAY', 'b-spray');
     btn('power', 'MAG', 'b-mag');
+    btn('ladder', 'LADDER', 'b-ladder');
     btn('camReset', '⟲', 'b-cam');
     const pause = document.createElement('div');
     pause.className = 'tpause';

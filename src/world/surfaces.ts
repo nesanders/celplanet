@@ -32,7 +32,18 @@ export function buildRoughness(md: MapData, ground: Road[]): Uint8Array {
         if (pointInRing(x, z, a.outer)) g[j * n + i] = a.surface;
       }
   }
-  const roads = ground.filter((r) => r.surface).sort((a, b) => Number(a.car) - Number(b.car));
+  // meadows and scrub drag at the wheels, a marsh barely rolls (plazas and paths over them don't)
+  for (const a of md.areas) {
+    const k = a.kind === 'grass' || a.kind === 'scrub' ? 3 : a.kind === 'wetland' ? 4 : 0;
+    if (!k) continue;
+    const b = bounds(a.outer);
+    for (let j = Math.max(0, cellOf(b.minZ)); j <= Math.min(n - 1, cellOf(b.maxZ)); j++)
+      for (let i = Math.max(0, cellOf(b.minX)); i <= Math.min(n - 1, cellOf(b.maxX)); i++) {
+        const x = (i + 0.5) * ROUGH_CELL - half, z = (j + 0.5) * ROUGH_CELL - half;
+        if (!g[j * n + i] && pointInRing(x, z, a.outer) && !a.holes.some((h) => pointInRing(x, z, h))) g[j * n + i] = k;
+      }
+  }
+  const roads = ground.slice().sort((a, b) => Number(a.car) - Number(b.car));
   for (const r of roads) {
     const p = r.pts, hw = r.width / 2;
     for (let s = 0; s + 3 < p.length; s += 2) {
@@ -44,7 +55,7 @@ export function buildRoughness(md: MapData, ground: Road[]): Uint8Array {
         const x = (i + 0.5) * ROUGH_CELL - half, z = (j + 0.5) * ROUGH_CELL - half;
         let t = l2 > 0 ? ((x - ax) * dx + (z - az) * dz) / l2 : 0;
         t = t < 0 ? 0 : t > 1 ? 1 : t;
-        if (Math.hypot(x - ax - dx * t, z - az - dz * t) <= hw) g[j * n + i] = r.surface!;
+        if (Math.hypot(x - ax - dx * t, z - az - dz * t) <= hw) g[j * n + i] = r.surface ?? 0;
       }
     }
   }

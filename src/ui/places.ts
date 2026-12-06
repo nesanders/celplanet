@@ -42,6 +42,8 @@ export const PLACES: Place[] = [
   { slug: 'amsterdam-canals', name: 'Canals', sub: 'Amsterdam, Netherlands', lat: 52.3731, lon: 4.8926, types: ['water'] },
   { slug: 'obelisco', name: 'Obelisco', sub: 'Buenos Aires, Argentina', lat: -34.6037, lon: -58.3816, types: ['landmark', 'downtown'] },
   { slug: 'colosseo', name: 'Colosseo', sub: 'Rome, Italy', lat: 41.8902, lon: 12.4922, types: ['landmark'] },
+  { slug: 'acropolis', name: 'Acropolis', sub: 'Athens, Greece', lat: 37.9715, lon: 23.7257, types: ['landmark'] },
+  { slug: 'forbidden-city', name: 'Forbidden City', sub: 'Beijing, China', lat: 39.9163, lon: 116.3972, types: ['landmark'] },
   { slug: 'vancouver', name: 'Downtown', sub: 'Vancouver, Canada', lat: 49.2827, lon: -123.1207, types: ['downtown', 'water'] },
   { slug: 'mumbai-fort', name: 'Fort', sub: 'Mumbai, India', lat: 18.9322, lon: 72.8335, types: ['downtown', 'landmark'] },
   { slug: 'cape-town', name: 'City Bowl', sub: 'Cape Town, South Africa', lat: -33.9249, lon: 18.4241, types: ['downtown'] },
