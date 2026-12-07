@@ -119,7 +119,11 @@ middle on the whistle.
 
 **Through the windows:** every window looks into a room. Rooms come in different depths, some wide
 open-plan floors span two windows, there's furniture (desks, sofas, beds, wardrobes, a telly that
-flickers, a lamp, a fish tank, a piano…), someone walking about in some lit rooms, and at night the
+flickers, a lamp, a fish tank, a piano, a kitchen, bunk beds, a gaming desk, a bike, the washing on
+an airer…) against painted, striped, patterned, tiled or panelled walls. Most towers (and the odd
+block of flats) are offices instead: grey carpet tiles, a grid of ceiling lights, desks with glowing
+monitors, cubicles with sticky notes, meeting tables, filing cabinets, water coolers, whiteboards.
+There's someone walking about in some lit rooms, and at night the
 lit ones glow. Very rarely (about one window in fifteen hundred) a window shows a slice of life
 instead: a mad scientist's lab, a couple arguing, the nosy neighbour with binoculars, a living-room
 disco, a dog with the remote, a ghost, a flambé gone big and twenty more. Tilt the
@@ -246,7 +250,11 @@ an icon. Every wall you've hit shows your current tag.
   limestone); **Islamic** for mosques (a frieze of star tiles, pointed horseshoe arches framed in
   blue tile, lattice screens); **East Asian** for Buddhist, Shinto and Taoist temples, pagodas and
   shrines (vermilion columns, lattice doors, painted brackets under the eaves, a stone plinth); and
-  **castle** for castles, forts, city gates and walls (rough-faced blocks, arrow slits). Where the
+  **castle** for castles, forts, city gates and walls (rough-faced blocks, arrow slits); and
+  **Indic** for Hindu and Jain temples (sandstone courses, niches each holding a figure, a pillared
+  porch, and a curved, ribbed shikhara with its amalaka and golden pot over the sanctum; a gurdwara
+  takes the Islamic look). `building:architecture` is read first (gothic, baroque, mughal,
+  dravidian…; art deco and brutalist pick those designs for ordinary buildings). Where the
   map doesn't say, the region decides: East Asian in China, Japan and Korea (gates and walls
   included), Islamic in the Middle East and North Africa, classical elsewhere. A landmark over 60 m with no style
   of its own on the map (the Burj Khalifa, say) stays a glass tower. The
@@ -264,8 +272,20 @@ an icon. Every wall you've hit shows your current tag.
   tropics, polar cold): snow above a snowline that falls toward the poles, rock on cliffs, scree and
   alpine meadow above the treeline, then sand, dry grass or green below. Trees stop at the treeline.
   OSM glaciers, bare rock, scree, scrub and wetland are painted too.
-- **City** (`src/world/`): buildings are extruded with procedural facades (glass towers, flats,
-  houses, sheds) and lit windows at night; heights come from OSM tags or are estimated from building
+- **City** (`src/world/`): buildings are extruded with procedural facades and lit windows at
+  night. Each family has four designs (`src/render/facades.ts`), picked per building: glass towers
+  are curtain wall, ribbon windows between concrete spandrels, bronze fins or a diagrid; flats are
+  modern, a brick walk-up with sash windows and a fire escape, a concrete tower block with loggias,
+  laundry, window cages and air-con boxes, Haussmann (French windows, iron balconettes, the long
+  second-floor balcony), Mediterranean stucco with shutters and pots, or art deco (piers, chevron
+  spandrels), four of those to a region; sheds are corrugated, a brick warehouse with arched
+  windows, tilt-up concrete with a roller door, or blockwork with a clerestory; each house finish has
+  four window layouts. What's on top (`src/world/rooftop.ts`) goes with the design: setback tiers in
+  the building's own facade, spires, crowns of fins and masts on towers; a mansard with dormers and
+  chimney stacks on Haussmann flats; a wooden water tank on legs and a cornice on walk-ups; tanks,
+  stair boxes and air-con on blocks; solar water heaters on hot-country stucco, planters and little
+  trees elsewhere; sawtooth north-light roofs and vents on sheds. The big pieces are solid (a
+  mansard and a sawtooth are ramps); heights come from OSM tags or are estimated from building
   type and neighbourhood density. Bridges become decks you can skate over *and under*
   (`src/world/bridges.ts`): a deck comes down where it meets a street, or where it meets nothing and
   isn't running into a building (a footbridge into a mall stays up); one too short to come down at
@@ -488,6 +508,12 @@ to see; the frame went from about 426 ms to 234 ms there, and the simulation fro
 - **Ground shader**: the detail textures (asphalt grain, grass, paving, rock, snow) are only sampled
   where that kind of ground is and within the distance it shows; the terrain went from 127 ms to
   65 ms of the frame.
+- **Building variety at the same draw calls**: each facade family's texture is an atlas of its four
+  designs (2 × 2 tiles of 512 px); a wall picks its design by adding 256 × k to its v, and the
+  shader unwraps the tile, so a chunk still draws one mesh per family. The lit-window map and glass
+  mask are half resolution. The lookup uses the plain sampler, with explicit gradients only in the
+  pixel quads a repeat seam runs through (explicit gradients everywhere cost a software renderer a
+  third of its frame). Rooftop pieces are merged into the chunk's wall and roof meshes.
 - **Rooms behind the windows** cost about 6% of a frame in a dense city: the shader only runs on
   glass pixels and fades out past 180–260 m, so fewer windows wouldn't buy much. `?rooms=0` turns
   them off.
