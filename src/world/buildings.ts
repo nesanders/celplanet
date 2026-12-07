@@ -10,6 +10,7 @@ import { FLATS_BY_REGION } from '../render/facades';
 import { facadeTextures, storefrontTextures, roofTexture, shingleTexture, tinTexture, STORE, MONUMENT, type Facade } from '../render/streetart';
 import { dress, parkingDecks, USE_TINTS } from './civic';
 import { rooftop, shikhara } from './rooftop';
+import { wallDecor } from './walldecor';
 import { regionAt, pickWeighted, type Region, type HouseStyle } from '../geo/region';
 
 // Buildings: real footprints extruded to their mapped height (or a height guessed from the
@@ -225,6 +226,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
   // the shop fronts speak the local language (a little)
   const store = storefrontTextures(53, localeAt(md.proj.lat0, md.proj.lon0));
   const storeMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRADIENT_3, map: store.map, emissive: 0xffffff, emissiveMap: store.lit, emissiveIntensity: 0 });
+  const decorQ: (() => void)[] = [];
   const stores: Acc[] = Array.from({ length: chunks * chunks }, () => acc());
   const C = chunks, cs = (half * 2) / C;
   const walls: Acc[][] = Array.from({ length: C * C }, () => kinds.map(() => acc()));
@@ -534,6 +536,12 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
         if (ring === b.outer && len >= 3.5 && top - Math.max(base, bottom) >= 3) world.addWall(new WallSeg(ax, az, bx, bz, Math.max(base, bottom), top, out, 'wall'));
       }
     }
+    // what stands out from the walls (balconies, bays, turrets, fins, canopies): after every
+    // building is placed, so each piece can see whether the next building is in its way
+    if (!b.solid && !b.landmark && !b.use && !raised && !canopy && b.minHeight < 1) {
+      const ctx = { ra: roofs[ci], wa, world, rnd: mulberry32((cx * 73856093) ^ (cz * 19349663)), b, base, top, bottom, firstFloor: hasShops ? base + STORE.height : base + 3.2, vo, wall: [wr, wg, wb], facade, design: designsOf(kinds[ki])[design] ?? '', region: region.id, pitched: !!pitch };
+      decorQ.push(() => { const k = wallDecor(ctx); if (k) info.sig += '|' + k; });
+    }
     // what it's for: a bell tower, a dome and minaret, pumps under a branded canopy…
     if (b.use) dress({ a: roofs[ci], world, rnd, b, base, top, wall: [wr, wg, wb], box: pitch ?? (b.area > 18 && !b.holes.length ? obb(b.outer) : null), ridge: pitch ? top + rise : apexOk ? top + apexRise : top, flat: !pitch && !apexOk && !canopy });
     if (canopy && b.use === 'fuel') continue;
@@ -704,6 +712,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     }
   }
 
+  for (const f of decorQ) f();
   const group = new THREE.Group();
   group.name = 'buildings';
   const mk = (a: Acc, mat: THREE.Material) => {

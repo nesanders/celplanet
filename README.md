@@ -285,7 +285,14 @@ an icon. Every wall you've hit shows your current tag.
   chimney stacks on Haussmann flats; a wooden water tank on legs and a cornice on walk-ups; tanks,
   stair boxes and air-con on blocks; solar water heaters on hot-country stucco, planters and little
   trees elsewhere; sawtooth north-light roofs and vents on sheds. The big pieces are solid (a
-  mansard and a sawtooth are ramps); heights come from OSM tags or are estimated from building
+  mansard and a sawtooth are ramps). What stands out from the walls (`src/world/walldecor.ts`)
+  goes with the design too: balconies (a full-width run with solid or glass parapets on modern
+  flats, a stack per bay on stucco and blocks), oriels up British and American walk-ups, bay
+  windows on houses, round corner turrets with a slate cone or a copper dome on Haussmann, deco
+  and walk-up corners, vertical fins and entrance canopies on towers, loading canopies on sheds,
+  and a granite plinth. They're placed after every building is down, so each checks there's open
+  air in front of the wall rather than the building next door; balconies and canopies are decks
+  you can land on and pass under; heights come from OSM tags or are estimated from building
   type and neighbourhood density. Bridges become decks you can skate over *and under*
   (`src/world/bridges.ts`): a deck comes down where it meets a street, or where it meets nothing and
   isn't running into a building (a footbridge into a mall stays up); one too short to come down at
@@ -515,9 +522,9 @@ to see; the frame went from about 426 ms to 234 ms there, and the simulation fro
   pixel quads a repeat seam runs through (explicit gradients everywhere cost a software renderer a
   third of its frame). Rooftop pieces are merged into the chunk's wall and roof meshes. Measured
   over five cities (Times Square, Paris, Shibuya, Amsterdam, Mong Kok): distinct building looks
-  (family, design, roof) went from 16–24 to 69–92 and the effective number (exp of the entropy)
-  from about 3 to 19–26, with the same building meshes, about 5% more triangles in view and a
-  software-rendered frame 8–16% slower (most of it the richer rooms).
+  (family, design, roof, wall pieces) went from 16–24 to 139–175 and the effective number (exp of
+  the entropy) from about 3 to 30–52, with the same building meshes, 5–8% more triangles in view
+  and a software-rendered frame 3–15% slower (most of it the richer rooms).
 - **Rooms behind the windows** cost about 6% of a frame in a dense city: the shader only runs on
   glass pixels and fades out past 180–260 m, so fewer windows wouldn't buy much. `?rooms=0` turns
   them off.
