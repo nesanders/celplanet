@@ -38,6 +38,8 @@ export interface Building {
   obelisk?: boolean;
   /** what it's for, where that changes how it's built: from its own tags, or the grounds or point it's in */
   use?: Use;
+  /** building:architecture, lower case (art_deco, brutalist, ...) */
+  arch?: string;
   /** the brand or operator (a petrol station's colours come from it) */
   brand?: string;
 }
@@ -250,14 +252,23 @@ const LANDMARK_BUILDING = /^(church|cathedral|basilica|chapel|mosque|synagogue|m
 const LANDMARK_POI = /^(monument|memorial|museum|place_of_worship|christian|muslim|jewish|townhall|town_hall|courthouse|castle|palace|ruins|archaeological_site|theatre|opera|library|fort|city_gate|attraction)$/;
 const STONE = /^(stone|marble|limestone|sandstone|granite|travertine)$/;
 // (Hindu, Jain and Sikh temples keep their ordinary look: none of the styles below fits them)
-const isLandmark = (t: Record<string, string>) => !/^(hindu|jain|sikh)$/.test(t.religion ?? '') && (
+const isLandmark = (t: Record<string, string>) => (
   LANDMARK_BUILDING.test(t.building ?? '') || STONE.test(t['building:material'] ?? '') || !!(t.historic && t.historic !== 'no')
   || LANDMARK_POI.test(t.amenity ?? '') || LANDMARK_POI.test(t.tourism ?? '') || /^(temple|shrine|pagoda)$/.test(t.building ?? ''));
 
 /** the way a landmark is built: classical stone, Gothic, Islamic, East Asian timber and lacquer, a castle */
-export type LStyle = 'classical' | 'gothic' | 'islamic' | 'eastasian' | 'castle';
+export type LStyle = 'classical' | 'gothic' | 'islamic' | 'eastasian' | 'castle' | 'indic';
 export function lstyleOf(t: Record<string, string>): LStyle | undefined {
   const rel = t.religion ?? '', b = t.building ?? '', h = t.historic ?? '';
+  // what the map says the architecture is, first
+  const ar = (t['building:architecture'] ?? '').toLowerCase();
+  if (/gothic/.test(ar)) return 'gothic';
+  if (/^(islamic|moorish|mughal|ottoman|persian|mamluk)/.test(ar)) return 'islamic';
+  if (/^(hindu|dravidian|nagara|vesara|kalinga|jain)/.test(ar)) return 'indic';
+  if (/^(romanesque|baroque|neo.?baroque|neoclassic|classicism|renaissance|neo.?renaissance|beaux.?arts|palladian|georgian|empire)/.test(ar)) return 'classical';
+  // temples with a shikhara: Hindu and Jain; a gurdwara is white walls and golden domes
+  if (/^(hindu|jain)$/.test(rel)) return 'indic';
+  if (rel === 'sikh') return 'islamic';
   if (rel === 'muslim' || b === 'mosque' || t.amenity === 'mosque') return 'islamic';
   if (/^(buddhist|shinto|taoist|confucian)$/.test(rel) || /^(temple|shrine|pagoda)$/.test(b) || h === 'pagoda') return 'eastasian';
   if (/^(castle|fort|city_gate|city_walls|tower)$/.test(h) || /^(castle|fort)$/.test(b) || t.amenity === 'fort') return 'castle';
@@ -421,7 +432,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
           material: mat, roofMaterial: t['roof:material']?.split(';')[0],
           ridge: compass(t['roof:direction']), across: t['roof:orientation'] === 'across' || undefined,
           obelisk: t.man_made === 'obelisk' || undefined,
-          use: useOf(t), brand: t.brand ?? t.operator,
+          use: useOf(t), brand: t.brand ?? t.operator, arch: t['building:architecture']?.toLowerCase(),
         });
         // a shop or café mapped on the building itself
         const pk = (t.shop || t.amenity) && t.name ? poiKind(t) : null;

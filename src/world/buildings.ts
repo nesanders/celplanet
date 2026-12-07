@@ -6,8 +6,10 @@ import { toon, GRADIENT_3 } from '../render/toon';
 import { mulberry32, clamp } from '../core/math';
 import { localeAt } from '../geo/locale';
 import { addRooms, ROOMS } from '../render/rooms';
+import { FLATS_BY_REGION } from '../render/facades';
 import { facadeTextures, storefrontTextures, roofTexture, shingleTexture, tinTexture, STORE, MONUMENT, type Facade } from '../render/streetart';
 import { dress, parkingDecks, USE_TINTS } from './civic';
+import { rooftop, shikhara } from './rooftop';
 import { regionAt, pickWeighted, type Region, type HouseStyle } from '../geo/region';
 
 // Buildings: real footprints extruded to their mapped height (or a height guessed from the
@@ -26,6 +28,12 @@ export interface BuildingInfo {
   /** a house with a pitched roof: `top` is the eaves, `ridge` the top of the roof */
   pitched?: boolean;
   ridge?: number;
+  /** what it looks like, as a short signature (for counting variety) */
+  sig?: string;
+  /** things standing on the flat roof, [x, z, r] each */
+  roofItems?: number[];
+  /** the roof is a shape of its own (tiers, a mansard, a sawtooth): nothing else goes on it */
+  crowned?: boolean;
 }
 
 // sunny, saturated pastels: the street-level palette of the genre
@@ -41,6 +49,7 @@ const MONUMENT_TINTS: Partial<Record<Facade, string[]>> = {
   gothic: ['#e4e0e8', '#dcd8e2', '#efe6d2', '#e8dcc4', '#d8d4dc'],
   islamic: ['#fff8ec', '#f6ead2', '#fbf3e4', '#efe2c8', '#ffffff'],
   eastasian: ['#ffffff', '#fff8f2', '#fbf0ea'],
+  indic: ['#f2c89a', '#e8b888', '#fff4e8', '#f6d6b0', '#f8e0c8'],
   castle: ['#e8e2d6', '#dcd6cc', '#e6dcc4', '#d4cfc8', '#c8c4bc'],
 };
 /** how a landmark is dressed: as the map says, else as the region builds them */
@@ -198,11 +207,17 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
   }
   // houses come in the region's wall finishes, each its own texture
   const kinds: string[] = [...new Set(['glass', 'flats', 'shed', ...md.buildings.filter((b) => b.landmark).map((b) => monumentStyle(b, region)), ...region.houseStyles.map(([st]) => 'house:' + st)])];
-  const tex = kinds.map((k, i) => k.startsWith('house:') ? facadeTextures('house', 31 + i, k.slice(6) as HouseStyle) : facadeTextures(k as Facade, 31 + i));
+  // each family's texture holds four designs (an atlas: see facadeTextures), so the walls of one
+  // material still differ building to building; which design is said by the wall's v (k * 256 + v)
+  const designsOf = (k: string) => k.startsWith('house:') ? ['v0', 'v1', 'v2', 'v3'] : k === 'glass' ? ['', 'ribbon', 'fins', 'diagrid']
+    : k === 'flats' ? (FLATS_BY_REGION[region.id] ?? FLATS_BY_REGION.na).map((d) => d === 'modern' ? '' : d) : k === 'shed' ? ['', 'warehouse', 'tiltup', 'blockwork'] : [];
+  const tex = kinds.map((k, i) => k.startsWith('house:') ? facadeTextures('house', 31 + i, k.slice(6) as HouseStyle, designsOf(k)) : facadeTextures(k as Facade, 31 + i, undefined, designsOf(k)));
   const wallMats = kinds.map((_, i) => {
     const m = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRADIENT_3, map: tex[i].map, vertexColors: true, emissive: 0xffffff, emissiveMap: tex[i].lit, emissiveIntensity: 0 });
     // rooms behind the windows (towers get deeper office floors)
-    addRooms(m, tex[i].glass, kinds[i] === 'glass' ? 5 : 3.6);
+    addRooms(m, tex[i].glass, kinds[i] === 'glass' ? 5 : 3.6, tex[i].n);
+    // (the atlases are twice the size: 4x anisotropy costs what 8x did)
+    if (tex[i].n > 1) for (const t of [tex[i].map, tex[i].lit]) t.anisotropy = 4;
     return m;
   });
   const roofMat = toon(0xffffff, { vertexColors: true, bands: 3, detail: true, map: roofTexture(77) });
@@ -238,7 +253,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
    * undersides), wall-coloured gable ends, sometimes a chimney. It's skateable: the slopes are a
    * surface, the ridge and the gutters are grind rails.
    */
-  const pitchedRoof = (o: Box, eave: number, rise: number, ci: number, wall: number[], base: number, fill: number, wa: Acc, tin: boolean, shape?: 'gable' | 'hip', tint?: THREE.Color | null) => {
+  const pitchedRoof = (o: Box, eave: number, rise: number, ci: number, wall: number[], base: number, fill: number, wa: Acc, tin: boolean, shape?: 'gable' | 'hip', tint?: THREE.Color | null, vo = 0) => {
     const c = Math.cos(o.ang), s = Math.sin(o.ang);
     const W = (u: number, v: number, y: number) => [o.cx + u * c - v * s, y, o.cz + u * s + v * c];
     // gables only on true rectangles (an L-shape would leave a gable end hanging over its notch)
@@ -270,7 +285,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
       if (gable) {
         // gable end: a wall triangle up to the ridge, with the facade (an attic window) on it
         const A = W(su * hl, -hw, eave), B = W(su * hl, hw, eave), R = W(su * hl, 0, ridgeY);
-        const tv = (y: number) => (y - base) / 12.8;
+        const tv = (y: number) => vo + (y - base) / 12.8;
         tri(wa, [A, B, R], [[0, tv(eave)], [(2 * hw) / 12, tv(eave)], [hw / 12, tv(ridgeY)]], wall, [su * c, 0, su * s]);
         // the verge: tile edge over the gable
         const V0 = W(su * (hl + ov), -(hw + ov), eY), V1 = W(su * (hl + ov), hw + ov, eY), VR = W(su * (hl + ov), 0, ridgeY);
@@ -325,12 +340,13 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
    * the outline: pyramids and cones (straight), domes (a quarter circle) and onions (a bulb and a
    * spike). Skateable: the height at a point is the profile at its fraction of the way out.
    */
-  const apexRoof = (b: Building, top: number, rise: number, kind: 'pyramid' | 'dome' | 'onion', tint: THREE.Color, ra: Acc) => {
+  const apexRoof = (b: Building, top: number, rise: number, kind: 'pyramid' | 'dome' | 'onion' | 'shikhara', tint: THREE.Color, ra: Acc) => {
     const ring = b.outer, n = ring.length / 2;
     const [cx, cz] = ringCentroid(ring);
     // profile: (scale of the outline, height fraction) from the eave up
     const prof: [number, number][] = kind === 'pyramid' ? [[1, 0], [0, 1]]
       : kind === 'dome' ? Array.from({ length: 7 }, (_, k) => { const a = (k / 6) * Math.PI / 2; return [Math.cos(a), Math.sin(a)] as [number, number]; })
+        : kind === 'shikhara' ? [[0.92, 0], [0.92, 0.08], [0.86, 0.1], [0.86, 0.22], [0.8, 0.24], [0.78, 0.38], [0.72, 0.4], [0.68, 0.54], [0.6, 0.56], [0.54, 0.68], [0.46, 0.7], [0.38, 0.8], [0.3, 0.83], [0.24, 0.86], [0.08, 0.9], [0.02, 1]]
         : [[1, 0], [1.12, 0.12], [1.18, 0.26], [1.08, 0.42], [0.78, 0.58], [0.4, 0.72], [0.14, 0.84], [0.04, 1]];
     const P = (k: number, j: number) => { const [f, h] = prof[j]; return [cx + (ring[k * 2] - cx) * f, top + h * rise, cz + (ring[k * 2 + 1] - cz) * f]; };
     const c = [tint.r, tint.g, tint.b];
@@ -339,8 +355,10 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
       const a = P(k, j), b2 = P(f, j), a1 = P(k, j + 1), b1 = P(f, j + 1);
       const mx = (a[0] + b2[0]) / 2 - cx, mz = (a[2] + b2[2]) / 2 - cz, ml = Math.hypot(mx, mz) || 1;
       const up = [mx / ml, 0.6, mz / ml];
-      tri(ra, [a, b2, b1], [[0, 0], [0, 0], [0, 0]], c, up);
-      if (prof[j + 1][0] > 0.001) tri(ra, [a, b1, a1], [[0, 0], [0, 0], [0, 0]], c, up);
+      // a shikhara's courses: bands of carving, alternately shaded, and its ribs
+      const cc = kind === 'shikhara' ? (j % 2 ? [c[0] * 0.82, c[1] * 0.8, c[2] * 0.82] : k % 2 ? [c[0] * 0.94, c[1] * 0.93, c[2] * 0.94] : c) : c;
+      tri(ra, [a, b2, b1], [[0, 0], [0, 0], [0, 0]], cc, up);
+      if (prof[j + 1][0] > 0.001) tri(ra, [a, b1, a1], [[0, 0], [0, 0], [0, 0]], cc, up);
     }
     // a finial
     if (kind !== 'pyramid' || rise > 4) {
@@ -406,11 +424,13 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     // the roof the map says it has, where it says
     const shapeTag = (b.roofShape ?? '').toLowerCase();
     const mappedPitch = /^(gabled|hipped|half-hipped|side_hipped|gambrel|mansard|saltbox)$/.test(shapeTag) ? (shapeTag === 'gabled' || shapeTag === 'saltbox' || shapeTag === 'gambrel' ? 'gable' as const : 'hip' as const) : undefined;
-    const apex = /^(pyramidal|cone|conical)$/.test(shapeTag) ? 'pyramid' as const : /^(dome|round)$/.test(shapeTag) ? 'dome' as const : shapeTag === 'onion' ? 'onion' as const : undefined;
+    const apex = /^(pyramidal|cone|conical)$/.test(shapeTag) ? 'pyramid' as const : /^(dome|round)$/.test(shapeTag) ? 'dome' as const : shapeTag === 'onion' ? 'onion' as const
+      // a Hindu or Jain temple: the curved shikhara over the sanctum
+      : facade === 'indic' && (!shapeTag || shapeTag === 'flat') && b.area < 2500 ? 'shikhara' as const : undefined;
     // pyramids, cones, domes and onions over (roughly convex) footprints, and how tall
     const apexOk = !!apex && !b.holes.length && b.area > 6 && pointInRing(cx, cz, b.outer) && convexish(b.outer);
     const apexR = Math.sqrt(b.area / Math.PI);
-    const apexRise = !apexOk ? 0 : b.roofHeight ? clamp(b.roofHeight, 1, apexR * 3) : apex === 'pyramid' ? apexR * 0.6 : apex === 'dome' ? apexR * 0.9 : apexR * 2;
+    const apexRise = !apexOk ? 0 : b.roofHeight ? clamp(b.roofHeight, 1, apexR * 3) : apex === 'pyramid' ? apexR * 0.6 : apex === 'dome' ? apexR * 0.9 : apex === 'shikhara' ? clamp(apexR * 2.6, 4, 45) : apexR * 2;
     // a mapped height includes the roof: a pyramid tagged 138.8 m with a 138 m roof is all roof
     if (apexOk && b.roofIncluded) {
       const walls = b.height - b.minHeight - (b.roofHeight ?? apexRise);
@@ -448,7 +468,12 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
 
     const ci = Math.min(C - 1, Math.max(0, Math.floor((cx + half) / cs))) + Math.min(C - 1, Math.max(0, Math.floor((cz + half) / cs))) * C;
     // masses with no floors in them (pyramids, tombs, canopy fascias) get plain walls: the roof material, no windows
-    const wa = b.solid ? roofs[ci] : walls[ci][kinds.indexOf(style ? 'house:' + style : facade)];
+    const ki = kinds.indexOf(style ? 'house:' + style : facade);
+    const wa = b.solid ? roofs[ci] : walls[ci][ki];
+    // which of the family's designs (the region's commonest first; greenhouses keep the plain glass)
+    const dr = rnd(), design = b.solid || tex[ki].n === 1 || b.use === 'greenhouse' ? 0 : dr < 0.34 ? 0 : dr < 0.6 ? 1 : dr < 0.82 ? 2 : 3;
+    const vo = design * 256;
+    info.sig = `${b.solid ? 'solid' : style ? 'house:' + style : facade}:${design}|${pitch ? 'pitch' : apexOk ? apex : raised && b.kind === 'roof' ? 'canopy' : 'flat'}`;
     const hex = b.colour && /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.test(b.colour) ? (b.colour.startsWith('#') ? b.colour : '#' + b.colour) : null;
     const cw = b.colour?.toLowerCase().replace(/[\s_-]/g, '');
     const named = cw && /^[a-z]+$/.test(cw) ? (COLOUR_WORDS[cw] ?? (cw in THREE.Color.NAMES ? cw : null)) : null;
@@ -488,7 +513,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
         const shopTop = base + STORE.height;
         const shop = hasShops && ring === b.outer && len >= 2.5;
         const lo = shop ? shopTop : bottom;
-        const v0 = (lo - base) / 12.8, v1 = (top - base) / 12.8;
+        const v0 = vo + (lo - base) / 12.8, v1 = vo + (top - base) / 12.8;
         const [ix, iz, jx, jz] = [R[e * 2], R[e * 2 + 1], R[f * 2], R[f * 2 + 1]];
         const P = [[ix, lo, iz, u0, v0], [jx, lo, jz, u1, v0], [jx, top, jz, u1, v1], [ix, top, iz, u0, v1]];
         const tri = out > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
@@ -512,7 +537,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     if (canopy && b.use === 'fuel') continue;
     if (pitch) {
       const ct = churchRoof && !roofTint ? new THREE.Color(rnd() < 0.55 ? '#6a6a80' : region.roofTints[0]) : roofTint;
-      pitchedRoof(pitch, top, rise, ci, [wr, wg, wb], base, b.area / pitch.area, wa, !churchRoof && pickWeighted(region.roofKinds, rnd()) === 'tin', churchRoof ? 'gable' : mappedPitch, ct);
+      pitchedRoof(pitch, top, rise, ci, [wr, wg, wb], base, b.area / pitch.area, wa, !churchRoof && pickWeighted(region.roofKinds, rnd()) === 'tin', churchRoof ? 'gable' : mappedPitch, ct, vo);
       continue;
     }
     // roof
@@ -604,7 +629,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     }
     if (apexOk) {
       const r = apexRise;
-      const tint = roofTint ?? new THREE.Color(apex === 'dome' ? (rnd() < 0.5 ? '#7fc4a8' : '#e8e4dc') : apex === 'onion' ? (rnd() < 0.5 ? '#f2c84a' : '#5ab89a') : region.roofTints[Math.floor(rnd() * region.roofTints.length)]);
+      const tint = apex === 'shikhara' && !roofTint ? new THREE.Color(wr, wg, wb) : roofTint ?? new THREE.Color(apex === 'dome' ? (rnd() < 0.5 ? '#7fc4a8' : '#e8e4dc') : apex === 'onion' ? (rnd() < 0.5 ? '#f2c84a' : '#5ab89a') : region.roofTints[Math.floor(rnd() * region.roofTints.length)]);
       apexRoof(b, top, r, apex!, tint, ra);
       info.ridge = top + r; info.pitched = true;
     }
@@ -665,6 +690,15 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
       const Q = [[a.x, top, a.z], [c.x, top, c.z], [c.x, top + lipH, c.z], [a.x, top + lipH, a.z]];
       const tri2 = out > 0 ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3];
       for (const t of tri2) { const q = Q[t]; ra.pos.push(q[0], q[1], q[2]); ra.nor.push(dz * out, 0, -dx * out); ra.uv.push(0, 0); ra.col.push(wr * 0.7, wg * 0.7, wb * 0.7); }
+    }
+    if (facade === 'indic' && !apexOk && !raised && b.area > 30) {
+      const o = obb(b.outer);
+      if (pointInRing(o.cx, o.cz, b.outer)) { info.ridge = shikhara({ ra, wa, world, rnd, b, o, base, top, vo, wall: [wr, wg, wb], facade, design: '', region: region.id }); info.sig += '|shikhara'; }
+    }
+    // what stands on the roof, and the shape of the top
+    if (!b.solid && !b.landmark && !b.use && !b.part && !apexOk && !raised) {
+      const rt = rooftop({ ra, wa, world, rnd, b, o: obb(b.outer), base, top, vo, wall: [wr, wg, wb], facade, design: designsOf(kinds[ki])[design] ?? '', region: region.id });
+      if (rt.kind !== 'plain') { info.sig += '|' + rt.kind; info.roofItems = rt.items; info.ridge = Math.max(info.ridge ?? top, rt.ridge); if (rt.big) info.crowned = true; }
     }
   }
 

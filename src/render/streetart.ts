@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mulberry32 } from '../core/math';
 import { FONT_BLOCK, FONT_TAG, PALETTES, graffitiTag, graffitiPiece, poster } from './textures';
 import { keepAlive } from './dispose';
+import { DESIGNS } from './facades';
 import type { HouseStyle } from '../geo/region';
 import { type Locale, localeAt, scriptFont, nonLatin } from '../geo/locale';
 
@@ -10,11 +11,11 @@ import { type Locale, localeAt, scriptFont, nonLatin } from '../geo/locale';
 // sticker-bombed walls, vending machines, and painted detail on the ground that reads up close.
 // Everything is drawn on canvases from a fixed seed, so every player sees the same city.
 
-const INK = '#1a1030';
+export const INK = '#1a1030';
 
-export type Facade = 'glass' | 'flats' | 'house' | 'shed' | 'stone' | 'gothic' | 'islamic' | 'eastasian' | 'castle';
+export type Facade = 'glass' | 'flats' | 'house' | 'shed' | 'stone' | 'gothic' | 'islamic' | 'eastasian' | 'castle' | 'indic';
 /** the landmark dresses: no shops, no tags, no rooms behind the windows */
-export const MONUMENT = new Set<Facade>(['stone', 'gothic', 'islamic', 'eastasian', 'castle']);
+export const MONUMENT = new Set<Facade>(['stone', 'gothic', 'islamic', 'eastasian', 'castle', 'indic']);
 
 function tex(c: HTMLCanvasElement, opts: { clampT?: boolean; srgb?: boolean } = {}) {
   const t = new THREE.CanvasTexture(c);
@@ -32,13 +33,13 @@ function cv(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D]
 }
 
 /** A rectangle with a thick ink outline, the basic unit of the look. */
-function inkRect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, fill: string, ink = 3) {
+export function inkRect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, fill: string, ink = 3) {
   g.fillStyle = fill; g.fillRect(x, y, w, h);
   g.strokeStyle = INK; g.lineWidth = ink; g.strokeRect(x, y, w, h);
 }
 
 /** Grime running down a wall from a ledge: soft tapered streaks. */
-function drips(g: CanvasRenderingContext2D, r: () => number, x: number, y: number, w: number, len: number, alpha = 0.16) {
+export function drips(g: CanvasRenderingContext2D, r: () => number, x: number, y: number, w: number, len: number, alpha = 0.16) {
   const n = 2 + Math.floor(r() * 4);
   for (let i = 0; i < n; i++) {
     const dx = x + r() * w, l = len * (0.4 + r() * 0.6), ww = 2 + r() * 5;
@@ -56,10 +57,10 @@ function drips(g: CanvasRenderingContext2D, r: () => number, x: number, y: numbe
  * to show the rooms behind the windows.
  */
 let GLASS: CanvasRenderingContext2D | null = null;
-function unglass(f: (m: CanvasRenderingContext2D) => void) { if (GLASS) { GLASS.fillStyle = '#000'; GLASS.strokeStyle = '#000'; f(GLASS); } }
+export function unglass(f: (m: CanvasRenderingContext2D) => void) { if (GLASS) { GLASS.fillStyle = '#000'; GLASS.strokeStyle = '#000'; f(GLASS); } }
 
 /** Glass with a two-tone cel highlight: a pale diagonal streak and a thin second one. */
-function pane(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, dark: string, light: string) {
+export function pane(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, dark: string, light: string) {
   if (GLASS) { GLASS.fillStyle = '#fff'; GLASS.fillRect(x, y, w, h); }
   g.fillStyle = dark; g.fillRect(x, y, w, h);
   g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
@@ -71,8 +72,8 @@ function pane(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: n
   g.restore();
 }
 
-const CURTAINS = ['#ff8fbc', '#ffd96a', '#7fe3e8', '#c2a3ff', '#ffa76a', '#a8f0b0', '#ffffff', '#ffffff'];
-const LIT = ['#ffd98a', '#ffd98a', '#ffd98a', '#ff9ad8', '#9af3ff', '#fff0c0'];
+export const CURTAINS = ['#ff8fbc', '#ffd96a', '#7fe3e8', '#c2a3ff', '#ffa76a', '#a8f0b0', '#ffffff', '#ffffff'];
+export const LIT = ['#ffd98a', '#ffd98a', '#ffd98a', '#ff9ad8', '#9af3ff', '#fff0c0'];
 
 const DOORS = ['#d9415c', '#2e7d8c', '#3b3a8c', '#e09a2b', '#2f6e4f', '#1a1030'];
 
@@ -83,7 +84,7 @@ const DOORS = ['#d9415c', '#2e7d8c', '#3b3a8c', '#e09a2b', '#2f6e4f', '#1a1030']
  * timber: vertical board-and-batten with white trim; panel: factory wall panels, aluminium sashes,
  * an outdoor air-con unit and a little metal balcony.
  */
-function houseFacade(g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, r: () => number, style: HouseStyle, litCol: () => string) {
+function houseFacade(g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, r: () => number, style: HouseStyle, litCol: () => string, variant = 0) {
   const S = 512, B = 128;
   if (style === 'siding') {
     g.fillStyle = 'rgba(40,25,80,0.10)';
@@ -121,7 +122,10 @@ function houseFacade(g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, r
   const sh = ['#3f8fa6', '#2f6e4f', '#c2475a', '#6b5fb4', '#e0a030', '#2f5a8a'][Math.floor(r() * 6)];
   for (let fy = 0; fy < 4; fy++) for (let bx = 0; bx < 4; bx++) {
     const x = bx * B, y = fy * B;
-    if (fy === 3 && bx === 1) {
+    // the layout: 0 checkerboard, 1 every bay above the ground floor, 2 the outer bays and every
+    // other storey, 3 a picture window beside the door at the far end
+    const door = variant === 2 ? 2 : variant === 3 ? 3 : 1;
+    if (fy === 3 && bx === door) {
       const dc = style === 'panel' ? '#6a6e7a' : DOORS[Math.floor(r() * DOORS.length)];
       if (style === 'brick') inkRect(g, x + 32, y + 22, 64, 10, '#f2ece0', 2); // stone lintel
       inkRect(g, x + 38, y + 30, 52, B - 30, dc, 3);
@@ -132,7 +136,19 @@ function houseFacade(g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, r
       h.fillStyle = '#ffe2a0'; h.fillRect(x + 96, y + 34, 10, 14);
       continue;
     }
-    if ((bx + fy) % 2) continue;
+    const win = variant === 1 ? fy < 3 || bx % 2 === 0 : variant === 2 ? bx === 0 || bx === 3 || fy % 2 === 1 : variant === 3 ? (bx + fy) % 2 === 1 && fy < 3 : (bx + fy) % 2 === 0;
+    if (variant === 3 && fy === 3 && bx === 1) {
+      // a picture window across two bays
+      const wx = x + 24, wy = y + 22, ww = 2 * B - 48, wh = B - 54;
+      inkRect(g, wx - 6, wy - 6, ww + 12, wh + 12, '#ffffff', 3);
+      pane(g, wx, wy, ww, wh, '#334078', '#7d8fd8');
+      g.fillStyle = '#ffffff'; for (const k of [1, 2]) g.fillRect(wx + (ww * k) / 3 - 2, wy, 4, wh);
+      unglass((m) => { for (const k of [1, 2]) m.fillRect(wx + (ww * k) / 3 - 2, wy, 4, wh); });
+      inkRect(g, wx - 10, wy + wh + 6, ww + 20, 8, '#f2ece0', 2);
+      if (r() < 0.6) { h.fillStyle = litCol(); h.fillRect(wx, wy, ww, wh); }
+      continue;
+    }
+    if (!win) continue;
     if (style === 'panel') {
       // aluminium sash window, a shutter box over it, sometimes a rail or an AC unit
       const wx = x + 24, wy = y + 30, ww = B - 48, wh = B - 70;
@@ -485,15 +501,33 @@ function castleFacade(g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, 
   g.fillStyle = 'rgba(50,35,90,0.3)'; g.fillRect(0, 30, S, 6);
 }
 
-export function facadeTextures(kind: Facade, seed: number, style?: HouseStyle): { map: THREE.CanvasTexture; lit: THREE.CanvasTexture; glass: THREE.CanvasTexture } {
-  const S = 512, B = 128;
+export function facadeTextures(kind: Facade, seed: number, style?: HouseStyle, designs: string[] = []): { map: THREE.CanvasTexture; lit: THREE.CanvasTexture; glass: THREE.CanvasTexture; n: number } {
+  // an atlas of n x n tiles, one design each (tile k at column k % n, row floor(k / n) from the
+  // bottom, as the shader in rooms.ts reads it); monuments have the one design, so n = 1
+  const n = designs.length > 1 ? 2 : 1, S = 512 * n;
   const [c, g] = cv(S, S), [e, h] = cv(S, S), [gm, gmc] = cv(S, S);
   gmc.fillStyle = '#000'; gmc.fillRect(0, 0, S, S);
+  h.fillStyle = '#000000'; h.fillRect(0, 0, S, S);
   GLASS = gmc;
+  for (let k = 0; k < n * n; k++) {
+    const ox = (k % n) * 512, oy = (n - 1 - Math.floor(k / n)) * 512;
+    for (const x of [g, h, gmc]) { x.save(); x.beginPath(); x.rect(ox, oy, 512, 512); x.clip(); x.translate(ox, oy); }
+    paintFacade(g, h, kind, seed + k * 101, style, designs[k] ?? '');
+    for (const x of [g, h, gmc]) x.restore();
+  }
+  GLASS = null;
+  // the lit windows and the glass mask are soft-edged anyway: half resolution does for them
+  const half = (src: HTMLCanvasElement) => { if (n === 1) return src; const [d, dc] = cv(S / 2, S / 2); dc.imageSmoothingQuality = 'high'; dc.drawImage(src, 0, 0, S / 2, S / 2); return d; };
+  return { map: tex(c), lit: tex(half(e)), glass: tex(half(gm), { srgb: false }), n };
+}
+
+function paintFacade(g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, kind: Facade, seed: number, style: HouseStyle | undefined, design: string) {
+  const S = 512, B = 128;
   const r = mulberry32(seed);
   g.fillStyle = '#ffffff'; g.fillRect(0, 0, S, S);
-  h.fillStyle = '#000000'; h.fillRect(0, 0, S, S);
   const litCol = () => LIT[Math.floor(r() * LIT.length)];
+  const fn = DESIGNS[design] ?? DESIGNS[kind];
+  if (fn) { fn(g, h, r, litCol); return; }
 
   if (kind === 'glass') {
     for (let fy = 0; fy < 4; fy++) for (let bx = 0; bx < 4; bx++) {
@@ -563,7 +597,7 @@ export function facadeTextures(kind: Facade, seed: number, style?: HouseStyle): 
       }
     }
   } else if (kind === 'house') {
-    houseFacade(g, h, r, style ?? 'siding', litCol);
+    houseFacade(g, h, r, style ?? 'siding', litCol, Number(design.slice(1)) || 0);
   } else if (kind === 'stone') {
     stoneFacade(g, h, r);
   } else if (kind === 'gothic') {
@@ -596,8 +630,6 @@ export function facadeTextures(kind: Facade, seed: number, style?: HouseStyle): 
       }
     }
   }
-  GLASS = null;
-  return { map: tex(c), lit: tex(e), glass: tex(gm, { srgb: false }) };
 }
 
 // ---------------------------------------------------------------------------

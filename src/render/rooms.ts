@@ -27,7 +27,7 @@ const VERT = `vRWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vRWNrm = norm
 
 const FRAG_DECL = `
 varying vec3 vRWPos; varying vec3 vRWNrm;
-uniform sampler2D uGlass; uniform float uRoomNight; uniform float uRoomsOn; uniform float uRoomDepth; uniform float uRoomTime;
+uniform sampler2D uGlass; uniform float uAtlasN; uniform float uRoomNight; uniform float uRoomsOn; uniform float uRoomDepth; uniform float uRoomTime;
 uniform sampler2D uScenes; uniform vec4 uSceneAnim[${SCENE_COUNT}]; uniform float uSceneRate; uniform float uSceneForce;
 vec3 roomEmit = vec3(0.0); float roomMask = 0.0;
 float rh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -38,6 +38,18 @@ vec3 roomPal(float h) {
 }
 float box2(vec2 p, vec2 lo, vec2 hi) { return step(lo.x, p.x) * step(p.x, hi.x) * step(lo.y, p.y) * step(p.y, hi.y); }
 float disc(vec2 p, vec2 c, float r) { return step(length(p - c), r); }
+// a wall's finish as a shade on its paint, at a point on it in metres
+float wallFinish(float fin, vec2 q) {
+  if (fin < 1.0 || fin > 4.5) return 1.0;
+  if (fin < 2.0) return fract(q.x * 2.5) < 0.5 ? 1.0 : 0.9; // stripes
+  if (fin < 3.0) return length(fract(q * vec2(4.0, 4.0) + vec2(step(0.5, fract(q.y * 2.0)) * 0.5, 0.0)) - 0.5) < 0.16 ? 0.85 : 1.0; // a pattern
+  if (fin < 4.0) return q.y < 1.0 ? (fract(q.x * 3.0) < 0.05 || fract(q.y * 3.0) < 0.05 ? 0.8 : 1.08) : 1.0; // tiles to waist height
+  return q.y < 0.95 ? (fract(q.x * 3.3) < 0.06 ? 0.62 : 0.72) : abs(q.y - 0.97) < 0.03 ? 0.6 : 1.0; // panelling and a rail
+}
+float capsule(vec2 p, vec2 a, vec2 b, float r) {
+  vec2 pa = p - a, ba = b - a;
+  return step(length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)), r);
+}
 // a piece of furniture on a flat card, in a 3 m wide bay with the floor at y = 0: rgb, coverage;
 // glow says the hit is a light source (lamp shade, screen, fish tank) that shines on its own
 vec4 furn(float kind, vec2 p, float h, float t, out float glow) {
@@ -97,13 +109,83 @@ vec4 furn(float kind, vec2 p, float h, float t, out float glow) {
     }
     return vec4(p.y > 0.69 ? dark : wood, max(box2(p, vec2(0.9, 0.0), vec2(2.1, 0.7)), box2(p, vec2(0.92, 0.7), vec2(2.08, 1.25))));
   }
-  // upright piano
+  if (kind < 10.0) { // upright piano
   if (box2(p, vec2(0.6, 0.72), vec2(1.9, 0.78)) > 0.5) return vec4(fract(p.x * 12.0) < 0.85 ? vec3(0.95) : dark, 1.0);
   return vec4(vec3(0.12, 0.08, 0.1), max(box2(p, vec2(0.5, 0.0), vec2(2.0, 1.3)), 0.0) * (1.0 - box2(p, vec2(0.6, 0.0), vec2(1.9, 0.6)) * step(0.1, p.y)));
-}
-float capsule(vec2 p, vec2 a, vec2 b, float r) {
-  vec2 pa = p - a, ba = b - a;
-  return step(length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)), r);
+  }
+  vec3 grey = vec3(0.62, 0.64, 0.7), screen = mix(vec3(0.45, 0.8, 1.0), vec3(0.6, 1.0, 0.75), step(0.6, fract(h * 5.0)));
+  // ---- the office
+  if (kind < 11.0) { // desk, monitor, office chair
+    if (box2(p, vec2(1.25, 0.86), vec2(2.05, 1.32)) > 0.5) { glow = 1.0; return vec4(screen * (0.85 + 0.15 * step(0.5, fract(p.y * 9.0 + t * 0.2))), 1.0); }
+    float a = max(box2(p, vec2(0.6, 0.72), vec2(2.6, 0.78)), max(box2(p, vec2(0.65, 0.0), vec2(0.7, 0.72)), max(box2(p, vec2(2.5, 0.0), vec2(2.55, 0.72)), box2(p, vec2(1.6, 0.78), vec2(1.7, 0.86)))));
+    float c = max(box2(p, vec2(0.2, 0.45), vec2(0.6, 0.52)), max(box2(p, vec2(0.18, 0.5), vec2(0.26, 1.05)), box2(p, vec2(0.37, 0.05), vec2(0.43, 0.45))));
+    return vec4(c > 0.5 ? dark : mix(vec3(0.85, 0.85, 0.82), wood, step(0.5, fract(h * 3.0))), max(a, max(c, box2(p, vec2(1.2, 0.82), vec2(2.1, 1.36)))));
+  }
+  if (kind < 12.0) { // cubicle partition, a monitor's top over it
+    if (box2(p, vec2(1.4, 1.28), vec2(2.1, 1.45)) > 0.5) { glow = 1.0; return vec4(screen, 1.0); }
+    float a = box2(p, vec2(0.0, 0.0), vec2(3.0, 1.28));
+    vec3 c = mix(vec3(0.48, 0.55, 0.72), vec3(0.62, 0.6, 0.55), step(0.5, fract(h * 7.0)));
+    if (p.y > 1.2) c = grey;
+    if (fract(p.x / 1.5) < 0.02) c *= 0.7;
+    if (box2(p, vec2(0.4, 0.8), vec2(0.6, 1.05)) > 0.5) c = vec3(1.0, 0.9, 0.4); // a sticky note
+    return vec4(c, max(a, box2(p, vec2(1.35, 1.24), vec2(2.15, 1.49))));
+  }
+  if (kind < 13.0) { // meeting table, chairs round it
+    float tb = max(box2(p, vec2(0.3, 0.72), vec2(2.7, 0.8)), box2(p, vec2(1.4, 0.0), vec2(1.6, 0.72)));
+    float ch = 0.0;
+    for (int i = 0; i < 4; i++) { float x = 0.45 + float(i) * 0.7; ch = max(ch, max(box2(p, vec2(x - 0.18, 0.0), vec2(x + 0.18, 0.5)), box2(p, vec2(x - 0.18, 0.5), vec2(x + 0.18, 0.95)) * step(0.74, p.y) * step(p.y, 0.95))); }
+    if (disc(p, vec2(1.1, 0.86), 0.06) > 0.5) return vec4(1.0, 1.0, 1.0, 1.0);
+    return vec4(ch > 0.5 && tb < 0.5 ? dark : wood * 1.2, max(tb, ch));
+  }
+  if (kind < 14.0) { // filing cabinets and a printer
+    float a = max(box2(p, vec2(0.3, 0.0), vec2(1.6, 1.3)), box2(p, vec2(1.9, 0.0), vec2(2.7, 0.9)));
+    vec3 c = grey;
+    if (p.x < 1.6 && (fract(p.y / 0.43) < 0.06 || (abs(fract(p.x / 0.65) - 0.5) < 0.12 && abs(fract(p.y / 0.43) - 0.7) < 0.05))) c = dark;
+    if (p.x > 1.9 && p.y > 0.6) c = vec3(0.92, 0.92, 0.9);
+    if (box2(p, vec2(2.0, 0.82), vec2(2.25, 0.86)) > 0.5) { glow = 1.0; c = vec3(0.4, 1.0, 0.5); }
+    return vec4(c, a);
+  }
+  if (kind < 15.0) { // water cooler and a tall office plant
+    if (box2(p, vec2(0.62, 0.95), vec2(0.98, 1.45)) > 0.5) return vec4(0.55, 0.8, 1.0, 1.0);
+    if (box2(p, vec2(0.55, 0.0), vec2(1.05, 0.95)) > 0.5) return vec4(0.92, 0.92, 0.95, 1.0);
+    if (box2(p, vec2(2.0, 0.0), vec2(2.4, 0.5)) > 0.5) return vec4(0.3, 0.3, 0.35, 1.0);
+    float lf = step(length((p - vec2(2.2, 1.2)) * vec2(1.6, 0.8)), 0.55);
+    return vec4(vec3(0.25, 0.6, 0.35) * (fract(p.x * 5.0 - p.y * 3.0) < 0.5 ? 1.0 : 0.78), lf);
+  }
+  // ---- more of home
+  if (kind < 16.0) { // kitchen: counter, cupboards over it, a kettle
+    vec3 c = roomPal(fract(h * 11.0)) * 0.85;
+    if (box2(p, vec2(0.0, 0.86), vec2(3.0, 0.92)) > 0.5) return vec4(0.92, 0.9, 0.86, 1.0);
+    if (disc(p, vec2(2.2, 1.02), 0.1) > 0.5) return vec4(0.85, 0.25, 0.25, 1.0);
+    if (fract(p.x / 0.6) < 0.03) c *= 0.7;
+    if (abs(fract(p.x / 0.6) - 0.85) < 0.03 && (abs(p.y - 0.7) < 0.1 || abs(p.y - 1.65) < 0.1)) c = dark;
+    return vec4(c, max(box2(p, vec2(0.0, 0.0), vec2(3.0, 0.86)), box2(p, vec2(0.0, 1.45), vec2(3.0, 2.15))));
+  }
+  if (kind < 17.0) { // bunk beds
+    float fr = max(max(box2(p, vec2(0.3, 0.0), vec2(0.38, 1.9)), box2(p, vec2(2.6, 0.0), vec2(2.68, 1.9))), max(box2(p, vec2(0.3, 0.3), vec2(2.68, 0.38)), box2(p, vec2(0.3, 1.3), vec2(2.68, 1.38))));
+    if (fr > 0.5) return vec4(wood, 1.0);
+    if (box2(p, vec2(0.38, 0.38), vec2(2.6, 0.58)) > 0.5) return vec4(cloth * 1.2, 1.0);
+    if (box2(p, vec2(0.38, 1.38), vec2(2.6, 1.58)) > 0.5) return vec4(roomPal(fract(h * 17.0)) * 0.9, 1.0);
+    return vec4(0.0);
+  }
+  if (kind < 18.0) { // gaming desk: a big screen, a glowing tower, the chair
+    if (box2(p, vec2(1.1, 0.95), vec2(2.3, 1.55)) > 0.5) { glow = 1.0; return vec4(mix(vec3(1.0, 0.4, 0.8), vec3(0.4, 0.9, 1.0), step(0.5, fract(p.x * 2.0 + t * 0.5))), 1.0); }
+    if (box2(p, vec2(2.45, 0.0), vec2(2.75, 0.6)) > 0.5) { glow = step(0.45, fract(p.y * 6.0)); return vec4(glow > 0.5 ? vec3(0.6, 1.0, 0.6) : dark, 1.0); }
+    float a = max(box2(p, vec2(0.8, 0.72), vec2(2.4, 0.8)), max(box2(p, vec2(1.6, 0.8), vec2(1.8, 0.95)), box2(p, vec2(0.15, 0.0), vec2(0.65, 1.2)) * step(0.4, p.y)));
+    return vec4(p.x < 0.7 ? vec3(0.85, 0.2, 0.3) : dark, max(a, box2(p, vec2(0.35, 0.0), vec2(0.45, 0.4))));
+  }
+  if (kind < 19.0) { // a bike against the wall
+    float w = max(step(abs(length(p - vec2(0.75, 0.35)) - 0.32), 0.03), step(abs(length(p - vec2(2.15, 0.35)) - 0.32), 0.03));
+    float fr = max(capsule(p, vec2(0.75, 0.35), vec2(1.35, 0.75), 0.03), max(capsule(p, vec2(1.35, 0.75), vec2(2.0, 0.75), 0.03), max(capsule(p, vec2(2.15, 0.35), vec2(2.0, 0.95), 0.03), capsule(p, vec2(0.75, 0.35), vec2(1.45, 0.35), 0.03))));
+    fr = max(fr, max(capsule(p, vec2(1.45, 0.35), vec2(1.35, 0.85), 0.03), box2(p, vec2(1.22, 0.85), vec2(1.5, 0.9))));
+    return vec4(w > 0.5 ? dark : roomPal(fract(h * 23.0)) * 0.9, max(w, fr));
+  }
+  // a clothes airer, the washing on it
+  float rail = max(box2(p, vec2(0.4, 1.0), vec2(2.6, 1.04)), max(capsule(p, vec2(0.5, 0.0), vec2(1.0, 1.0), 0.02), capsule(p, vec2(2.5, 0.0), vec2(2.0, 1.0), 0.02)));
+  if (rail > 0.5) return vec4(0.85, 0.85, 0.9, 1.0);
+  float k = floor((p.x - 0.5) / 0.42);
+  vec3 cc = roomPal(fract(h * 3.0 + k * 0.37));
+  return vec4(cc, step(0.0, k) * step(k, 4.0) * box2(vec2(fract((p.x - 0.5) / 0.42), p.y), vec2(0.1, 1.04 - 0.45 - fract(k * 0.618) * 0.3), vec2(0.9, 1.04)));
 }
 // someone up and about in the room: a rounded cel figure in clothes. Returns which part was hit
 // (0 nothing, 1 skin, 2 top, 3 trousers, 4 hair); w swings the arms and legs as they walk.
@@ -136,7 +218,7 @@ vec4 scn(float i, vec2 uv, float layer) {
 const FRAG = `
 #ifdef USE_MAP
 if (uRoomsOn > 0.5) {
-  float gm = texture2D(uGlass, vMapUv).r;
+  float gm = atlasSeam ? textureGrad(uGlass, tuv, tgx, tgy).r : texture2D(uGlass, tuv).r;
   vec3 V = vRWPos - cameraPosition;
   float dist = length(V);
   roomMask = smoothstep(0.45, 0.55, gm) * (1.0 - smoothstep(180.0, 260.0, dist));
@@ -144,7 +226,7 @@ if (uRoomsOn > 0.5) {
     V /= dist;
     // the wall's own frame: T along increasing u (from screen derivatives, so mirrored walls work), up, into the room
     vec3 dp1 = dFdx(vRWPos), dp2 = dFdy(vRWPos);
-    vec2 du1 = dFdx(vMapUv), du2 = dFdy(vMapUv);
+    vec2 du1 = dFdx(wUv), du2 = dFdy(wUv);
     float det = du1.x * du2.y - du2.x * du1.y;
     vec3 N = normalize(vec3(vRWNrm.x, 0.0, vRWNrm.z));
     // the along-wall direction comes from the geometry; the derivatives only say which way u runs
@@ -152,7 +234,7 @@ if (uRoomsOn > 0.5) {
     T *= dot((dp1 * du2.y - dp2 * du1.y) * det, T) < 0.0 ? -1.0 : 1.0;
     vec3 d = vec3(dot(V, T), V.y, -dot(V, N));
     d.z = max(d.z, 1e-3);
-    vec2 cell = vMapUv * 4.0, id = floor(cell), f = fract(cell);
+    vec2 cell = wUv * 4.0, id = floor(cell), f = fract(cell);
     // the building's tint and the wall's heading seed the dice, so neighbouring towers differ
     // (rounded: the interpolated colour wobbles in the last bits, and the hash would amplify that)
     vec3 bc = floor(vColor * 255.0 + 0.5) / 255.0;
@@ -178,32 +260,40 @@ if (uRoomsOn > 0.5) {
     float tz = sz.z / d.z;
     float t = min(tx, min(ty, tz));
     vec3 hp = p + d * t;
-    vec3 wall = isScene ? scn(scene, vec2(0.01, 0.99), 0.0).rgb : roomPal(h1);
+    // offices in most towers and the odd block of flats; homes everywhere else
+    bool office = !isScene && rh(seed * 0.173 + 9.1) < (uRoomDepth > 4.5 ? 0.75 : 0.1);
+    vec3 wall = isScene ? scn(scene, vec2(0.01, 0.99), 0.0).rgb : office ? mix(vec3(0.9, 0.9, 0.93), roomPal(h1), 0.22) : roomPal(h1);
+    // the wall's finish: plain paint, stripes, a pattern, tiles, brick or panelling below a rail
+    float fin = floor(fract(h1 * 13.7) * 6.0);
     vec3 col;
     if (t == tz) {
       if (isScene) col = scn(scene, hp.xy / sz.xy, 0.0).rgb;
       else {
-        col = wall * 0.92;
+        col = wall * 0.92 * wallFinish(office ? 0.0 : fin, hp.xy);
         // something on the back wall: a picture, a poster, a doorway
         vec2 q = hp.xy - vec2(wide ? (h4 < 0.5 ? 0.0 : 3.0) : 0.0, 0.0);
-        if (h2 < 0.45 && abs(q.x - 1.5 + (h3 - 0.5)) < 0.45 && abs(q.y - 1.75) < 0.32) col = h3 < 0.5 ? vec3(0.25, 0.55, 0.95) : vec3(1.0, 0.45, 0.55);
+        if (office && h2 < 0.6 && abs(q.x - 1.5) < 0.9 && abs(q.y - 1.5) < 0.45) col = abs(q.y - 1.5 - 0.15 * sin(q.x * 9.0 + h4 * 20.0)) < 0.03 ? vec3(0.3, 0.4, 0.9) : vec3(0.97);
+        else if (h2 < 0.45 && abs(q.x - 1.5 + (h3 - 0.5)) < 0.45 && abs(q.y - 1.75) < 0.32) col = h3 < 0.5 ? vec3(0.25, 0.55, 0.95) : vec3(1.0, 0.45, 0.55);
         else if (h2 > 0.8 && abs(q.x - 2.2) < 0.45 && q.y < 2.1) col = wall * 0.55;
       }
     } else if (t == tx) {
-      col = wall * 0.72;
+      col = wall * 0.72 * wallFinish(office ? 0.0 : fin, hp.zy);
       // a bookshelf on one side
       if (!isScene && h2 > 0.55 && hp.y > 0.2 && hp.y < 2.2 && hp.z > 0.6 && hp.z < sz.z - 0.4) col = mix(vec3(0.55, 0.36, 0.25), vec3(0.95, 0.6, 0.3), step(0.5, fract(hp.y * 2.6))) * 0.8;
     } else if (d.y < 0.0) {
       if (isScene) col = scn(scene, vec2(0.5, 0.01), 0.0).rgb;
       else {
         // floor: boards or carpet
-        col = h3 < 0.5 ? mix(vec3(0.62, 0.42, 0.3), vec3(0.55, 0.36, 0.26), step(0.5, fract(hp.x * 3.0))) : vec3(0.45, 0.48, 0.62);
-        if (length((hp.xz - vec2(sz.x * 0.5, sz.z * 0.55)) * vec2(3.0 / sz.x, 1.4)) < 0.9) col = vec3(0.85, 0.35, 0.4);
+        col = office ? mix(vec3(0.42, 0.44, 0.5), vec3(0.48, 0.5, 0.56), step(0.5, fract(floor(hp.x * 2.0) * 0.5 + floor(hp.z * 2.0) * 0.5)))
+          : fin > 4.5 ? mix(vec3(0.92, 0.9, 0.86), vec3(0.3, 0.3, 0.36), step(0.5, fract(floor(hp.x * 3.0) * 0.5 + floor(hp.z * 3.0) * 0.5)))
+          : h3 < 0.5 ? mix(vec3(0.62, 0.42, 0.3), vec3(0.55, 0.36, 0.26), step(0.5, fract(hp.x * 3.0))) : vec3(0.45, 0.48, 0.62);
+        if (!office && length((hp.xz - vec2(sz.x * 0.5, sz.z * 0.55)) * vec2(3.0 / sz.x, 1.4)) < 0.9) col = vec3(0.85, 0.35, 0.4);
       }
     } else {
       col = vec3(0.8, 0.79, 0.86);
       // the ceiling light
-      if (abs(hp.x - sz.x * 0.5) < 0.5 && abs(hp.z - sz.z * 0.5) < 0.18) col = (h3 < 0.55 || isScene) ? vec3(1.4, 1.35, 1.2) : vec3(0.7, 0.7, 0.75);
+      if (office) { if (abs(fract(hp.x / 1.5) - 0.5) < 0.2 && abs(fract(hp.z / 1.2) - 0.5) < 0.25) col = h3 < 0.55 ? vec3(1.4, 1.4, 1.35) : vec3(0.72, 0.72, 0.78); else if (fract(hp.x / 0.6) < 0.03 || fract(hp.z / 0.6) < 0.03) col *= 0.88; }
+      else if (abs(hp.x - sz.x * 0.5) < 0.5 && abs(hp.z - sz.z * 0.5) < 0.18) col = (h3 < 0.55 || isScene) ? vec3(1.4, 1.35, 1.2) : vec3(0.7, 0.7, 0.75);
     }
     bool lit = h3 < 0.55 || isScene;
     float glow = 0.0;
@@ -222,7 +312,8 @@ if (uRoomsOn > 0.5) {
     } else {
       // furniture: a flat card standing halfway in (in a wide room, in one half of it)
       float tc = (sz.z * 0.55) / d.z;
-      float kind = floor(h2 * 10.0);
+      float kind = office ? 10.0 + floor(h2 * 5.0) : floor(h2 * 15.0);
+      if (!office && kind >= 10.0) kind += 5.0;
       float off = (wide ? (h4 < 0.5 ? 0.0 : 3.0) : 0.0) + (h5 - 0.5) * 0.5;
       if (tc < t) {
         float fg;
@@ -273,12 +364,41 @@ if (uRoomsOn > 0.5) {
 #endif
 `;
 
+// The facade map is an atlas of n x n designs; a wall says which by adding k * 256 to its v. The
+// tile is unwrapped here and sampled with the wall's own gradients (so the fract() seam between
+// repeats doesn't drop to the smallest mip).
+const ATLAS_MAP = `
+vec2 wUv = vec2(0.0), tuv = vec2(0.0), tgx = vec2(0.0), tgy = vec2(0.0); bool atlasSeam = false;
+#ifdef USE_MAP
+{
+  float tileK = floor((vMapUv.y + 64.0) / 256.0);
+  wUv = vec2(vMapUv.x, vMapUv.y - tileK * 256.0);
+  tuv = (fract(wUv) + vec2(mod(tileK, uAtlasN), floor(tileK / uAtlasN))) / uAtlasN;
+  tgx = dFdx(wUv) / uAtlasN; tgy = dFdy(wUv) / uAtlasN;
+  // (only where a repeat's seam runs through the pixel quad do the wall's own gradients matter;
+  // elsewhere the plain lookup is the same and, on some GPUs, much cheaper)
+  atlasSeam = max(fwidth(tuv).x, fwidth(tuv).y) > 0.25 / uAtlasN;
+  vec4 texel = texture2D(map, tuv);
+  if (atlasSeam) texel = textureGrad(map, tuv, tgx, tgy);
+  diffuseColor *= texel;
+}
+#endif
+`;
+const ATLAS_EMISSIVE = `
+#ifdef USE_EMISSIVEMAP
+vec4 emTexel = texture2D(emissiveMap, tuv);
+if (atlasSeam) emTexel = textureGrad(emissiveMap, tuv, tgx, tgy);
+totalEmissiveRadiance *= emTexel.rgb;
+#endif
+`;
+
 /** add the rooms to a facade material whose texture carries a glass mask */
-export function addRooms(m: THREE.MeshToonMaterial, glass: THREE.Texture, depth = 3.6) {
+export function addRooms(m: THREE.MeshToonMaterial, glass: THREE.Texture, depth = 3.6, atlasN = 1) {
   const prev = m.onBeforeCompile;
   m.onBeforeCompile = (shader, r) => {
     prev?.call(m, shader, r);
     shader.uniforms.uGlass = { value: glass };
+    shader.uniforms.uAtlasN = { value: atlasN };
     shader.uniforms.uRoomNight = ROOMS.uRoomNight;
     shader.uniforms.uRoomsOn = ROOMS.uRoomsOn;
     shader.uniforms.uRoomDepth = { value: depth };
@@ -292,9 +412,10 @@ export function addRooms(m: THREE.MeshToonMaterial, glass: THREE.Texture, depth 
       .replace('#include <project_vertex>', `#include <project_vertex>\n${VERT}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${FRAG_DECL}`)
+      .replace('#include <map_fragment>', ATLAS_MAP)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${FRAG}`)
       // lit rooms replace the old flat lit-window glow on the glass
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance = totalEmissiveRadiance * (1.0 - roomMask) + roomEmit;`);
+      .replace('#include <emissivemap_fragment>', `${ATLAS_EMISSIVE}\ntotalEmissiveRadiance = totalEmissiveRadiance * (1.0 - roomMask) + roomEmit;`);
   };
   m.customProgramCacheKey = () => 'rooms';
 }
