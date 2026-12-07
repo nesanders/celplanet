@@ -299,6 +299,12 @@ an icon. Every wall you've hit shows your current tag.
   a ridable grade stays up and the street, path or flight of stairs it meets climbs to it instead,
   carrying on along the way ahead if one piece isn't long enough; and nowhere along the deck
   network is steeper than you could ride (30% on foot, 12% for traffic, stairs at a stair's pitch).
+  A bridge over water takes its ends' heights from the street just past the bank (the bank's own
+  edge is already cut away for the water) and eases between them, never toward the bed below. Canals
+  and narrow rivers aren't flattened to their lowest shore: each stretch sits 0.6 m below its nearby
+  banks, stepping down gently along the channel, so a canal through raised streets keeps its bridges
+  at street level (in Amsterdam, sunken canal bridges went from 104 of 133 to 1; Paris 20 of 25 to 3).
+  Lakes, harbours and open sea stay one flat level.
   Which ways meet comes from shared OSM nodes; the bundled preset maps drop node ids to save space,
   so they're rebuilt from shared coordinates. Towers mapped from an upper floor
   (`building:min_level`) sit on the podium under them, or on the ground if none is mapped, and the

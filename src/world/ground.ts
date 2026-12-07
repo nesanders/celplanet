@@ -22,6 +22,84 @@ export const PAINT = {
  * Mark water on the terrain grid (OSM water areas, rivers and the sea from the DEM), level each
  * water body at its lowest shore, and carve its bed below that.
  */
+/**
+ * Canals and rivers aren't levelled as one body: a city's canal network spans ground that the
+ * elevation data puts anywhere from 0 to 8 m, and one level at its lowest bank sank most canals
+ * (and their bridges) 5-8 m below the street. A narrow body (nearly every cell within 60 m of a
+ * bank) takes its level from the banks near each cell instead (the lowest within 40 m, less
+ * 0.6 m), then is only ever lowered until neighbouring cells differ by at most 0.12 m, so it never
+ * floods a bank and the steps between the flat water tiles stay invisible. Lakes and the sea stay
+ * flat. Returns false (leaving the levels alone) for a body that isn't channel-like.
+ */
+function channelLevels(hf: Terrain['hf'], wet: Uint8Array, cells: number[], out: Float32Array): boolean {
+  const n = hf.n, inBody = new Set(cells);
+  // distance (in cells) from the nearest bank, by a breadth-first walk in from the shore
+  const dist = new Map<number, number>(), shore: number[] = [];
+  let q: number[] = [];
+  for (const c of cells) {
+    const ci = c % n, cj = (c / n) | 0;
+    let edge = false;
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const ii = ci + di, jj = cj + dj;
+      if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue;
+      const nk = jj * n + ii;
+      if (!wet[nk]) { edge = true; shore.push(nk); }
+    }
+    if (edge) { dist.set(c, 0); q.push(c); }
+  }
+  for (let d = 1; q.length; d++) {
+    const nq: number[] = [];
+    for (const c of q) {
+      const ci = c % n, cj = (c / n) | 0;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const ii = ci + di, jj = cj + dj, nk = jj * n + ii;
+        if (ii < 0 || jj < 0 || ii >= n || jj >= n || !inBody.has(nk) || dist.has(nk)) continue;
+        dist.set(nk, d); nq.push(nk);
+      }
+    }
+    q = nq;
+  }
+  const R = Math.ceil(60 / hf.step);
+  let near = 0;
+  for (const c of cells) if ((dist.get(c) ?? Infinity) <= R) near++;
+  if (near < cells.length * 0.9 || cells.length < 4) return false;
+  // the lowest bank near each cell (a coarse bucket grid of the shore samples keeps it quick)
+  const r = Math.ceil(40 / hf.step), B = 8, nb = Math.ceil(n / B);
+  const buckets = new Map<number, number[]>();
+  for (const s of new Set(shore)) { const k = Math.floor((s % n) / B) + Math.floor(((s / n) | 0) / B) * nb; let l = buckets.get(k); if (!l) buckets.set(k, l = []); l.push(s); }
+  const lv = new Map<number, number>();
+  for (const c of cells) {
+    const ci = c % n, cj = (c / n) | 0;
+    let m = Infinity;
+    for (let bj = Math.floor((cj - r) / B); bj <= Math.floor((cj + r) / B); bj++) for (let bi = Math.floor((ci - r) / B); bi <= Math.floor((ci + r) / B); bi++) {
+      for (const s of buckets.get(bi + bj * nb) ?? []) {
+        const si = s % n, sj = (s / n) | 0;
+        if ((si - ci) * (si - ci) + (sj - cj) * (sj - cj) <= r * r && hf.data[s] < m) m = hf.data[s];
+      }
+    }
+    lv.set(c, m - 0.6);
+  }
+  // only ever lowered: no step between neighbours over 0.12 m (cells with no bank in reach take
+  // their level from the nearest that has one)
+  for (let pass = 0, moved = true; pass < 400 && moved; pass++) {
+    moved = false;
+    const order = pass % 2 ? cells : [...cells].reverse();
+    for (const c of order) {
+      const ci = c % n, cj = (c / n) | 0;
+      let v = lv.get(c)!;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nk = (cj + dj) * n + ci + di;
+        const o = lv.get(nk);
+        if (o !== undefined && o + 0.12 < v) v = o + 0.12;
+      }
+      if (v < lv.get(c)!) { lv.set(c, v); moved = true; }
+    }
+  }
+  for (const c of cells) { const v = lv.get(c)!; if (!isFinite(v)) return false; }
+  for (const c of cells) out[c] = lv.get(c)!;
+  return true;
+}
+
 export function carveWater(world: World, md: MapData, terrain: Terrain) {
   const hf = terrain.hf, n = hf.n;
   const wet = new Uint8Array(n * n);
@@ -89,7 +167,8 @@ export function carveWater(world: World, md: MapData, terrain: Terrain) {
       }
     }
     const level = (shore < Infinity ? shore : inner) - 0.6;
-    for (const c of cells) { world.waterY[c] = level; hf.data[c] = level - 2.2; }
+    if (!(shore < Infinity) || !channelLevels(hf, wet, cells, world.waterY)) for (const c of cells) world.waterY[c] = level;
+    for (const c of cells) hf.data[c] = world.waterY[c] - 2.2;
     id++;
   }
 }

@@ -58,19 +58,30 @@ export function elevate(md: MapData, world: World): Elevation {
     // into a mall's first floor, a ramp into a car park): a deck that stops in mid-air is a map gap
     const loose = (node: number, x: number, z: number) => !(at.get(node) ?? []).some((o) => o !== r) && !intoBuilding(x, z);
     const aAnch = na !== 0 && (anchored(r, na) || loose(na, p[0], p[1])), bAnch = nb !== 0 && (anchored(r, nb) || loose(nb, p[(n - 1) * 2], p[(n - 1) * 2 + 1]));
-    const ta = ground(p[0], p[1]), tb = ground(p[(n - 1) * 2], p[(n - 1) * 2 + 1]);
+    let ta = ground(p[0], p[1]), tb = ground(p[(n - 1) * 2], p[(n - 1) * 2 + 1]);
     if (wet) {
+      // a bridge's ends sit on the bank's edge, where the cut for the water already slopes away:
+      // take each end's height from the street a few metres on (streets meeting it climb to it)
+      const bankAt = (k: number, k2: number) => {
+        const x = p[k * 2], z = p[k * 2 + 1], dx = x - p[k2 * 2], dz = z - p[k2 * 2 + 1], l = Math.hypot(dx, dz) || 1;
+        let h = ground(x, z);
+        for (const d of [3, 6]) { const qx = x + (dx / l) * d, qz = z + (dz / l) * d; if (isNaN(world.waterAt(qx, qz))) h = Math.max(h, ground(qx, qz)); }
+        return h;
+      };
+      ta = bankAt(0, 1); tb = bankAt(n - 1, n - 2);
       let wl = -Infinity;
       for (let i = 0; i < n; i++) { const w = world.waterAt(p[i * 2], p[i * 2 + 1]); if (!isNaN(w)) wl = Math.max(wl, w); }
       for (let i = 0; i < n; i++) {
         const t = L > 0 ? s[i] / L : 0;
         ys[i] = Math.max(ta + (tb - ta) * t + 0.3, wl + 2.5);
       }
-      // ramp the ends that meet the bank
+      // ramp the ends that meet the bank: eased in from the line between the banks, not from the
+      // ground under the span (that's the canal bed: a short bridge eased toward it sank midstream)
       for (let i = 0; i < n; i++) {
         const g = ground(p[i * 2], p[i * 2 + 1]);
+        const t = L > 0 ? s[i] / L : 0, bank = ta + (tb - ta) * t;
         const fa = aAnch ? smooth(s[i] / 25) : 1, fb = bAnch ? smooth((L - s[i]) / 25) : 1;
-        ys[i] = g + (ys[i] - g) * Math.min(fa, fb);
+        ys[i] = bank + (ys[i] - bank) * Math.min(fa, fb);
         ys[i] = Math.max(ys[i], g + 0.05);
       }
     } else {
