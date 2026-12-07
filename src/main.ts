@@ -9,6 +9,7 @@ import { HALF, GAME_TITLE, TUNE, BOOST_LEVELS } from './config';
 import { fetchOsm, type OsmData } from './geo/overpass';
 import { parseOsm } from './geo/mapdata';
 import { fetchTerrain, type Terrain } from './geo/elevation';
+import { bareEarth } from './geo/bareearth';
 import { prof } from './core/prof';
 import { Proj } from './geo/project';
 import { buildCity, type City } from './world/city';
@@ -757,7 +758,8 @@ async function startSkate(p0: Pick, bare = false) {
     const empty = md.buildings.length + md.roads.length < 3;
     if (!here.name) here.name = md.label || (empty ? 'The Wilds' : 'Somewhere');
     status('reading the topography…', 0.3);
-    const terrain = await terrainP;
+    // (rooftops taken back out of the topography, where the tiles carry them)
+    const terrain = bareEarth(await terrainP, md);
     prof.mark('terrain');
     if (signal.aborted) return;
     // nothing mapped: no go, unless there are hills, and then only if the skater wants bare hills

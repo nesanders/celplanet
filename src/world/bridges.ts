@@ -39,6 +39,8 @@ export function elevate(md: MapData, world: World): Elevation {
   // node -> roads touching it
   const at = new Map<number, Road[]>();
   for (const r of md.roads) for (const n of r.nodes) if (n) { let l = at.get(n); if (!l) at.set(n, l = []); if (!l.includes(r)) l.push(r); }
+  /** something built over (or right beside) this spot */
+  const intoBuilding = (x: number, z: number) => [[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]].some(([dx, dz]) => world.groundAt(x + dx, z + dz) - world.terrainAt(x + dx, z + dz) > 2.5);
   const endsOf = (r: Road) => [r.nodes[0], r.nodes[r.nodes.length - 1]];
   const anchored = (r: Road, node: number) => !node || (at.get(node) ?? []).some((o) => o !== r && !o.bridge && o.cls !== 'steps');
   for (const r of md.roads) {
@@ -52,7 +54,10 @@ export function elevate(md: MapData, world: World): Elevation {
     for (let i = 0; i < n - 1 && !wet; i++) wet = !isNaN(world.waterAt((p[i * 2] + p[i * 2 + 2]) / 2, (p[i * 2 + 1] + p[i * 2 + 3]) / 2));
     const [na, nb] = endsOf(r);
     // clipped at the square's edge (node 0): keep it elevated
-    const aAnch = na !== 0 && anchored(r, na), bAnch = nb !== 0 && anchored(r, nb);
+    // an end that meets nothing at all comes down too, unless it runs into a building (a footbridge
+    // into a mall's first floor, a ramp into a car park): a deck that stops in mid-air is a map gap
+    const loose = (node: number, x: number, z: number) => !(at.get(node) ?? []).some((o) => o !== r) && !intoBuilding(x, z);
+    const aAnch = na !== 0 && (anchored(r, na) || loose(na, p[0], p[1])), bAnch = nb !== 0 && (anchored(r, nb) || loose(nb, p[(n - 1) * 2], p[(n - 1) * 2 + 1]));
     const ta = ground(p[0], p[1]), tb = ground(p[(n - 1) * 2], p[(n - 1) * 2 + 1]);
     if (wet) {
       let wl = -Infinity;
@@ -71,40 +76,102 @@ export function elevate(md: MapData, world: World): Elevation {
     } else {
       const C = Math.min(18, Math.max(5, 5.8 * Math.max(1, r.layer)));
       const R = Math.min(r.car ? 90 : 30, L * 0.45);
+      // too short to come down at a sane grade (a footbridge span mapped in pieces, a flyover cut
+      // short): it stays up to its end, and the street it meets climbs to it instead (below)
+      const room = R >= C / (r.car ? 0.12 : 0.3);
+      const da = aAnch && room, db = bAnch && room;
       for (let i = 0; i < n; i++) {
         const g = ground(p[i * 2], p[i * 2 + 1]);
-        const fa = aAnch ? smooth(s[i] / R) : 1, fb = bAnch ? smooth((L - s[i]) / R) : 1;
+        const fa = da ? smooth(s[i] / R) : 1, fb = db ? smooth((L - s[i]) / R) : 1;
         ys[i] = g + C * Math.min(fa, fb);
       }
     }
     roadY.set(r, ys);
   }
-  // stairs (and short paths) that end on a footbridge climb to its deck
+  // decks that share a node meet at one height too (layers disagree from way to way)
+  const deckAt = new Map<number, { r: Road; k: number }[]>();
+  for (const r of decks) r.nodes.forEach((nd, k) => { if (!nd) return; let l = deckAt.get(nd); if (!l) deckAt.set(nd, l = []); l.push({ r, k }); });
+  for (const [, l] of deckAt) {
+    if (l.length < 2) continue;
+    const endsHere = l.filter(({ r, k }) => k === 0 || k === r.nodes.length - 1);
+    if (!endsHere.length) continue;
+    // a deck passing through sets the height; otherwise the ends meet in the middle
+    const through = l.find(({ r, k }) => k > 0 && k < r.nodes.length - 1);
+    const t = through ? roadY.get(through.r)![through.k] : endsHere.reduce((acc, { r, k }) => acc + roadY.get(r)![k], 0) / endsHere.length;
+    for (const { r, k } of endsHere) {
+      const ys = roadY.get(r)!;
+      if (Math.abs(ys[k] - t) > 0.02 && Math.abs(ys[k] - t) < 12) evenOut(ys, cumLen(r.pts), k === 0 ? 0 : 1, t, r.car ? 50 : 20);
+    }
+  }
+  // and nowhere along the deck network steeper than you could ride: where two decks of different
+  // heights meet on a short piece, the lower side is lifted to the grade (never sunk into the ground)
+  {
+    const idx = new Map<Road, number>(), ys: Float32Array[] = [], list: Road[] = [];
+    for (const r of decks) { idx.set(r, list.length); list.push(r); ys.push(roadY.get(r)!); }
+    const seg: [number, number, number, number, number][] = []; // road a, i, road b, j, max rise
+    list.forEach((r, ri) => {
+      const g = r.car ? 0.12 : r.cls === 'steps' ? 0.7 : 0.3;
+      for (let i = 1; i < r.pts.length / 2; i++) seg.push([ri, i - 1, ri, i, g * Math.hypot(r.pts[i * 2] - r.pts[i * 2 - 2], r.pts[i * 2 + 1] - r.pts[i * 2 - 1])]);
+    });
+    for (const [, l] of deckAt) for (let k = 1; k < l.length; k++) seg.push([idx.get(l[0].r)!, l[0].k, idx.get(l[k].r)!, l[k].k, 0]);
+    for (let pass = 0, moved = true; pass < 60 && moved; pass++) {
+      moved = false;
+      for (const [ra, i, rb, j, m] of seg) {
+        const A = ys[ra], B = ys[rb];
+        if (A[i] - m > B[j] + 0.01) { B[j] = A[i] - m; moved = true; } else if (B[j] - m > A[i] + 0.01) { A[i] = B[j] - m; moved = true; }
+      }
+    }
+  }
+  // stairs, paths and streets that end on a raised deck climb to it: stairs all the way along,
+  // anything else at a grade you could ride, carrying on along the way ahead when one piece of it
+  // is too short to get all the way down
+  const lifted = new Set<Road>();
+  const climb = (r: Road, from: 0 | 1, deckH: number, done: number, D: number) => {
+    const p = r.pts, n = p.length / 2, L = lineLength(p), s = cumLen(p);
+    const ys = roadY.get(r)!;
+    const steps = r.cls === 'steps';
+    for (let i = 0; i < n; i++) {
+      const g = ground(p[i * 2], p[i * 2 + 1]);
+      const d = done + (from === 1 ? L - s[i] : s[i]);
+      const t = steps ? Math.max(0, 1 - d / D) : smooth(1 - d / D);
+      ys[i] = Math.max(ys[i], g + (deckH - g) * t);
+    }
+    lifted.add(r); decks.add(r);
+    if (done + L >= D * 0.95) return;
+    // the way straight on from the far end
+    const far = from === 1 ? 0 : n - 1, nd = r.nodes[far];
+    if (!nd) return;
+    const dx = p[far * 2] - p[(far === 0 ? 1 : n - 2) * 2], dz = p[far * 2 + 1] - p[(far === 0 ? 1 : n - 2) * 2 + 1];
+    let best: Road | null = null, bestEnd: 0 | 1 = 0, bc = 0.5;
+    for (const o of at.get(nd) ?? []) {
+      if (o === r || o.bridge || lifted.has(o)) continue;
+      const on = o.nodes.length - 1, e: 0 | 1 = o.nodes[0] === nd ? 0 : o.nodes[on] === nd ? 1 : 0;
+      if (o.nodes[0] !== nd && o.nodes[on] !== nd) continue;
+      const q = o.pts, k0 = e ? on : 0, k1 = e ? on - 1 : 1;
+      const ex = q[k1 * 2] - q[k0 * 2], ez = q[k1 * 2 + 1] - q[k0 * 2 + 1];
+      const cos = (dx * ex + dz * ez) / ((Math.hypot(dx, dz) * Math.hypot(ex, ez)) || 1);
+      if (cos > bc) { bc = cos; best = o; bestEnd = e; }
+    }
+    if (best) climb(best, bestEnd, deckH, done + L, D);
+  };
   for (const r of md.roads) {
-    if (r.bridge || r.car) continue;
-    const ends = endsOf(r);
+    if (r.bridge || lifted.has(r)) continue;
     const p = r.pts, n = p.length / 2;
-    let hit = -1, deckH = 0;
-    ends.forEach((nd, e) => {
-      if (!nd || hit >= 0) return;
+    let hit = -1, deckH = -Infinity;
+    endsOf(r).forEach((nd, e) => {
+      if (!nd) return;
       for (const o of at.get(nd) ?? []) {
         if (!o.bridge) continue;
         const k = o.nodes.indexOf(nd);
         const oy = roadY.get(o)!;
-        if (k >= 0 && oy[k] - ground(p[e ? (n - 1) * 2 : 0], p[e ? (n - 1) * 2 + 1 : 1]) > 1.5) { hit = e; deckH = oy[k]; }
+        if (k >= 0 && oy[k] - ground(p[e ? (n - 1) * 2 : 0], p[e ? (n - 1) * 2 + 1 : 1]) > 0.25 && oy[k] > deckH) { hit = e; deckH = oy[k]; }
       }
     });
     if (hit < 0) continue;
-    const L = lineLength(p);
-    if (r.cls !== 'steps' && L > 40) continue;
-    const s = cumLen(p), ys = new Float32Array(n);
-    for (let i = 0; i < n; i++) {
-      const g = ground(p[i * 2], p[i * 2 + 1]);
-      const t = hit === 1 ? s[i] / L : 1 - s[i] / L;
-      ys[i] = Math.max(g, g + (deckH - g) * t);
-    }
-    roadY.set(r, ys);
-    decks.add(r);
+    const g0 = ground(p[hit ? (n - 1) * 2 : 0], p[hit ? (n - 1) * 2 + 1 : 1]);
+    // (stairs at a stair's pitch, the whole flight if it's mapped in pieces)
+    const D = r.cls === 'steps' ? Math.max(lineLength(p), (deckH - g0) / 0.65) : Math.max(r.car ? 60 : 20, (deckH - g0) / (r.car ? 0.1 : 0.25));
+    climb(r, hit as 0 | 1, deckH, 0, D);
   }
   const railY = new Map<Railway, Float32Array>();
   for (const rw of md.railways) {
@@ -134,21 +201,6 @@ export function elevate(md: MapData, world: World): Elevation {
     const t = Math.max(ya[a.end ? ya.length - 1 : 0], yb[b.end ? yb.length - 1 : 0]);
     evenOut(ya, cumLen(a.rw.pts), a.end, t, 60);
     evenOut(yb, cumLen(b.rw.pts), b.end, t, 60);
-  }
-  // decks that share a node meet at one height too (layers disagree from way to way)
-  const deckAt = new Map<number, { r: Road; k: number }[]>();
-  for (const r of decks) r.nodes.forEach((nd, k) => { if (!nd) return; let l = deckAt.get(nd); if (!l) deckAt.set(nd, l = []); l.push({ r, k }); });
-  for (const [, l] of deckAt) {
-    if (l.length < 2) continue;
-    const endsHere = l.filter(({ r, k }) => k === 0 || k === r.nodes.length - 1);
-    if (!endsHere.length) continue;
-    // a deck passing through sets the height; otherwise the ends meet in the middle
-    const through = l.find(({ r, k }) => k > 0 && k < r.nodes.length - 1);
-    const t = through ? roadY.get(through.r)![through.k] : endsHere.reduce((acc, { r, k }) => acc + roadY.get(r)![k], 0) / endsHere.length;
-    for (const { r, k } of endsHere) {
-      const ys = roadY.get(r)!;
-      if (Math.abs(ys[k] - t) > 0.02 && Math.abs(ys[k] - t) < 12) evenOut(ys, cumLen(r.pts), k === 0 ? 0 : 1, t, r.car ? 50 : 20);
-    }
   }
   return { roadY, railY, decks };
 }

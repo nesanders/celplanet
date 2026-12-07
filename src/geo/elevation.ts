@@ -68,6 +68,8 @@ export interface Terrain {
   /** raw DEM heights above sea level, same grid (negative = sea) */
   raw: Heightfield;
   ok: boolean;
+  /** set when the tiles turned out to carry rooftops: how far the footprints stood over the streets */
+  dsm?: number;
 }
 
 /**
@@ -120,14 +122,22 @@ export async function fetchTerrain(proj: Proj, half: number, step: number, statu
     const x = -half + i * step, zz = -half + j * step;
     raw.data[j * n + i] = sample(proj.lat(zz), proj.lon(x));
   }
-  const hf = new Heightfield(n, -half, -half, step, raw.data.slice());
-  // DEM noise (trees, buildings baked into some sources) makes streets bumpy: smooth it out
-  hf.blur(3);
-  // y = 0 is the lowest land (sea floor is clamped to it)
+  const { hf, base } = groundFrom(raw, raw.data);
+  return { hf, raw, base, ok: true };
+}
+
+/**
+ * The ground the game uses from a grid of heights above sea level: smoothed (DEM noise, trees and
+ * buildings baked into some sources make streets bumpy) and moved so the lowest land is y = 0 (the
+ * sea floor is clamped to it).
+ */
+export function groundFrom(raw: Heightfield, heights: Float32Array, passes = 3): { hf: Heightfield; base: number } {
+  const hf = new Heightfield(raw.n, raw.x0, raw.z0, raw.step, heights.slice());
+  hf.blur(passes);
   const land: number[] = [];
   for (const v of hf.data) if (v > 0.5) land.push(v);
   land.sort((a, b) => a - b);
   const base = land.length ? land[Math.floor(land.length * 0.01)] : 0;
   for (let k = 0; k < hf.data.length; k++) hf.data[k] = Math.max(0, hf.data[k] - base);
-  return { hf, raw, base, ok: true };
+  return { hf, base };
 }

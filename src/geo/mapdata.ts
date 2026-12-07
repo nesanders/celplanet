@@ -386,7 +386,11 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
       const usable = t.location !== 'underground' && !(num(t.layer) < 0) && t.building !== 'no';
       // a canopy: a roof on posts (a petrol station, a market hall, a platform), skateable on top and under
       const canopy = !part && t.building === 'roof';
-      if (usable && (part || canopy || !!t.building)) {
+      // a building cut by the square's edge leaves a sliver standing there like a slab: drop it
+      // unless enough of it is left to read as a building
+      const cut = Math.abs(ringArea(co)) < Math.abs(ringArea(outer)) * 0.98;
+      const sliver = cut && (Math.abs(ringArea(co)) < 25 || (2 * Math.abs(ringArea(co))) / ringPerimeter(co) < 4);
+      if (usable && !sliver && (part || canopy || !!t.building)) {
         const levels = num(t['building:levels']);
         const minLevel = num(t['building:min_level']);
         const roofLevels = num(t['roof:levels']);
@@ -439,6 +443,14 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
     }
   };
 
+  const coordIds = new Map<string, number>();
+  const coordNode = (lat: number, lon: number) => {
+    const k = `${Math.round(lat * 1e6)},${Math.round(lon * 1e6)}`;
+    let id = coordIds.get(k);
+    // (negative, so they never clash with real ids)
+    if (id === undefined) coordIds.set(k, (id = -1 - coordIds.size));
+    return id;
+  };
   const marks: { x: number; z: number; strong: boolean; style?: LStyle }[] = [];
   const useMarks: UseMark[] = [];
   for (const e of osm.elements) {
@@ -497,7 +509,10 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
       const ow = t.oneway === 'yes' || t.oneway === '1' || t.junction === 'roundabout' || hw === 'motorway' || hw === 'motorway_link' ? 1 : t.oneway === '-1' ? -1 : 0;
       const bridge = !!t.bridge && t.bridge !== 'no';
       const layer = isFinite(num(t.layer)) ? num(t.layer) : bridge ? 1 : 0;
-      const nodes = w.nodes ?? [];
+      // node ids say which ways meet (and so where a bridge comes down to the street); the bundled
+      // preset maps leave them out, so they're made up from the coordinates: ways that share a node
+      // share its coordinates exactly
+      const nodes = w.nodes?.length ? w.nodes : (w.geometry ?? []).filter((g) => !!g).map((g) => coordNode(g!.lat, g!.lon));
       for (const piece of clipLine(pts, half + 30)) {
         if (lineLength(piece.pts) < 0.5) continue;
         md.roads.push({
@@ -549,6 +564,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
   dedupeBuildings(md);
   markLandmarks(md, marks);
   assignUses(md, useMarks);
+  seatTowers(md);
   return md;
 }
 
@@ -718,4 +734,45 @@ function assignUses(md: MapData, marks: UseMark[]) {
       break;
     }
   }
+}
+
+/**
+ * Towers mapped from the floor they start at (`building:min_level`, `min_height`: Hong Kong's
+ * towers on their podiums) are drawn from there up, and if the podium under them is mapped lower,
+ * or with no height, or not at all, they hang over a gap. Each comes down onto what's under it: the
+ * podium's roof (a podium with no height of its own is made as tall as the tower's first floor), or,
+ * for ordinary floors with nothing mapped under them, the ground (the floors below are there,
+ * just not on the map). Arches, canopies, bridges and the like stay up in the air.
+ */
+function seatTowers(md: MapData) {
+  const bs = md.buildings, box = bs.map((b) => bounds(b.outer));
+  const floors = /^(apartments|residential|commercial|office|retail|hotel|yes|dormitory|industrial|school|hospital|university|college|public|government|civic|parking|house)$/;
+  for (let i = 0; i < bs.length; i++) {
+    const t = bs[i];
+    if (t.minHeight <= 2.3 || t.kind === 'roof' || /bridge/.test(t.kind)) continue;
+    const [cx, cz] = ringCentroid(t.outer);
+    // a few points across the footprint
+    const pts: number[][] = [[cx, cz]];
+    for (let k = 0; k < t.outer.length; k += Math.max(2, (t.outer.length >> 3) << 1)) pts.push([(t.outer[k] + cx) / 2, (t.outer[k + 1] + cz) / 2]);
+    let top = -1, under: Building | null = null;
+    for (let j = 0; j < bs.length; j++) {
+      const o = bs[j], ob = box[j];
+      if (j === i || o.minHeight >= t.minHeight - 0.5 || ob.maxX < box[i].minX || ob.minX > box[i].maxX || ob.maxZ < box[i].minZ || ob.minZ > box[i].maxZ) continue;
+      if (!pts.some(([x, z]) => pointInRing(x, z, o.outer))) continue;
+      const h = isFinite(o.height) ? o.height : NaN;
+      if (h === h && h > t.minHeight + 0.5) continue; // something running up through it: not a support
+      const ht = h === h ? h : t.minHeight;
+      if (ht > top) { top = ht; under = o; }
+    }
+    if (under) {
+      if (!isFinite(under.height)) { under.height = t.minHeight; under.tagged = true; under.roofIncluded = false; }
+      if (t.minHeight - top > 0.2) t.minHeight = Math.max(0, top);
+    } else if (floors.test(t.kind) && !t.landmark && t.minHeight < 40) t.minHeight = 0;
+  }
+}
+
+function ringPerimeter(r: Pts) {
+  let p = 0;
+  for (let k = 0; k < r.length; k += 2) { const j = (k + 2) % r.length; p += Math.hypot(r[j] - r[k], r[j + 1] - r[k + 1]); }
+  return p || 1;
 }

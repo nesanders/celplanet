@@ -231,7 +231,12 @@ an icon. Every wall you've hit shows your current tag.
   (`src/geo/vectortiles.ts`): the same streets and buildings, with less detail (no trees, lamps or
   crossings, simplified shapes).
 - **Terrain** (`src/geo/elevation.ts`): Terrarium-encoded elevation tiles (AWS Open Data) sampled
-  onto a 4 m grid, smoothed; rivers and lakes are carved in and filled with animated water.
+  onto a 4 m grid, smoothed; rivers and lakes are carved in and filled with animated water. Where
+  the tiles carry a dense city's towers rather than the ground (`src/geo/bareearth.ts`: radar
+  heights over Hong Kong come back as smooth 10-20 m swells every block, on flat reclaimed land),
+  the map gives it away: on that ground the main roads would climb 8-15% half the time, against
+  1-5% elsewhere (hilly San Francisco and Cape Town included). There the terrain is smoothed until
+  they'd be roads again, keeping hillsides a few hundred metres across.
 - **Landmarks** (`markLandmarks` in `src/geo/mapdata.ts`): churches, monuments, museums, palaces,
   town halls, ruins and the like (from the building's own tags, or a landmark point inside it, since
   vector tiles carry no building types) are dressed for show, with no shop fronts or tag spots, in
@@ -261,7 +266,16 @@ an icon. Every wall you've hit shows your current tag.
   OSM glaciers, bare rock, scree, scrub and wetland are painted too.
 - **City** (`src/world/`): buildings are extruded with procedural facades (glass towers, flats,
   houses, sheds) and lit windows at night; heights come from OSM tags or are estimated from building
-  type and neighbourhood density. Bridges become decks you can skate over *and under*. The ground is
+  type and neighbourhood density. Bridges become decks you can skate over *and under*
+  (`src/world/bridges.ts`): a deck comes down where it meets a street, or where it meets nothing and
+  isn't running into a building (a footbridge into a mall stays up); one too short to come down at
+  a ridable grade stays up and the street, path or flight of stairs it meets climbs to it instead,
+  carrying on along the way ahead if one piece isn't long enough; and nowhere along the deck
+  network is steeper than you could ride (30% on foot, 12% for traffic, stairs at a stair's pitch).
+  Which ways meet comes from shared OSM nodes; the bundled preset maps drop node ids to save space,
+  so they're rebuilt from shared coordinates. Towers mapped from an upper floor
+  (`building:min_level`) sit on the podium under them, or on the ground if none is mapped, and the
+  slivers left where the square's edge cuts a building are dropped. The ground is
   a painted texture with roads, lane markings, zebra crossings, parking stalls and cel cast shadows.
   Collision is a height field over a spatial grid, as in the original engine, extended with decks,
   arbitrary-angle walls and moving car roofs.
