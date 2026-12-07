@@ -471,7 +471,9 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     const ki = kinds.indexOf(style ? 'house:' + style : facade);
     const wa = b.solid ? roofs[ci] : walls[ci][ki];
     // which of the family's designs (the region's commonest first; greenhouses keep the plain glass)
-    const dr = rnd(), design = b.solid || tex[ki].n === 1 || b.use === 'greenhouse' ? 0 : dr < 0.34 ? 0 : dr < 0.6 ? 1 : dr < 0.82 ? 2 : 3;
+    // (building:architecture picks the design where the family has it: art deco, brutalist, Haussmann…)
+    const want = !b.arch ? -1 : designsOf(kinds[ki]).indexOf(/deco/.test(b.arch) ? 'deco' : /brutal/.test(b.arch) ? 'block' : /haussmann|second_empire/.test(b.arch) ? 'haussmann' : /victorian|georgian|federal|edwardian/.test(b.arch) ? 'walkup' : /mediterr|spanish|colonial/.test(b.arch) ? 'stucco' : '#');
+    const dr = rnd(), design = b.solid || tex[ki].n === 1 || b.use === 'greenhouse' ? 0 : want >= 0 ? want : dr < 0.34 ? 0 : dr < 0.6 ? 1 : dr < 0.82 ? 2 : 3;
     const vo = design * 256;
     info.sig = `${b.solid ? 'solid' : style ? 'house:' + style : facade}:${design}|${pitch ? 'pitch' : apexOk ? apex : raised && b.kind === 'roof' ? 'canopy' : 'flat'}`;
     const hex = b.colour && /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.test(b.colour) ? (b.colour.startsWith('#') ? b.colour : '#' + b.colour) : null;

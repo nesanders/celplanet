@@ -513,7 +513,11 @@ to see; the frame went from about 426 ms to 234 ms there, and the simulation fro
   shader unwraps the tile, so a chunk still draws one mesh per family. The lit-window map and glass
   mask are half resolution. The lookup uses the plain sampler, with explicit gradients only in the
   pixel quads a repeat seam runs through (explicit gradients everywhere cost a software renderer a
-  third of its frame). Rooftop pieces are merged into the chunk's wall and roof meshes.
+  third of its frame). Rooftop pieces are merged into the chunk's wall and roof meshes. Measured
+  over five cities (Times Square, Paris, Shibuya, Amsterdam, Mong Kok): distinct building looks
+  (family, design, roof) went from 16–24 to 69–92 and the effective number (exp of the entropy)
+  from about 3 to 19–26, with the same building meshes, about 5% more triangles in view and a
+  software-rendered frame 8–16% slower (most of it the richer rooms).
 - **Rooms behind the windows** cost about 6% of a frame in a dense city: the shader only runs on
   glass pixels and fades out past 180–260 m, so fewer windows wouldn't buy much. `?rooms=0` turns
   them off.

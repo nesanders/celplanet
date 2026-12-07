@@ -138,24 +138,26 @@ function waterTower(d: RoofCtx, taken: number[]) {
   const r = 1.6 + d.rnd() * 0.6;
   const p = spot(d, r + 0.3, taken); if (!p) return;
   const legs = 2.4, h = 3.2, y0 = d.top + legs;
-  for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) obox(d.ra, p[0] + a * r * 0.6, p[1] + b * r * 0.6, 0, 0.09, 0.09, d.top, y0, DARK, false);
-  obox(d.ra, p[0], p[1], 0, r * 0.75, r * 0.75, y0 - 0.15, y0, DARK);
-  shaft(d.ra, p[0], p[1], r, r * 0.94, y0, y0 + h, 10, WOOD, false);
-  for (const y of [0.8, 2.3]) shaft(d.ra, p[0], p[1], r + 0.03, r + 0.03, y0 + y, y0 + y + 0.08, 10, DARK, false);
-  shaft(d.ra, p[0], p[1], r * 1.04, 0.12, y0 + h, y0 + h + r * 0.7, 10, mul(WOOD, 0.8), false);
+  // the legs: a flat steel post at each corner, turned to face out
+  for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    const x = p[0] + a * r * 0.6, z = p[1] + b * r * 0.6, s = Math.SQRT1_2 * 0.12;
+    face(d.ra, [[x - b * s, d.top, z + a * s], [x + b * s, d.top, z - a * s], [x + b * s, y0, z - a * s], [x - b * s, y0, z + a * s]], [a, 0, b], DARK);
+  }
+  shaft(d.ra, p[0], p[1], r, r * 0.94, y0, y0 + h, 8, WOOD, false);
+  shaft(d.ra, p[0], p[1], r + 0.03, r + 0.03, y0 + 1.2, y0 + 1.3, 8, DARK, false);
+  shaft(d.ra, p[0], p[1], r * 1.04, 0.12, y0 + h, y0 + h + r * 0.7, 8, mul(WOOD, 0.8), false);
   d.world.add(new Oriented(p[0], p[1], 0, d.top, -r * 0.7, r * 0.7, -r * 0.7, r * 0.7, () => legs + h, 'water tank'));
 }
 
 /** planters and little trees: a roof garden */
 function garden(d: RoofCtx, taken: number[]) {
   const o = d.o!;
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 3; i++) {
     const p = spot(d, 1.4, taken, 5); if (!p) return;
     obox(d.ra, p[0], p[1], o.ang, 1.4, 0.7, d.top, d.top + 0.6, [0.72, 0.62, 0.52]);
     face(d.ra, [[p[0] - 1.3, d.top + 0.62, p[1] - 0.6], [p[0] + 1.3, d.top + 0.62, p[1] - 0.6], [p[0] + 1.3, d.top + 0.62, p[1] + 0.6], [p[0] - 1.3, d.top + 0.62, p[1] + 0.6]], [0, 1, 0], LEAF);
     if (d.rnd() < 0.6) {
-      shaft(d.ra, p[0], p[1], 0.08, 0.08, d.top + 0.6, d.top + 1.6, 4, WOOD, false);
-      shaft(d.ra, p[0], p[1], 0.8, 0, d.top + 1.3, d.top + 3.1, 6, mul(LEAF, 0.85));
+      shaft(d.ra, p[0], p[1], 0.8, 0, d.top + 0.9, d.top + 3.1, 5, mul(LEAF, 0.85), false);
     }
     d.world.add(new Oriented(p[0], p[1], o.ang, d.top, -1.4, 1.4, -0.7, 0.7, () => 0.6, 'planter'));
   }
@@ -169,12 +171,18 @@ function cornice(d: RoofCtx, depth: number, h: number) {
   for (let e = 0; e < n; e++) {
     const f = (e + 1) % n, ax = ring[e * 2], az = ring[e * 2 + 1], bx = ring[f * 2], bz = ring[f * 2 + 1];
     const len = Math.hypot(bx - ax, bz - az);
-    if (len < 1) continue;
+    if (len < 2) continue;
     const dx = (bx - ax) / len, dz = (bz - az) / len;
     const mx = (ax + bx) / 2, mz = (az + bz) / 2;
     const out = pointInRing(mx - dz * 0.05, mz + dx * 0.05, ring) ? -1 : 1;
     const nx = -dz * out, nz = dx * out;
-    obox(d.ra, mx + nx * depth * 0.5, mz + nz * depth * 0.5, Math.atan2(dz, dx), len / 2 + depth * 0.5, depth * 0.5 + 0.02, d.top - h, d.top + 0.24, c);
+    // a cove: a slope out from the wall to the lip (seen from the street, shadowed), and its top
+    const ex = dx * depth * 0.5, ez = dz * depth * 0.5;
+    const A = [ax - ex + nx * depth, az - ez + nz * depth], Bp = [bx + ex + nx * depth, bz + ez + nz * depth];
+    const y0 = d.top - h, y1 = d.top + 0.24;
+    face(d.ra, [[ax, y0, az], [bx, y0, bz], [Bp[0], y1 - 0.12, Bp[1]], [A[0], y1 - 0.12, A[1]]], [nx * h, -depth, nz * h], mul(c, 0.82));
+    face(d.ra, [[ax, y1, az], [bx, y1, bz], [Bp[0], y1, Bp[1]], [A[0], y1, A[1]]], [0, 1, 0], c);
+    face(d.ra, [[A[0], y1 - 0.12, A[1]], [Bp[0], y1 - 0.12, Bp[1]], [Bp[0], y1, Bp[1]], [A[0], y1, A[1]]], [nx, 0, nz], c);
   }
 }
 
@@ -246,19 +254,21 @@ function mansard(d: RoofCtx) {
   face(d.ra, [P(-o.hl, -o.hw, y0), P(o.hl, -o.hw, y0), P(ihl, -ihw, y1), P(-ihl, -ihw, y1)], [si, k, -co], mul(SLATE, 0.9));
   face(d.ra, [P(-ihl, -ihw, y1), P(ihl, -ihw, y1), P(ihl, ihw, y1), P(-ihl, ihw, y1)], [0, 1, 0], mul(SLATE, 1.1));
   // dormers along the long sides: a little white box with a window and a hood
-  const nd = Math.max(1, Math.floor((o.hl * 2) / 4.2));
+  const nd = Math.min(5, Math.max(1, Math.floor((o.hl * 2) / 4.2)));
   for (const s of [-1, 1]) for (let i = 0; i < nd; i++) {
     const u = -o.hl + 2.1 + i * ((o.hl * 2 - 4.2) / Math.max(1, nd - 1));
     if (nd === 1 && i === 0 && Math.abs(u) > o.hl) continue;
     const v = s * (o.hw - m * 0.45);
     const [x, , z] = P(u, v, 0);
-    obox(d.ra, x, z, o.ang, 0.65, m * 0.4, y0 + 0.3, y0 + 2.1, [0.98, 0.96, 0.92]);
+    obox(d.ra, x, z, o.ang, 0.65, m * 0.4, y0 + 0.3, y0 + 2.1, [0.98, 0.96, 0.92], false);
     const [fx, , fz] = P(u, v + s * (m * 0.4 + 0.01), 0), nn = [-si * s, 0, co * s];
     face(d.ra, [[fx - co * 0.42, y0 + 0.55, fz - si * 0.42], [fx + co * 0.42, y0 + 0.55, fz + si * 0.42], [fx + co * 0.42, y0 + 1.8, fz + si * 0.42], [fx - co * 0.42, y0 + 1.8, fz - si * 0.42]], nn, GLASSY);
-    obox(d.ra, x, z, o.ang, 0.75, m * 0.45, y0 + 2.1, y0 + 2.3, mul(SLATE, 0.8));
+    // its hood
+    const [hx, , hz] = P(u, v - s * m * 0.4, 0), [fx2, , fz2] = P(u, v + s * (m * 0.4 + 0.15), 0);
+    face(d.ra, [[hx - co * 0.75, y0 + 2.1, hz - si * 0.75], [hx + co * 0.75, y0 + 2.1, hz + si * 0.75], [fx2 + co * 0.75, y0 + 2.1, fz2 + si * 0.75], [fx2 - co * 0.75, y0 + 2.1, fz2 - si * 0.75]], [0, 1, 0], mul(SLATE, 0.8));
   }
   // chimney stacks on the break
-  for (const s of [-1, 1]) if (d.rnd() < 0.7) { const [x, , z] = P(s * (o.hl - m * 0.5), 0, 0); obox(d.ra, x, z, o.ang, 0.5, 1.4, y0, y1 + 1.2, [0.9, 0.72, 0.6]); for (let j = -1; j <= 1; j++) shaft(d.ra, x - si * j * 0.9, z + co * j * 0.9, 0.16, 0.16, y1 + 1.2, y1 + 1.6, 5, [0.85, 0.5, 0.35]); }
+  for (const s of [-1, 1]) if (d.rnd() < 0.7) { const [x, , z] = P(s * (o.hl - m * 0.5), 0, 0); obox(d.ra, x, z, o.ang, 0.5, 1.4, y0, y1 + 1.2, [0.9, 0.72, 0.6]); }
   d.world.add(new Oriented(o.cx, o.cz, o.ang, d.top, -o.hl, o.hl, -o.hw, o.hw, (u, v) => h * Math.min(1, (o.hl - Math.abs(u)) / m, (o.hw - Math.abs(v)) / m), 'mansard'));
   return y1;
 }
@@ -302,7 +312,7 @@ export function rooftop(d: RoofCtx): RoofResult {
     if (rect && o.hw > 7 && x < 0.32) { pick('tiers', true); const y = tiers(d, 1 + Math.floor(r() * 2)); res.ridge = r() < 0.5 ? spire(d, o.cx, o.cz, y, Math.min(2, o.hw * 0.15)) : y; }
     else if (rect && x < 0.52) { pick('crown', true); res.ridge = crownFins(d); }
     else if (x < 0.78) { pick('masts'); stairBox(d, taken); acUnits(d, taken, 3); res.ridge = masts(d, taken, d.top); }
-    else { pick('plant'); stairBox(d, taken); acUnits(d, taken, 4 + Math.floor(r() * 4)); vents(d, taken, 2); }
+    else { pick('plant'); stairBox(d, taken); acUnits(d, taken, 2 + Math.floor(r() * 3)); vents(d, taken, 1); }
     return res;
   }
   if (d.facade === 'flats') {
@@ -315,7 +325,7 @@ export function rooftop(d: RoofCtx): RoofResult {
     }
     if (ds === 'walkup') {
       cornice(d, 0.55, 0.7);
-      pick('walkup'); if (r() < (d.region === 'na' ? 0.7 : 0.35)) waterTower(d, taken); stairBox(d, taken); vents(d, taken, 2);
+      pick('walkup'); if (r() < (d.region === 'na' ? 0.6 : 0.25)) waterTower(d, taken); stairBox(d, taken); vents(d, taken, 1);
       return res;
     }
     if (ds === 'deco') {
@@ -329,7 +339,7 @@ export function rooftop(d: RoofCtx): RoofResult {
       return res;
     }
     if (ds === 'block') {
-      pick('tanks'); stairBox(d, taken); tanks(d, taken, 2 + Math.floor(r() * 5)); acUnits(d, taken, 2 + Math.floor(r() * 3));
+      pick('tanks'); stairBox(d, taken); tanks(d, taken, 2 + Math.floor(r() * 3)); acUnits(d, taken, 1 + Math.floor(r() * 3));
       if (r() < 0.3) res.ridge = masts(d, taken, d.top);
       return res;
     }
@@ -337,7 +347,7 @@ export function rooftop(d: RoofCtx): RoofResult {
     if (x < 0.25) { pick('garden'); garden(d, taken); stairBox(d, taken); }
     else if (x < 0.5) { pick('solar'); solar(d, taken, 3); stairBox(d, taken); }
     else if (x < 0.75 && rect && o.hw > 5 && height > 15) { pick('penthouse', true); res.ridge = tiers(d, 1); }
-    else if (x < 0.9) { pick('ac'); stairBox(d, taken); acUnits(d, taken, 3 + Math.floor(r() * 4)); }
+    else if (x < 0.9) { pick('ac'); stairBox(d, taken); acUnits(d, taken, 2 + Math.floor(r() * 3)); }
     return res;
   }
   if (d.facade === 'house') {
