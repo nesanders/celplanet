@@ -30,6 +30,11 @@ const CHANNELS: Record<string, { gain: number; pan: number; delay: number; verb:
 /** Pin a filter to stereo so mono and stereo sources feeding it don't make it re-configure (and glitch). */
 function stereo<T extends AudioNode>(n: T): T { n.channelCount = 2; n.channelCountMode = 'explicit'; return n; }
 
+/** whether this browser's Web Audio decodes Ogg Opus (unknown until the first sample tries) */
+let opusOk: boolean | undefined;
+/** for the offline copy: which of the two sample formats this browser will load */
+export const samplesNeedWav = () => opusOk === false;
+
 export class AudioEngine {
   ctx: AudioContext;
   bank: SampleBank = {};
@@ -124,10 +129,10 @@ export class AudioEngine {
     this.ready = true;
   }
 
-  /** Recorded CC0 vocals, scratches and breaks (public/samples, built by tools/build_samples.py). */
+  /** Recorded CC0 vocals, scratches and breaks (public/samples, built by tools/build_regional_samples.py and build_vocal_phrases.py; Opus copies by tools/encode_samples.py). */
   private async loadRecorded(onProgress?: (p: number) => void) {
     const base = `${import.meta.env.BASE_URL}samples/`;
-    let manifest: Record<string, { file: string; root?: number }>;
+    let manifest: Record<string, { file: string; opus?: string; root?: number }>;
     try {
       manifest = await (await fetch(`${base}manifest.json`)).json();
     } catch (e) {
@@ -138,12 +143,26 @@ export class AudioEngine {
     let done = 0;
     await Promise.all(entries.map(async ([name, m]) => {
       try {
-        const buf = await (await fetch(base + m.file)).arrayBuffer();
-        this.bank[name] = await this.ctx.decodeAudioData(buf);
+        this.bank[name] = await this.decodeSample(base, m);
         if (m.root !== undefined) SAMPLE_ROOT[name] = m.root;
       } catch (e) { console.warn('sample failed', name, e); }
       onProgress?.(++done / entries.length);
     }));
+  }
+
+  /** a recorded sample: the Opus copy (an eighth the size), or the WAV where Opus won't decode */
+  private async decodeSample(base: string, m: { file: string; opus?: string }): Promise<AudioBuffer> {
+    if (m.opus && opusOk !== false) {
+      try {
+        const r = await fetch(base + m.opus);
+        if (r.ok) {
+          const b = await this.ctx.decodeAudioData(await r.arrayBuffer());
+          opusOk = true;
+          return b;
+        }
+      } catch { if (opusOk === undefined) opusOk = false; }
+    }
+    return this.ctx.decodeAudioData(await (await fetch(base + m.file)).arrayBuffer());
   }
 
   resume() { if (this.ctx.state !== 'running') void this.ctx.resume(); }

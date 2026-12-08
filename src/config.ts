@@ -6,6 +6,10 @@ export const GAME_SUBTITLE = 'SKATE ANY SQUARE MILE ON EARTH';
 /** one statute mile in metres: the side of every playable square */
 export const MILE = 1609.344;
 export const HALF = MILE / 2;
+/** the topography grid: a little past the square's edge, a point every 4 m (a preset's bundled
+ *  grid, tools/bake_elevation.ts, only matches while these stay the same) */
+export const TERRAIN_HALF = HALF + 40;
+export const TERRAIN_STEP = 4;
 
 export const PHYS = {
   gravity: 18,

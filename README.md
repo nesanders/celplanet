@@ -231,6 +231,20 @@ an icon. Every wall you've hit shows your current tag.
   for every preset on the 9th of each month: changed maps are committed and the site redeployed;
   a preset that no server will serve keeps its old map and opens a "Preset map refresh failed"
   issue, which the next clean run closes. Mount Everest is flagged as bare land and goes straight to the bare hills.
+  Presets ship their topography too: `tools/bake_elevation.ts` samples the elevation tiles through
+  the game's own code (`sampleTerrain` in `src/geo/elevation.ts`) and writes the height grid as
+  `public/presets/<slug>.elev.gz` (decimetre steps, gzipped: 30–110 KB each, 1.9 MB for all 37,
+  against 15–20 MB of raw tiles), identical to a live load to within 5 cm. A preset then needs no
+  network at all; the monthly workflow bakes any preset that has no grid yet.
+- **Offline, as an installed app.** Installed to a home screen or desktop (or `?offline=1` in a
+  tab), the game asks its service worker (`public/sw.js`) to save everything it needs: code, fonts,
+  globe, music samples and every preset's map and topography, about 22 MB, listed with content
+  hashes in `precache.json` at build time (`vite.config.ts`). Later launches fetch only what
+  changed; the page itself loads network-first so updates arrive whenever it's online. The globe
+  menu shows the progress, then "plays offline". Elevation tiles of other squares you play are kept
+  too (the last 160), beside their maps (the last dozen), so recent squares replay offline. Search
+  and place names need the network. Without an install nothing is cached and the worker passes
+  every request through.
   If every Overpass server is busy, the square is built from OpenFreeMap's vector tiles instead
   (`src/geo/vectortiles.ts`): the same streets and buildings, with less detail (no trees, lamps or
   crossings, simplified shapes).
@@ -484,6 +498,8 @@ an icon. Every wall you've hit shows your current tag.
   organ, Moog bass, talk box, cowbell, congas) with whole sung and shouted lines rather than single
   words. Everything plays through the synthesized instruments and CC0 samples
   (`tools/build_regional_samples.py`; the vocal phrases are cut by `tools/build_vocal_phrases.py`).
+  The samples load as Ogg Opus (`tools/encode_samples.py`: 1.8 MB instead of 13.6 MB of WAV);
+  a browser whose Web Audio can't decode Opus (Safari before 18.4) gets the WAVs instead.
   The tape shuffles when you first skate, and each region's favourite tunes (`REGION_TRACKS`) are
   three times as likely to come up first. Sound effects never reuse a sample the tunes play (horns,
   claps, crowd, shouts and scratches each have an effect-only version), so a trick never sounds like

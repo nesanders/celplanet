@@ -4,8 +4,8 @@ import '@fontsource/rubik-mono-one';
 import './style.css';
 import * as THREE from 'three';
 import { Input, LAYOUTS, keysFor } from './core/input';
-import { AudioEngine } from './audio/engine';
-import { HALF, GAME_TITLE, TUNE, BOOST_LEVELS } from './config';
+import { AudioEngine, samplesNeedWav } from './audio/engine';
+import { HALF, TERRAIN_HALF, TERRAIN_STEP, GAME_TITLE, TUNE, BOOST_LEVELS } from './config';
 import { fetchOsm, type OsmData } from './geo/overpass';
 import { parseOsm } from './geo/mapdata';
 import { fetchTerrain, type Terrain } from './geo/elevation';
@@ -123,6 +123,7 @@ const gscreen = h(`<div class="gscreen hidden">
     <form class="gsearch"><input type="search" placeholder="search a city, street, park…" aria-label="search places" /><button type="submit">GO</button></form>
     <div class="gresults hidden"></div>
     <div class="gpresets"></div>
+    <div class="goffline hidden"></div>
     <div class="ghelp">DRAG to spin · SCROLL / PINCH to zoom<br/>CLICK the globe to drop a pin</div>
   </div>
   <div class="gpick hidden">
@@ -421,6 +422,34 @@ const swReady: Promise<void> = (async () => {
     ]);
   } catch { /* not allowed here (private mode, file://): carry on */ }
 })();
+
+// Installed as an app (or ?offline=1 to try it in a tab): ask the service worker to save everything
+// the game needs, every preset's map and topography included, so it plays with no connection.
+const installed = () => ['standalone', 'fullscreen', 'minimal-ui'].some((m) => matchMedia(`(display-mode: ${m})`).matches)
+  || (navigator as { standalone?: boolean }).standalone === true;
+const offlineLine = gscreen.querySelector<HTMLElement>('.goffline')!;
+function saveOffline(force = false) {
+  if (!(force || installed() || q.get('offline') === '1')) return;
+  void swReady.then(async () => {
+    const sw = navigator.serviceWorker?.controller ?? (await navigator.serviceWorker?.ready)?.active;
+    if (!sw) return;
+    void navigator.storage?.persist?.();
+    sw.postMessage({ type: 'offline', wav: samplesNeedWav() });
+  });
+}
+navigator.serviceWorker?.addEventListener('message', (e) => {
+  const m = e.data as { type: string; done?: number; total?: number; bytes?: number; failed?: number; stale?: boolean };
+  const mb = (b = 0) => `${(b / 1e6).toFixed(0)} MB`;
+  if (m.type === 'offline-progress') {
+    if (!m.total) return;
+    offlineLine.textContent = `SAVING FOR OFFLINE… ${Math.round(((m.done ?? 0) / m.total) * 100)}%`;
+  } else if (m.type === 'offline-ready') offlineLine.textContent = `✓ PLAYS OFFLINE · ${PLACES.length} PRESETS · ${mb(m.bytes)}${m.stale ? ' (saved copy)' : ''}`;
+  else if (m.type === 'offline-error') offlineLine.textContent = m.failed ? `OFFLINE COPY INCOMPLETE (${m.failed} files): retries next launch` : '';
+  else return;
+  offlineLine.classList.toggle('hidden', !offlineLine.textContent);
+});
+// installing from a browser tab: start saving there, so the app's first launch finds it ready
+window.addEventListener('appinstalled', () => saveOffline(true));
 
 async function reverse(lat: number, lon: number) {
   clearTimeout(reverseTimer);
@@ -737,7 +766,8 @@ async function startSkate(p0: Pick, bare = false) {
   try {
     prof.start();
     // the topography needs only the point, so it downloads while the map does
-    const terrainP = fetchTerrain(new Proj(p.lat, p.lon), HALF + 40, 4, () => {}, signal);
+    const preset = presetAt(p.lat, p.lon);
+    const terrainP = fetchTerrain(new Proj(p.lat, p.lon), TERRAIN_HALF, TERRAIN_STEP, () => {}, signal, preset && `presets/${preset.slug}.elev.gz`);
     terrainP.catch(() => {});
     status('fetching the streets from OpenStreetMap…', 0.05);
     await swReady;
@@ -1052,6 +1082,8 @@ async function startBoot() {
     audio.resume();
     await audio.init((p) => { (boot.querySelector('.fill') as HTMLElement).style.transform = `scaleX(${p})`; });
   } catch (e) { console.warn('audio unavailable', e); audio = null; }
+  // the offline copy needs to know whether this browser plays the Opus samples or the WAVs
+  saveOffline();
   walkman = new Walkman(app, audio);
   walkman.shuffle();
   walkman.show(false);

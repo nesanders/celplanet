@@ -473,3 +473,4 @@ body.has-ladder .b-ladder { display: flex; }
 .peek canvas { width: min(78vw, 80vh); height: min(78vw, 80vh); border: 5px solid #14082b; border-radius: 14px; opacity: .9; box-shadow: 6px 6px 0 var(--mag); }
 .peek .pkinfo { font-family: var(--mono); font-size: 12px; letter-spacing: .08em; color: var(--cream); background: rgba(20,8,43,.85); border: 2px solid var(--ink); padding: 4px 12px; text-transform: uppercase; }
 .peek .pkinfo b { color: var(--yel); }
+.goffline { font-family: var(--mono); font-size: 10px; letter-spacing: 1px; color: #9ff7c8; text-shadow: 1px 1px 0 var(--ink); }

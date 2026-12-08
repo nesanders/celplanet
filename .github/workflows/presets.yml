@@ -39,6 +39,11 @@ jobs:
         continue-on-error: true
         run: PRESET_FAILURES=$RUNNER_TEMP/failures.txt npx tsx tools/fetch_presets.ts --all
 
+      # the topography doesn't change month to month: this only bakes presets that have no grid yet
+      - name: Bake topography for new presets
+        continue-on-error: true
+        run: npx tsx tools/bake_elevation.ts
+
       - name: Commit changed maps
         id: commit
         run: |

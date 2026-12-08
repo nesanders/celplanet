@@ -49,6 +49,11 @@ function lat2tile(lat: number, z: number) {
   return ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** z;
 }
 
+/** an RGBA tile as decoded: a canvas's ImageData in the browser, a PNG decoder's output in the tools */
+export interface TileImage { width: number; data: Uint8ClampedArray | Uint8Array }
+export type TileLoader = (z: number, x: number, y: number) => Promise<TileImage>;
+export const tileUrl = TILE_URL;
+
 async function loadTile(z: number, x: number, y: number, signal?: AbortSignal): Promise<ImageData> {
   const res = await fetch(TILE_URL(z, x, y), { signal, mode: 'cors' });
   if (!res.ok) throw new Error(`elevation tile HTTP ${res.status}`);
@@ -73,31 +78,26 @@ export interface Terrain {
 }
 
 /**
- * Elevation over a square of side 2*half around the projection centre, on a grid with the given
- * spacing. Falls back to flat ground if the tiles can't be fetched.
+ * Heights above sea level over a square of side 2*half around the projection centre, on a grid of
+ * n x n points `step` apart, read from the Terrarium tiles that `load` decodes. Throws if a tile
+ * can't be had. The game and tools/bake_elevation.ts both sample through here, so a preset's
+ * bundled grid is exactly what the game would have read from the tiles.
  */
-export async function fetchTerrain(proj: Proj, half: number, step: number, status: (m: string) => void, signal?: AbortSignal): Promise<Terrain> {
+export async function sampleTerrain(proj: Proj, half: number, step: number, load: TileLoader): Promise<Float32Array> {
   const n = Math.ceil((half * 2) / step) + 1;
-  const raw = new Heightfield(n, -half, -half, step);
+  const out = new Float32Array(n * n);
   const bb = proj.bbox(half);
   let z = 15;
   // keep to a handful of tiles even near the poles
   while (z > 10 && (Math.floor(lon2tile(bb.e, z)) - Math.floor(lon2tile(bb.w, z)) + 1) * (Math.floor(lat2tile(bb.s, z)) - Math.floor(lat2tile(bb.n, z)) + 1) > 12) z--;
   const tx0 = Math.floor(lon2tile(bb.w, z)), tx1 = Math.floor(lon2tile(bb.e, z));
   const ty0 = Math.floor(lat2tile(bb.n, z)), ty1 = Math.floor(lat2tile(bb.s, z));
-  const tiles = new Map<string, ImageData>();
-  try {
-    status('reading the topography…');
-    const jobs: Promise<void>[] = [];
-    for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
-      jobs.push(loadTile(z, tx, ty, signal).then((img) => { tiles.set(`${tx},${ty}`, img); }));
-    }
-    await Promise.all(jobs);
-  } catch (e) {
-    if (signal?.aborted) throw e;
-    console.warn('terrain unavailable, using flat ground', e);
-    return { hf: new Heightfield(n, -half, -half, step), raw, base: 0, ok: false };
+  const tiles = new Map<string, TileImage>();
+  const jobs: Promise<void>[] = [];
+  for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
+    jobs.push(load(z, tx, ty).then((img) => { tiles.set(`${tx},${ty}`, img); }));
   }
+  await Promise.all(jobs);
   const px = (tx: number, ty: number, ix: number, iy: number) => {
     // pixel (ix, iy) of the global pixel grid at zoom z, clamped into the loaded tiles
     const img = tiles.get(`${tx},${ty}`);
@@ -120,7 +120,77 @@ export async function fetchTerrain(proj: Proj, half: number, step: number, statu
   };
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const x = -half + i * step, zz = -half + j * step;
-    raw.data[j * n + i] = sample(proj.lat(zz), proj.lon(x));
+    out[j * n + i] = sample(proj.lat(zz), proj.lon(x));
+  }
+  return out;
+}
+
+// A preset's bundled grid (public/presets/<slug>.elev.gz, made by tools/bake_elevation.ts):
+// header [magic, n, half cm, step cm, first height dm] as int32, then int16 steps in decimetres,
+// each from the point above (the first row: from the point to the left), gzipped.
+const MAGIC = 0x454c4543; // 'CELE'
+const DM = 10;
+
+export function encodeGrid(h: Float32Array, n: number, half: number, step: number): Uint8Array {
+  const head = new Int32Array([MAGIC, n, Math.round(half * 100), Math.round(step * 100), Math.round(h[0] * DM)]);
+  const d = new Int16Array(n * n), q = new Int32Array(n * n);
+  q[0] = head[4];
+  for (let k = 1; k < n * n; k++) {
+    // against the decoded neighbour, so a clamped step doesn't carry its error along
+    const prev = k < n ? q[k - 1] : q[k - n];
+    const v = Math.max(-32768, Math.min(32767, Math.round(h[k] * DM) - prev));
+    d[k] = v; q[k] = prev + v;
+  }
+  const out = new Uint8Array(head.byteLength + d.byteLength);
+  out.set(new Uint8Array(head.buffer), 0); out.set(new Uint8Array(d.buffer), head.byteLength);
+  return out;
+}
+
+export function decodeGrid(buf: ArrayBuffer, n: number, half: number, step: number): Float32Array | null {
+  if (buf.byteLength !== 20 + n * n * 2) return null;
+  const head = new Int32Array(buf, 0, 5);
+  if (head[0] !== MAGIC || head[1] !== n || head[2] !== Math.round(half * 100) || head[3] !== Math.round(step * 100)) return null;
+  const d = new Int16Array(buf, 20, n * n), q = new Int32Array(n * n), out = new Float32Array(n * n);
+  q[0] = head[4];
+  for (let k = 1; k < n * n; k++) q[k] = (k < n ? q[k - 1] : q[k - n]) + d[k];
+  for (let k = 0; k < n * n; k++) out[k] = q[k] / DM;
+  return out;
+}
+
+async function bundledGrid(url: string, n: number, half: number, step: number, signal?: AbortSignal): Promise<Float32Array | null> {
+  if (typeof DecompressionStream === 'undefined') return null;
+  try {
+    const r = await fetch(url, { signal });
+    if (!r.ok) return null;
+    const buf = new Uint8Array(await r.arrayBuffer());
+    // some servers send .gz with Content-Encoding: gzip, so the browser has already unpacked it
+    const raw = buf[0] === 0x1f && buf[1] === 0x8b ? await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : buf.buffer;
+    return decodeGrid(raw, n, half, step);
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    return null;
+  }
+}
+
+/**
+ * Elevation over a square of side 2*half around the projection centre, on a grid with the given
+ * spacing. A preset passes its bundled grid's URL, which is read instead of the tiles when it
+ * matches this grid. Falls back to flat ground if the tiles can't be fetched.
+ */
+export async function fetchTerrain(proj: Proj, half: number, step: number, status: (m: string) => void, signal?: AbortSignal, bundled?: string): Promise<Terrain> {
+  const n = Math.ceil((half * 2) / step) + 1;
+  const raw = new Heightfield(n, -half, -half, step);
+  status('reading the topography…');
+  const baked = bundled ? await bundledGrid(bundled, n, half, step, signal) : null;
+  if (baked) raw.data.set(baked);
+  else {
+    try {
+      raw.data.set(await sampleTerrain(proj, half, step, (z, x, y) => loadTile(z, x, y, signal)));
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      console.warn('terrain unavailable, using flat ground', e);
+      return { hf: new Heightfield(n, -half, -half, step), raw, base: 0, ok: false };
+    }
   }
   const { hf, base } = groundFrom(raw, raw.data);
   return { hf, raw, base, ok: true };
