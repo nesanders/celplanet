@@ -13,7 +13,7 @@ export class TouchControls {
   private holdTimer = 0;
   private holdAt = { x: 0, y: 0 };
 
-  /** `onHold`: a finger left in one place on the view (not on a button) for about two thirds of a second */
+  /** `onHold`: a finger left in one place on the view (not on a button) for over a second, with the other thumb off the stick */
   constructor(private parent: HTMLElement, private input: Input, onPause: () => void, private onHold?: (x: number, y: number) => void) {
     this.root = document.createElement('div');
     this.root.className = 'touch hidden';
@@ -64,12 +64,12 @@ export class TouchControls {
           this.holdAt = { x: t.clientX, y: t.clientY };
           clearTimeout(this.holdTimer);
           const id = t.identifier;
-          if (this.onHold) this.holdTimer = window.setTimeout(() => {
-            if (this.camId !== id) return;
+          if (this.onHold && this.stickId === null) this.holdTimer = window.setTimeout(() => {
+            if (this.camId !== id || this.stickId !== null) return;
             this.camId = null;
             navigator.vibrate?.(20);
             this.onHold!(this.holdAt.x, this.holdAt.y);
-          }, 650);
+          }, 1200);
         }
       }
     }, { passive: false });
@@ -84,7 +84,7 @@ export class TouchControls {
           this.knob.style.transform = `translate(${dx}px, ${dy}px)`;
           this.input.setTouchMove(dx / R, -dy / R);
         } else if (t.identifier === this.camId) {
-          if (Math.hypot(t.clientX - this.holdAt.x, t.clientY - this.holdAt.y) > 14) clearTimeout(this.holdTimer);
+          if (Math.hypot(t.clientX - this.holdAt.x, t.clientY - this.holdAt.y) > 8) clearTimeout(this.holdTimer);
           this.input.addTouchCam((t.clientX - this.camLast.x) * 0.007, (t.clientY - this.camLast.y) * 0.005);
           this.camLast = { x: t.clientX, y: t.clientY };
         }

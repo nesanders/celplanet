@@ -138,7 +138,7 @@ const gscreen = h(`<div class="gscreen hidden">
     <div class="opts"><span>TIME</span></div>
     <button class="go">SKATE IT!</button>
   </div>
-  <div class="gload hidden"><div class="bar"><div class="fill"></div></div><div class="bmsg"></div><div class="gerr"></div></div>
+  <div class="gload hidden"><div class="bar"><div class="fill"></div></div><div class="bmsg"></div><div class="gerr"></div><button class="chip cancel">✕ CANCEL</button></div>
 </div>`);
 app.appendChild(gscreen);
 const hud = new HUD(app);
@@ -279,11 +279,11 @@ function drawPeek(dt: number) {
     if (e.pointerType !== 'touch') { input.setTouchButton('map', true); return; }
     tapAt = e.timeStamp; // (the event's own time: a busy frame can't make a tap look like a hold)
     clearTimeout(holdT);
-    holdT = window.setTimeout(() => input.setTouchButton('map', true), 220);
+    holdT = window.setTimeout(() => input.setTouchButton('map', true), 420);
   };
   const off = (e: PointerEvent) => {
     clearTimeout(holdT);
-    const quick = e.type === 'pointerup' && e.pointerType === 'touch' && e.timeStamp - tapAt < 250;
+    const quick = e.type === 'pointerup' && e.pointerType === 'touch' && e.timeStamp - tapAt < 450;
     input.setTouchButton('map', false);
     if (quick && mode === 'play' && session && !paused) { setPaused(true); showMap(true); }
   };
@@ -750,6 +750,7 @@ let abort: AbortController | null = null;
 let here = { lat: 0, lon: 0, name: '' };
 
 const loadBox = gscreen.querySelector<HTMLElement>('.gload')!;
+const loadCancel = loadBox.querySelector<HTMLElement>('.cancel')!;
 const loadMsg = loadBox.querySelector<HTMLElement>('.bmsg')!, loadFill = loadBox.querySelector<HTMLElement>('.fill')!, loadErr = loadBox.querySelector<HTMLElement>('.gerr')!;
 const status = (m: string, p?: number) => { loadMsg.textContent = m.toUpperCase(); if (p !== undefined) loadFill.style.transform = `scaleX(${p})`; };
 
@@ -849,6 +850,7 @@ async function startSkate(p0: Pick, bare = false) {
   gscreen.querySelector('.gside')!.classList.add('hidden');
   loadBox.classList.remove('hidden');
   loadErr.innerHTML = '';
+  loadCancel.classList.remove('hidden');
   globe.select(p.lat, p.lon, here.name, true);
   globe.zoomTo(1.25);
   abort = new AbortController();
@@ -997,6 +999,7 @@ async function startSkate(p0: Pick, bare = false) {
     if (signal.aborted) return;
     console.error(e);
     mode = 'globe';
+    loadCancel.classList.add('hidden');
     loadMsg.textContent = 'COULD NOT BUILD THIS SQUARE';
     loadFill.style.transform = 'scaleX(0)';
     loadErr.innerHTML = `${(e as Error).message || 'Something went wrong loading this square.'}<br/><button class="chip retry">TRY AGAIN</button><button class="chip back">BACK TO THE GLOBE</button>`;
@@ -1018,6 +1021,8 @@ async function startSkate(p0: Pick, bare = false) {
  * press that chose NEW SQUARE MILE in the pause menu would otherwise land straight back here.
  */
 let globeArmed = true;
+// stop a load half way and go back to the select screen (the half-built square is dropped)
+loadCancel.addEventListener('click', () => { if (mode === 'loading') backToGlobe(); });
 function backToGlobe() {
   globeArmed = false;
   input.consumeEdges();

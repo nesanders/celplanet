@@ -489,3 +489,5 @@ body.has-ladder .b-ladder { display: flex; }
 .gfavmsg:empty { display: none; }
 .gp-empty { font-family: var(--mono); font-size: 10px; opacity: .7; line-height: 1.5; white-space: normal; max-width: 280px; }
 .chip.fav { border-color: var(--yel); }
+.gload .cancel { margin-top: 12px; }
+.gpick .gprow { padding-right: 52px; }
