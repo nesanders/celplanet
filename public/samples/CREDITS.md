@@ -101,3 +101,5 @@ Credit is not required but is given with thanks.
 - "Hi-Hat Open 2.mp3" by blakengouda — https://freesound.org/s/509985/
 - "SCRATCH_TRANSFORM_012.aif" by G_M_D_THREE — https://freesound.org/s/454739/
 - "Vinyl Crackle Analogue 2.wav" by HenKonen — https://freesound.org/s/682194/
+- "funk guitar loop" by tombrcz — https://freesound.org/s/635543/
+- "wah_funky_a1.wav" by craqs — https://freesound.org/s/78422/

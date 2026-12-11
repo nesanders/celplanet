@@ -204,7 +204,10 @@ export class Session implements SkateCtx {
       if (pad.cd > 0) continue;
       const dx = p.pos.x - pad.x, dz = p.pos.z - pad.z;
       if (dx * dx + dz * dz > pad.r * pad.r || Math.abs(p.pos.y - pad.y) > 0.7) continue;
-      if (p.launch(this, pad.vy, pad.h ?? 3, Math.sin(pad.yaw), Math.cos(pad.yaw), pad.h !== undefined)) {
+      // a pad throws you the way you were going (escape pads, which aim at a landing spot, keep their aim)
+      const hs = Math.hypot(p.vel.x, p.vel.z), go = pad.h === undefined && hs > 1.5;
+      const ax = go ? p.vel.x / hs : Math.sin(pad.yaw), az = go ? p.vel.z / hs : Math.cos(pad.yaw);
+      if (p.launch(this, pad.vy, pad.h ?? 3, ax, az, pad.h !== undefined)) {
         pad.cd = 1;
         this.sfx('pad', p.pos);
         this.puffs.ring(p.pos, 10, 3, 0.8, 0.6);

@@ -499,10 +499,11 @@ an icon. Every wall you've hit shows your current tag.
   gamelan and erhu. Side B is double funky: P-funk, disco funk, lowrider G-funk, Latin boogaloo,
   Minneapolis funk, hard funk on the one, and more, on a funk section of its own (clavinet, drawbar
   organ, Moog bass, talk box, cowbell, congas) with whole sung and shouted lines rather than single
-  words. Side C is five boom-bap and lo-fi hip-hop tunes (Dusty Crates, Rainy Window Loops, Corner
-  Store Cypher, Subway Samurai, Last Bus Boom Bap) on a crate of samples of its own: Rhodes,
-  vibraphone, flute, alto sax, stand-up bass, an 808, vintage drum hits, scratches and a vinyl bed
-  (`tools/build_hiphop_samples.py`). Everything plays through the synthesized instruments and CC0 samples
+  words. Side C is five tunes in the Jet Set Radio manner of Hideki Naganuma (Sneaker Scramble,
+  Rooftop Reckoning, Graffiti Groove Patrol, Concrete Jungle Jive, Tokyo Tollbooth): jumpy
+  breakbeats with ghost snares, chopped funk-guitar and wah loops (two-bar 120 BPM loops cut into
+  eighth-note slices), a rubbery stand-up bass, scat chops, scratches and sax, flute or vibes hooks,
+  on a crate of samples of its own (`tools/build_hiphop_samples.py`). Everything plays through the synthesized instruments and CC0 samples
   (`tools/build_regional_samples.py`; the vocal phrases are cut by `tools/build_vocal_phrases.py`).
   The samples load as Ogg Opus (`tools/encode_samples.py`: 1.8 MB instead of 13.6 MB of WAV);
   a browser whose Web Audio can't decode Opus (Safari before 18.4) gets the WAVs instead.
@@ -542,6 +543,9 @@ until you ask.
   menu, and **FAVORITE THIS SQUARE** is in the pause menu.
 - Offline, links out to OpenStreetMap, Google Maps and Wikipedia are blocked with a notice rather
   than opening a dead page; on a touch screen they ask first.
+
+Spring pads throw you the way you were going when you hit them (escape pads in courtyards keep
+their aim at a landing spot).
 
 ### Gates, courtyards and stadiums
 

@@ -686,5 +686,60 @@
   "file": "vinylBed.wav",
   "dur": 3.997,
   "opus": "vinylBed.opus"
+ },
+ "gtrLoop": {
+  "file": "gtrLoop.wav",
+  "dur": 4.0,
+  "opus": "gtrLoop.opus"
+ },
+ "wahLoop": {
+  "file": "wahLoop.wav",
+  "dur": 4.0,
+  "opus": "wahLoop.opus"
+ },
+ "wahLoopB": {
+  "file": "wahLoopB.wav",
+  "dur": 4.0,
+  "opus": "wahLoopB.opus"
+ },
+ "scat1": {
+  "file": "scat1.wav",
+  "dur": 0.386,
+  "opus": "scat1.opus"
+ },
+ "scat2": {
+  "file": "scat2.wav",
+  "dur": 0.346,
+  "opus": "scat2.opus"
+ },
+ "scat3": {
+  "file": "scat3.wav",
+  "dur": 0.21,
+  "opus": "scat3.opus"
+ },
+ "scat4": {
+  "file": "scat4.wav",
+  "dur": 0.375,
+  "opus": "scat4.opus"
+ },
+ "scat5": {
+  "file": "scat5.wav",
+  "dur": 0.39,
+  "opus": "scat5.opus"
+ },
+ "scat6": {
+  "file": "scat6.wav",
+  "dur": 0.37,
+  "opus": "scat6.opus"
+ },
+ "scat7": {
+  "file": "scat7.wav",
+  "dur": 0.377,
+  "opus": "scat7.opus"
+ },
+ "scat8": {
+  "file": "scat8.wav",
+  "dur": 0.664,
+  "opus": "scat8.opus"
  }
 }

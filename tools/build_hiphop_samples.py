@@ -31,6 +31,9 @@ SOURCES = {
     454739: (P + '454/454739_7005313-hq.mp3', 'SCRATCH_TRANSFORM_012.aif', 'G_M_D_THREE'),
     320739: (P + '320/320739_2559395-hq.mp3', 'Yeah!', 'druki'),
     682194: (P + '682/682194_10938187-hq.mp3', 'Vinyl Crackle Analogue 2.wav', 'HenKonen'),
+    635543: (P + '635/635543_2639871-hq.mp3', 'funk guitar loop', 'tombrcz'),
+    78422: (P + '78/78422_455649-hq.mp3', 'wah_funky_a1.wav', 'craqs'),
+    184280: (P + '184/184280_1038806-hq.mp3', 'Scat-05 (fast happy)', 'unfa'),
 }
 
 # name: (source id, start s, end s, options); root = MIDI note of a pitched sample
@@ -53,6 +56,19 @@ CUTS = {
     'yeahB':    (320739, 0.99, 1.55, {}),
     'yeahC':    (320739, 1.59, 2.4, {}),
     'vinylBed': (682194, 0.0, 4.0, {'fadeOut': 0.3}),
+    # two-bar loops at 120 BPM, cut raw (no trimming) so the slices stay on the grid
+    'gtrLoop':  (635543, 0.18, 4.18, {'raw': True}),
+    'wahLoop':  (78422, 0.0, 4.0, {'raw': True}),
+    'wahLoopB': (78422, 4.0, 8.0, {'raw': True}),
+    # scat chops
+    'scat1':    (184280, 0.60, 1.0, {}),
+    'scat2':    (184280, 4.86, 5.25, {}),
+    'scat3':    (184280, 8.50, 9.08, {}),
+    'scat4':    (184280, 9.08, 9.47, {}),
+    'scat5':    (184280, 9.47, 9.86, {}),
+    'scat6':    (184280, 12.82, 13.43, {}),
+    'scat7':    (184280, 13.43, 13.81, {}),
+    'scat8':    (184280, 16.73, 17.4, {}),
 }
 
 
@@ -73,7 +89,11 @@ def main():
     cache = {}
     for name, (sid, a, b, opt) in CUTS.items():
         if sid not in cache: cache[sid] = fetch(sid)
-        seg = cut(cache[sid], a, b, opt)
+        if opt.get('raw'):
+            seg = cache[sid][int(a * SR):int(b * SR)].copy()
+            seg *= 0.89 / max(1e-9, np.abs(seg).max())
+        else:
+            seg = cut(cache[sid], a, b, opt)
         write_wav(os.path.join(OUT, f'{name}.wav'), seg)
         entry = {'file': f'{name}.wav', 'dur': round(len(seg) / SR, 3)}
         if 'root' in opt: entry['root'] = opt['root']
