@@ -217,10 +217,10 @@ export class HUD {
   drawBigMap(c: HTMLCanvasElement, s: Session, view = { cx: 0, cz: 0, zoom: 1 }) {
     const W = c.width, g = c.getContext('2d')!;
     if (!this.md) return;
-    // markers and type keep their size on screen, whatever the canvas is shown at: on a phone the
-    // 900 px canvas is drawn about 350 px wide, which would shrink the route and pins to specks
+    // on a phone the 1400 px canvas is drawn ~300 px wide: markers and type grow so they don't shrink
+    // to specks, but stay a little smaller than on a desktop, or a whole campus disappears under pins
     const css = c.clientWidth || W;
-    const k = (W / (this.half * 2)) * view.zoom, f = Math.max(W / 1000, (W / css) * (css < 600 ? 1.15 : 0.8));
+    const k = (W / (this.half * 2)) * view.zoom, f = Math.max(W / 1000, (W / css) * 0.55);
     const P = (x: number, z: number): [number, number] => [(x - view.cx) * k + W / 2, (z - view.cz) * k + W / 2];
     const span = W / 2 / k;
     const vb = { x0: view.cx - span - 20, z0: view.cz - span - 20, x1: view.cx + span + 20, z1: view.cz + span + 20 };
@@ -263,7 +263,14 @@ export class HUD {
     // paint cans, then walls: painted ones underneath, open ones drawn top to bottom so pins overlap cleanly
     const gr = this.graffiti;
     if (gr) {
-      for (const cn of gr.cans) { if (cn.away > 0 || !inView(cn.pos.x, cn.pos.z)) continue; const [x, y] = P(cn.pos.x, cn.pos.z); drawCan(g, x, y, ms * 1.1); }
+      // zoomed out, cans are dots (there can be a hundred and more); zoomed in, little cans
+      const dots = view.zoom < 2.2;
+      g.fillStyle = MARK.can; g.strokeStyle = INK; g.lineWidth = 2 * f;
+      for (const cn of gr.cans) {
+        if (cn.away > 0 || !inView(cn.pos.x, cn.pos.z)) continue;
+        const [x, y] = P(cn.pos.x, cn.pos.z);
+        if (dots) { g.beginPath(); g.arc(x, y, 4.5 * f, 0, 7); g.fill(); g.stroke(); } else drawCan(g, x, y, ms * 0.9);
+      }
       const spots = gr.spots.filter((sp) => inView(sp.c.x, sp.c.z)).sort((a, b) => (+b.tagged - +a.tagged) || a.c.z - b.c.z);
       for (const sp of spots) { const [x, y] = P(sp.c.x, sp.c.z); drawPin(g, x, y, ms * (sp.tagged ? 0.85 : sp.kind === 'tag' ? 1 : 1.15), sp.kind, sp.tagged); }
     }

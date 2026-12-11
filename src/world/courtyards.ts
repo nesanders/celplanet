@@ -221,7 +221,7 @@ export function buildCourt(c: Court, d: CourtCtx) {
     return l < HW + 0.45 && s > -1 && s < g.len + depth + 2;
   };
   // pieces of the ring between ring a and ring b: whole edges, cut up where the gate passes
-  const strip = (A: Pts, B: Pts, ya: number, yb: number, riser: boolean, col: V) => {
+  const strip = (A: Pts, B: Pts, ya: number, yb: number, riser: boolean, col: V, down = false) => {
     for (let i = 0; i < fn; i++) {
       const j = (i + 1) % fn;
       const ax = A[i * 2], az = A[i * 2 + 1], bx = A[j * 2], bz = A[j * 2 + 1];
@@ -230,16 +230,18 @@ export function buildCourt(c: Court, d: CourtCtx) {
       if (len < 0.05) continue;
       const near = g && Math.hypot((ax + bx) / 2 - gx, (az + bz) / 2 - gz) < len / 2 + depth + g.len + 8;
       const pcs = near ? Math.max(1, Math.ceil(len / 0.8)) : 1;
-      // which way is the pitch: toward the hole's own interior
-      const ex = (bx - ax) / len, ez = (bz - az) / len;
-      let nx = -ez, nz = ex;
-      if (!pointInRing((ax + bx) / 2 + nx * 0.4, (az + bz) / 2 + nz * 0.4, F)) { nx = -nx; nz = -nz; }
+      // which way is the pitch: read off the pitch's own edge (every ring's edge i runs parallel to
+      // it, but a point beside an outer ring's edge is outside the pitch whichever side it's on)
+      const fax = F[i * 2], faz = F[i * 2 + 1], fbx = F[j * 2], fbz = F[j * 2 + 1];
+      const fl = Math.hypot(fbx - fax, fbz - faz) || 1;
+      let nx = -(fbz - faz) / fl, nz = (fbx - fax) / fl;
+      if (!pointInRing((fax + fbx) / 2 + nx * 0.4, (faz + fbz) / 2 + nz * 0.4, F)) { nx = -nx; nz = -nz; }
       for (let p = 0; p < pcs; p++) {
         const t0 = p / pcs, t1 = (p + 1) / pcs;
         const L = (x0: number, z0: number, x1: number, z1: number, t: number) => [x0 + (x1 - x0) * t, z0 + (z1 - z0) * t];
         const a0 = L(ax, az, bx, bz, t0), a1 = L(ax, az, bx, bz, t1), b0 = L(dx, dz, cx, cz, t0), b1 = L(dx, dz, cx, cz, t1);
         if (near && slot((a0[0] + a1[0] + b0[0] + b1[0]) / 4, (a0[1] + a1[1] + b0[1] + b1[1]) / 4)) continue;
-        face(ra, [[a0[0], ya, a0[1]], [a1[0], ya, a1[1]], [b1[0], yb, b1[1]], [b0[0], yb, b0[1]]], riser ? [nx, 0, nz] : [0, 1, 0], col);
+        face(ra, [[a0[0], ya, a0[1]], [a1[0], ya, a1[1]], [b1[0], yb, b1[1]], [b0[0], yb, b0[1]]], riser ? [nx, 0, nz] : [0, down ? -1 : 1, 0], col);
       }
     }
   };
@@ -249,8 +251,9 @@ export function buildCourt(c: Court, d: CourtCtx) {
     strip(R[k], R[k + 1], y1, y1, false, c1);
   }
   strip(R[N], R[N], base + N * rise, top, true, sh(d.wall, 0.7));
-  // a dark ceiling over the stands, and a roof edge you can see from the pitch
-  strip(R[0], R[N], top - 0.02, top - 0.02, false, [0.3, 0.3, 0.36]);
+  // a dark canopy over the stands, seen from below (from the pitch), and its front edge
+  strip(R[0], R[N], top - 0.02, top - 0.02, false, [0.3, 0.3, 0.36], true);
+  strip(R[0], R[0], top - 1.4, top - 0.02, true, sh(d.wall, 0.8));
   // floodlight masts at the four far corners of the rim
   const O = b.outer, no = O.length / 2;
   const [cx0, cz0] = ringCentroid(O);

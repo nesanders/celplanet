@@ -142,8 +142,8 @@ export function segDist(x: number, z: number, ax: number, az: number, bx: number
 }
 
 /** Join open member ways into closed rings (multipolygon assembly). */
-export function assembleRings(ways: Pts[]): Pts[] {
-  const rings: Pts[] = [];
+export function assembleRings(ways: Pts[], half = Infinity): Pts[] {
+  const rings: Pts[] = [], loose: Pts[] = [];
   const open = ways.filter((w) => w.length >= 4).map((w) => w.slice());
   const same = (ax: number, az: number, bx: number, bz: number) => Math.abs(ax - bx) < 0.01 && Math.abs(az - bz) < 0.01;
   while (open.length) {
@@ -162,8 +162,78 @@ export function assembleRings(ways: Pts[]): Pts[] {
       if (rev) { const r: Pts = []; for (let i = w.length / 2 - 1; i >= 0; i--) r.push(w[i * 2], w[i * 2 + 1]); w = r; }
       cur = cur.concat(w.slice(2));
     }
-    if (same(cur[0], cur[1], cur[cur.length - 2], cur[cur.length - 1])) cur.length -= 2;
-    if (cur.length >= 6) rings.push(cur);
+    const shut = same(cur[0], cur[1], cur[cur.length - 2], cur[cur.length - 1]);
+    if (shut) cur.length -= 2;
+    if (cur.length < 6) continue;
+    if (shut || !isFinite(half)) rings.push(cur);
+    else loose.push(cur);
+  }
+  if (loose.length) rings.push(...closeAtEdge(loose, half));
+  return rings;
+}
+
+/**
+ * The pieces of a polygon whose rest lies outside the downloaded box (a river's two banks running
+ * off the map) can't be closed by a straight line between their ends: that line can cut right across
+ * the square (Michigan State's Red Cedar River became a 25-hectare wedge of water over the campus).
+ * Each loose end is pushed out past the square's nearest edge, and the ends are joined to each other
+ * by ways that stay outside the square (around its corners where needed), so clipping to the square
+ * leaves just the real shoreline. A piece that can't be closed that way is dropped.
+ */
+function closeAtEdge(chains: Pts[], half: number): Pts[] {
+  const B = half + 60;
+  const out = (x: number, z: number) => Math.max(Math.abs(x), Math.abs(z)) >= half - 0.5;
+  const push = (x: number, z: number): [number, number] => half - Math.abs(x) < half - Math.abs(z) ? [Math.sign(x || 1) * B, z] : [x, Math.sign(z || 1) * B];
+  const ext = chains.map((c) => {
+    const n = c.length;
+    // (an end well inside the square is a gap in the middle of a shore: left where it is)
+    const near = (x: number, z: number) => Math.max(Math.abs(x), Math.abs(z)) > half - 120;
+    const a = near(c[0], c[1]) ? push(c[0], c[1]) : [], b = near(c[n - 2], c[n - 1]) ? push(c[n - 2], c[n - 1]) : [];
+    return [...a, ...c, ...b];
+  });
+  const segOut = (ax: number, az: number, bx: number, bz: number) => { for (let k = 0; k <= 12; k++) { const t = k / 12; if (!out(ax + (bx - ax) * t, az + (bz - az) * t)) return false; } return true; };
+  const corners: [number, number][] = [[-B, -B], [B, -B], [B, B], [-B, B]];
+  /** the shortest way from a to b that keeps out of the square: straight, or round one or two corners */
+  const link = (ax: number, az: number, bx: number, bz: number): { via: number[]; len: number } | null => {
+    const tries: number[][] = [[]];
+    for (let c = 0; c < 4; c++) { tries.push(corners[c]); tries.push([...corners[c], ...corners[(c + 1) % 4]], [...corners[(c + 1) % 4], ...corners[c]]); }
+    let best: { via: number[]; len: number } | null = null;
+    for (const via of tries) {
+      const p = [ax, az, ...via, bx, bz];
+      let ok = true, len = 0;
+      for (let i = 0; i + 3 < p.length && ok; i += 2) {
+        const l = Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]);
+        // (a short gap, a few nodes missing from a shore, is bridged straight wherever it is)
+        ok = segOut(p[i], p[i + 1], p[i + 2], p[i + 3]) || (!via.length && l < 150);
+        len += l;
+      }
+      if (ok && (!best || len < best.len)) best = { via, len };
+    }
+    return best;
+  };
+  const rings: Pts[] = [];
+  while (ext.length) {
+    let cur = ext.shift()!;
+    for (let guard = 0; guard < 64; guard++) {
+      const n = cur.length, ex = cur[n - 2], ez = cur[n - 1];
+      const close = link(ex, ez, cur[0], cur[1]);
+      let bi = -1, rev = false, bl: { via: number[]; len: number } | null = null;
+      for (let i = 0; i < ext.length; i++) {
+        const w = ext[i];
+        for (const r of [false, true]) {
+          const l = r ? link(ex, ez, w[w.length - 2], w[w.length - 1]) : link(ex, ez, w[0], w[1]);
+          if (l && (!bl || l.len < bl.len)) { bl = l; bi = i; rev = r; }
+        }
+      }
+      if (bl && (!close || bl.len < close.len)) {
+        let w = ext.splice(bi, 1)[0];
+        if (rev) { const r: Pts = []; for (let i = w.length / 2 - 1; i >= 0; i--) r.push(w[i * 2], w[i * 2 + 1]); w = r; }
+        cur = cur.concat(bl.via, w);
+        continue;
+      }
+      if (close) rings.push(cur.concat(close.via));
+      break;
+    }
   }
   return rings;
 }

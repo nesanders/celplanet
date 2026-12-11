@@ -8,7 +8,7 @@ import { localeAt } from '../geo/locale';
 import { addRooms, ROOMS } from '../render/rooms';
 import { FLATS_BY_REGION } from '../render/facades';
 import { facadeTextures, storefrontTextures, roofTexture, shingleTexture, tinTexture, STORE, MONUMENT, type Facade } from '../render/streetart';
-import { dress, parkingDecks, USE_TINTS } from './civic';
+import { dress, parkingDecks, USE_TINTS, face, obox } from './civic';
 import { carveCourts, buildCourt, insetRing } from './courtyards';
 import { segDist } from '../geo/geom';
 import { rooftop, shikhara } from './rooftop';
@@ -502,6 +502,8 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     const hasShops = !b.solid && !/^(church|mosque|school|hospital|fire|parking|greenhouse|fuel)$/.test(b.use ?? '') && facade !== 'house' && !MONUMENT.has(facade) && height > STORE.height + 2 && (facade === 'shed' || density > 0.2 || /^(commercial|retail)$/.test(b.kind)) && b.minHeight < 1;
     const shopOff = Math.floor(rnd() * STORE.bays) * STORE.bayW;
     const decks = b.use === 'parking' && !b.solid && !raised && height > 5;
+    // a stadium's outside is bare concrete, piers and its open concourse, not rows of windows
+    const arena = !!court?.stand;
     for (const ring of [b.outer, ...b.holes]) {
       const n = ring.length / 2;
       const R = insetRing(ring, ring === b.outer ? wallInset : -wallInset);
@@ -523,8 +525,8 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
         const u0 = (fu * u) / 12, u1 = (fu * (u + len)) / 12;
         const shopTop = base + STORE.height;
         // (a stadium's pitch-side wall is its stands instead: see buildCourt)
-        const onStand = court?.stand && ring === b.outer && segDist(mx, mz, ...standEdge(court.stand.ring, mx, mz))[0] < 0.2;
-        const shop = !onStand && hasShops && ring === b.outer && len >= 2.5;
+        const onStand = !!court?.stand && segDist(mx, mz, ...standEdge(court.stand.ring, mx, mz))[0] < 0.2;
+        const shop = !onStand && !arena && hasShops && ring === b.outer && len >= 2.5;
         const lo = shop ? shopTop : bottom;
         const v0 = vo + (lo - base) / 12.8, v1 = vo + (top - base) / 12.8;
         const [ix, iz, jx, jz] = [R[e * 2], R[e * 2 + 1], R[f * 2], R[f * 2 + 1]];
@@ -532,6 +534,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
         const tri = out > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
         // a car park's walls are its open decks
         if (decks) parkingDecks(roofs[ci], ix, iz, jx, jz, nx, nz, Math.max(base, bottom + 1.5), top);
+        else if (arena) { if (!onStand) arenaWall(roofs[ci], ix, iz, jx, jz, nx, nz, len, bottom, base, top, [wr, wg, wb]); }
         else if (!onStand) for (const t of tri) { const q = P[t]; wa.pos.push(q[0], q[1], q[2]); wa.nor.push(nx, 0, nz); wa.uv.push(q[3], q[4]); wa.col.push(wr, wg, wb); }
         if (shop) {
           // a random starting bay per building, so neighbours don't repeat the same shops
@@ -790,4 +793,23 @@ function standEdge(F: number[], x: number, z: number): [number, number, number, 
     if (d < bd) { bd = d; best = [F[i * 2], F[i * 2 + 1], F[j * 2], F[j * 2 + 1]]; }
   }
   return best;
+}
+
+/** a stadium's outer wall: pale concrete between piers, with a dark open concourse under the rim */
+function arenaWall(a: Parameters<typeof face>[0], ix: number, iz: number, jx: number, jz: number, nx: number, nz: number, len: number, bottom: number, base: number, top: number, wall: [number, number, number]) {
+  const c: [number, number, number] = [wall[0] * 0.3 + 0.56, wall[1] * 0.3 + 0.55, wall[2] * 0.3 + 0.54];
+  const dark: [number, number, number] = [0.22, 0.22, 0.27];
+  const q = (y0: number, y1: number, off: number, col: [number, number, number]) =>
+    face(a, [[ix + nx * off, y0, iz + nz * off], [jx + nx * off, y0, jz + nz * off], [jx + nx * off, y1, jz + nz * off], [ix + nx * off, y1, iz + nz * off]], [nx, 0, nz], col);
+  q(bottom, top, 0, c);
+  const h = top - base;
+  if (h > 9) q(top - 4.4, top - 2.2, 0.04, dark);
+  if (h > 16) q(base + 3.4, base + 5.6, 0.04, dark);
+  // piers every 8 m or so, standing a little proud of the wall
+  const k = Math.max(1, Math.round(len / 8)), ang = Math.atan2(jz - iz, jx - ix);
+  for (let p = 0; p <= k; p++) {
+    if ((p === 0 || p === k) && len < 4) continue;
+    const t = p / k, x = ix + (jx - ix) * t + nx * 0.35, z = iz + (jz - iz) * t + nz * 0.35;
+    obox(a, x, z, ang, 0.45, 0.35, bottom, top + 0.5, [c[0] * 1.06, c[1] * 1.06, c[2] * 1.06]);
+  }
 }

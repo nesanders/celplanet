@@ -363,6 +363,18 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
     for (const p of g ?? []) if (p) out.push(proj.x(p.lon), proj.z(p.lat));
     return out;
   };
+  // a relation's member way that leaves the downloaded box comes with gaps (null) where its nodes
+  // are outside: its pieces either side of a gap, not one line straight across it
+  const geomParts = (g: ({ lat: number; lon: number } | null)[] | undefined): Pts[] => {
+    const parts: Pts[] = [];
+    let cur: Pts = [];
+    for (const p of g ?? []) {
+      if (p) cur.push(proj.x(p.lon), proj.z(p.lat));
+      else { if (cur.length >= 4) parts.push(cur); cur = []; }
+    }
+    if (cur.length >= 4) parts.push(cur);
+    return parts;
+  };
   const md: MapData = { proj, half, buildings: [], roads: [], areas: [], waterlines: [], railways: [], pois: [], barriers: [], places: [], structures: [], artLines: [], label: '' };
   const closed = (p: Pts) => p.length >= 8 && Math.abs(p[0] - p[p.length - 2]) < 0.01 && Math.abs(p[1] - p[p.length - 1]) < 0.01;
   const placeCounts = new Map<string, number>();
@@ -379,11 +391,16 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
     for (let outer of outers) {
       outer = simplifyRing(outer);
       // inner rings that sit inside this outer ring
-      const b = bounds(outer);
-      const holes = inners.filter((h) => { const hb = bounds(h); return hb.minX >= b.minX && hb.maxX <= b.maxX && hb.minZ >= b.minZ && hb.maxZ <= b.maxZ; });
       const co = clipRing(outer, half);
       if (co.length < 6 || Math.abs(ringArea(co)) < 1) continue;
-      const ch = holes.map((h) => clipRing(simplifyRing(h), half)).filter((h) => h.length >= 6).map((h) => orient(h, false));
+      // (compared once both are clipped to the square: an island's ring can reach off the map further
+      // than the river's own does)
+      const b = bounds(co);
+      const ch = inners.map((h) => clipRing(simplifyRing(h), half)).filter((h) => {
+        if (h.length < 6) return false;
+        const hb = bounds(h);
+        return hb.minX >= b.minX - 0.5 && hb.maxX <= b.maxX + 0.5 && hb.minZ >= b.minZ - 0.5 && hb.maxZ <= b.maxZ + 0.5;
+      }).map((h) => orient(h, false));
       const ring = orient(co, true);
       if (STRUCT.test(t.man_made ?? '') && structOk(t)) { addStructure(t, ring); continue; }
       if (t.man_made === 'obelisk') {
@@ -494,8 +511,8 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
     }
     if (e.type === 'relation') {
       const r = e as OsmRel;
-      const outers = assembleRings(r.members.filter((m) => m.type === 'way' && m.role !== 'inner').map((m) => geomPts(m.geometry)));
-      const inners = assembleRings(r.members.filter((m) => m.type === 'way' && m.role === 'inner').map((m) => geomPts(m.geometry)));
+      const outers = assembleRings(r.members.filter((m) => m.type === 'way' && m.role !== 'inner').flatMap((m) => geomParts(m.geometry)), half);
+      const inners = assembleRings(r.members.filter((m) => m.type === 'way' && m.role === 'inner').flatMap((m) => geomParts(m.geometry)), half);
       addPolygon(t, outers, inners, r.id);
       continue;
     }
