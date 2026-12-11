@@ -9,6 +9,8 @@ import { addRooms, ROOMS } from '../render/rooms';
 import { FLATS_BY_REGION } from '../render/facades';
 import { facadeTextures, storefrontTextures, roofTexture, shingleTexture, tinTexture, STORE, MONUMENT, type Facade } from '../render/streetart';
 import { dress, parkingDecks, USE_TINTS } from './civic';
+import { carveCourts, buildCourt, insetRing } from './courtyards';
+import { segDist } from '../geo/geom';
 import { rooftop, shikhara } from './rooftop';
 import { wallDecor } from './walldecor';
 import { regionAt, pickWeighted, type Region, type HouseStyle } from '../geo/region';
@@ -196,6 +198,8 @@ function layerSteps(bs: MapData['buildings']): Uint8Array {
 
 export function buildBuildings(md: MapData, world: World, chunks = 8, region: Region = regionAt(md.proj.lat0, md.proj.lon0)): BuildingSet {
   const half = md.half, rnd = mulberry32(99);
+  // gates through courtyard blocks and bowls in stadiums: cut into the footprints before anything is built
+  const courts = carveCourts(md);
   // neighbourhood density: footprint coverage on a 50 m grid, smoothed
   const G = Math.ceil((half * 2) / 50), cov = new Float32Array(G * G);
   const cell = (x: number, z: number) => Math.min(G - 1, Math.max(0, Math.floor((x + half) / 50))) + Math.min(G - 1, Math.max(0, Math.floor((z + half) / 50))) * G;
@@ -417,6 +421,9 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     if (!isFinite(height)) height = guessLevels(b, density, rnd) * 3.2 + 0.6 + rnd() * 0.8;
     // on a slope the roof sits above the uphill side, not the lowest corner
     height = Math.max(height, hi - base + 2.6);
+    const court = courts.get(b);
+    // a stadium's stands stop at a believable height
+    if (court?.stand) height = clamp(height, Math.max(14, hi - base + 6), Math.max(28, hi - base + 8));
     let top = base + height;
     const facade: Facade = b.landmark ? monumentStyle(b, region) : b.use === 'greenhouse' ? 'glass' : /^(garage|garages|shed|industrial|warehouse|manufacture|hangar|barn|carport|service)$/.test(b.kind) ? 'shed'
       : b.use === 'market' && height < 12 ? 'shed'
@@ -515,7 +522,9 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
         const fu = out > 0 ? 1 : -1;
         const u0 = (fu * u) / 12, u1 = (fu * (u + len)) / 12;
         const shopTop = base + STORE.height;
-        const shop = hasShops && ring === b.outer && len >= 2.5;
+        // (a stadium's pitch-side wall is its stands instead: see buildCourt)
+        const onStand = court?.stand && ring === b.outer && segDist(mx, mz, ...standEdge(court.stand.ring, mx, mz))[0] < 0.2;
+        const shop = !onStand && hasShops && ring === b.outer && len >= 2.5;
         const lo = shop ? shopTop : bottom;
         const v0 = vo + (lo - base) / 12.8, v1 = vo + (top - base) / 12.8;
         const [ix, iz, jx, jz] = [R[e * 2], R[e * 2 + 1], R[f * 2], R[f * 2 + 1]];
@@ -523,7 +532,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
         const tri = out > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
         // a car park's walls are its open decks
         if (decks) parkingDecks(roofs[ci], ix, iz, jx, jz, nx, nz, Math.max(base, bottom + 1.5), top);
-        else for (const t of tri) { const q = P[t]; wa.pos.push(q[0], q[1], q[2]); wa.nor.push(nx, 0, nz); wa.uv.push(q[3], q[4]); wa.col.push(wr, wg, wb); }
+        else if (!onStand) for (const t of tri) { const q = P[t]; wa.pos.push(q[0], q[1], q[2]); wa.nor.push(nx, 0, nz); wa.uv.push(q[3], q[4]); wa.col.push(wr, wg, wb); }
         if (shop) {
           // a random starting bay per building, so neighbours don't repeat the same shops
           const s0 = (fu * (u + shopOff)) / STORE.bayW / STORE.bays, s1 = (fu * (u + shopOff + len)) / STORE.bayW / STORE.bays;
@@ -536,6 +545,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
         if (ring === b.outer && len >= 3.5 && top - Math.max(base, bottom) >= 3) world.addWall(new WallSeg(ax, az, bx, bz, Math.max(base, bottom), top, out, 'wall'));
       }
     }
+    if (court) buildCourt(court, { ra: roofs[ci], wa, world, base, top, vo, wall: [wr, wg, wb], rnd, b });
     // what stands out from the walls (balconies, bays, turrets, fins, canopies): after every
     // building is placed, so each piece can see whether the next building is in its way
     if (!b.solid && !b.landmark && !b.use && !raised && !canopy && b.minHeight < 1) {
@@ -772,28 +782,12 @@ function postBox(a: Acc, x: number, z: number, y0: number, y1: number, r: number
   }
 }
 
-/**
- * A ring moved `d` metres toward its own inside (negative: outward), mitred at the corners.
- * Orientation-independent: the inside is found from the ring's signed area.
- */
-function insetRing(r: number[], d: number): number[] {
-  const n = r.length / 2;
-  let A = 0;
-  for (let i = 0; i < n; i++) { const j = (i + 1) % n; A += r[i * 2] * r[j * 2 + 1] - r[j * 2] * r[i * 2 + 1]; }
-  const s = A > 0 ? 1 : -1;
-  // inward normal of edge i -> i+1 (left of travel for a positive-area ring)
-  const nrm = (i: number) => {
-    const j = (i + 1) % n, dx = r[j * 2] - r[i * 2], dz = r[j * 2 + 1] - r[i * 2 + 1], l = Math.hypot(dx, dz) || 1;
-    return [(-dz / l) * s, (dx / l) * s];
-  };
-  const out = new Array<number>(r.length);
-  for (let i = 0; i < n; i++) {
-    const [ax, az] = nrm((i + n - 1) % n), [bx, bz] = nrm(i);
-    let mx = ax + bx, mz = az + bz;
-    const ml = Math.hypot(mx, mz);
-    if (ml < 1e-3) { mx = bx; mz = bz; } else { mx /= ml; mz /= ml; }
-    const k = d / Math.max(0.35, mx * bx + mz * bz);
-    out[i * 2] = r[i * 2] + mx * k; out[i * 2 + 1] = r[i * 2 + 1] + mz * k;
+/** the edge of a ring nearest a point, as the segment's end points (for segDist) */
+function standEdge(F: number[], x: number, z: number): [number, number, number, number] {
+  let best: [number, number, number, number] = [F[0], F[1], F[2], F[3]], bd = Infinity;
+  for (let i = 0, n = F.length / 2; i < n; i++) {
+    const j = (i + 1) % n, d = segDist(x, z, F[i * 2], F[i * 2 + 1], F[j * 2], F[j * 2 + 1])[0];
+    if (d < bd) { bd = d; best = [F[i * 2], F[i * 2 + 1], F[j * 2], F[j * 2 + 1]]; }
   }
-  return out;
+  return best;
 }
