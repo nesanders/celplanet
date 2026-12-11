@@ -320,6 +320,10 @@ export function buildDecks(md: MapData, world: World, el: Elevation, B: Batcher,
           }
           const l = Math.hypot(nx2, nz2) || 1;
           const q = new THREE.Vector3(p[i * 2] + (nx2 / l) * off, ys[i] + H, p[i * 2 + 1] + (nz2 / l) * off);
+          // only where the deck is up off the ground: a street or path that climbs to a bridge is
+          // a plain street until it rises (stairs keep their handrails all the way)
+          const raised = r.cls === 'steps' || ys[i] - world.terrainAt(p[i * 2], p[i * 2 + 1]) > 0.9 || (i > 0 && ys[i - 1] - world.terrainAt(p[i * 2 - 2], p[i * 2 - 1]) > 0.9);
+          if (!raised) { prev = q; continue; }
           if (prev && prev.distanceTo(q) > 0.3) {
             const rail = new Rail(prev, q, r.cls === 'steps' ? 'stair rail' : 'bridge rail');
             world.addRail(rail); made.push(rail);
