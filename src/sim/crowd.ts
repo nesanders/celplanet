@@ -10,6 +10,7 @@ import { personMaterial, personParts, RIG, bake } from './meshes';
 import { planGatherings, type Gathering, type Role, type Slot, type GatherKind } from './gatherings';
 import type { RegionId } from '../geo/region';
 import type { RoadIndex } from '../world/props';
+import { BUSY, CARRY, PAL, dressFor, outfitParts, pickArchetype, type Archetype, type Carry, type Climate, type Outfit } from './outfits';
 
 // Pedestrians walk the real sidewalks, footways, shopping streets and park paths, as thick as the
 // neighbourhood suggests. Skate at them and they throw themselves out of the way, land in a heap,
@@ -60,6 +61,17 @@ class Ped {
   ri = 0;
   /** personal timing offset */
   act = 0;
+  /** who they are (jogger, dog walker, commuter…), what they carry, and what they're wearing */
+  arch: Archetype = 'none';
+  carry: Carry = 'none';
+  fit: Outfit | null = null;
+  coatC = new THREE.Color(); scarfC = new THREE.Color(); hatC = new THREE.Color(); handC = new THREE.Color(); propC = new THREE.Color(); petC = new THREE.Color();
+  baseSpeed = 1.3;
+  /** walking with their hands in their pockets against the cold */
+  pockets = false;
+  /** a little unsteady (late at night) */
+  tipsy = false;
+  scaleDog = 1;
 }
 
 /** a gathering as it runs: who's in it, whether it's near enough to be out, cheering */
@@ -90,7 +102,7 @@ const mRoot = new THREE.Matrix4(), mPart = new THREE.Matrix4(), mTmp = new THREE
 const mHip = new THREE.Matrix4(), mChest = new THREE.Matrix4(), mNeck = new THREE.Matrix4(), mA = new THREE.Matrix4(), mB = new THREE.Matrix4(), mC = new THREE.Matrix4();
 const CHEST_Y = 0.86, NECK_Y = 1.45;
 const q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), e = new THREE.Euler();
-const v = new THREE.Vector3(), sc = new THREE.Vector3();
+const v = new THREE.Vector3(), sc = new THREE.Vector3(), tmpV = new THREE.Vector3();
 
 export class Crowd implements Actor {
   /** seeded from the location, so everyone gets the same street life */
@@ -108,9 +120,10 @@ export class Crowd implements Actor {
   private time = 0;
   private props: { board: THREE.InstancedMesh; pole: THREE.InstancedMesh; crate: THREE.InstancedMesh; drum: THREE.InstancedMesh };
 
-  constructor(private md: MapData, private world: World, el: Elevation, private dens: DensityMap, public max = 220, seed = 1, opts: { region?: RegionId; roads?: RoadIndex; near?: { x: number; z: number } } = {}) {
+  constructor(private md: MapData, private world: World, el: Elevation, private dens: DensityMap, public max = 220, seed = 1, opts: { region?: RegionId; roads?: RoadIndex; near?: { x: number; z: number }; climate?: Climate } = {}) {
     this.rnd = mulberry32(seed);
     this.group.name = 'crowd';
+    this.climate = opts.climate ?? { temp: 18, hour: 13, part: 'day' };
     this.buildWalks(el);
     // gatherings get their own people (and their own dice, so the street crowd stays as it was)
     const grnd = mulberry32(seed ^ 0x6a09e667);
@@ -126,8 +139,18 @@ export class Crowd implements Actor {
       thigh: im(parts.thigh, max * 2), shin: im(parts.shin, max * 2), shoe: im(parts.shoe, max * 2),
     };
     this.hairMesh = parts.hair.map((g) => im(g, max));
+    const op = outfitParts();
+    this.wear = {
+      armBare: im(op.armBare, max * 2), shinBare: im(op.shinBare, max * 2), coat: im(op.coat, max), skirt: im(op.skirt, max), scarf: im(op.scarf, max),
+      sunhat: im(op.sunhat, max), hood: im(op.hood, max),
+      cane: im(op.cane, walkers), case: im(op.case, walkers), cup: im(op.cup, walkers), phone: im(op.phone, walkers), parcel: im(op.parcel, walkers),
+      shopbag: im(op.shopbag, walkers * 2), stroller: im(op.stroller, walkers), dog: im(op.dog, walkers), leash: im(op.leash, walkers), camera: im(op.camera, walkers),
+    };
     const white = new THREE.Color(1, 1, 1);
-    for (const m of [...Object.values(this.mesh), ...this.hairMesh]) m.setColorAt(0, white);
+    for (const m of [...Object.values(this.mesh), ...this.hairMesh, ...Object.values(this.wear)]) m.setColorAt(0, white);
+    // the dice for who's out and what they wear are their own, so the rest of the street stays as it was
+    const wr = mulberry32(seed ^ 0x2545f491);
+    const cl = this.climate, hot = cl.temp > 26, cold = cl.temp < 5;
     for (let i = 0; i < max; i++) {
       const p = new Ped();
       const pick = (a: number[]) => a[Math.floor(this.rnd() * a.length)];
@@ -144,6 +167,9 @@ export class Crowd implements Actor {
       p.idleKind = Math.floor(this.rnd() * 4);
       p.bag = this.rnd() < 0.28;
       if (i >= walkers) p.bag = false;
+      p.baseSpeed = p.speed;
+      if (i < walkers) this.dress(p, wr, hot, cold);
+      else p.fit = dressFor(cl.temp, 'none', wr);
       this.peds.push(p);
     }
     // hand the extra people their places
@@ -181,6 +207,87 @@ export class Crowd implements Actor {
     for (let i = 0; i < count('sign'); i++) this.props.board.setColorAt(i, c.setHex(PLACARDS[i % PLACARDS.length]));
     for (let i = 0; i < count('drummer'); i++) this.props.drum.setColorAt(i, c.setHex(DRUMS[i % DRUMS.length]));
     for (const m of Object.values(this.props)) { if (!m.instanceColor) m.setColorAt(0, c.setHex(0xffffff)); }
+  }
+
+  private climate: Climate;
+  private wear: Record<'armBare' | 'shinBare' | 'coat' | 'skirt' | 'scarf' | 'sunhat' | 'hood' | 'cane' | 'case' | 'cup' | 'phone' | 'parcel' | 'shopbag' | 'stroller' | 'dog' | 'leash' | 'camera', THREE.InstancedMesh>;
+
+  /** a walker's part in the street's life, their clothes for the weather and their way of moving */
+  private dress(p: Ped, r: () => number, hot: boolean, cold: boolean) {
+    const cl = this.climate;
+    const pick = (a: number[]) => a[Math.floor(r() * a.length)];
+    const a = p.arch = pickArchetype(cl, r);
+    p.carry = CARRY[a];
+    const f = p.fit = dressFor(cl.temp, a, r);
+    // the weather's palette: pale and bright in the heat, dark and muted in the cold
+    if (f.bareArms && r() < 0.6) p.shirt.setHex(pick(PAL.summer));
+    if (cold && r() < 0.5) p.pants.setHex(pick(PAL.winter));
+    p.coatC.setHex(pick(PAL.coats)); p.scarfC.setHex(pick(PAL.scarves)); p.hatC.setHex(pick(PAL.hats));
+    p.handC.copy(p.skin);
+    if (f.gloves) p.handC.setHex(pick([0x1c1828, 0x3a2a2a, 0x8a2a2a, 0x2a3a5a]));
+    if (f.beanie) { p.hair = 5; p.hairC.setHex(pick(PAL.scarves)); }
+    if (f.coat) p.shirt.copy(p.coatC);
+    // feeling the cold: hunched, hands in pockets, a quicker step; in the heat, an easy amble
+    if (cold) { p.slouch += 0.07; p.armSwing *= 0.5; p.speed *= 1.1; p.pockets = !f.gloves && r() < 0.45; p.idleKind = r() < 0.5 ? 4 : r() < 0.5 ? 2 : 3; }
+    if (hot) { p.speed *= 0.86; p.bounce *= 0.8; if (r() < 0.45) p.idleKind = 5; }
+    switch (a) {
+      case 'jogger':
+        p.speed = 2.7 + r() * 0.8; p.stride = 0.62 + r() * 0.08; p.armSwing = 1; p.bounce = 2.4; p.slouch = 0; p.bag = false; p.pockets = false;
+        p.shirt.setHex(pick(PAL.sport)); p.pants.setHex(f.bareLegs ? pick([0x1c1828, 0x2a2838, 0x3b4a7a, 0xff3b4e]) : pick([0x1c1828, 0x2a2838]));
+        p.shoe.setHex(pick([0xff3b4e, 0x3cd38a, 0xffd24a, 0x2f8bff, 0xfaf8ff]));
+        break;
+      case 'elder':
+        p.speed = 0.62 + r() * 0.2; p.stride = 0.2 + r() * 0.05; p.slouch = 0.16 + r() * 0.06; p.bounce = 0.4; p.armSwing = 0.3; p.scale = 0.88 + r() * 0.08;
+        p.hairC.setHex(pick(PAL.greys)); if (p.hair === 3 || p.hair === 6 || p.hair === 0) p.hair = 1;
+        p.shirt.setHex(pick([0x8a6a5a, 0x6a7a5a, 0xc8b89a, 0x5a6a8a, 0xa87a6a, 0x3a3a48])); p.pants.setHex(pick([0x4a4458, 0x6a5a4a, 0x2a2838, 0x8a8278]));
+        p.propC.setHex(0x6a4a30); p.bag = false; p.pockets = false;
+        break;
+      case 'suit':
+        p.speed = 1.45 + r() * 0.25; p.stride = 0.42; p.armSwing = 0.5; p.bounce = 0.6; p.slouch = 0.02;
+        p.shirt.setHex(pick(PAL.suits)); p.pants.copy(p.shirt); p.shoe.setHex(pick([0x1c1828, 0x3a2418])); p.propC.setHex(pick([0x3a2418, 0x1c1828, 0x6a4028]));
+        if (p.hair === 6 || p.hair === 0) p.hair = 1; p.bag = false; p.pockets = false;
+        break;
+      case 'stroller':
+        p.speed = 0.95 + r() * 0.2; p.stride = 0.32; p.bag = r() < 0.4; p.propC.setHex(pick(PAL.pram)); p.pockets = false;
+        break;
+      case 'dog':
+        p.speed = 1.0 + r() * 0.25; p.stride = 0.34; p.petC.setHex(pick(PAL.dogs)); p.propC.setHex(pick([0xd8323c, 0x2f8bff, 0x1c1828, 0x3cd38a])); p.pockets = false;
+        p.scaleDog = 0.8 + r() * 0.6;
+        break;
+      case 'tourist':
+        p.speed = 0.9 + r() * 0.2; p.stride = 0.32; p.bag = true; p.propC.setHex(pick([0x1c1828, 0x3a3a44, 0xc8c8d0]));
+        if (!f.beanie && !f.hood && r() < 0.5) f.sunhat = !cold;
+        p.idleKind = 6; p.pockets = false;
+        break;
+      case 'courier':
+        p.speed = 1.5 + r() * 0.3; p.stride = 0.42; p.shirt.setHex(pick(PAL.courier)); p.bag = false; p.propC.setHex(0xc89a5a); p.pockets = false;
+        if (r() < 0.6) { p.hair = 2; p.hairC.copy(p.shirt); }
+        break;
+      case 'kid':
+        p.scale = 0.6 + r() * 0.12; p.speed = 1.25 + r() * 0.35; p.stride = 0.48; p.bounce = 2.2; p.armSwing = 1.1; p.slouch = 0;
+        p.shirt.setHex(pick(PAL.kid)); p.shoe.setHex(pick(PAL.kid)); p.bag = r() < 0.7; p.pockets = false;
+        break;
+      case 'shopper':
+        p.speed = 1.0 + r() * 0.25; p.stride = 0.34; p.armSwing = 0.2; p.propC.setHex(pick([0xfaf8ff, 0xffd24a, 0xd8323c, 0x7a5030, 0x2fb07a, 0xff8ac0])); p.pockets = false;
+        break;
+      case 'party':
+        p.speed = 1.0 + r() * 0.3; p.stride = 0.36; p.bounce = 1.8; p.armSwing = 0.9;
+        p.shirt.setHex(pick(PAL.party)); p.pants.setHex(pick([0x14101c, 0x2a2838, 0xf6f6f2, 0x3b4a7a])); p.shoe.setHex(pick(PAL.party));
+        p.tipsy = cl.part === 'late' ? r() < 0.55 : r() < 0.15; p.pockets = false;
+        if (r() < 0.3) { p.hairC.setHex(pick([0xff5a8a, 0x5ad8ff, 0xffd24a, 0xa75cff])); }
+        break;
+      case 'phone':
+        p.speed = 0.95 + r() * 0.2; p.stride = 0.3; p.propC.setHex(pick([0x1c1828, 0xf6f6f2, 0xff8ac0, 0x2f8bff])); p.pockets = false;
+        break;
+      case 'coffee':
+        p.speed = 1.35 + r() * 0.25; p.stride = 0.4; p.propC.setHex(pick([0xfaf8ff, 0xf2e0b0, 0x3a8a5a, 0xd8323c])); p.pockets = false;
+        break;
+    }
+    // late at night everyone takes it a little slower
+    if (cl.part === 'late') p.speed *= 0.92;
+    p.baseSpeed = p.speed;
+    // the ones with their hands full don't fold their arms or reach for a phone with them
+    if (p.carry !== 'none' && p.arch !== 'tourist' && p.idleKind !== 5) p.idleKind = p.carry === 'phone' ? 0 : 1;
   }
 
   // ---- gatherings ------------------------------------------------------------
@@ -483,7 +590,7 @@ export class Crowd implements Actor {
   private expected(px: number, pz: number) {
     let n = 0;
     for (const w of this.walks) if (Math.hypot(w.mx - px, w.mz - pz) < this.radius) n += w.len * w.rho;
-    return Math.min(this.max, Math.round(n));
+    return Math.min(this.max, Math.round(n * BUSY[this.climate.part]));
   }
 
   private spawn(p: Ped, px: number, pz: number, minD: number, fx: number, fz: number) {
@@ -504,8 +611,8 @@ export class Crowd implements Actor {
       if (minD > 0 && tries < 7 && (this.pt.x - px) * fx + (this.pt.z - pz) * fz > 0 && d < 70) continue;
       p.active = true; p.walk = w; p.s = s; p.dir = this.rnd() < 0.5 ? 1 : -1;
       p.off = (this.rnd() - 0.5) * 1.4;
-      p.speed = 1.05 + this.rnd() * 0.6;
-      p.state = this.rnd() < 0.12 ? 'idle' : 'walk'; p.t = 2 + this.rnd() * 6;
+      p.speed = p.baseSpeed * (0.92 + this.rnd() * 0.16);
+      p.state = this.rnd() < 0.12 && p.arch !== 'jogger' ? 'idle' : 'walk'; p.t = 2 + this.rnd() * 6;
       p.still = p.state === 'idle' ? 1 : 0;
       p.pitch = 0; p.roll = 0; p.arms = 0;
       this.place(p);
@@ -596,7 +703,10 @@ export class Crowd implements Actor {
           if (p.state === 'idle') { p.t -= dt; if (p.t <= 0) { p.state = 'walk'; p.t = 8 + this.rnd() * 20; } }
           else {
             p.t -= dt;
-            if (p.t <= 0) { if (this.rnd() < 0.25) { p.state = 'idle'; p.t = 1.5 + this.rnd() * 5; } else p.t = 8 + this.rnd() * 20; }
+            if (p.t <= 0) {
+              const stop = p.arch === 'jogger' ? 0 : p.arch === 'tourist' ? 0.55 : p.arch === 'suit' || p.arch === 'courier' ? 0.12 : 0.25;
+              if (this.rnd() < stop) { p.state = 'idle'; p.t = 1.5 + this.rnd() * (p.arch === 'tourist' ? 7 : 5); } else p.t = 8 + this.rnd() * 20;
+            }
             p.s += p.dir * p.speed * dt;
             // one full cycle is two steps; each step covers the ground the swinging leg spans, so feet plant
             p.phase += (p.speed * Math.PI) / (2 * RIG.hip * p.scale * Math.sin(p.stride)) * dt;
@@ -709,7 +819,11 @@ export class Crowd implements Actor {
       return out.multiplyMatrices(parent, mPart);
     };
     let nBoard = 0, nCrate = 0, nDrum = 0;
-    const PR = this.props;
+    const PR = this.props, WR = this.wear;
+    const wn: Record<string, number> = {};
+    for (const k in WR) wn[k] = 0;
+    const wput = (k: keyof typeof WR, mat: THREE.Matrix4, col: THREE.Color) => { const m = WR[k]; const i = wn[k]++; if (i >= m.instanceMatrix.count) { wn[k]--; return; } m.setMatrixAt(i, mat); m.setColorAt(i, col); };
+    const T = this.time;
     for (const p of this.peds) {
       if (!p.active) continue;
       const dx = p.x - cp.x, dz = p.z - cp.z;
@@ -720,13 +834,17 @@ export class Crowd implements Actor {
       const ph = p.phase, sn = Math.sin(ph), cs = Math.cos(ph);
       const A = p.stride * g;
       // body: bob twice a cycle (highest over the planted leg), sway the hips, lean into the walk
-      const bob = (Math.cos(2 * ph) * 0.022 * p.bounce) * g;
+      const run = p.arch === 'jogger';
+      // runners leave the ground between strides; walkers bob gently
+      const bob = (run ? Math.abs(Math.cos(ph)) * 0.07 : Math.cos(2 * ph) * 0.022 * p.bounce) * g;
       const sway = sn * 0.045 * g;
-      const lean = 0.05 * g + p.slouch;
+      const lean = (run ? 0.16 : 0.05) * g + p.slouch;
       q.setFromAxisAngle(UP, p.yaw + (rp ? rp.spin : 0));
       q2.setFromAxisAngle(XA, p.pitch + (rp ? rp.pitch : 0));
       q.multiply(q2);
       if (rp && rp.roll) { q2.setFromAxisAngle(ZA, rp.roll); q.multiply(q2); }
+      // a little unsteady on their feet
+      if (p.tipsy && p.state !== 'dive' && p.state !== 'down') { q2.setFromAxisAngle(ZA, Math.sin(T * 1.3 + p.act * 7) * 0.09 + Math.sin(T * 0.47 + p.phase) * 0.05); q.multiply(q2); }
       const lift = Math.sin(Math.min(1, p.pitch / 1.5) * Math.PI / 2) * 0.16 + (rp ? rp.lift : 0);
       // a fallen or diving body pivots about the hips; walking keeps feet on the ground
       const crouch = p.state === 'getup' ? 0.18 * Math.max(0, p.t / 0.7) : 0;
@@ -745,16 +863,30 @@ export class Crowd implements Actor {
       // the torso pivots at the waist (just under the hip joints)
       joint(mChest, mHip, 0, CHEST_Y - RIG.hip, 0, lean + (rp ? rp.lean : 0), -sn * 0.22 * g + (rp ? rp.twist : 0), -sway * 0.6 + shift);
       put(M.torso, n, mChest, p.shirt);
-      if (p.bag) put(M.bag, nb++, mChest, p.pants);
+      if (p.bag) put(M.bag, nb++, mChest, p.arch === 'kid' || p.arch === 'tourist' ? p.propC.equals(p.shirt) ? p.pants : p.propC : p.pants);
+      const fit = p.fit;
+      if (fit?.coat) wput('coat', mHip, p.coatC);
+      else if (fit?.skirt) wput('skirt', mHip, p.pants);
+      if (fit?.scarf) wput('scarf', mChest, p.scarfC);
       // head: steady while the shoulders turn; looks about, or down at a phone
       let hy = sn * 0.18 * g, hx = 0;
       if (kind === 1) hy = Math.sin(p.idleT * 0.9) * 0.9 * idle;
       if (kind === 0) hx = 0.45 * idle;
       if (p.state === 'dive' || p.state === 'down') hx = -0.4;
       if (rp) { hx += rp.hx; if (!isNaN(rp.hy)) hy = rp.hy; }
+      if (!rp && p.state !== 'dive' && p.state !== 'down') {
+        if (p.arch === 'phone') hx += 0.45 * g;                                    // eyes on the screen
+        if (p.arch === 'party') hx += Math.sin(ph * 2) * 0.12 * g;                 // nodding along to something
+        if (p.arch === 'tourist') { hx -= 0.18 * g; hy += Math.sin(T * 0.6 + p.act) * 0.5 * g; } // looking up at it all
+        if (p.arch === 'dog') hx += 0.15 * g;                                       // keeping an eye on the dog
+        if (kind === 6) { hx = -0.08 * idle; hy = 0; }                              // lining up a photo
+        if (kind === 5) hx -= 0.15 * idle;
+      }
       const neck = joint(mNeck, mChest, 0, NECK_Y - CHEST_Y, 0, hx, hy, 0);
       put(M.head, n, neck, p.skin);
-      put(this.hairMesh[p.hair], hairUsed[p.hair]++, neck, p.hairC);
+      if (fit?.hood) wput('hood', neck, p.coatC);
+      else put(this.hairMesh[p.hair], hairUsed[p.hair]++, neck, p.hairC);
+      if (fit?.sunhat) wput('sunhat', neck, p.hatC);
       // arms: swing opposite the legs, elbows bend more on the forward swing; idle poses override
       for (const side of [1, -1] as const) {
         const k = n * 2 + (side === 1 ? 0 : 1);
@@ -767,6 +899,28 @@ export class Crowd implements Actor {
         if (kind === 2) { sh = -0.25 * idle; el = -1.75 * idle; ab = -0.35 * idle; }                        // arms folded
         if (kind === 3) { sh = 0.18 * idle; el = -0.35 * idle; ab = 0.15 * idle; }                         // hands in pockets
         if (kind === 1) { el += -0.15 * idle; }
+        if (kind === 4) { sh = -0.55 * idle; el = -1.5 * idle; ab = (-0.42 + Math.sin(p.idleT * 9 + side) * 0.08) * idle; }   // rubbing hands
+        if (kind === 5 && side === 1) { sh = -0.9 * idle; el = (-2.3 + Math.sin(p.idleT * 14) * 0.25) * idle; ab = 0.35 * idle; } // fanning
+        if (kind === 6) { sh = -1.25 * idle; el = -1.55 * idle; ab = -0.18 * idle; }                                         // camera up
+        // walking styles and full hands
+        const w = g, pocket = p.pockets && !rp;
+        if (pocket) { sh = 0.15 * w + sh * idle; el = -0.35 * w + el * idle; ab = 0.14; }
+        if (!rp) switch (p.arch) {
+          case 'jogger': sh = legPh * A * 1.5; el = -1.55 * w - 0.2 * idle; ab = 0.12; break;
+          case 'party': sh = legPh * A * 0.8 + Math.sin(ph * 2 + side) * 0.25 * w; el = -1.1 * w + el * idle + Math.sin(ph * 2) * 0.25 * w; ab = 0.15; break;
+          case 'kid': sh = legPh * A * 2.2; break;
+        }
+        if (!rp && p.state !== 'dive' && p.state !== 'down') switch (p.carry) {
+          case 'cane': if (side === 1) { sh = -0.32 + legPh * A * 0.25; el = -0.25; ab = 0.12; } break;
+          case 'case': if (side === 1) { sh = legPh * A * 0.4; el = -0.05; ab = 0.06; } break;
+          case 'cup': if (side === 1) { sh = -0.2 + legPh * A * 0.3; el = -1.55; ab = 0.1; } break;
+          case 'phone': if (side === -1) { sh = -0.35; el = -1.9; ab = 0.25; } else if (kind !== 0) { sh = -0.25 * w + sh * idle; el = -1.7 * w + el * idle; ab = 0.32 * w + ab * idle; } break;
+          case 'parcel': sh = -0.5; el = -1.3; ab = -0.02; break;
+          case 'stroller': sh = -0.78; el = -0.48; ab = 0.02; break;
+          case 'leash': if (side === 1) { sh = -0.5 + Math.sin(T * 3 + p.act) * 0.06; el = -0.3; ab = 0.15; } break;
+          case 'bags': sh = legPh * A * 0.4; el = -0.06; ab = 0.24; break;
+          case 'camera': if (side === 1 && kind !== 6) { sh = legPh * A * 0.5; el = -0.2; ab = 0.1; } break;
+        }
         const si = side === 1 ? 0 : 1;
         if (rp && rp.arms[si]) { sh = rp.sh[si]; el = rp.el[si]; ab = rp.ab[si]; }
         // fling arms up when diving
@@ -775,15 +929,17 @@ export class Crowd implements Actor {
         const shoulder = joint(mA, mChest, side * RIG.shoulderX, RIG.shoulderY - CHEST_Y, 0, sh, 0, side * (ab + p.arms * 0.3));
         put(M.upperArm, k, shoulder, p.shirt);
         const elbow = joint(mB, shoulder, 0, -RIG.upper, 0, el, 0, 0);
-        put(M.forearm, k, elbow, p.shirt);
-        put(M.hand, k, joint(mC, elbow, 0, -RIG.fore, 0, 0, 0, 0), p.skin);
+        if (fit?.bareArms) { wput('armBare', elbow, p.skin); mPart.makeScale(0, 0, 0); put(M.forearm, k, mPart, p.shirt); }
+        else put(M.forearm, k, elbow, p.shirt);
+        put(M.hand, k, joint(mC, elbow, 0, -RIG.fore, 0, 0, 0, 0), p.handC);
+        if (side === 1) this.handR.setFromMatrixPosition(mC); else this.handL.setFromMatrixPosition(mC);
       }
       // legs: thigh swings, knee lifts through the swing, the foot stays flat and rolls off the toe
       for (const side of [1, -1] as const) {
         const k = n * 2 + (side === 1 ? 0 : 1);
         const s1 = side === 1 ? sn : -sn, c1 = side === 1 ? cs : -cs;   // s1 > 0: leg ahead; c1 > 0: leg swinging forward
         let th = -s1 * A;                                               // thigh (negative rx = forward)
-        let kn = (0.08 + 0.95 * Math.pow(Math.max(0, c1), 1.6) * (A / 0.4)) * g;
+        let kn = (0.08 + 0.95 * Math.pow(Math.max(0, c1), 1.6) * (A / 0.4)) * g * (run ? 1.7 : 1);
         let an = -(th + kn) * 0.85 + (c1 < 0 && s1 < 0 ? 0.25 * -s1 * g : 0);
         if (idle > 0.5 && kind >= 0) { th = side * shift * 1.5; kn = 0.04 + (side === 1 ? Math.max(0, shift) : Math.max(0, -shift)) * 3; an = -(th + kn); }
         if (p.state === 'dive') { th = -0.5 + Math.sin(p.phase + side) * 0.5; kn = 0.9; an = 0; }
@@ -791,10 +947,48 @@ export class Crowd implements Actor {
         const li = side === 1 ? 0 : 1;
         if (rp && rp.legs) { th = rp.th[li]; kn = rp.kn[li]; an = -(th + kn) * 0.85; }
         const hip = joint(mA, mHip, side * 0.1, 0, 0, th, 0, side * (0.03 + (rp ? rp.la[li] : 0)));
-        put(M.thigh, k, hip, p.pants);
+        put(M.thigh, k, hip, fit?.skirt ? p.skin : p.pants);
         const knee = joint(mB, hip, 0, -RIG.thigh, 0, kn, 0, 0);
-        put(M.shin, k, knee, p.pants);
+        if (fit?.bareLegs) { wput('shinBare', knee, p.skin); mPart.makeScale(0, 0, 0); put(M.shin, k, mPart, p.pants); }
+        else put(M.shin, k, knee, p.pants);
         put(M.shoe, k, joint(mC, knee, 0, -RIG.shin, 0, an, 0, 0), p.shoe);
+      }
+      // what they're carrying
+      if (!rp && p.carry !== 'none' && p.state !== 'dive' && p.state !== 'down') {
+        const yq = q.setFromAxisAngle(UP, p.yaw), fx2 = Math.sin(p.yaw), fz2 = Math.cos(p.yaw);
+        const H = this.handR, Hl = this.handL;
+        switch (p.carry) {
+          case 'cane': {
+            const gy = p.y, len = Math.max(0.3, H.y - gy);
+            mTmp.compose(v.copy(H), yq, sc.set(1, len, 1)); wput('cane', mTmp, p.propC);
+            break;
+          }
+          case 'case': mTmp.compose(v.copy(H), yq, sc.setScalar(1)); wput('case', mTmp, p.propC); break;
+          case 'cup': mTmp.compose(v.copy(H), yq, sc.setScalar(1)); wput('cup', mTmp, p.propC); break;
+          case 'phone': mTmp.compose(v.copy(Hl), q2.setFromEuler(e.set(-0.7, p.yaw, 0, 'YXZ')), sc.setScalar(1)); wput('phone', mTmp, p.propC); break;
+          case 'camera': mTmp.compose(v.copy(H).lerp(Hl, 0.5), yq, sc.setScalar(1)); wput('camera', mTmp, p.propC); break;
+          case 'parcel': mTmp.compose(v.copy(H).lerp(Hl, 0.5).add(tmpV.set(0, 0.1, 0)), yq, sc.setScalar(1)); wput('parcel', mTmp, p.propC); break;
+          case 'bags': mTmp.compose(v.copy(H), yq, sc.setScalar(1)); wput('shopbag', mTmp, p.propC); mTmp.compose(v.copy(Hl), yq, sc.setScalar(1)); wput('shopbag', mTmp, p.propC); break;
+          case 'stroller': {
+            const bx = (H.x + Hl.x) / 2 - fx2 * 0.02, bz = (H.z + Hl.z) / 2 - fz2 * 0.02;
+            mTmp.compose(v.set(bx, this.world.groundAt(bx, bz, p.y + 0.5), bz), yq, sc.setScalar(1)); wput('stroller', mTmp, p.propC);
+            break;
+          }
+          case 'leash': {
+            // the dog trots ahead and a little off to one side, on its own quick little gait
+            const off = Math.sin(T * 0.4 + p.act) * 0.5;
+            const dxp = p.x + fx2 * 1.7 + fz2 * (0.45 + off), dzp = p.z + fz2 * 1.7 - fx2 * (0.45 + off);
+            const dyp = this.world.groundAt(dxp, dzp, p.y + 0.5) + Math.abs(Math.sin(p.phase * 2.2)) * 0.04 * g;
+            q2.setFromAxisAngle(UP, p.yaw + Math.sin(T * 1.1 + p.act) * 0.25);
+            mTmp.compose(v.set(dxp, dyp, dzp), q2, sc.setScalar(p.scaleDog)); wput('dog', mTmp, p.petC);
+            // the lead: hand to collar
+            tmpV.set(dxp + fx2 * 0.18 * p.scaleDog, dyp + 0.42 * p.scaleDog, dzp + fz2 * 0.18 * p.scaleDog).sub(H);
+            const L = tmpV.length();
+            q2.setFromUnitVectors(UP, tmpV.normalize());
+            mTmp.compose(v.copy(H), q2, sc.set(1, L, 1)); wput('leash', mTmp, p.propC);
+            break;
+          }
+        }
       }
       // props that go with the part
       if (rp && p.role === 'sign') {
@@ -820,12 +1014,14 @@ export class Crowd implements Actor {
     M.bag.count = nb;
     M.upperArm.count = M.forearm.count = M.hand.count = M.thigh.count = M.shin.count = M.shoe.count = n * 2;
     this.hairMesh.forEach((m, i) => { m.count = hairUsed[i]; });
-    for (const m of [...Object.values(M), ...this.hairMesh]) {
+    for (const k in WR) WR[k as keyof typeof WR].count = wn[k];
+    for (const m of [...Object.values(M), ...this.hairMesh, ...Object.values(WR)]) {
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     }
   }
 
   private look = new THREE.Vector3();
+  private handR = new THREE.Vector3(); private handL = new THREE.Vector3();
   get activeCount() { return this.peds.filter((p) => p.active).length; }
 }

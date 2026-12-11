@@ -282,6 +282,15 @@ an icon. Every wall you've hit shows your current tag.
 - **Pedestrians** (`src/sim/crowd.ts`): jointed limbs (knees, elbows, ankles) on a walk cycle with
   planted feet, knee lift, hip sway and shoulder counter-twist; everyone walks at their own pace and
   style, and standing still they check phones, look around, fold their arms or pocket their hands.
+- **Who's out, and what they wear** (`src/sim/outfits.ts`): a rough temperature from the latitude,
+  the date, the hour and how dry the place is dresses the street: short sleeves, shorts, skirts and
+  sun hats in the heat; coats, scarves, beanies, hoods and gloves in the cold, with everyone feeling
+  it a little differently. The cold hunches people up with their hands in their pockets or rubbing
+  them together; the heat slows them down and has them fanning their faces. The hour decides who's
+  about, and how many: joggers at either end of the day, commuters with a coffee or a briefcase in the
+  morning, kids, tourists lining up photos, shoppers with bags, parents pushing prams, couriers with
+  parcels and older people with canes through the day, dog walkers, people glued to their phones, and
+  at night people heading out, a few of them unsteady late on. `?temp=` and `?hour=` override it.
 - **Land cover** (`src/world/landcover.ts`, `src/geo/climate.ts`): where the map has nothing to say,
   the ground is chosen from height above sea level, slope and a rough climate (deserts, steppes,
   tropics, polar cold): snow above a snowline that falls toward the poles, rock on cliffs, scree and

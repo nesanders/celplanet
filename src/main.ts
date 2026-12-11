@@ -45,6 +45,7 @@ import { CrewPreview } from './ui/crewpreview';
 import { HUD, MAP_COLS, HELP_NAMES } from './ui/hud';
 import { MARK, markIcon, drawYou, drawCan, drawPin, drawSkater, strokeRoute } from './ui/mapmarks';
 import { Gangs } from './sim/gangs';
+import { climateAt } from './sim/outfits';
 import { RouteRecorder, ROUTES_KEPT, fmtDist, fmtTime, type SavedRoute } from './game/route';
 import { Walkman } from './ui/walkman';
 import { WhatsThis } from './ui/lookup';
@@ -910,7 +911,9 @@ async function startSkate(p0: Pick, bare = false) {
     const region = regionAt(md.proj.lat0, md.proj.lon0);
     traffic = new Traffic(md, c.world, c.el, dens, settings.quality ? 90 : 55, seedFor(p.lat, p.lon), region);
     prof.mark('traffic');
-    crowd = new Crowd(md, c.world, c.el, dens, settings.quality ? 220 : 120, seedFor(p.lat, p.lon) ^ 0x9e3779b9, { region: region.id, roads: c.roads, near: c.spawn });
+    // who's out and what they're wearing: the hour the sky shows, and a guess at the weather
+    const hour = settings.time === 'live' ? localHour(p.lon) : settings.time === 'night' ? 22.5 : settings.time === 'sunset' ? 18.6 : 13;
+    crowd = new Crowd(md, c.world, c.el, dens, settings.quality ? 220 : 120, seedFor(p.lat, p.lon) ^ 0x9e3779b9, { region: region.id, roads: c.roads, near: c.spawn, climate: (() => { const cl = climateAt(p.lat, p.lon, q.get('hour') ? Number(q.get('hour')) : hour); if (q.get('temp')) cl.temp = Number(q.get('temp')); return cl; })() });
     session = new Session(c, CREW[settings.who], innerWidth / innerHeight, audio, {
       trick: (t, pts) => hud.trick(t, pts),
       combo: (names, pts) => hud.combo(names, pts),
