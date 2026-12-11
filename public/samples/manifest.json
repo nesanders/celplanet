@@ -590,5 +590,101 @@
   "file": "everybody.wav",
   "dur": 0.616,
   "opus": "everybody.opus"
+ },
+ "rhodesG": {
+  "file": "rhodesG.wav",
+  "dur": 0.95,
+  "root": 55,
+  "opus": "rhodesG.opus"
+ },
+ "vibes": {
+  "file": "vibes.wav",
+  "dur": 1.2,
+  "root": 60,
+  "opus": "vibes.opus"
+ },
+ "flute": {
+  "file": "flute.wav",
+  "dur": 1.571,
+  "root": 62,
+  "opus": "flute.opus"
+ },
+ "upbass": {
+  "file": "upbass.wav",
+  "dur": 0.599,
+  "root": 65,
+  "opus": "upbass.opus"
+ },
+ "sax": {
+  "file": "sax.wav",
+  "dur": 2.3,
+  "root": 73.9,
+  "opus": "sax.opus"
+ },
+ "sub808": {
+  "file": "sub808.wav",
+  "dur": 1.7,
+  "root": 36,
+  "opus": "sub808.opus"
+ },
+ "bbKick": {
+  "file": "bbKick.wav",
+  "dur": 0.169,
+  "opus": "bbKick.opus"
+ },
+ "bbSnare": {
+  "file": "bbSnare.wav",
+  "dur": 0.207,
+  "opus": "bbSnare.opus"
+ },
+ "rimS": {
+  "file": "rimS.wav",
+  "dur": 0.25,
+  "opus": "rimS.opus"
+ },
+ "hatC": {
+  "file": "hatC.wav",
+  "dur": 0.155,
+  "opus": "hatC.opus"
+ },
+ "hatO": {
+  "file": "hatO.wav",
+  "dur": 0.686,
+  "opus": "hatO.opus"
+ },
+ "scratchA": {
+  "file": "scratchA.wav",
+  "dur": 0.14,
+  "opus": "scratchA.opus"
+ },
+ "scratchB": {
+  "file": "scratchB.wav",
+  "dur": 0.286,
+  "opus": "scratchB.opus"
+ },
+ "scratchC": {
+  "file": "scratchC.wav",
+  "dur": 0.293,
+  "opus": "scratchC.opus"
+ },
+ "yeahA": {
+  "file": "yeahA.wav",
+  "dur": 0.918,
+  "opus": "yeahA.opus"
+ },
+ "yeahB": {
+  "file": "yeahB.wav",
+  "dur": 0.56,
+  "opus": "yeahB.opus"
+ },
+ "yeahC": {
+  "file": "yeahC.wav",
+  "dur": 0.81,
+  "opus": "yeahC.opus"
+ },
+ "vinylBed": {
+  "file": "vinylBed.wav",
+  "dur": 3.997,
+  "opus": "vinylBed.opus"
  }
 }

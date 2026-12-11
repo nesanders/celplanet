@@ -88,3 +88,16 @@ Credit is not required but is given with thanks.
 - "DJ drops - dj strawbs.wav" by ellenmentor — https://freesound.org/s/436453/
 - "BOBARA 2, CHORUSED.wav" by beautifuldaymonster1968 — https://freesound.org/s/701671/
 - "Male announcer" by scotcampbell — https://freesound.org/s/264881/
+- "random chromatic Rhodes.wav" by Logicogonist — https://freesound.org/s/536266/
+- "EP-322_One_Shot_Vibraphone_C_Low_mp_stacato_02.wav" by jonwalter43 — https://freesound.org/s/593548/
+- "overall quality of single note - flute - D4" by sastesty — https://freesound.org/s/258199/
+- "Standup_Bass_Normal_F4.wav" by pjcohen — https://freesound.org/s/383711/
+- "Alto Sax C#5" by totalaj — https://freesound.org/s/584383/
+- "void - 808 .wav" by rorymceachan — https://freesound.org/s/516736/
+- "Boom Bap Kick 1" by tripjazz — https://freesound.org/s/509597/
+- "Boom Bap Snare" by tripjazz — https://freesound.org/s/509601/
+- "acoustic snare rimshot.wav" by KEVOY — https://freesound.org/s/82281/
+- "Hi-Hat Closed 8.mp3" by blakengouda — https://freesound.org/s/509972/
+- "Hi-Hat Open 2.mp3" by blakengouda — https://freesound.org/s/509985/
+- "SCRATCH_TRANSFORM_012.aif" by G_M_D_THREE — https://freesound.org/s/454739/
+- "Vinyl Crackle Analogue 2.wav" by HenKonen — https://freesound.org/s/682194/

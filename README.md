@@ -48,8 +48,9 @@ Needs a WebGL2 browser and network access to the map services below.
 | Camera | mouse (click to lock); tilt right up to take in the skyline | right stick | drag on the right |
 | Recentre camera | R | right stick click | ⟲ |
 | Next Walkman tune | T | RB | ⏭ on the Walkman |
-| Peek at the map (hold) | Tab or M | Back / Select | press and hold the minimap |
+| Peek at the map (hold) | Tab or M | Back / Select | hold the minimap to peek; tap it to open the full map |
 | Pause / menu | Esc or P | Start | II |
+| What's this? | pause menu, then tap | | hold a finger still on the view (away from the buttons) |
 
 Other keyboard layouts (two-hand, arrows) are under Settings in the pause menu (Controls › Layout, along with Invert camera Y).
 
@@ -318,7 +319,9 @@ an icon. Every wall you've hit shows your current tag.
   and narrow rivers aren't flattened to their lowest shore: each stretch sits 0.6 m below its nearby
   banks, stepping down gently along the channel, so a canal through raised streets keeps its bridges
   at street level (in Amsterdam, sunken canal bridges went from 104 of 133 to 1; Paris 20 of 25 to 3).
-  Lakes, harbours and open sea stay one flat level.
+  Lakes, harbours and open sea stay one flat level. A long, mostly-wet road (a causeway or a
+  waterfront highway the map draws over water) is treated as a bridge deck, so it stays up instead
+  of sinking; bridge rails that nearly meet are joined into one continuous rail.
   Which ways meet comes from shared OSM nodes; the bundled preset maps drop node ids to save space,
   so they're rebuilt from shared coordinates. Towers mapped from an upper floor
   (`building:min_level`) sit on the podium under them, or on the ground if none is mapped, and the
@@ -489,14 +492,17 @@ an icon. Every wall you've hit shows your current tag.
   from building walls that face open, reachable ground near a street, and from flat roofs, spaced
   out and seeded by the location. Tags and pieces are drawn on canvases from your design and
   revealed on the wall by a spray-wipe shader as you paint.
-- **Walkman** (`src/audio/tracks.ts`, `tracks2.ts`, `src/ui/walkman.ts`): twenty original tunes
+- **Walkman** (`src/audio/tracks.ts`, `tracks2.ts`, `tracks3.ts`, `src/ui/walkman.ts`): twenty-five original tunes
   hand-written in the engine's grid tracker notation. Side A: breakbeat funk, street-parade samba
   funk, electro funk, dusty hip-hop, taiko-and-koto breaks, big beat, a Hijaz darbuka shuffle with oud
   and ney, four-on-the-floor acid electro, afrobeat with agogo, djembe and kalimba, and city pop with
   gamelan and erhu. Side B is double funky: P-funk, disco funk, lowrider G-funk, Latin boogaloo,
   Minneapolis funk, hard funk on the one, and more, on a funk section of its own (clavinet, drawbar
   organ, Moog bass, talk box, cowbell, congas) with whole sung and shouted lines rather than single
-  words. Everything plays through the synthesized instruments and CC0 samples
+  words. Side C is five boom-bap and lo-fi hip-hop tunes (Dusty Crates, Rainy Window Loops, Corner
+  Store Cypher, Subway Samurai, Last Bus Boom Bap) on a crate of samples of its own: Rhodes,
+  vibraphone, flute, alto sax, stand-up bass, an 808, vintage drum hits, scratches and a vinyl bed
+  (`tools/build_hiphop_samples.py`). Everything plays through the synthesized instruments and CC0 samples
   (`tools/build_regional_samples.py`; the vocal phrases are cut by `tools/build_vocal_phrases.py`).
   The samples load as Ogg Opus (`tools/encode_samples.py`: 1.8 MB instead of 13.6 MB of WAV);
   a browser whose Web Audio can't decode Opus (Safari before 18.4) gets the WAVs instead.
@@ -522,6 +528,29 @@ OpenStreetMap's Nominatim, the Wikipedia summary when the place has an article (
 `wikipedia`/`wikidata` tags, else the nearest article within ~70 m), photos taken there from Wikimedia
 Commons, nearby articles, and links to Wikipedia, Google Maps and OpenStreetMap. Nothing is fetched
 until you ask.
+
+### Stamina, sound and favourites
+
+- Boost running dry leaves the skater **winded**: bent over, head down, arms slack, hands on knees
+  when stopped, and a little slower until it recovers (boost comes back after a rest). Off the boost
+  the skater tops out at 70% of full speed, for control; boost is where the speed is.
+- **Sound** can be switched off completely in Settings (the music, effects and the audio engine's
+  wake-up all stop), separately from the music and effects volumes.
+- **Favourites**: the card for any square you pick has a star; up to ten squares beyond the presets
+  can be starred. A favourite's map data and terrain are saved on the device (Cache API) the first
+  time you skate it, so it plays offline in the installed app. They're listed first in the preset
+  menu, and **FAVORITE THIS SQUARE** is in the pause menu.
+- Offline, links out to OpenStreetMap, Google Maps and Wikipedia are blocked with a notice rather
+  than opening a dead page; on a touch screen they ask first.
+
+### Gates, courtyards and stadiums
+
+A block built round a courtyard (a hole of 150 m² or more, in a building of 600 m² or more) gets a
+**gate**: a 6 m tunnel cut through the footprint from the street to the middle, with a slab roof
+you can skate over and under, so courtyards are no longer sealed pits
+(`src/world/courtyards.ts`). **Stadiums** get a bowl: the mapped pitch (or the middle of the
+footprint) is the field, ringed by stepped seating that climbs to a roof, with floodlight masts at
+the corners and a gate through the stands to the pitch.
 
 ### Performance
 
@@ -574,7 +603,7 @@ to see; the frame went from about 426 ms to 234 ms there, and the simulation fro
 
 ```
 src/geo/      Overpass fetch + cache + bundled presets, OSM parsing, projection, elevation, geometry helpers
-src/world/    collision world, ground painter, buildings, bridges, props, skate kit, city builder
+src/world/    collision world, ground painter, buildings, courtyard gates and stadium bowls, bridges, props, skate kit, city builder
 src/sim/      density estimate, traffic, crowds, vehicle and people meshes
 src/game/     skater, chase camera, crew, play session
 src/audio/    synth engine, sequencer, Walkman tape

@@ -1,5 +1,6 @@
 import type { Track } from './sequencer';
 import { SIDE_B } from './tracks2';
+import { SIDE_C } from './tracks3';
 
 // The Walkman tape: twenty original tunes (side B is in tracks2.ts), hand-written in the tracker's grid notation (one token per
 // 16th, '|' between bars). Breakbeats, slap bass, brass stabs, chopped vocals and scratches.
@@ -475,7 +476,7 @@ export const HARBOUR_LIGHTS: Track = {
   loopTo: 1,
 };
 
-export const TAPE: Track[] = [GLOBE_TROTTIN, SKYLINE_SPRINT, CONCRETE_CARNIVAL, TIDE_POOL, LATE_BUS_HOME, MILE_HIGH_RIOT, SOUK_SHUFFLE, UBAHN_UNION, OKADA_RUSH, HARBOUR_LIGHTS, ...SIDE_B];
+export const TAPE: Track[] = [GLOBE_TROTTIN, SKYLINE_SPRINT, CONCRETE_CARNIVAL, TIDE_POOL, LATE_BUS_HOME, MILE_HIGH_RIOT, SOUK_SHUFFLE, UBAHN_UNION, OKADA_RUSH, HARBOUR_LIGHTS, ...SIDE_B, ...SIDE_C];
 
 /** each region's favourite tunes: these are three times as likely to start the tape there */
 export const REGION_TRACKS: Record<string, string[]> = {
