@@ -11,10 +11,26 @@ import type { DensityMap } from './density';
 // park at any hour, drum circles in West Africa and Salvador, bhangra in Delhi, and marches with
 // placards wherever people have something to say. The crowd sim (crowd.ts) brings them to life.
 
-export type GatherKind = 'cypher' | 'capoeira' | 'speech' | 'protest' | 'taichi' | 'drums' | 'dance';
-export type Role = 'clap' | 'bboy' | 'capo' | 'speaker' | 'listener' | 'marcher' | 'sign' | 'taichi' | 'drummer' | 'dancer';
+export type GatherKind = 'cypher' | 'capoeira' | 'speech' | 'protest' | 'taichi' | 'drums' | 'dance'
+  // everyday life (life.ts): who's out depends on the place, the weather and the hour
+  | 'picnic' | 'beach' | 'yard' | 'pickup' | 'cafe' | 'yoga' | 'busstop' | 'chess' | 'market' | 'fishing';
+export type Role = 'clap' | 'bboy' | 'capo' | 'speaker' | 'listener' | 'marcher' | 'sign' | 'taichi' | 'drummer' | 'dancer'
+  | 'sitter' | 'lounger' | 'swimmer' | 'kid' | 'parent' | 'baller' | 'diner' | 'yogi' | 'queuer' | 'player' | 'kibitz' | 'vendor' | 'browser' | 'angler';
 
-export interface Slot { role: Role; x: number; z: number; yaw: number; y: number; /** marchers: offset along the route */ s?: number; lat?: number }
+/** how a member is dressed, when the part calls for it */
+export type Look = 'swim' | 'sport' | 'kid' | 'apron';
+
+export interface Slot {
+  role: Role; x: number; z: number; yaw: number; y: number;
+  /** marchers: offset along the route */ s?: number; lat?: number;
+  /** which variation of the part (sitting cross-legged or lying back, …) */
+  v?: number;
+  look?: Look;
+}
+
+/** a thing that belongs to a scene: a picnic blanket, a parasol, a café table */
+export type PropKind = 'blanket' | 'basket' | 'towel' | 'parasol' | 'cooler' | 'table' | 'stool' | 'mat' | 'chess' | 'toy' | 'stall' | 'bucket';
+export interface GProp { kind: PropKind; x: number; y: number; z: number; yaw: number; c: number }
 
 export interface Gathering {
   kind: GatherKind;
@@ -25,9 +41,15 @@ export interface Gathering {
   /** marches: the route walked up and down (x, z pairs) */
   route?: number[];
   routeLen?: number;
+  /** everyday scenes: no cheering, and a few things set out */
+  life?: boolean;
+  props?: GProp[];
+  /** a ball in play: basketball or football */
+  ball?: 'basket' | 'soccer';
 }
 
-const W: Record<GatherKind, Partial<Record<RegionId, number>> & { _: number }> = {
+type BigKind = 'cypher' | 'capoeira' | 'speech' | 'protest' | 'taichi' | 'drums' | 'dance';
+const W: Record<BigKind, Partial<Record<RegionId, number>> & { _: number }> = {
   cypher: { na: 3, eu: 2, uk: 2, japan: 2.5, east_asia: 2, latam: 1, oceania: 1, nordic: 1, _: 0.8 },
   capoeira: { latam: 3, eu: 0.4, _: 0.15 },
   speech: { uk: 3.5, na: 1.5, eu: 1.5, nordic: 1, south_asia: 1.5, africa: 1.2, oceania: 1, _: 0.8 },
@@ -37,19 +59,23 @@ const W: Record<GatherKind, Partial<Record<RegionId, number>> & { _: number }> =
   dance: { south_asia: 4, africa: 1.5, se_asia: 1, mena: 1, latam: 1, _: 0.4 },
 };
 
-export function planGatherings(md: MapData, world: World, roads: RoadIndex | undefined, dens: DensityMap, region: RegionId, rnd: () => number, near?: { x: number; z: number }): Gathering[] {
+/** a test for an open, flat, dry disc clear of traffic */
+export function openDisc(md: MapData, world: World, roads: RoadIndex | undefined, kerb = 1.5) {
   const edge = md.half - 15;
-  // an open, flat, dry disc clear of traffic
-  const open = (x: number, z: number, r: number) => {
+  return (x: number, z: number, r: number) => {
     if (Math.abs(x) > edge || Math.abs(z) > edge || !openGround(world, x, z, 0.4)) return false;
     const y0 = world.groundAt(x, z);
     for (let i = 0; i < 10; i++) {
       const a = (i / 10) * Math.PI * 2, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
       if (!openGround(world, px, pz, 0.3) || Math.abs(world.groundAt(px, pz) - y0) > 0.7) return false;
-      if (roads && roads.clearance(px, pz, true) < 1.5) return false;
+      if (roads && roads.clearance(px, pz, true) < kerb) return false;
     }
     return true;
   };
+}
+
+export function planGatherings(md: MapData, world: World, roads: RoadIndex | undefined, dens: DensityMap, region: RegionId, rnd: () => number, near?: { x: number; z: number }): Gathering[] {
+  const open = openDisc(md, world, roads);
   type Cand = { x: number; z: number; w: number; park: boolean; route?: number[] };
   const cands: Cand[] = [];
   for (const a of md.areas) {
@@ -69,7 +95,7 @@ export function planGatherings(md: MapData, world: World, roads: RoadIndex | und
   // busier squares get more going on
   const want = Math.round(Math.min(6, Math.max(2, 1.5 + dens.urban * 1.5)));
   const out: Gathering[] = [];
-  const kinds = Object.keys(W) as GatherKind[];
+  const kinds = Object.keys(W) as BigKind[];
   const pickKind = (park: boolean, hasRoute: boolean) => {
     let tot = 0;
     const ws = kinds.map((k) => {

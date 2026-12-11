@@ -6,8 +6,9 @@ import type { Elevation } from '../world/bridges';
 import type { World } from '../world/collision';
 import type { Actor, Session } from '../game/session';
 import type { DensityMap } from './density';
-import { personMaterial, personParts, RIG, bake } from './meshes';
-import { planGatherings, type Gathering, type Role, type Slot, type GatherKind } from './gatherings';
+import { personMaterial, personParts, RIG, bake, box } from './meshes';
+import { planGatherings, type Gathering, type Role, type Slot, type GatherKind, type PropKind } from './gatherings';
+import { planLife } from './life';
 import type { RegionId } from '../geo/region';
 import type { RoadIndex } from '../world/props';
 import { BUSY, CARRY, PAL, dressFor, outfitParts, pickArchetype, type Archetype, type Carry, type Climate, type Outfit } from './outfits';
@@ -72,22 +73,34 @@ class Ped {
   /** a little unsteady (late at night) */
   tipsy = false;
   scaleDog = 1;
+  /** how fast they're moving about in a gathering (m/s, smoothed) */
+  mvS = 0;
 }
 
 /** a gathering as it runs: who's in it, whether it's near enough to be out, cheering */
-interface GState { g: Gathering; members: Ped[]; on: boolean; t: number; cheer: number; cd: number; s: number; dir: 1 | -1 }
+interface GState {
+  g: Gathering; members: Ped[]; on: boolean; t: number; cheer: number; cd: number; s: number; dir: 1 | -1;
+  /** a ball in play: who has it, who it's going to, and where it is */
+  ball?: { from: Ped; to: Ped | null; t: number; dur: number; hold: number; x: number; y: number; z: number; sx: number; sy: number; sz: number };
+}
 
 const CHEER_LABEL: Record<GatherKind, string> = {
   cypher: 'CYPHER SESSION', capoeira: 'RODA!', speech: 'HECKLER', protest: 'SOLIDARITY', taichi: 'INNER PEACE', drums: 'ON THE BEAT', dance: 'DANCE OFF',
+  picnic: 'PICNIC CRASHER', beach: 'BEACH BUM', yard: 'KIDS LOVE IT', pickup: 'AND ONE!', cafe: 'TABLE SERVICE', yoga: 'NAMASTE', busstop: 'MIND THE QUEUE',
+  chess: 'CHECKMATE', market: 'BARGAIN', fishing: 'CATCH OF THE DAY',
 };
+/** the scenes that cheer out loud when you pull something off over them */
+const LOUD = new Set<GatherKind>(['cypher', 'capoeira', 'speech', 'protest', 'drums', 'dance', 'pickup', 'yard', 'beach']);
+/** roles that get about rather than holding a spot */
+const ROAM = new Set<Role>(['kid', 'baller', 'browser', 'swimmer']);
 const PLACARDS = [0xfff4d0, 0xffffff, 0xffd24a, 0xff6a6a, 0x7fd8ff, 0xb8ff7a, 0xffa8d8];
 const DRUMS = [0xc8643c, 0x8a4a2a, 0xd8a04a, 0x3a8a6a, 0xd83a3a];
 
 /** pose overrides for gathering roles (NaN = leave the default) */
 const RP = {
-  sh: [0, 0], el: [0, 0], ab: [0, 0], th: [0, 0], kn: [0, 0], la: [0, 0],
+  sh: [0, 0], el: [0, 0], ab: [0, 0], th: [0, 0], kn: [0, 0], la: [0, 0], kt: [0, 0],
   arms: [false, false], legs: false, walk: false, lean: 0, twist: 0, sway: 0, hx: 0, hy: NaN,
-  pitch: 0, roll: 0, spin: 0, lift: 0, hipH: -1, kind: -1,
+  pitch: 0, roll: 0, spin: 0, lift: 0, hipH: -1, kind: -1, run: false,
 };
 
 const SHIRTS = [0xf6f6f2, 0x2a2838, 0x3b4a7a, 0xd8323c, 0xffd24a, 0x7fd8a0, 0xff8ac0, 0x8fb0ff, 0xc9ccd6, 0xff8a3c, 0x6a4a8a, 0x2fb0a0, 0xb8a080];
@@ -127,7 +140,10 @@ export class Crowd implements Actor {
     this.buildWalks(el);
     // gatherings get their own people (and their own dice, so the street crowd stays as it was)
     const grnd = mulberry32(seed ^ 0x6a09e667);
-    const plans = opts.region ? planGatherings(md, world, opts.roads, dens, opts.region, grnd, opts.near) : [];
+    const big = opts.region ? planGatherings(md, world, opts.roads, dens, opts.region, grnd, opts.near) : [];
+    // and everyday life: picnics, sunbathers, kids in the yard, a game on the court… (their own dice again)
+    const life = opts.region ? planLife(md, world, opts.roads, dens, opts.region, this.climate, mulberry32(seed ^ 0x3c6ef372), opts.near, big) : [];
+    const plans = [...big, ...life];
     const gN = plans.reduce((n, g) => n + g.slots.length, 0);
     const walkers = max;
     max += gN;
@@ -182,7 +198,12 @@ export class Crowd implements Actor {
         const p = this.peds[k++];
         p.role = sl.role; p.slot = sl; p.gs = st; p.act = grnd() * 10;
         p.ri = seen[sl.role] = (seen[sl.role] ?? -1) + 1;
+        this.cast(p, sl, wr);
         st.members.push(p);
+      }
+      if (g.ball) {
+        const f = st.members.find((m) => m.role === 'baller')!;
+        st.ball = { from: f, to: null, t: 0, dur: 1, hold: 1, x: g.x, y: g.y, z: g.z, sx: 0, sy: 0, sz: 0 };
       }
       this.gatherings.push(st);
     }
@@ -207,6 +228,70 @@ export class Crowd implements Actor {
     for (let i = 0; i < count('sign'); i++) this.props.board.setColorAt(i, c.setHex(PLACARDS[i % PLACARDS.length]));
     for (let i = 0; i < count('drummer'); i++) this.props.drum.setColorAt(i, c.setHex(DRUMS[i % DRUMS.length]));
     for (const m of Object.values(this.props)) { if (!m.instanceColor) m.setColorAt(0, c.setHex(0xffffff)); }
+    // the everyday scenes' things: blankets, towels, parasols, tables, mats, stalls…
+    const sp = scenePropParts();
+    const nProp: Partial<Record<PropKind, number>> = {};
+    for (const g of plans) for (const pr of g.props ?? []) nProp[pr.kind] = (nProp[pr.kind] ?? 0) + 1;
+    for (const k of Object.keys(sp) as PropKind[]) {
+      const m = im(sp[k], nProp[k] ?? 0);
+      m.setColorAt(0, c.setHex(0xffffff));
+      this.sceneProps[k] = m;
+    }
+    const balls = plans.filter((g) => g.ball).length, anglers = count('angler');
+    this.ballMesh = im(bake([{ g: new THREE.SphereGeometry(0.12, 10, 8), c: 0xffffff }]), balls);
+    this.ballMesh.setColorAt(0, c.setHex(0xffffff));
+    this.rodMesh = im(bake([{ g: new THREE.CylinderGeometry(0.008, 0.016, 1, 4).translate(0, 0.5, 0), c: 0x2a2a30, paint: false }]), anglers);
+    this.rodMesh.setColorAt(0, c.setHex(0xffffff));
+  }
+
+  private sceneProps = {} as Record<PropKind, THREE.InstancedMesh>;
+  private ballMesh: THREE.InstancedMesh;
+  private rodMesh: THREE.InstancedMesh;
+
+  /** dress a gathering member for their part: swimwear on the beach, kit on the court, kids' sizes */
+  private cast(p: Ped, sl: Slot, r: () => number) {
+    const cl = this.climate;
+    const pick = (a: number[]) => a[Math.floor(r() * a.length)];
+    const f = p.fit!;
+    switch (sl.look) {
+      case 'swim': {
+        Object.assign(f, { bareArms: true, bareLegs: true, skirt: false, coat: false, scarf: false, beanie: false, gloves: false, hood: false, sunhat: r() < 0.3 });
+        const sw = pick([0x1c1828, 0xff3b4e, 0x2f8bff, 0xffd24a, 0x3cd38a, 0xff8ac0, 0xa75cff, 0xff8a3c]);
+        p.pants.setHex(sw);
+        // a swimsuit, a bikini top, or just trunks
+        const k = r();
+        p.shirt.setHex(k < 0.4 ? sw : k < 0.75 ? 0 : sw);
+        if (k >= 0.4 && k < 0.75) p.shirt.copy(p.skin);
+        p.shoe.copy(p.skin); p.hatC.setHex(pick(PAL.hats)); p.handC.copy(p.skin);
+        if (p.hair === 5) p.hair = 1;
+        break;
+      }
+      case 'sport':
+        p.shirt.setHex(pick(PAL.sport)); p.pants.setHex(pick([0x1c1828, 0x2a2838, 0x3b4a7a, 0xf6f6f2, 0xff3b4e]));
+        p.shoe.setHex(pick([0xff3b4e, 0x3cd38a, 0xffd24a, 0x2f8bff, 0xfaf8ff]));
+        f.coat = f.scarf = f.hood = f.skirt = false;
+        f.bareLegs = cl.temp > 12; f.bareArms = cl.temp > 15;
+        p.stride = 0.55; p.handC.copy(p.skin);
+        break;
+      case 'kid':
+        p.scale = 0.55 + r() * 0.14; p.stride = 0.5;
+        p.shirt.setHex(pick(PAL.kid)); p.shoe.setHex(pick(PAL.kid)); p.arch = 'kid';
+        f.scarf = false;
+        break;
+      case 'apron':
+        p.shirt.setHex(pick([0xf6f6f2, 0xd8323c, 0x2f8bff, 0x3a8a5a, 0xffd24a, 0x8a5a3a]));
+        f.coat = false;
+        if (r() < 0.5) { f.sunhat = true; p.hatC.setHex(pick([0xe8d8a0, 0xc8a870, 0xf6f6f2])); }
+        break;
+    }
+    if (f.coat) p.shirt.copy(p.coatC.setHex(pick(PAL.coats)));
+    p.scarfC.setHex(pick(PAL.scarves)); if (!sl.look) p.hatC.setHex(pick(PAL.hats));
+    // chess in the park is an old man's game, mostly
+    if ((sl.role === 'player' || sl.role === 'kibitz') && r() < 0.7) { p.hairC.setHex(pick(PAL.greys)); p.slouch = 0.12; p.scale = 0.9 + r() * 0.06; }
+    if (sl.role === 'diner' && r() < 0.6) { p.carry = 'cup'; p.propC.setHex(pick([0xfaf8ff, 0xf2e0b0, 0xd8323c])); }
+    if (sl.role === 'browser' && r() < 0.6) { p.carry = 'bags'; p.propC.setHex(pick([0xfaf8ff, 0xffd24a, 0xd8323c, 0x7a5030, 0x2fb07a])); }
+    if (sl.role === 'queuer') p.idleKind = Math.floor(r() * 4);
+    if (sl.role === 'parent' || sl.role === 'kibitz') p.idleKind = 2 + Math.floor(r() * 2);
   }
 
   private climate: Climate;
@@ -318,6 +403,32 @@ export class Crowd implements Actor {
       case 'speaker': out.y = g.y + 0.44; out.yaw = sl.yaw + Math.sin(t * 0.35) * 0.7; break;
       case 'dancer': out.x = sl.x + Math.sin(t * 0.6 + p.act) * 0.5; out.z = sl.z + Math.cos(t * 0.5 + p.act) * 0.5; out.yaw = sl.yaw + t * 0.5 + Math.sin(t + p.act); break;
       case 'taichi': out.yaw = sl.yaw + Math.sin(t * 0.11) * 0.9; break;
+      case 'kid': {
+        if (sl.v) break;
+        // tag: round and round the yard, doubling back now and then
+        const a = p.ri * 2.1 + t * 0.35 + Math.sin(t * 0.3 + p.ri) * 3, R = Math.min(g.r - 0.4, 2.1 + Math.sin(t * 0.7 + p.act) * 0.6);
+        out.x = g.x + Math.sin(a) * R; out.z = g.z + Math.cos(a) * R;
+        out.y = this.world.groundAt(out.x, out.z, g.y + 1);
+        break;
+      }
+      case 'baller': {
+        // each keeps to a patch of the court, cutting about it
+        const pt = t + p.act;
+        out.x = sl.x + Math.sin(pt * 0.42) * 2 + Math.sin(pt * 1.07 + 1) * 0.5;
+        out.z = sl.z + Math.cos(pt * 0.35 + 2) * 1.8 + Math.sin(pt * 0.9) * 0.4;
+        out.y = this.world.groundAt(out.x, out.z, g.y + 1);
+        break;
+      }
+      case 'browser': {
+        // stall to stall: look a while, then move on along the row
+        const u = t * 0.08 + p.act, k = Math.floor(u), f = u - k;
+        const sm = Math.min(1, Math.max(0, (f - 0.7) / 0.3)), e2 = sm * sm * (3 - 2 * sm);
+        const at = (i: number) => Math.sin(i * 12.9898 + p.act * 3.1) * 1.8;
+        const o = at(k) + (at(k + 1) - at(k)) * e2;
+        out.x = sl.x + Math.cos(sl.yaw) * o; out.z = sl.z - Math.sin(sl.yaw) * o;
+        out.y = this.world.groundAt(out.x, out.z, g.y + 1);
+        break;
+      }
       case 'marcher': case 'sign': {
         const s = st.s + (sl.s ?? 0), lat = sl.lat ?? 0;
         if (g.route) {
@@ -377,8 +488,39 @@ export class Crowd implements Actor {
       if ((P.state === 'air' || P.state === 'grind') && d < g.r + 9 && P.pos.y - g.y < 9 && st.cd <= 0) {
         st.cheer = 3; st.cd = 9;
         P.addTrick(ses, CHEER_LABEL[g.kind], 150);
-        if (g.kind !== 'taichi') ses.sfx('cheer', v.set(g.x, g.y + 1.5, g.z));
+        if (LOUD.has(g.kind)) ses.sfx('cheer', v.set(g.x, g.y + 1.5, g.z));
       }
+      if (st.ball) this.updateBall(st, dt);
+    }
+  }
+
+  /** the ball goes round: held (dribbled, or at their feet) a moment, then passed to someone else */
+  private updateBall(st: GState, dt: number) {
+    const b = st.ball!, basket = st.g.ball === 'basket';
+    if (b.to) {
+      b.t += dt;
+      const s = Math.min(1, b.t / b.dur), q2 = b.to;
+      const tx = q2.x + Math.sin(q2.yaw) * 0.35, tz = q2.z + Math.cos(q2.yaw) * 0.35, ty = q2.y + (basket ? 1.0 * q2.scale : 0.12);
+      b.x = b.sx + (tx - b.sx) * s; b.z = b.sz + (tz - b.sz) * s;
+      b.y = b.sy + (ty - b.sy) * s + (basket ? 1.3 : 0.35) * 4 * s * (1 - s) * Math.min(1, b.dur);
+      if (s >= 1) { b.from = q2; b.to = null; b.hold = 0.6 + this.rnd() * 1.8; }
+      return;
+    }
+    const h = b.from;
+    b.hold -= dt;
+    const fx = Math.sin(h.yaw), fz = Math.cos(h.yaw);
+    if (basket) {
+      // dribbled at the right hand's side
+      b.x = h.x + fx * 0.32 + fz * 0.22; b.z = h.z + fz * 0.32 - fx * 0.22;
+      b.y = h.y + 0.12 + Math.abs(Math.sin(this.time * 7.5)) * 0.72 * h.scale;
+    } else {
+      b.x = h.x + fx * 0.42; b.z = h.z + fz * 0.42; b.y = h.y + 0.12;
+    }
+    const players = st.members.filter((m) => m.role === 'baller' && m !== h && m.state === 'gather');
+    if ((b.hold <= 0 || h.state !== 'gather') && players.length) {
+      const q2 = players[Math.floor(this.rnd() * players.length)];
+      b.to = q2; b.t = 0; b.sx = b.x; b.sy = basket ? h.y + 1.1 * h.scale : b.y; b.sz = b.z;
+      b.dur = Math.min(1.3, Math.max(0.35, Math.hypot(q2.x - h.x, q2.z - h.z) / (basket ? 8 : 10)));
     }
   }
 
@@ -388,14 +530,37 @@ export class Crowd implements Actor {
     const st = p.gs!, t = st.t + p.act, T = st.t, cheer = st.cheer > 0 && st.g.kind !== 'taichi';
     const r = RP;
     r.arms[0] = r.arms[1] = false; r.legs = false; r.walk = false;
-    r.lean = 0; r.twist = 0; r.sway = 0; r.hx = 0; r.hy = NaN; r.pitch = 0; r.roll = 0; r.spin = 0; r.lift = 0; r.hipH = -1; r.kind = -1;
-    r.la[0] = r.la[1] = 0;
+    r.lean = 0; r.twist = 0; r.sway = 0; r.hx = 0; r.hy = NaN; r.pitch = 0; r.roll = 0; r.spin = 0; r.lift = 0; r.hipH = -1; r.kind = -1; r.run = false;
+    r.la[0] = r.la[1] = 0; r.kt[0] = r.kt[1] = 0;
     const arms = (i: number, sh: number, el: number, ab: number) => { r.arms[i] = true; r.sh[i] = sh; r.el[i] = el; r.ab[i] = ab; };
     const legs = (thL: number, knL: number, thR: number, knR: number) => { r.legs = true; r.th[0] = thL; r.kn[0] = knL; r.th[1] = thR; r.kn[1] = knR; };
     const cheerPose = () => {
       for (let i = 0; i < 2; i++) arms(i, -2.7 + Math.sin(t * 9 + i * 2) * 0.25, -0.2, 0.35);
       r.lift = Math.max(0, Math.sin(t * 8)) * 0.12;
     };
+    const sc = p.scale;
+    const wave = (i: number) => { arms(i, -2.7, -0.4 + Math.sin(t * 10) * 0.4, 0.4); };
+    // sitting on the ground, on a chair, lying back or on the front
+    const leanBack = () => { r.hipH = 0.12 * sc; legs(-1.5, 0.12, -1.42, 0.2); r.lean = -0.35; arms(0, 0.55, 0, 0.3); arms(1, 0.55, 0, 0.3); r.hy = Math.sin(t * 0.3) * 0.6; };
+    const crossLegged = (eating: boolean) => {
+      // thighs out, shins folded across in front (the knee twisted so it bends sideways)
+      r.hipH = 0.12 * sc; legs(-1.5, 1.8, -1.5, 1.8); r.la[0] = r.la[1] = 0.52; r.kt[0] = r.kt[1] = 1.6;
+      if (eating) { const e = Math.max(0, Math.sin(t * 0.9)); arms(0, -0.5 - 0.6 * e, -1.2 - 1.05 * e, 0.15); arms(1, -0.5, -1.3, 0.2); r.hx = 0.15 - 0.15 * e; r.hy = Math.sin(t * 0.4) * 0.4; }
+    };
+    const lieBack = (kneeUp: boolean) => {
+      r.hipH = 0.1 * sc; r.pitch = -1.5;
+      legs(0, 0.05, kneeUp ? -0.8 : 0.05, kneeUp ? 1.4 : 0.05);
+      arms(0, -2.9, -2.2, 0.5); arms(1, -2.9, -2.2, 0.5);
+    };
+    const lieFront = (kicking: boolean) => {
+      r.hipH = 0.1 * sc; r.pitch = 1.5;
+      const k0 = kicking ? 1.1 + Math.sin(t * 2) * 0.5 : 0.1, k1 = kicking ? 1.1 + Math.sin(t * 2 + 2.5) * 0.5 : 0.1;
+      legs(0, k0, 0, k1);
+      if (kicking) { arms(0, -1.4, -1.5, 0.15); arms(1, -1.4, -1.5, 0.15); r.hx = -0.9; }
+      else { arms(0, -2.6, -2.3, 0.4); arms(1, -2.6, -2.3, 0.4); r.hx = 0.2; }
+    };
+    const hugKnees = () => { r.hipH = 0.12 * sc; legs(-2.1, 2.5, -2.1, 2.5); arms(0, -0.8, -0.9, -0.1); arms(1, -0.8, -0.9, -0.1); r.lean = 0.25; r.hy = Math.sin(t * 0.25) * 0.5; };
+    const chair = () => { r.hipH = 0.48; legs(-1.48, 1.5, -1.42, 1.58); };
     let role = p.role;
     if (role === 'bboy') {
       const nb = st.members.filter((m) => m.role === 'bboy').length;
@@ -491,6 +656,134 @@ export class Crowd implements Actor {
       case 'sign': {
         r.walk = true;
         arms(0, -2.75, -0.25, 0.12); arms(1, -2.75, -0.25, 0.12);
+        break;
+      }
+      // ---- everyday life
+      case 'sitter': {
+        const k = p.slot!.v ?? 0;
+        if (k === 0) leanBack(); else if (k === 1) crossLegged(true); else if (k === 2) lieBack(true); else if (k === 3) hugKnees(); else lieFront(true);
+        if (st.cheer > 0 && k !== 2 && k !== 4) wave(0);
+        break;
+      }
+      case 'lounger': {
+        const k = p.slot!.v ?? 0;
+        if (k === 0) lieBack(false); else if (k === 1) lieFront(false); else if (k === 2) leanBack(); else hugKnees();
+        if (st.cheer > 0 && k >= 2) wave(0);
+        break;
+      }
+      case 'swimmer': {
+        const k = p.slot!.v ?? 0;
+        if (k === 2) { arms(0, -2.3, -2.1, 0.25); r.hy = Math.sin(t * 0.3) * 0.8; } // shading their eyes
+        else r.kind = k === 0 ? 1 : 2;
+        if (st.cheer > 0) wave(1);
+        break;
+      }
+      case 'kid': {
+        const k = p.slot!.v ?? 0, sc = p.scale;
+        if (k === 0) {
+          r.walk = p.mvS > 0.25; r.run = true;
+          if (st.cheer > 0) cheerPose();
+        } else if (k === 1) {
+          // jumping about
+          const j = Math.abs(Math.sin(t * 4.2));
+          r.lift = j * 0.28 * sc;
+          legs(-0.5 * (1 - j), 0.9 * (1 - j), -0.5 * (1 - j), 0.9 * (1 - j));
+          arms(0, -1.2 - j * 1.6, -0.3, 0.4); arms(1, -1.2 - j * 1.6, -0.3, 0.4);
+        } else {
+          // crouched over something on the ground (a sandcastle, a bug)
+          r.hipH = 0.3 * sc; r.lean = 0.55;
+          legs(-1.9, 2.5, -1.7, 2.4);
+          arms(0, -1.0 + Math.sin(t * 3) * 0.35, -0.5, 0.1); arms(1, -0.9 + Math.sin(t * 3 + 2) * 0.3, -0.6, 0.15);
+          r.hx = 0.4;
+          if (st.cheer > 0) { r.hipH = -1; r.lean = 0; r.legs = false; cheerPose(); }
+        }
+        break;
+      }
+      case 'parent': {
+        r.kind = p.idleKind; r.hy = Math.sin(t * 0.4) * 0.6;
+        if (st.cheer > 0) cheerPose();
+        break;
+      }
+      case 'baller': {
+        const b = st.ball, basket = st.g.ball === 'basket';
+        r.walk = p.mvS > 0.25; r.run = p.mvS > 1.2;
+        if (!b) break;
+        if (b.from === p && b.to && b.t < 0.28) {
+          // the pass: a chest pass, or a kick
+          if (basket) { arms(0, -1.55, -0.1, 0.1); arms(1, -1.55, -0.1, 0.1); }
+          else { r.walk = false; legs(0.25, 0.15, -1.0 + b.t * 2, 0.3); arms(0, -0.4, -0.4, 0.5); arms(1, 0.3, -0.3, 0.5); }
+        } else if (b.from === p && !b.to) {
+          if (basket) arms(0, -0.55 + Math.abs(Math.sin(this.time * 7.5)) * 0.35, -0.75, 0.3);
+        } else if (b.to === p && basket) { arms(0, -1.3, -0.4, 0.2); arms(1, -1.3, -0.4, 0.2); }
+        else if (basket && p.mvS < 0.8) { arms(0, -0.5, -0.8, 0.6); arms(1, -0.5, -0.8, 0.6); r.lean = 0.25; r.lift = -0.06; }
+        if (st.cheer > 0 && b.from !== p) cheerPose();
+        break;
+      }
+      case 'diner': {
+        chair();
+        const k = p.slot!.v ?? 0;
+        // a sip now and then
+        const e = Math.pow(Math.max(0, Math.sin(t * 0.8)), 6);
+        if (k === 0 || p.carry === 'cup') {
+          arms(0, -0.6 - 0.55 * e, -1.25 - 1.0 * e, 0.12); arms(1, -0.5 + Math.sin(t * 1.3) * 0.15, -1.2, 0.18);
+          r.hx = -0.25 * e; r.hy = Math.sin(t * 0.5) * 0.5;
+        } else if (k === 1) { arms(0, -0.45, -1.25, 0.15); arms(1, -0.4, -1.9, 0.25); r.hx = 0.45; }
+        else { r.lean = -0.12; arms(0, -0.9, -1.0, 0.25); arms(1, -0.9, -1.0, 0.25); r.hx = 0.3; }
+        if (st.cheer > 0) wave(1);
+        break;
+      }
+      case 'yogi': {
+        // the class follows the teacher through the same few poses
+        const k = Math.floor(T / 9) % 5;
+        if (k === 0) { arms(0, -3.0, 0, 0.12); arms(1, -3.0, 0, 0.12); r.hx = -0.3; }
+        else if (k === 1) { legs(-0.75, 0.8, 0.55, 0.05); r.la[0] = r.la[1] = 0.12; arms(0, 0, 0, 1.5); arms(1, 0, 0, 1.5); r.lift = -0.12; r.hy = 1.1; }
+        else if (k === 2) { legs(0, 0.02, -0.5, 2.2); r.la[1] = 1.0; arms(0, -3.0, -0.4, 0.3); arms(1, -3.0, -0.4, 0.3); }
+        else if (k === 3) { r.lean = 1.4; arms(0, 0.05, 0, 0.05); arms(1, 0.05, 0, 0.05); r.hx = 0.3; }
+        else { crossLegged(false); arms(0, -0.35, -0.5, 0.35); arms(1, -0.35, -0.5, 0.35); r.hx = 0.1; }
+        break;
+      }
+      case 'queuer': {
+        r.kind = p.idleKind;
+        // leaning out to see if it's coming
+        if (Math.sin(t * 0.21 + p.act) > 0.8) { r.hy = (p.ri % 2 ? 1 : -1) * 0.9; r.lean = 0.08; }
+        break;
+      }
+      case 'player': {
+        chair();
+        const m = (T * 0.12 + (p.slot!.v ?? 0) * 0.5) % 1;
+        r.lean = 0.3; r.hx = 0.45;
+        if (m < 0.07) { arms(0, -1.25, -0.35, 0.05); arms(1, -0.6, -1.4, 0.2); r.lean = 0.42; } // a move
+        else { arms(0, -0.9, -2.3, -0.12); arms(1, -0.6, -1.4, 0.2); }                       // chin in hand
+        break;
+      }
+      case 'kibitz': {
+        r.kind = p.idleKind; r.lean = 0.22; r.hx = 0.5;
+        if (Math.sin(t * 0.33) > 0.92) { r.kind = -1; arms(0, -1.2, -0.4, 0.1); } // pointing out the move they'd make
+        break;
+      }
+      case 'vendor': {
+        if ((p.slot!.v ?? 0) === 0) {
+          arms(0, -0.9 - Math.sin(t * 1.5) * 0.4, -0.9, 0.3); arms(1, -0.4, -1.2, 0.2);
+          r.twist = Math.sin(t * 0.6) * 0.2; r.hy = Math.sin(t * 0.45) * 0.5;
+        } else {
+          r.lean = 0.35; arms(0, -1.1 + Math.sin(t * 2) * 0.2, -0.5, 0.15); arms(1, -1.1 + Math.sin(t * 2 + 1.5) * 0.2, -0.5, 0.15); r.hx = 0.35;
+        }
+        break;
+      }
+      case 'browser': {
+        r.walk = p.mvS > 0.2;
+        if (!r.walk) {
+          r.lean = 0.15; r.hx = 0.4;
+          if (Math.sin(t * 0.7) > 0.4 && p.carry !== 'bags') arms(0, -1.0, -0.9, 0.1);
+        }
+        break;
+      }
+      case 'angler': {
+        if (p.slot!.v) chair();
+        const c = (t % 14) / 1.2;
+        if (c < 1) { const w = Math.sin(c * Math.PI); arms(0, -0.9 - w * 1.8, -0.5, -0.15); arms(1, -0.7 - w * 1.6, -0.8, -0.25); }
+        else { arms(0, -0.9, -0.5, -0.15); arms(1, -0.7, -0.8, -0.25); }
+        r.hx = 0.15;
         break;
       }
     }
@@ -690,12 +983,21 @@ export class Crowd implements Actor {
       switch (p.state) {
         case 'gather': {
           const o = this.slotPos(p, this.spos);
-          const mv = Math.hypot(o.x - p.x, o.z - p.z);
+          const mx = o.x - p.x, mz = o.z - p.z, mv = Math.hypot(mx, mz);
           p.x = o.x; p.y = o.y; p.z = o.z; p.yawT = o.yaw;
+          const roam = ROAM.has(p.role!);
+          if (roam) {
+            // face where they're going (ballers keep an eye on the ball)
+            p.mvS += (mv / Math.max(dt, 1e-3) - p.mvS) * Math.min(1, dt * 6);
+            if (mv > 0.003) p.yawT = Math.atan2(mx, mz);
+            const b = p.gs!.ball;
+            if (b && p.role === 'baller' && b.from !== p && p.mvS < 1.6) p.yawT = Math.atan2(b.x - p.x, b.z - p.z);
+          }
           if (p.role === 'bboy' || p.role === 'capo' || p.role === 'dancer') p.yaw = o.yaw; else this.steer(p, dt);
           // marchers' feet keep pace with the march
           if (mv > 0) p.phase += (mv * Math.PI) / (2 * RIG.hip * p.scale * Math.sin(p.stride));
-          p.still = p.role === 'marcher' || p.role === 'sign' ? 0 : 1;
+          const st0 = p.role === 'marcher' || p.role === 'sign' ? 0 : roam ? (p.mvS > 0.25 ? 0 : 1) : 1;
+          p.still += (st0 - p.still) * Math.min(1, dt * 6);
           p.pitch *= 0.9; p.arms *= 0.9;
           break;
         }
@@ -818,7 +1120,7 @@ export class Crowd implements Actor {
       mPart.makeRotationFromEuler(e).setPosition(x, y, z);
       return out.multiplyMatrices(parent, mPart);
     };
-    let nBoard = 0, nCrate = 0, nDrum = 0;
+    let nBoard = 0, nCrate = 0, nDrum = 0, nRod = 0;
     const PR = this.props, WR = this.wear;
     const wn: Record<string, number> = {};
     for (const k in WR) wn[k] = 0;
@@ -834,7 +1136,7 @@ export class Crowd implements Actor {
       const ph = p.phase, sn = Math.sin(ph), cs = Math.cos(ph);
       const A = p.stride * g;
       // body: bob twice a cycle (highest over the planted leg), sway the hips, lean into the walk
-      const run = p.arch === 'jogger';
+      const run = p.arch === 'jogger' || !!rp?.run;
       // runners leave the ground between strides; walkers bob gently
       const bob = (run ? Math.abs(Math.cos(ph)) * 0.07 : Math.cos(2 * ph) * 0.022 * p.bounce) * g;
       const sway = sn * 0.045 * g;
@@ -910,7 +1212,7 @@ export class Crowd implements Actor {
           case 'party': sh = legPh * A * 0.8 + Math.sin(ph * 2 + side) * 0.25 * w; el = -1.1 * w + el * idle + Math.sin(ph * 2) * 0.25 * w; ab = 0.15; break;
           case 'kid': sh = legPh * A * 2.2; break;
         }
-        if (!rp && p.state !== 'dive' && p.state !== 'down') switch (p.carry) {
+        if ((!rp || p.role === 'browser') && p.state !== 'dive' && p.state !== 'down') switch (p.carry) {
           case 'cane': if (side === 1) { sh = -0.32 + legPh * A * 0.25; el = -0.25; ab = 0.12; } break;
           case 'case': if (side === 1) { sh = legPh * A * 0.4; el = -0.05; ab = 0.06; } break;
           case 'cup': if (side === 1) { sh = -0.2 + legPh * A * 0.3; el = -1.55; ab = 0.1; } break;
@@ -948,13 +1250,13 @@ export class Crowd implements Actor {
         if (rp && rp.legs) { th = rp.th[li]; kn = rp.kn[li]; an = -(th + kn) * 0.85; }
         const hip = joint(mA, mHip, side * 0.1, 0, 0, th, 0, side * (0.03 + (rp ? rp.la[li] : 0)));
         put(M.thigh, k, hip, fit?.skirt ? p.skin : p.pants);
-        const knee = joint(mB, hip, 0, -RIG.thigh, 0, kn, 0, 0);
+        const knee = joint(mB, hip, 0, -RIG.thigh, 0, kn, rp ? rp.kt[li] * side : 0, 0);
         if (fit?.bareLegs) { wput('shinBare', knee, p.skin); mPart.makeScale(0, 0, 0); put(M.shin, k, mPart, p.pants); }
         else put(M.shin, k, knee, p.pants);
         put(M.shoe, k, joint(mC, knee, 0, -RIG.shin, 0, an, 0, 0), p.shoe);
       }
       // what they're carrying
-      if (!rp && p.carry !== 'none' && p.state !== 'dive' && p.state !== 'down') {
+      if ((!rp || p.role === 'diner' || p.role === 'browser') && p.carry !== 'none' && p.state !== 'dive' && p.state !== 'down') {
         const yq = q.setFromAxisAngle(UP, p.yaw), fx2 = Math.sin(p.yaw), fz2 = Math.cos(p.yaw);
         const H = this.handR, Hl = this.handL;
         switch (p.carry) {
@@ -996,6 +1298,14 @@ export class Crowd implements Actor {
         mTmp.compose(v.set(p.x + Math.sin(p.yaw) * 0.12, p.y + 2.62 * p.scale + lift, p.z + Math.cos(p.yaw) * 0.12), q, sc.setScalar(1));
         PR.board.setMatrixAt(nBoard, mTmp); PR.pole.setMatrixAt(nBoard, mTmp); nBoard++;
       }
+      if (rp && p.role === 'angler') {
+        // the rod: up and out over the water, whipped back over the head on the cast
+        const c = ((p.gs!.t + p.act) % 14) / 1.2;
+        const tilt = c < 1 ? 0.95 - Math.sin(c * Math.PI) * 1.6 : 0.95 + Math.sin(T * 0.7 + p.act) * 0.04;
+        q2.setFromEuler(e.set(tilt, p.yaw, 0, 'YXZ'));
+        mTmp.compose(v.copy(this.handR), q2, sc.set(1, 2.8, 1));
+        if (nRod < this.rodMesh.instanceMatrix.count) this.rodMesh.setMatrixAt(nRod++, mTmp);
+      }
       if (p.role === 'speaker' && p.gs) {
         const sl = p.slot!;
         mTmp.compose(v.set(sl.x, p.gs.g.y, sl.z), q.setFromAxisAngle(UP, sl.yaw), sc.setScalar(1));
@@ -1008,6 +1318,31 @@ export class Crowd implements Actor {
       n++;
     }
     PR.board.count = PR.pole.count = nBoard; PR.crate.count = nCrate; PR.drum.count = nDrum;
+    this.rodMesh.count = nRod; this.rodMesh.instanceMatrix.needsUpdate = true;
+    // the scenes' things, and the balls in play
+    const pn: Partial<Record<PropKind, number>> = {};
+    let nBall = 0;
+    for (const st of this.gatherings) {
+      if (!st.on) continue;
+      const g = st.g, dx = g.x - cp.x, dz = g.z - cp.z;
+      if (dx * dx + dz * dz > (DRAW_DIST + 10) ** 2) continue;
+      for (const pr of g.props ?? []) {
+        const m = this.sceneProps[pr.kind], i = pn[pr.kind] ?? 0;
+        if (i >= m.instanceMatrix.count) continue;
+        mTmp.compose(v.set(pr.x, pr.y, pr.z), q.setFromAxisAngle(UP, pr.yaw), sc.setScalar(1));
+        m.setMatrixAt(i, mTmp); m.setColorAt(i, tmpC.setHex(pr.c)); pn[pr.kind] = i + 1;
+      }
+      const b = st.ball;
+      if (b && nBall < this.ballMesh.instanceMatrix.count) {
+        mTmp.compose(v.set(b.x, b.y, b.z), q.setFromAxisAngle(XA, this.time * 6), sc.setScalar(g.ball === 'basket' ? 1 : 0.95));
+        this.ballMesh.setMatrixAt(nBall, mTmp); this.ballMesh.setColorAt(nBall, tmpC.setHex(g.ball === 'basket' ? 0xe8742a : 0xfaf8ff)); nBall++;
+      }
+    }
+    for (const k of Object.keys(this.sceneProps) as PropKind[]) {
+      const m = this.sceneProps[k]; m.count = pn[k] ?? 0;
+      m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
+    this.ballMesh.count = nBall; this.ballMesh.instanceMatrix.needsUpdate = true; if (this.ballMesh.instanceColor) this.ballMesh.instanceColor.needsUpdate = true;
     for (const m of Object.values(PR)) m.instanceMatrix.needsUpdate = true;
     if (PR.drum.instanceColor) PR.drum.instanceColor.needsUpdate = true;
     M.torso.count = M.head.count = n;
@@ -1024,4 +1359,64 @@ export class Crowd implements Actor {
   private look = new THREE.Vector3();
   private handR = new THREE.Vector3(); private handL = new THREE.Vector3();
   get activeCount() { return this.peds.filter((p) => p.active).length; }
+}
+
+/** the everyday scenes' things, each at its own origin on the ground (painted parts take the instance colour) */
+function scenePropParts(): Record<PropKind, THREE.BufferGeometry> {
+  const W = 0xffffff, cyl = (rt: number, rb: number, h: number, y: number, seg = 10) => new THREE.CylinderGeometry(rt, rb, h, seg).translate(0, y, 0);
+  const metal = 0x3a3a44;
+  const checker: { g: THREE.BufferGeometry; c: number; paint: boolean }[] = [];
+  for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) checker.push({ g: box(0.06, 0.012, 0.06, (i - 3.5) * 0.06, 0.746, (j - 3.5) * 0.06), c: (i + j) % 2 ? 0x2a2018 : 0xf2ead8, paint: false });
+  const goods: { g: THREE.BufferGeometry; c: number; paint: boolean }[] = [];
+  const GC = [0xff5a3c, 0xffd24a, 0x7fd85a, 0xff8a3c, 0xd8323c, 0xf2e0b0, 0x8a5a3a, 0x5a8a3a];
+  for (let i = 0; i < 10; i++) goods.push({ g: box(0.26, 0.1 + (i % 3) * 0.04, 0.24, -0.75 + (i % 5) * 0.37, 0.93, i < 5 ? -0.17 : 0.17), c: GC[i % GC.length], paint: false });
+  return {
+    blanket: bake([
+      { g: box(1.9, 0.02, 1.5, 0, 0.01, 0), c: W },
+      ...[-0.5, 0, 0.5].map((z) => ({ g: box(1.92, 0.022, 0.16, 0, 0.011, z), c: 0xfaf8ff, paint: false })),
+      ...[-0.6, 0, 0.6].map((x) => ({ g: box(0.16, 0.023, 1.52, x, 0.011, 0), c: 0xfaf8ff, paint: false })),
+    ]),
+    basket: bake([
+      { g: box(0.42, 0.24, 0.3, 0, 0.12, 0), c: 0xb07a40, paint: false },
+      { g: box(0.36, 0.02, 0.26, 0, 0.245, 0), c: 0xd8323c, paint: false },
+      { g: box(0.03, 0.16, 0.03, -0.17, 0.32, 0), c: 0x8a5a2a, paint: false }, { g: box(0.03, 0.16, 0.03, 0.17, 0.32, 0), c: 0x8a5a2a, paint: false },
+      { g: box(0.37, 0.03, 0.03, 0, 0.4, 0), c: 0x8a5a2a, paint: false },
+    ]),
+    towel: bake([
+      { g: box(0.85, 0.015, 1.85, 0, 0.008, 0), c: W },
+      { g: box(0.86, 0.017, 0.18, 0, 0.009, 0.62), c: 0xfaf8ff, paint: false }, { g: box(0.86, 0.017, 0.18, 0, 0.009, -0.62), c: 0xfaf8ff, paint: false },
+    ]),
+    parasol: bake([
+      { g: cyl(0.022, 0.022, 2.3, 1.15, 6), c: 0xe8e8e8, paint: false },
+      { g: new THREE.ConeGeometry(1.15, 0.38, 12).translate(0, 2.2, 0), c: W },
+      { g: cyl(1.15, 1.15, 0.04, 2.0, 12), c: 0xfaf8ff, paint: false },
+    ]),
+    cooler: bake([{ g: box(0.52, 0.34, 0.34, 0, 0.17, 0), c: W }, { g: box(0.54, 0.06, 0.36, 0, 0.36, 0), c: 0xfaf8ff, paint: false }]),
+    table: bake([
+      { g: cyl(0.42, 0.42, 0.035, 0.74, 14), c: 0xe8e4dc, paint: false },
+      { g: cyl(0.03, 0.03, 0.72, 0.36, 6), c: metal, paint: false },
+      { g: cyl(0.24, 0.24, 0.03, 0.015, 10), c: metal, paint: false },
+    ]),
+    stool: bake([
+      { g: cyl(0.2, 0.2, 0.05, 0.46, 10), c: W },
+      ...[0, 1, 2, 3].map((i) => ({ g: box(0.03, 0.45, 0.03, Math.cos(i * Math.PI / 2 + 0.78) * 0.13, 0.22, Math.sin(i * Math.PI / 2 + 0.78) * 0.13), c: metal, paint: false })),
+    ]),
+    mat: bake([{ g: box(0.62, 0.012, 1.8, 0, 0.006, 0), c: W }]),
+    chess: bake([
+      { g: box(0.8, 0.04, 0.8, 0, 0.72, 0), c: 0xb89a70, paint: false },
+      ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => ({ g: box(0.05, 0.7, 0.05, a * 0.33, 0.35, b * 0.33), c: 0x6a4a30, paint: false })),
+      ...checker,
+      // a few pieces left on the board
+      ...[[-0.15, 0.09, 0], [0.03, -0.09, 1], [0.09, 0.15, 0], [-0.03, -0.15, 1], [0.15, 0.03, 1], [-0.09, 0.03, 0]].map(([x, z, k]) => ({ g: cyl(0.016, 0.02, 0.06, 0.78, 6).translate(x, 0, z), c: k ? 0x1c1414 : 0xfaf4e0, paint: false })),
+    ]),
+    toy: bake([{ g: new THREE.SphereGeometry(0.14, 10, 8).translate(0, 0.14, 0), c: W }]),
+    stall: bake([
+      { g: box(1.9, 0.06, 0.9, 0, 0.84, 0), c: 0xc8a070, paint: false },
+      ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => ({ g: box(0.06, 2.2, 0.06, a * 0.92, 1.1, b * 0.42), c: 0x6a5a4a, paint: false })),
+      { g: box(2.1, 0.05, 1.25, 0, 0, 0).rotateX(0.12).translate(0, 2.2, 0.05), c: W },
+      { g: box(2.1, 0.3, 0.02, 0, 2.0, 0.6), c: W },
+      ...goods,
+    ]),
+    bucket: bake([{ g: cyl(0.15, 0.12, 0.26, 0.13, 10), c: W }, { g: cyl(0.135, 0.135, 0.01, 0.25, 10), c: 0x5a7a8a, paint: false }]),
+  };
 }
