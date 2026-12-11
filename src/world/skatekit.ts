@@ -166,13 +166,15 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
     count('funboxes');
   };
   const padMats = [toon(0xff2e88, { emissive: 0xff2e88, emissiveIntensity: 0.35 }), toon(0xffd400, { emissive: 0xffd400, emissiveIntensity: 0.8 }), toon(0xffffff, { emissive: 0xffffff, emissiveIntensity: 0.6 }), toon(0x5cff6a, { emissive: 0x5cff6a, emissiveIntensity: 0.45 })];
+  // one geometry for every pad (there can be hundreds of escape pads in a courtyard-dense city)
+  const padGeo = { plate: new THREE.CylinderGeometry(1.1, 1.25, 0.25, 16), ring: new THREE.TorusGeometry(0.85, 0.08, 6, 20), arrow: new THREE.ConeGeometry(0.35, 0.6, 4) };
   const addPad = (px: number, pz: number, py: number, yaw: number, vy: number, h?: number) => {
     const pad = new THREE.Group();
-    const plate = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.25, 0.25, 16), h !== undefined ? padMats[3] : padMats[0]);
+    const plate = new THREE.Mesh(padGeo.plate, h !== undefined ? padMats[3] : padMats[0]);
     plate.position.y = 0.12;
-    const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.08, 6, 20), padMats[1]);
+    const ring2 = new THREE.Mesh(padGeo.ring, padMats[1]);
     ring2.rotation.x = Math.PI / 2; ring2.position.y = 0.28;
-    const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.6, 4), padMats[2]);
+    const arrow = new THREE.Mesh(padGeo.arrow, padMats[2]);
     arrow.position.y = 1.2;
     pad.add(plate, ring2, arrow);
     pad.position.set(px, py, pz);
@@ -557,25 +559,29 @@ function escapePits(world: World, half: number, pads: SpringPad[], addPad: (x: n
     }
     pits.push(cells);
   }
-  let budget = 60;
+  let budget = 400;
   pits.sort((a, b) => b.length - a.length);
   for (const cells of pits) {
     const area = cells.length * C * C;
-    if (area < 30 || budget <= 0) continue;
+    if (area < 12 || budget <= 0) continue;
     const want = Math.min(4, 1 + Math.floor(area / 5000));
     // candidates: the pit floor (lowest cells), well clear of walls; spread them out
     const floorH = Math.min(...cells.map((k) => H[k]));
-    const cand = cells.filter((k) => H[k] - floorH < 1 && !wet[k]);
+    const inPit = new Set(cells);
+    const low = cells.filter((k) => H[k] - floorH < 1 && !wet[k]);
+    // well clear of the walls where the pit has room for it
+    const clear = low.filter((k) => [1, -1, N, -N].every((d) => inPit.has(k + d)));
+    const cand = clear.length ? clear : low;
     const placed: [number, number][] = [];
     for (let tries = 0; tries < cand.length && placed.length < want; tries++) {
       const k = cand[Math.floor(((tries * 0.618034) % 1) * cand.length)];
       const px = X(k % N), pz = X(Math.floor(k / N));
       if (placed.some(([x, z]) => Math.hypot(x - px, z - pz) < 30)) continue;
-      const py = world.groundAt(px, pz);
-      // flat enough for a pad
-      let flat = true;
-      for (const [dx, dz] of [[1.3, 0], [-1.3, 0], [0, 1.3], [0, -1.3]]) if (Math.abs(world.groundAt(px + dx, pz + dz) - py) > 0.15) flat = false;
-      if (!flat) continue;
+      // flat enough for a pad (a courtyard floor is often a little uneven: the pad sits on the highest point)
+      let py = world.groundAt(px, pz), lo = py, hi = py;
+      for (const [dx, dz] of [[1.3, 0], [-1.3, 0], [0, 1.3], [0, -1.3]]) { const y = world.groundAt(px + dx, pz + dz); lo = Math.min(lo, y); hi = Math.max(hi, y); }
+      if (hi - lo > 0.5) continue;
+      py = hi;
       // the shortest way out: march rays until they reach a cell that can get out
       let best: { yaw: number; d: number; land: number; top: number } | null = null;
       for (let r = 0; r < 16; r++) {

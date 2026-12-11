@@ -15,6 +15,8 @@ export const PHYS = {
   gravity: 18,
   skaterRadius: 0.42,
   maxSpeed: 12.5,
+  /** an ordinary push tops out at this share of maxSpeed (boost is unchanged): slower is easier to steer */
+  cruise: 0.7,
   boostSpeed: 19,
   accel: 16,
   boostAccel: 30,

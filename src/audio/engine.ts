@@ -165,7 +165,13 @@ export class AudioEngine {
     return this.ctx.decodeAudioData(await (await fetch(base + m.file)).arrayBuffer());
   }
 
-  resume() { if (this.ctx.state !== 'running') void this.ctx.resume(); }
+  /** sound switched off in settings: the audio clock stops (no output, no audio thread work) and stays stopped */
+  muted = false;
+  setMuted(m: boolean) {
+    this.muted = m;
+    if (m) { if (this.ctx.state === 'running') void this.ctx.suspend(); } else this.resume();
+  }
+  resume() { if (!this.muted && this.ctx.state !== 'running') void this.ctx.resume(); }
   /** stop the audio clock entirely (true pause: no sound, no audio thread work) */
   suspend() { if (this.ctx.state === 'running') void this.ctx.suspend(); }
 

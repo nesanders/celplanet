@@ -54,9 +54,9 @@ import { TouchControls } from './ui/touch';
 // settings
 // ---------------------------------------------------------------------------
 type TimeOfDay = 'live' | 'day' | 'sunset' | 'night';
-interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean }
+interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean }
 const mobile = matchMedia('(pointer: coarse)').matches;
-const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 0, full: true, sights: true };
+const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 0, full: true, sights: true, sound: true };
 const settings: Settings = (() => {
   try { return { ...defaults, ...JSON.parse(localStorage.getItem('celplanet-settings') ?? '{}') }; } catch { return { ...defaults }; }
 })();
@@ -1031,6 +1031,7 @@ function buildMenu(page: 'main' | 'settings') {
       { label: 'LAYOUT', value: () => input.layout.name, change: (d) => { settings.keys = cycle(LAYOUTS.length, settings.keys, d); input.layout = LAYOUTS[settings.keys]; save(); } },
       { label: 'INVERT CAMERA Y', value: () => (settings.invertY ? 'ON' : 'OFF'), change: () => { settings.invertY = !settings.invertY; input.invertY = settings.invertY; save(); } },
       { label: 'AUDIO', head: true },
+      { label: 'SOUND', note: 'off silences everything and stops the audio engine', value: () => (settings.sound ? 'ON' : 'OFF'), change: () => { settings.sound = !settings.sound; save(); applyVolumes(); } },
       { label: 'MUSIC', value: () => bar(settings.music), change: vol('music') },
       { label: 'SFX', value: () => bar(settings.sfx), change: vol('sfx') },
       { label: ' ', head: true },
@@ -1067,7 +1068,7 @@ function setPaused(on: boolean) {
     wake();
   }
 }
-function applyVolumes() { audio?.setMusicVolume(settings.music / 10); audio?.setSfxVolume(settings.sfx / 10); }
+function applyVolumes() { audio?.setMuted(!settings.sound); audio?.setMusicVolume(settings.music / 10); audio?.setSfxVolume(settings.sfx / 10); }
 
 // ---------------------------------------------------------------------------
 // boot: unlock audio on the first gesture, render the sample bank, then the globe

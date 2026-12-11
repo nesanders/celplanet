@@ -29,6 +29,8 @@ export interface AnimInput {
   speed: number;
   push: number; // 0..1 how hard the skater is stroking
   boost: boolean;
+  /** 0..1 winded after running out of boost */
+  tired?: number;
   brake: boolean;
   lean: number; // -1..1
   velY: number;
@@ -191,6 +193,8 @@ export class Animator {
     else if (a.state === 'wall') this.wallRide(a);
     else if (a.state === 'dunk' || a.state === 'hang') this.dunk(a);
     else this.stun();
+
+    if (a.tired && a.state === 'skate') this.winded(a, a.tired);
 
     // ---------------- upper body actions
     this.actions(dt, a, speedK);
@@ -400,7 +404,7 @@ export class Animator {
       const roll = smoothstep(0.82, 0.97, Math.sin(t * 0.19 + 2));
       if (roll > 0) this.add('head', Math.sin(t * 3) * 0.2 * roll, 0, Math.cos(t * 3) * 0.25 * roll);
       // stood still a while: break into a dance (the springs carry the pose across)
-      if (this.dances.length && this.idleT > DANCE_AFTER) {
+      if (this.dances.length && this.idleT > DANCE_AFTER && !(a.tired && a.tired > 0.2)) {
         const k = Math.floor((this.idleT - DANCE_AFTER) / DANCE_LEN) % this.dances.length;
         this.dance(this.dances[k], beat, beatPh);
       }
@@ -452,6 +456,25 @@ export class Animator {
     this.add('head', -Math.abs(s) * 0.05 * A, -(pL - pR) * 0.2 * A, 0);
     if (a.lean > 0) this.add('shinL', a.lean * 0.4, 0, 0); else this.add('shinR', -a.lean * 0.4, 0, 0);
     this.add('torso', 0, 0, -a.lean * 0.15);
+  }
+
+  /** out of breath: stooped, head hanging, arms slack, shoulders heaving; stopped, hands on knees */
+  private winded(a: AnimInput, k: number) {
+    const still = smoothstep(2.5, 0.6, a.speed);
+    const pant = Math.sin(this.t * 9 + this.idleSeed), slow = Math.sin(this.t * 2.2);
+    const heave = pant * (0.05 + 0.04 * still);
+    this.mix('torso', 0.55 + still * 0.45 + heave, 0, 0, k);
+    this.mix('head', 0.45 + slow * 0.08, slow * 0.1 * still, 0, k);
+    // arms dangle and sway with the stride; hands rest on the knees when stopped
+    this.mix('armL', 0.1 + still * 0.9, 0, 0.15, k * 0.9);
+    this.mix('armR', 0.1 + still * 0.9, 0, -0.15, k * 0.9);
+    this.mix('foreL', -0.2 - still * 0.5, 0, 0, k * 0.9);
+    this.mix('foreR', -0.2 - still * 0.5, 0, 0, k * 0.9);
+    this.mix('legL', -0.5 - still * 0.25, 0.1, 0.1, k * still);
+    this.mix('legR', -0.5 - still * 0.25, -0.1, -0.1, k * still);
+    this.mix('shinL', 0.8 + still * 0.3, 0, 0, k * still);
+    this.mix('shinR', 0.8 + still * 0.3, 0, 0, k * still);
+    this.hipT[1] += -0.05 * k * still;
   }
 
   private air(a: AnimInput) {

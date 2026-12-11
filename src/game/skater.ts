@@ -116,6 +116,10 @@ export class Skater {
   padCd = 0;
   private prevYaw = 0;
   boosting = false;
+  /** boost ran dry: winded until it has refilled a little (no boosting meanwhile) */
+  exhausted = false;
+  /** 0..1, eased: how winded the skater looks */
+  tired = 0;
   private sndBoost = false; private sndBrake = false; private sndStrokes = 0;
   private sndSkidCd = 0; private sndBoostCd = 0; private sndBoostT = 0; private sndBrakeT = 0;
 
@@ -240,6 +244,10 @@ export class Skater {
     if (!this.grounded || this.state !== 'skate') this.rough = 0;
     if (this.boosting) this.boost = Math.max(0, this.boost - (PHYS.boostDrain / TUNE.boost) * dt);
     else this.boost = Math.min(1, this.boost + PHYS.boostRegen * TUNE.boost * dt);
+    // running dry while boosting leaves the skater winded until a fifth of the meter is back
+    if (this.boosting && this.boost <= 0.02) this.exhausted = true;
+    else if (this.exhausted && this.boost >= 0.2) this.exhausted = false;
+    this.tired += ((this.exhausted ? 1 : 0) - this.tired) * Math.min(1, dt * (this.exhausted ? 3 : 1.2));
 
     const c = this.combo;
     if (c.active) {
@@ -311,7 +319,7 @@ export class Skater {
     const mx = canControl ? it.moveX : 0, mz = canControl ? it.moveZ : 0;
     const mag = Math.min(1, Math.hypot(mx, mz));
 
-    this.boosting = canControl && it.boost && this.boost > 0.02 && mag > 0.2;
+    this.boosting = canControl && it.boost && !this.exhausted && this.boost > 0.02 && mag > 0.2;
     this.braking = false;
     this.pushing = mag > 0.15 ? (this.boosting ? 1 : mag) : 0;
     if (this.grounded) {
@@ -325,7 +333,7 @@ export class Skater {
       this.rough = (w.roughAt(this.pos.x, this.pos.z) as SurfaceClass) && !w.surfaceAt(this.pos.x, this.pos.z, this.pos.y + 0.1) ? w.roughAt(this.pos.x, this.pos.z) as SurfaceClass : 0;
       const feel = SURFACE_FEEL[this.rough];
       if (!steep) {
-        const maxS = (this.boosting ? PHYS.boostSpeed * Math.min(1, feel.max + 0.15) : PHYS.maxSpeed * feel.max * Math.max(0.35, mag));
+        const maxS = (this.boosting ? PHYS.boostSpeed * Math.min(1, feel.max + 0.15) : PHYS.maxSpeed * PHYS.cruise * (1 - 0.18 * this.tired) * feel.max * Math.max(0.35, mag));
         let speed = hs;
         let yaw = hs > 0.6 ? Math.atan2(this.vel.x, this.vel.z) : this.facing;
         if (mag > 0.1) {
@@ -728,7 +736,7 @@ export class Skater {
     this.grindTime += dt;
     const slope = r.dir.y * this.railSign;
     this.railSpeed += -PHYS.grindAccelSlope * slope * dt - PHYS.grindFriction * dt;
-    this.boosting = canControl && it.boost && this.boost > 0.02;
+    this.boosting = canControl && it.boost && !this.exhausted && this.boost > 0.02;
     if (this.boosting) this.railSpeed = Math.min(PHYS.boostSpeed + 2, this.railSpeed + 14 * dt);
     this.railSpeed = clamp(this.railSpeed, 2.5, 26);
     this.railS += this.railSpeed * this.railSign * dt;
@@ -811,7 +819,7 @@ export class Skater {
     this.vel.y -= PHYS.gravity * 0.32 * dt;
     let vAlong = this.vel.x * w.dx + this.vel.z * w.dz;
     vAlong *= 1 - 0.15 * dt;
-    if (it.boost && this.boost > 0.02) { vAlong += Math.sign(vAlong) * 6 * dt; this.boosting = true; } else this.boosting = false;
+    if (it.boost && !this.exhausted && this.boost > 0.02) { vAlong += Math.sign(vAlong) * 6 * dt; this.boosting = true; } else this.boosting = false;
     this.vel.x = w.dx * vAlong; this.vel.z = w.dz * vAlong;
     this.pos.x += this.vel.x * dt; this.pos.y += this.vel.y * dt; this.pos.z += this.vel.z * dt;
     // pin to the face
@@ -903,7 +911,7 @@ export class Skater {
     const into = canControl ? -(it.moveX * w.nx + it.moveZ * w.nz) : 0;
     const up = ladder ? (into < -0.3 ? into : canControl ? Math.min(1, Math.hypot(it.moveX, it.moveZ)) : 0) : into;
     const side = canControl && !ladder ? it.moveX * w.dx + it.moveZ * w.dz : 0;
-    this.boosting = canControl && it.boost && this.boost > 0.02 && Math.hypot(up, side) > 0.2;
+    this.boosting = canControl && it.boost && !this.exhausted && this.boost > 0.02 && Math.hypot(up, side) > 0.2;
     const top = ladder ? (this.boosting ? 7 : 4.5) : this.boosting ? 16 : 10;
     // magnetic grip: with nothing on the stick you hold still where you are
     this.climbUp = damp(this.climbUp, clamp(up, -1, 1) * top, Math.abs(up) > 0.1 ? 3 : 6, dt);
@@ -1106,6 +1114,7 @@ export class Skater {
     a.speed = this.state === 'climb' ? Math.hypot(this.climbUp, this.climbAlong) : hs;
     a.push = this.pushing;
     a.boost = this.boosting;
+    a.tired = this.tired;
     a.brake = this.braking;
     a.lean = clamp(yawRate * hs * 0.035, -1, 1);
     a.velY = this.vel.y;

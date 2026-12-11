@@ -78,9 +78,20 @@ export function startView(c: City, place: Place | undefined): StartView | null {
     const skip = sz.rings.length ? 3 : sz.R + 3;
     // the named spot first, then round about it, nearer and further; off the street if we can, but a
     // square or a crossing will do
-    for (const pass of [0, 1, 2]) for (const k of [1, 0.85, 1.2, 0.7, 1.45, 0.55, 1.8]) for (const db of [0, 8, -8, 16, -16, 25, -25, 35, -35, 50, -50, 70, -70]) {
+    // not on a quay or at the foot of a wall: the first sweep wants some room on every side (no water
+    // within a few strides, no sudden drop), the second takes what it can get
+    const roomy = (x: number, z: number) => {
+      const y0 = w.groundAt(x, z);
+      for (const r of [3, 7]) for (let a = 0; a < 8; a++) {
+        const px = x + Math.cos((a * Math.PI) / 4) * r, pz = z + Math.sin((a * Math.PI) / 4) * r;
+        if (!isNaN(w.waterAt(px, pz)) || Math.abs(w.groundAt(px, pz) - y0) > 1.2) return false;
+      }
+      return true;
+    };
+    for (const sweep of [0, 1]) for (const pass of [0, 1, 2]) for (const k of [1, 0.85, 1.2, 0.7, 1.45, 0.55, 1.8]) for (const db of [0, 8, -8, 16, -16, 25, -25, 35, -35, 50, -50, 70, -70]) {
       const b = b0 + (db * Math.PI) / 180, d = Math.max(d0 * k, (sz.rings.length ? 0 : sz.R) + 15);
       const x = tx + Math.sin(b) * d, z = tz - Math.cos(b) * d;
+      if (sweep === 0 && !(Math.abs(x) < half && Math.abs(z) < half && roomy(x, z))) continue;
       if (pass === 0 ? !ok(x, z) : !(Math.abs(x) < half && Math.abs(z) < half && openGround(w, x, z, 1.5))) continue;
       const y = w.groundAt(x, z);
       // room behind for the camera

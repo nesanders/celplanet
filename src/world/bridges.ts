@@ -43,6 +43,20 @@ export function elevate(md: MapData, world: World): Elevation {
   const intoBuilding = (x: number, z: number) => [[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]].some(([dx, dz]) => world.groundAt(x + dx, z + dz) - world.terrainAt(x + dx, z + dz) > 2.5);
   const endsOf = (r: Road) => [r.nodes[0], r.nodes[r.nodes.length - 1]];
   const anchored = (r: Road, node: number) => !node || (at.get(node) ?? []).some((o) => o !== r && !o.bridge && o.cls !== 'steps');
+  // A street mapped inside a water polygon (the polygon swallowed a quay, pier or riverside avenue:
+  // Buenos Aires' Costanera) would run along the river bed, under the water. It's a causeway: draw
+  // it as a deck over the water, like a bridge.
+  for (const r of md.roads) {
+    if (r.bridge || r.cls === 'steps') continue;
+    const p = r.pts, n = p.length / 2;
+    let wetN = 0, len = 0;
+    for (let i = 0; i < n; i++) {
+      if (!isNaN(world.waterAt(p[i * 2], p[i * 2 + 1]))) wetN++;
+      if (i) len += Math.hypot(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]);
+    }
+    // a short piece is a ramp or landing at a bridge's end: those meet the bridge's own deck
+    if (n >= 4 && len >= 45 && wetN >= n * 0.5) r.bridge = true;
+  }
   for (const r of md.roads) {
     const p = r.pts, n = p.length / 2;
     const ys = new Float32Array(n);
@@ -224,6 +238,7 @@ export function buildDecks(md: MapData, world: World, el: Elevation, B: Batcher,
   const railMat = toon(0xfff2a8, { rim: 0.3 });
   const postMat = toon(0x6a5a90);
   const up = new THREE.Vector3(0, 1, 0);
+  const made: Rail[] = [];
   void up;
   for (const r of el.decks) {
     const p = r.pts, ys = el.roadY.get(r)!, n = p.length / 2;
@@ -306,7 +321,8 @@ export function buildDecks(md: MapData, world: World, el: Elevation, B: Batcher,
           const l = Math.hypot(nx2, nz2) || 1;
           const q = new THREE.Vector3(p[i * 2] + (nx2 / l) * off, ys[i] + H, p[i * 2 + 1] + (nz2 / l) * off);
           if (prev && prev.distanceTo(q) > 0.3) {
-            world.addRail(new Rail(prev, q, r.cls === 'steps' ? 'stair rail' : 'bridge rail'));
+            const rail = new Rail(prev, q, r.cls === 'steps' ? 'stair rail' : 'bridge rail');
+            world.addRail(rail); made.push(rail);
             B.add(cylinderBetween(prev, q, 0.055, 6), railMat);
             const segs = Math.max(1, Math.round(prev.distanceTo(q) / 2.2));
             for (let k = 0; k <= segs; k++) {
@@ -318,5 +334,41 @@ export function buildDecks(md: MapData, world: World, el: Elevation, B: Batcher,
         }
       }
     }
+  }
+  joinRails(made, world, B, railMat);
+}
+
+/**
+ * Where one deck meets another (a footbridge and its stairs, two pieces of one viaduct) their
+ * railings end a metre or three apart, since the decks differ in width and angle: close the gap, so
+ * a grind carries on across the join.
+ */
+function joinRails(rails: Rail[], world: World, B: Batcher, mat: THREE.Material) {
+  type End = { r: Rail; p: THREE.Vector3; out: THREE.Vector3 };
+  const ends: End[] = [];
+  for (const r of rails) ends.push({ r, p: r.a, out: r.dir.clone().negate() }, { r, p: r.b, out: r.dir.clone() });
+  const CELL = 4, grid = new Map<string, End[]>();
+  const key = (x: number, z: number) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
+  for (const e of ends) { const k = key(e.p.x, e.p.z); let l = grid.get(k); if (!l) grid.set(k, l = []); l.push(e); }
+  const done = new Set<End>();
+  for (const e of ends) {
+    if (done.has(e)) continue;
+    const cx = Math.floor(e.p.x / CELL), cz = Math.floor(e.p.z / CELL);
+    let best: End | null = null, bd = 3.6;
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (const o of grid.get(`${cx + dx},${cz + dz}`) ?? []) {
+      if (o.r === e.r || done.has(o)) continue;
+      const d = Math.hypot(o.p.x - e.p.x, o.p.z - e.p.z);
+      if (d < 0.3 || d >= bd || Math.abs(o.p.y - e.p.y) > 1) continue;
+      // each leaves its own way: the gap runs on from this end and back along the other's
+      const gx = (o.p.x - e.p.x) / d, gz = (o.p.z - e.p.z) / d;
+      if (e.out.x * gx + e.out.z * gz < -0.3 || o.out.x * -gx + o.out.z * -gz < -0.3) continue;
+      best = o; bd = d;
+    }
+    // already touching another rail's end: nothing to close
+    if (!best) continue;
+    done.add(e); done.add(best);
+    const a = e.p.clone(), b = best.p.clone();
+    world.addRail(new Rail(a, b, 'bridge rail'));
+    B.add(cylinderBetween(a, b, 0.055, 6), mat);
   }
 }
