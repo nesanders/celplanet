@@ -52,6 +52,9 @@ export class DensityMap {
     this.urban = total / ((md.half * 2) ** 2);
   }
 
+  /** 1 in the sticks to 3 in the densest downtowns: how many more things to find (tag spots, cans, ladders) */
+  get richness() { return 1 + 2 * Math.max(0, Math.min(1, (this.urban - 0.6) / 2.4)); }
+
   idx(x: number, z: number) {
     const n = this.n, h = this.md.half;
     const gx = Math.min(n - 1, Math.max(0, Math.floor((x + h) / this.cell)));

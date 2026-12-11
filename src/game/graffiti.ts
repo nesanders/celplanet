@@ -122,7 +122,7 @@ export class Graffiti implements Actor {
   private time = 0;
   private storeKey: string;
 
-  constructor(private city: City, design: TagDesign, private place: { lat: number; lon: number; name: string; seed: number }) {
+  constructor(private city: City, design: TagDesign, private place: { lat: number; lon: number; name: string; seed: number }, private richness = 1) {
     this.design = design;
     this.group.name = 'graffiti';
     this.texTag = new THREE.CanvasTexture(drawTag(design, 'tag', 512, 256, 3));
@@ -130,7 +130,8 @@ export class Graffiti implements Actor {
     for (const t of [this.texTag, this.texPiece]) { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; }
     this.pickSpots();
     this.placeCans();
-    this.storeKey = `celplanet.walls.${(place.seed >>> 0).toString(16)}`;
+    // (v2: the numbering of the walls changed when dense squares got more of them)
+    this.storeKey = `celplanet.walls2.${(place.seed >>> 0).toString(16)}`;
     this.load();
     const can = canGeometry();
     this.canMesh = new THREE.InstancedMesh(can, toon(0xffffff, { vertexColors: true, paintMask: true, detail: false, rim: 0.5 }), this.cans.length);
@@ -222,8 +223,10 @@ export class Graffiti implements Actor {
       }
     }
     cands.sort((a, b) => b.score - a.score);
-    const want: Record<SpotKind, number> = { piece: 10, roof: 6, tag: 26 };
-    const gap: Record<SpotKind, number> = { piece: 70, roof: 90, tag: 38 };
+    // three times as many in the densest downtowns, where there are the walls and the people to see them
+    const m = this.richness;
+    const want: Record<SpotKind, number> = { piece: Math.round(10 * m), roof: Math.round(6 * m), tag: Math.round(26 * m) };
+    const gap: Record<SpotKind, number> = { piece: 70 / Math.sqrt(m), roof: 90 / Math.sqrt(m), tag: 38 / Math.sqrt(m) };
     const taken: Record<SpotKind, number> = { piece: 0, roof: 0, tag: 0 };
     const chosen: Spot[] = [];
     for (const kind of ['piece', 'roof', 'tag'] as SpotKind[]) {
@@ -341,13 +344,13 @@ export class Graffiti implements Actor {
     // on rails and wires: grind through them
     let n = 0;
     for (const rail of shuffle(world.allRails.filter((x) => x.kind !== 'coping' && x.len >= 5))) {
-      if (n >= 30) break;
+      if (n >= Math.round(30 * this.richness)) break;
       if (add(rail.a.clone().lerp(rail.b, 0.5).add(tmp.set(0, 0.75, 0)), 15)) n++;
     }
     // on flat roofs: get up there
     n = 0; where = 'roof';
     for (const info of shuffle(buildings.infos.filter((i) => !i.pitched && i.top - i.base > 4 && i.top - i.base < 40 && i.b.area > 120))) {
-      if (n >= 16) break;
+      if (n >= Math.round(16 * this.richness)) break;
       const [cx, cz] = ringCentroid(info.b.outer);
       if (!pointInRing(cx, cz, info.b.outer) || Math.abs(world.groundAt(cx, cz) - info.top) > 0.3) continue;
       if (add(new THREE.Vector3(cx, info.top + 0.9, cz), 25)) n++;
@@ -357,7 +360,7 @@ export class Graffiti implements Actor {
     for (const s of kit.spots) add(s.clone().add(tmp.set(0, 0.9, 0)), 20);
     n = 0;
     for (const road of shuffle(md.roads.slice())) {
-      if (n >= 22) break;
+      if (n >= Math.round(22 * this.richness)) break;
       const k = Math.floor(r() * (road.pts.length / 2));
       const x = road.pts[k * 2], z = road.pts[k * 2 + 1];
       if (!isNaN(world.waterAt(x, z))) continue;

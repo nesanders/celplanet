@@ -37,6 +37,7 @@ import { fontReady, loadDesign, saveDesign, type TagDesign } from './game/tagdes
 import { TagMaker } from './ui/tagmaker';
 import { regionAt, regionOf } from './geo/region';
 import { GlobeView, DetailMap, type Pick } from './ui/globe';
+import { favorites, favSaved, storeFav, MAX_FAVS } from './geo/favorites';
 import { PLACES, PLACE_TYPES, REGION_LABELS, presetAt, type Place } from './ui/places';
 import { startView } from './game/startview';
 import { Overlay } from './render/fx';
@@ -128,7 +129,7 @@ const gscreen = h(`<div class="gscreen hidden">
   </div>
   <div class="gpick hidden">
     <button class="gpclose" title="Back to the globe" aria-label="Back to the globe">✕</button>
-    <h2 class="pname">Somewhere</h2><div class="ll"></div>
+    <div class="gprow"><h2 class="pname">Somewhere</h2><button class="gfav" aria-label="Favorite this place">☆</button></div><div class="ll"></div><div class="gfavmsg"></div>
     <div class="dslot"></div>
     <div class="attrib">drag the map to slide your square · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</div>
     <div class="ctitle">CHOOSE CHARACTER</div>
@@ -147,7 +148,7 @@ hud.extras.route = () => route?.path ?? [];
 hud.extras.skaters = () => gangs?.dots() ?? [];
 const speedFx = new Overlay();
 app.appendChild(speedFx.canvas);
-const touch = new TouchControls(app, input, () => setPaused(true));
+const touch = new TouchControls(app, input, () => setPaused(true), (x, y) => holdLookUp(x, y));
 const menu = h('<div class="menu hidden"><div class="mpanel"><div class="mtitle">PAUSED</div><div class="msub"></div><div class="mlist"></div><div class="mfoot"></div></div></div>');
 app.appendChild(menu);
 // the big street map, opened from the pause menu: drag to pan, wheel / pinch / buttons to zoom
@@ -270,10 +271,22 @@ function drawPeek(dt: number) {
   peekInfo.innerHTML = bits.join(' · ');
 }
 {
-  // press and hold the minimap (touch or mouse)
+  // press and hold the minimap for the peek; on a touch screen a quick tap opens the street map
   const mm = hud.root.querySelector<HTMLElement>('.minimap')!;
-  const on = (e: PointerEvent) => { e.preventDefault(); e.stopPropagation(); input.setTouchButton('map', true); };
-  const off = () => input.setTouchButton('map', false);
+  let holdT = 0, tapAt = 0;
+  const on = (e: PointerEvent) => {
+    e.preventDefault(); e.stopPropagation();
+    if (e.pointerType !== 'touch') { input.setTouchButton('map', true); return; }
+    tapAt = performance.now();
+    clearTimeout(holdT);
+    holdT = window.setTimeout(() => input.setTouchButton('map', true), 220);
+  };
+  const off = (e: PointerEvent) => {
+    clearTimeout(holdT);
+    const quick = e.type === 'pointerup' && e.pointerType === 'touch' && performance.now() - tapAt < 220;
+    input.setTouchButton('map', false);
+    if (quick && mode === 'play' && session && !paused) { setPaused(true); showMap(true); }
+  };
   mm.addEventListener('pointerdown', on);
   for (const ev of ['pointerup', 'pointercancel', 'pointerleave'] as const) mm.addEventListener(ev, off);
 }
@@ -310,20 +323,32 @@ function lookUp(x: number, z: number) {
   for (const p of md.pois) { if (!p.name) continue; const d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; poi = p.name; } }
   void whatsThis.open(md.proj.lat(z), md.proj.lon(x), { building: b?.name, poi: poi !== b?.name ? poi : undefined });
 }
+const pickRay = new THREE.Raycaster(), pickNdc = new THREE.Vector2();
+/** look up whatever is under a screen point (a tap in look-up mode, or a long press while skating) */
+function pickAt(cx: number, cy: number) {
+  if (!session || !city) return;
+  const r = renderer.domElement.getBoundingClientRect();
+  pickNdc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+  pickRay.setFromCamera(pickNdc, session.camera.cam);
+  const hit = pickRay.intersectObject(city.group, true).find((h) => (h.object as THREE.Mesh).isMesh && h.object.visible);
+  if (!hit) { hud.announce('NOTHING THERE', '#9af3ff', 'tap the ground or a building'); return; }
+  pickPin.style.left = `${cx - r.left}px`; pickPin.style.top = `${cy - r.top}px`;
+  pickPin.classList.remove('hidden');
+  lookUp(hit.point.x, hit.point.z);
+}
+/** press and hold on the view: pause and look that spot up */
+function holdLookUp(x: number, y: number) {
+  if (mode !== 'play' || !session || mapOpen || viewPick || paused) return;
+  setPaused(true);
+  startViewPick();
+  pickAt(x, y);
+}
 {
-  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
   let down: { x: number; y: number } | null = null;
   renderer.domElement.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
   renderer.domElement.addEventListener('pointerup', (e) => {
-    if (!viewPick || !session || !city || !down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) return;
-    const r = renderer.domElement.getBoundingClientRect();
-    ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-    ray.setFromCamera(ndc, session.camera.cam);
-    const hit = ray.intersectObject(city.group, true).find((h) => (h.object as THREE.Mesh).isMesh && h.object.visible);
-    if (!hit) { hud.announce('NOTHING THERE', '#9af3ff', 'tap the ground or a building'); return; }
-    pickPin.style.left = `${e.clientX - r.left}px`; pickPin.style.top = `${e.clientY - r.top}px`;
-    pickPin.classList.remove('hidden');
-    lookUp(hit.point.x, hit.point.z);
+    if (!viewPick || !down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) return;
+    pickAt(e.clientX, e.clientY);
   });
 }
 {
@@ -398,6 +423,19 @@ labels.style.display = 'none';
 const dmap = new DetailMap(300, HALF * 2);
 gscreen.querySelector('.dslot')!.appendChild(dmap.canvas);
 const pickBox = gscreen.querySelector<HTMLElement>('.gpick')!;
+// Links out (Wikipedia, Google Maps, OpenStreetMap...) would take the player out of the game, and
+// with no connection out of the installed app into an error page: offline they do nothing, and on a
+// touch screen they ask first (a thumb on the wrong spot shouldn't leave the game).
+document.addEventListener('click', (e) => {
+  const a = (e.target as Element | null)?.closest?.('a[href^="http"]') as HTMLAnchorElement | null;
+  if (!a || a.origin === location.origin) return;
+  if (!navigator.onLine) {
+    e.preventDefault(); e.stopPropagation();
+    const t = h('<div class="toast">OFFLINE · LINK NOT OPENED</div>');
+    app.appendChild(t); setTimeout(() => t.remove(), 2200);
+  } else if (touchy() && !confirm(`Open ${a.hostname} in your browser? It leaves the game.`)) { e.preventDefault(); e.stopPropagation(); }
+}, true);
+
 /** the pick card; on a phone it takes the place of the search panel, so show one or the other */
 function showPick(on: boolean) {
   pickBox.classList.toggle('hidden', !on);
@@ -473,9 +511,10 @@ globe.onPick = (p: Pick) => {
   showLL(p.lat, p.lon);
   dmap.set(p.lat, p.lon);
   if (!p.name) reverse(p.lat, p.lon);
+  syncFav();
   audio?.fx('blipHi', 0.4);
 };
-dmap.onMove = (lat, lon) => { globe.movePick(lat, lon); showLL(lat, lon); pname.textContent = 'Somewhere…'; pickName = ''; reverse(lat, lon); };
+dmap.onMove = (lat, lon) => { globe.movePick(lat, lon); showLL(lat, lon); pname.textContent = 'Somewhere…'; pickName = ''; reverse(lat, lon); syncFav(); };
 // presets
 const presets = gscreen.querySelector<HTMLElement>('.gpresets')!;
 // your tag, and the squares you've been painting
@@ -535,6 +574,43 @@ function renderRoutes() {
 }
 renderRoutes();
 // the presets, grouped by what kind of place they are or by where on Earth they are
+// favourites: up to ten squares of your own, kept (map and topography) for offline play
+const favBtn = pickBox.querySelector<HTMLButtonElement>('.gfav')!, favMsg = pickBox.querySelector<HTMLElement>('.gfavmsg')!;
+/** download a favourite's map and topography into the favourites cache */
+async function saveFavorite(lat: number, lon: number): Promise<boolean> {
+  try {
+    await swReady;
+    const osm = await fetchOsm(lat, lon, () => {});
+    await storeFav('osm', lat, lon, JSON.stringify(osm));
+    await fetchTerrain(new Proj(lat, lon), TERRAIN_HALF, TERRAIN_STEP, () => {});
+    return await favSaved(lat, lon);
+  } catch { return false; }
+}
+function syncFav() {
+  const p = globe.pick, on = !!p && favorites.has(p.lat, p.lon);
+  favBtn.textContent = on ? '★' : '☆';
+  favBtn.classList.toggle('on', on);
+  favBtn.title = on ? 'Remove from favourites' : `Save to favourites (${favorites.list().length}/${MAX_FAVS})`;
+  favMsg.textContent = '';
+  if (on && p) void favSaved(p.lat, p.lon).then((ok) => { if (globe.pick === p && ok) favMsg.textContent = '✓ SAVED FOR OFFLINE PLAY'; });
+}
+/** star or unstar a square; saves it for offline play when starred. Returns whether it is now a favourite */
+async function toggleFavorite(lat: number, lon: number, name: string, msg: (t: string) => void): Promise<boolean> {
+  if (favorites.has(lat, lon)) { favorites.remove(lat, lon); renderPresets(); return false; }
+  if (!favorites.add({ lat, lon, name })) { msg(`${MAX_FAVS} FAVORITES SAVED: UNSTAR ONE FIRST`); return false; }
+  renderPresets();
+  msg('SAVING FOR OFFLINE…');
+  const ok = await saveFavorite(lat, lon);
+  msg(ok ? '✓ SAVED FOR OFFLINE PLAY' : 'NOT SAVED FOR OFFLINE YET: it will be when you skate it');
+  return true;
+}
+favBtn.addEventListener('click', async () => {
+  const p = globe.pick;
+  if (!p) return;
+  const said = (t: string) => { if (globe.pick === p) favMsg.textContent = t; };
+  await toggleFavorite(p.lat, p.lon, (pickName || pname.textContent || 'Somewhere').replace(/…$/, ''), said);
+  if (globe.pick === p) { favBtn.textContent = favorites.has(p.lat, p.lon) ? '★' : '☆'; favBtn.classList.toggle('on', favorites.has(p.lat, p.lon)); }
+});
 const pickPlace = (p: Place) => globe.select(p.lat, p.lon, `${p.name}, ${p.sub}`, true);
 let groupBy: 'type' | 'region' = localStorage.getItem('celplanet.presetGroups') === 'region' ? 'region' : 'type';
 function renderPresets() {
@@ -546,6 +622,20 @@ function renderPresets() {
     b.addEventListener('click', () => { groupBy = b.dataset.g as typeof groupBy; localStorage.setItem('celplanet.presetGroups', groupBy); renderPresets(); });
   }
   presets.appendChild(bar);
+  {
+    const favs = favorites.list();
+    const g = h(`<div class="gp-group"><div class="gp-h"></div><div class="gp-chips"></div></div>`);
+    g.querySelector('.gp-h')!.textContent = `★ YOUR FAVORITES ${favs.length}/${MAX_FAVS}`;
+    const chips = g.querySelector('.gp-chips')!;
+    if (!favs.length) chips.appendChild(h('<div class="gp-empty">pick a place, then tap ☆ to keep it here (saved for offline play)</div>'));
+    for (const f of favs) {
+      const c = h('<div class="chip fav"></div>');
+      c.textContent = f.name;
+      c.addEventListener('click', () => { pickName = f.name; globe.select(f.lat, f.lon, f.name, true); });
+      chips.appendChild(c);
+    }
+    presets.appendChild(g);
+  }
   const groups: [string, Place[]][] = groupBy === 'type'
     ? PLACE_TYPES.map((t) => [t.label, PLACES.filter((p) => p.types.includes(t.id))])
     : REGION_LABELS.map(([id, label]) => [label, PLACES.filter((p) => regionOf(p).id === id)]);
@@ -776,6 +866,7 @@ async function startSkate(p0: Pick, bare = false) {
     const fixture = /^dev\/[\w-]+\.json$/.test(q.get('osm') ?? '') ? q.get('osm') : null;
     if (fixture) osm = await (await fetch(fixture, { signal })).json();
     else osm = await fetchOsm(p.lat, p.lon, (m) => status(m), signal, q.get('src') === 'tiles' ? 'tiles' : 'auto');
+    if (!fixture && favorites.has(p.lat, p.lon)) void storeFav('osm', p.lat, p.lon, JSON.stringify(osm));
     prof.mark('fetch map');
     status('reading the map…', 0.25);
     await new Promise((r) => setTimeout(r, 0));
@@ -832,7 +923,7 @@ async function startSkate(p0: Pick, bare = false) {
     }
     fauna = new Fauna(md, c.world, region, settings.quality ? 130 : 70, seedFor(p.lat, p.lon) ^ 0x51ed27);
     prof.mark('fauna');
-    graffiti = new Graffiti(c, design, { lat: p.lat, lon: p.lon, name: here.name, seed: seedFor(p.lat, p.lon) });
+    graffiti = new Graffiti(c, design, { lat: p.lat, lon: p.lon, name: here.name, seed: seedFor(p.lat, p.lon) }, dens.richness);
     // pieces are sprayed to the Walkman's beat (or a metronome of our own when it's off)
     graffiti.beat = () => (walkman?.playing && walkman.seq ? { beats: walkman.seq.beats, bpm: walkman.track.bpm } : null);
     graffiti.announce = (t, col, sub) => hud.announce(t, col, sub);
@@ -1007,6 +1098,7 @@ function buildMenu(page: 'main' | 'settings') {
       { label: 'NEXT TUNE', value: () => walkman?.track.title ?? '—', act: () => { walkman?.next(); if (paused) { walkman?.seq?.hold(true); audio?.suspend(); } } },
       { label: 'BACK TO START', act: () => { if (session && city) { session.player.spawn(city.spawn, startFacing ?? session.player.facing); session.camera.snapBehind(session.player); } setPaused(false); } },
       { label: 'THIS SQUARE', head: true },
+      { label: 'FAVORITE THIS SQUARE', note: 'saved for offline play, up to 10', value: () => (favorites.has(here.lat, here.lon) ? '★ YES' : '☆ NO'), change: () => { void toggleFavorite(here.lat, here.lon, here.name, (t) => hud.announce(t, '#ffd400')).then(() => drawMenu()); } },
       { label: 'COPY LINK TO THIS SQUARE', act: () => { void copyLink(); setPaused(false); } },
       { label: 'NEW SQUARE MILE', act: backToGlobe },
       { label: ' ', head: true },

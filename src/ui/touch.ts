@@ -10,7 +10,11 @@ export class TouchControls {
   private origin = { x: 0, y: 0 };
   private camLast = { x: 0, y: 0 };
 
-  constructor(private parent: HTMLElement, private input: Input, onPause: () => void) {
+  private holdTimer = 0;
+  private holdAt = { x: 0, y: 0 };
+
+  /** `onHold`: a finger left in one place on the view (not on a button) for about two thirds of a second */
+  constructor(private parent: HTMLElement, private input: Input, onPause: () => void, private onHold?: (x: number, y: number) => void) {
     this.root = document.createElement('div');
     this.root.className = 'touch hidden';
     parent.appendChild(this.root);
@@ -57,6 +61,15 @@ export class TouchControls {
         } else if (this.camId === null) {
           this.camId = t.identifier;
           this.camLast = { x: t.clientX, y: t.clientY };
+          this.holdAt = { x: t.clientX, y: t.clientY };
+          clearTimeout(this.holdTimer);
+          const id = t.identifier;
+          if (this.onHold) this.holdTimer = window.setTimeout(() => {
+            if (this.camId !== id) return;
+            this.camId = null;
+            navigator.vibrate?.(20);
+            this.onHold!(this.holdAt.x, this.holdAt.y);
+          }, 650);
         }
       }
     }, { passive: false });
@@ -71,6 +84,7 @@ export class TouchControls {
           this.knob.style.transform = `translate(${dx}px, ${dy}px)`;
           this.input.setTouchMove(dx / R, -dy / R);
         } else if (t.identifier === this.camId) {
+          if (Math.hypot(t.clientX - this.holdAt.x, t.clientY - this.holdAt.y) > 14) clearTimeout(this.holdTimer);
           this.input.addTouchCam((t.clientX - this.camLast.x) * 0.007, (t.clientY - this.camLast.y) * 0.005);
           this.camLast = { x: t.clientX, y: t.clientY };
         }
@@ -83,7 +97,7 @@ export class TouchControls {
           this.input.setTouchMove(0, 0);
           this.knob.style.transform = '';
           this.stick.classList.remove('on');
-        } else if (t.identifier === this.camId) this.camId = null;
+        } else if (t.identifier === this.camId) { this.camId = null; clearTimeout(this.holdTimer); }
       }
     };
     zone.addEventListener('touchend', end);

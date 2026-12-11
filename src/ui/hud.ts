@@ -217,7 +217,10 @@ export class HUD {
   drawBigMap(c: HTMLCanvasElement, s: Session, view = { cx: 0, cz: 0, zoom: 1 }) {
     const W = c.width, g = c.getContext('2d')!;
     if (!this.md) return;
-    const k = (W / (this.half * 2)) * view.zoom, f = W / 1000; // markers and type stay the same size on screen
+    // markers and type keep their size on screen, whatever the canvas is shown at: on a phone the
+    // 900 px canvas is drawn about 350 px wide, which would shrink the route and pins to specks
+    const css = c.clientWidth || W;
+    const k = (W / (this.half * 2)) * view.zoom, f = Math.max(W / 1000, (W / css) * (css < 600 ? 1.15 : 0.8));
     const P = (x: number, z: number): [number, number] => [(x - view.cx) * k + W / 2, (z - view.cz) * k + W / 2];
     const span = W / 2 / k;
     const vb = { x0: view.cx - span - 20, z0: view.cz - span - 20, x1: view.cx + span + 20, z1: view.cz + span + 20 };

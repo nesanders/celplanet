@@ -3,6 +3,7 @@
 // metres. Ocean bathymetry comes through as negative heights, which the map uses to find the sea.
 
 import { Proj } from './project';
+import { readFav, storeFav, favorites } from './favorites';
 
 const TILE_URL = (z: number, x: number, y: number) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
 
@@ -181,7 +182,12 @@ export async function fetchTerrain(proj: Proj, half: number, step: number, statu
   const n = Math.ceil((half * 2) / step) + 1;
   const raw = new Heightfield(n, -half, -half, step);
   status('reading the topography…');
-  const baked = bundled ? await bundledGrid(bundled, n, half, step, signal) : null;
+  let baked = bundled ? await bundledGrid(bundled, n, half, step, signal) : null;
+  // a favourite square's own copy
+  if (!baked) {
+    const r = await readFav('elev', proj.lat0, proj.lon0);
+    if (r) baked = decodeGrid(await r.arrayBuffer(), n, half, step);
+  }
   if (baked) raw.data.set(baked);
   else {
     try {
@@ -192,6 +198,7 @@ export async function fetchTerrain(proj: Proj, half: number, step: number, statu
       return { hf: new Heightfield(n, -half, -half, step), raw, base: 0, ok: false };
     }
   }
+  if (!baked && favorites.has(proj.lat0, proj.lon0)) { const e = encodeGrid(raw.data, n, half, step); void storeFav('elev', proj.lat0, proj.lon0, e.buffer.slice(e.byteOffset, e.byteOffset + e.byteLength) as ArrayBuffer); }
   const { hf, base } = groundFrom(raw, raw.data);
   return { hf, raw, base, ok: true };
 }

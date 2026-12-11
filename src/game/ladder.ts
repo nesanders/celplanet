@@ -58,7 +58,7 @@ export class LadderPower implements Actor {
   constructor(private city: City, dens: DensityMap, seed: number, hudRoot: HTMLElement, private announce: (text: string, color: string, sub?: string) => void) {
     this.rand = mulberry32(seed ^ 0x1add3);
     // as many as the place is built up: 0 out in the fields, ~10 downtown
-    const count = city.buildings.infos.length < 15 ? 0 : clamp(Math.round(dens.urban * 2.5), 0, 10);
+    const count = city.buildings.infos.length < 15 ? 0 : Math.round(clamp(Math.round(dens.urban * 2.5), 0, 10) * dens.richness);
     if (count) this.findSpots(dens, count * 6);
     this.beamMat = new THREE.MeshBasicMaterial({ color: 0xffd36a, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide });
     for (let i = 0; i < count; i++) {

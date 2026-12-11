@@ -4,6 +4,7 @@
 import { Proj } from './project';
 import { HALF } from '../config';
 import { fetchVectorOsm } from './vectortiles';
+import { readFav } from './favorites';
 import { presetAt } from '../ui/places';
 
 export interface OsmNode { type: 'node'; id: number; lat: number; lon: number; tags?: Record<string, string> }
@@ -126,6 +127,9 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export async function fetchOsm(lat: number, lon: number, status: (msg: string) => void, signal?: AbortSignal, source: 'auto' | 'tiles' = 'auto'): Promise<OsmData> {
   if (source === 'tiles') return fetchVectorOsm(lat, lon, HALF + MARGIN, status, signal);
+  // a favourite square keeps its own copy (nothing trims it)
+  const fav = await readFav('osm', lat, lon);
+  if (fav) { try { const d = (await fav.json()) as OsmData; if (Array.isArray(d.elements)) { status('map data saved on this device'); return d; } } catch { /* damaged: fetch it again */ } }
   const cached = await fromCache(lat, lon);
   if (cached) { status('map data from cache'); return cached; }
   const bundled = await fromPreset(lat, lon, signal);

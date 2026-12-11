@@ -193,13 +193,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .tstick.on { opacity: 1; }
 /* touch: the Walkman folds into a cassette button under the place name */
 .walkman .wm-mini { display: none; }
-.touch-on .walkman { left: 12px; bottom: auto; top: 74px; transform: none; z-index: 13; display: flex; align-items: flex-start; gap: 8px; }
+.touch-on .walkman { left: 50%; bottom: auto; top: 54px; transform: translateX(-50%); z-index: 13; display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .touch-on .walkman .wm-mini { display: flex; align-items: center; justify-content: center; gap: 4px; width: 64px; height: 38px; padding: 0;
   background: linear-gradient(160deg, #ffd400, #ffb000); border: 3px solid var(--ink); border-radius: 8px; box-shadow: 3px 3px 0 var(--ink); color: var(--ink); font-size: 14px; }
 .touch-on .walkman .wm-mini .reel { width: 14px; height: 14px; }
 .touch-on .walkman:not(.open) .wm-body { display: none; }
 .touch-on .walkman .wm-body { order: 2; }
-.touch-on .walkman .wm-flash { top: 44px; left: 0; bottom: auto; }
+.touch-on .walkman .wm-flash { top: 44px; left: 50%; bottom: auto; margin-left: -60px; }
 
 /* the pick card's close button: only needed where it covers the search panel */
 .gpclose { display: none; position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; padding: 0; border: 2px solid var(--ink); border-radius: 8px;
@@ -474,3 +474,15 @@ body.has-ladder .b-ladder { display: flex; }
 .peek .pkinfo { font-family: var(--mono); font-size: 12px; letter-spacing: .08em; color: var(--cream); background: rgba(20,8,43,.85); border: 2px solid var(--ink); padding: 4px 12px; text-transform: uppercase; }
 .peek .pkinfo b { color: var(--yel); }
 .goffline { font-family: var(--mono); font-size: 10px; letter-spacing: 1px; color: #9ff7c8; text-shadow: 1px 1px 0 var(--ink); }
+.toast { position: absolute; left: 50%; bottom: 22%; transform: translateX(-50%); z-index: 60; padding: 8px 14px; background: var(--ink); color: var(--yel); border: 2px solid var(--yel);
+  font-family: var(--mono); font-size: 12px; letter-spacing: 1px; pointer-events: none; }
+
+/* favourites */
+.gprow { display: flex; align-items: flex-start; gap: 8px; }
+.gprow .pname { flex: 1; }
+.gfav { flex: none; width: 34px; height: 34px; padding: 0; border: 2px solid var(--ink); border-radius: 8px; background: var(--cream); color: var(--ink); font-size: 20px; line-height: 1; cursor: pointer; box-shadow: 2px 2px 0 var(--ink); }
+.gfav.on { background: var(--yel); }
+.gfavmsg { font-family: var(--mono); font-size: 10px; letter-spacing: 1px; color: #9ff7c8; min-height: 12px; }
+.gfavmsg:empty { display: none; }
+.gp-empty { font-family: var(--mono); font-size: 10px; opacity: .7; line-height: 1.5; white-space: normal; max-width: 280px; }
+.chip.fav { border-color: var(--yel); }

@@ -1,0 +1,72 @@
+// Up to ten squares of the player's own, beyond the menu's presets. A favourite keeps its map
+// (OpenStreetMap data) and topography in the browser's cache, which nothing trims: they play with
+// no connection, like the bundled presets (and survive in the installed app).
+
+export interface Fav { lat: number; lon: number; name: string }
+
+export const MAX_FAVS = 10;
+const KEY = 'celplanet-favs';
+const CACHE = 'celplanet-favs-v1';
+/** a pick within this many degrees (about 3 m) of a favourite is that favourite */
+const NEAR = 3e-5;
+
+const read = (): Fav[] => {
+  try {
+    const l = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+    return Array.isArray(l) ? l.filter((f) => f && isFinite(f.lat) && isFinite(f.lon)).slice(0, MAX_FAVS) : [];
+  } catch { return []; }
+};
+
+export const favorites = {
+  list(): Fav[] { return read(); },
+  find(lat: number, lon: number): Fav | undefined { return read().find((f) => Math.abs(f.lat - lat) < NEAR && Math.abs(f.lon - lon) < NEAR); },
+  has(lat: number, lon: number) { return !!this.find(lat, lon); },
+  /** false when there are already ten */
+  add(f: Fav): boolean {
+    const l = read();
+    if (this.has(f.lat, f.lon)) return true;
+    if (l.length >= MAX_FAVS) return false;
+    l.push({ lat: f.lat, lon: f.lon, name: f.name || 'Somewhere' });
+    try { localStorage.setItem(KEY, JSON.stringify(l)); } catch { /* private mode */ }
+    return true;
+  },
+  remove(lat: number, lon: number) {
+    const f = this.find(lat, lon);
+    if (!f) return;
+    try { localStorage.setItem(KEY, JSON.stringify(read().filter((o) => o !== f && (o.lat !== f.lat || o.lon !== f.lon)))); } catch { /* private mode */ }
+    void dropFav(f.lat, f.lon);
+  },
+};
+
+const url = (kind: 'osm' | 'elev', lat: number, lon: number) => `https://cache.celplanet.local/fav/${kind}/${lat.toFixed(5)},${lon.toFixed(5)}`;
+
+export async function storeFav(kind: 'osm' | 'elev', lat: number, lon: number, body: string | ArrayBuffer): Promise<boolean> {
+  try {
+    if (!('caches' in window)) return false;
+    const c = await caches.open(CACHE);
+    await c.put(url(kind, lat, lon), new Response(body, { headers: { 'content-type': kind === 'osm' ? 'application/json' : 'application/octet-stream' } }));
+    return true;
+  } catch { return false; /* storage full or private mode */ }
+}
+
+export async function readFav(kind: 'osm' | 'elev', lat: number, lon: number): Promise<Response | null> {
+  try {
+    if (!('caches' in window) || !favorites.has(lat, lon)) return null;
+    return (await (await caches.open(CACHE)).match(url(kind, lat, lon))) ?? null;
+  } catch { return null; }
+}
+
+async function dropFav(lat: number, lon: number) {
+  try {
+    const c = await caches.open(CACHE);
+    await Promise.all([c.delete(url('osm', lat, lon)), c.delete(url('elev', lat, lon))]);
+  } catch { /* nothing to drop */ }
+}
+
+/** is this favourite saved for offline play (both its map and its topography)? */
+export async function favSaved(lat: number, lon: number): Promise<boolean> {
+  try {
+    const c = await caches.open(CACHE);
+    return !!(await c.match(url('osm', lat, lon))) && !!(await c.match(url('elev', lat, lon)));
+  } catch { return false; }
+}
