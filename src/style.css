@@ -200,6 +200,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .touch-on .walkman:not(.open) .wm-body { display: none; }
 .touch-on .walkman .wm-body { order: 2; }
 .touch-on .walkman .wm-flash { top: 44px; left: 50%; bottom: auto; margin-left: -60px; }
+.touch-on .helper { top: 100px; }
+/* the HUD sits over the touch layer (its own parts ignore touches except the minimap), so a tap can reach the minimap */
+.touch-on .hud { z-index: 12; }
 
 /* the pick card's close button: only needed where it covers the search panel */
 .gpclose { display: none; position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; padding: 0; border: 2px solid var(--ink); border-radius: 8px;
