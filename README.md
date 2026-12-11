@@ -84,6 +84,13 @@ speakers (London most of all), marches with placards, tai chi in East Asian park
 crowd goes wild (and you score); skate into them and they scatter like anyone else, then drift
 back.
 
+**Everyday life** happens where it would, when the weather and the hour allow: picnics on the
+grass, sunbathers on towels under parasols on the beach, kids chasing each other round suburban back
+yards, pickup games of basketball or football on the courts (with a ball going round), café tables
+on the pavement, a yoga class in the park in the morning, a queue at the bus stop at any hour, chess
+in the park with old men looking on, market stalls with browsers (night markets in Asia), and
+people fishing off the quay. No picnics in the frost and no sunbathers at night.
+
 **Locals:** two dozen one-of-a-kind characters live somewhere on Earth, a few to each square and
 never the same one twice in it: the Balloon Seller, the Living Statue (gold, frozen, until it isn't),
 the Juggler, the Unicyclist, the Crossing Guard with the lollipop, the Pizza Chef, the Painter at
@@ -127,7 +134,9 @@ monitors, cubicles with sticky notes, meeting tables, filing cabinets, water coo
 There's someone walking about in some lit rooms, and at night the
 lit ones glow. Very rarely (about one window in fifteen hundred) a window shows a slice of life
 instead: a mad scientist's lab, a couple arguing, the nosy neighbour with binoculars, a living-room
-disco, a dog with the remote, a ghost, a flambé gone big and twenty more. Tilt the
+disco, a dog with the remote, a ghost, a flambé gone big, karaoke night, a bedroom DJ, a skate
+ramp in someone's bedroom, mahjong, a parrot learning words and thirty more. Scenes with no writing
+in them can turn up mirrored, so two windows with the same scene still differ. Tilt the
 camera right up to look at the towers.
 
 **On a phone or tablet** the game goes fullscreen when you tap SKATE IT (and again on RESUME if you
@@ -388,6 +397,16 @@ an icon. Every wall you've hit shows your current tag.
   per-region mix. Each member has a role (clapper, b-boy, capoeirista, speaker on a crate, marcher
   with a placard, tai chi, drummer with a drum, dancer) with its own procedural moves; marches walk
   their pedestrian street up and back, or circle the plaza.
+- **Everyday life** (`src/sim/life.ts`): up to ten more scenes per square from candidates in the
+  map (random points in parks and on sand, pitches, plazas, café and bus-stop points, marketplaces
+  and pedestrian streets, the dry side of a water edge, the garden side of small houses away from
+  the street), each weighted by how likely it is at this hour and temperature and by region, with
+  some variety and room between them. They run as gatherings with quiet roles: sitting on the
+  ground or a stool (hips placed, thighs forward, knees twisted for cross-legged), lying on the
+  back or front, running tag, dribbling and passing, a yoga sequence in time with the teacher,
+  queueing, casting a rod. Their things (blankets, baskets, towels, parasols, cool boxes, tables,
+  stools, mats, a chess table, market stalls, buckets, toys, balls, rods) are instanced and only
+  drawn when the scene is out.
 - **Locals** (`src/sim/locals.ts`): spots are found from the map (plaza and park centres, a stretch
   of footpath, the pavement of a street, the kerb at a crossing, outside a café, the water's edge,
   the foot of a tall facade, open land in the wilds); three to six characters are drawn from those

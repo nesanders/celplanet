@@ -208,9 +208,12 @@ float figure(vec2 p, float w) {
   if (capsule(p, vec2(-0.08, 0.78), vec2(-0.09 + 0.12 * w, 0.06), 0.072) + capsule(p, vec2(0.08, 0.78), vec2(0.09 - 0.12 * w, 0.06), 0.072) > 0.5) return 3.0;
   return 0.0;
 }
+// (a scene with no writing in it can be shown mirrored, so two windows with the same scene differ)
+float sceneFlip = 0.0;
 vec4 scn(float i, vec2 uv, float layer) {
   uv = clamp(uv, vec2(0.004), vec2(0.996));
-  vec2 c = vec2(mod(i, ${SCENE_ATLAS.cols}.0), floor(i / ${SCENE_ATLAS.cols}.0) + layer * 3.0);
+  if (sceneFlip > 0.5 && uv.y > 0.06 && (uv.x > 0.06 || uv.y < 0.92)) uv.x = 1.0 - uv.x;
+  vec2 c = vec2(mod(i, ${SCENE_ATLAS.cols}.0), floor(i / ${SCENE_ATLAS.cols}.0) + layer * ${SCENE_ATLAS.half}.0);
   return texture2D(uScenes, vec2((c.x + uv.x) / ${SCENE_ATLAS.cols}.0, 1.0 - (c.y + 1.0 - uv.y) / ${SCENE_ATLAS.rows}.0));
 }
 `;
@@ -252,6 +255,7 @@ if (uRoomsOn > 0.5) {
     if (!wide && rh(rid * 0.71 + 19.0 + seed * 2.9) < sr && rh(rid.yx * 1.93 + 41.0 + seed * 0.37) < sr)
       scene = uSceneForce >= 0.0 ? uSceneForce : floor(rh(rid * 1.37 + 3.3 + seed * 0.5) * ${SCENE_COUNT}.0 * 0.9999);
     bool isScene = scene >= 0.0;
+    sceneFlip = isScene && uSceneAnim[int(scene)].w >= 5.0 && h5 < 0.5 ? 1.0 : 0.0;
     vec3 sz = vec3(wide ? 6.0 : 3.0, 3.2, isScene ? 3.2 : uRoomDepth * mix(0.7, 1.4, h4));
     // (a scene's floor sits higher than a room's, so from the street you see the people, not the ceiling)
     vec3 p = vec3(((wide ? mod(id.x, 2.0) : 0.0) + f.x) * 3.0, f.y * sz.y - (isScene ? 0.75 : 0.0), 0.0);
@@ -308,7 +312,7 @@ if (uRoomsOn > 0.5) {
         if (fr.a > 0.5 && cp.x > 0.0 && cp.x < sz.x && cp.y > 0.0) { col = fr.rgb; t = tc; }
       }
       // lamps, screens and flames in the scene flicker
-      glow = an.w * (0.5 + 0.5 * sin(uRoomTime * 11.0 + h5 * 30.0) * sin(uRoomTime * 4.3));
+      glow = mod(an.w, 10.0) * (0.5 + 0.5 * sin(uRoomTime * 11.0 + h5 * 30.0) * sin(uRoomTime * 4.3));
     } else {
       // furniture: a flat card standing halfway in (in a wide room, in one half of it)
       float tc = (sz.z * 0.55) / d.z;
