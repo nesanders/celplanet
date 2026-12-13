@@ -57,6 +57,54 @@ export function elevate(md: MapData, world: World): Elevation {
     // a short piece is a ramp or landing at a bridge's end: those meet the bridge's own deck
     if (n >= 4 && len >= 45 && wetN >= n * 0.5) r.bridge = true;
   }
+  // A bridge is often mapped as one straight line bank to bank (Moscow's Bolshoy Moskvoretsky is
+  // two points): its heights are worked out per point, so with only the ends to lift it would lie
+  // flat on the river. Put a point every few metres along it first (no node: nothing joins there).
+  for (const r of md.roads) {
+    if (!r.bridge) continue;
+    const p = r.pts, pts: number[] = [p[0], p[1]], nodes: number[] = [r.nodes[0] ?? 0];
+    for (let i = 2; i < p.length; i += 2) {
+      const L = Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]), k = Math.ceil(L / 6);
+      for (let j = 1; j < k; j++) { pts.push(p[i - 2] + ((p[i] - p[i - 2]) * j) / k, p[i - 1] + ((p[i + 1] - p[i - 1]) * j) / k); nodes.push(0); }
+      pts.push(p[i], p[i + 1]); nodes.push(r.nodes[i / 2] ?? 0);
+    }
+    r.pts = pts; r.nodes = nodes;
+  }
+  // A sidewalk mapped as its own way is tagged bridge all along a bridge's approach, where the
+  // roadway beside it is mapped on the ground (Vasilyevsky Spusk down to the Moskva): left up it
+  // would be a walkway hanging in the air for 150 m beside the street. Off the water, a walkway that
+  // keeps close beside a ground-level street, running the same way, is on the ground with it.
+  {
+    const segs: number[] = []; // ax, az, bx, bz, half width
+    for (const r of md.roads) {
+      if (r.bridge || !r.car) continue;
+      for (let i = 2; i < r.pts.length; i += 2) segs.push(r.pts[i - 2], r.pts[i - 1], r.pts[i], r.pts[i + 1], r.width / 2);
+    }
+    const beside = (x: number, z: number, dx: number, dz: number, w: number) => {
+      for (let k = 0; k < segs.length; k += 5) {
+        const ax = segs[k], az = segs[k + 1], bx = segs[k + 2], bz = segs[k + 3];
+        if (Math.min(ax, bx) > x + 30 || Math.max(ax, bx) < x - 30 || Math.min(az, bz) > z + 30 || Math.max(az, bz) < z - 30) continue;
+        const ex = bx - ax, ez = bz - az, el = Math.hypot(ex, ez) || 1;
+        if (Math.abs(ex * dx + ez * dz) / el < 0.85) continue;
+        const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (el * el)));
+        if (Math.hypot(x - ax - ex * t, z - az - ez * t) < segs[k + 4] + w + 10) return true;
+      }
+      return false;
+    };
+    for (const r of md.roads) {
+      if (!r.bridge || r.car || r.cls === 'steps') continue;
+      const p = r.pts, n = p.length / 2;
+      let tot = 0, hit = 0, wet = false;
+      for (let i = 1; i < n && !wet; i++) {
+        const dx = p[i * 2] - p[i * 2 - 2], dz = p[i * 2 + 1] - p[i * 2 - 1], l = Math.hypot(dx, dz) || 1;
+        const x = (p[i * 2] + p[i * 2 - 2]) / 2, z = (p[i * 2 + 1] + p[i * 2 - 1]) / 2;
+        if (!isNaN(world.waterAt(x, z))) wet = true;
+        tot += l;
+        if (beside(x, z, dx / l, dz / l, r.width / 2)) hit += l;
+      }
+      if (!wet && tot > 25 && hit > tot * 0.6) r.bridge = false;
+    }
+  }
   for (const r of md.roads) {
     const p = r.pts, n = p.length / 2;
     const ys = new Float32Array(n);

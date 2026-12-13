@@ -5,7 +5,7 @@ import { World } from './collision';
 import { Batcher } from './batcher';
 import { landCover } from './landcover';
 import { mendNetwork } from '../geo/mend';
-import { carveWater, GroundArt, NearGround, terrainMeshes, dioramaEdge, cloudSea, PAINT } from './ground';
+import { carveWater, gradeRoads, GroundArt, NearGround, terrainMeshes, dioramaEdge, cloudSea, PAINT } from './ground';
 import { buildBuildings, BuildingSet } from './buildings';
 import { elevate, buildDecks, Elevation } from './bridges';
 import { buildProps, RoadIndex, Props, openGround } from './props';
@@ -54,6 +54,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   group.name = 'city';
   progress(0.05, 'filling the rivers…');
   carveWater(world, md, terrain);
+  gradeRoads(world, md);
   prof.mark('water');
   await frame();
   // shop signs and tags are painted with the game's fonts: make sure they've arrived

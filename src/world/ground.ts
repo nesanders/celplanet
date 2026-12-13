@@ -770,3 +770,71 @@ export function cloudSea(y: number): THREE.Mesh {
   m.name = 'clouds';
   return m;
 }
+
+/**
+ * Grade the ground under the streets. Elevation tiles are coarse and noisy (and some carry trees
+ * and roofs), so a street laid straight on them rolls up and down every block, and one along a
+ * riverbank dips into the cut made for the water. Each street's height profile is smoothed along
+ * its length (water left out of it) and the ground under it, fading out a few metres either side,
+ * is pulled to that: real streets are graded.
+ */
+export function gradeRoads(world: World, md: MapData) {
+  const hf = world.terrain, n = hf.n, st = hf.step;
+  const sum = new Float32Array(n * n), wsum = new Float32Array(n * n), wmax = new Float32Array(n * n);
+  const STEP = 2, R = 6; // sample spacing, and smoothing radius in samples (three box passes)
+  for (const r of md.roads) {
+    if (r.bridge || r.cls === 'steps') continue;
+    const p = r.pts, xs: number[] = [], zs: number[] = [];
+    for (let i = 2; i < p.length; i += 2) {
+      const L = Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]), k = Math.max(1, Math.ceil(L / STEP));
+      for (let j = i === 2 ? 0 : 1; j <= k; j++) { xs.push(p[i - 2] + ((p[i] - p[i - 2]) * j) / k); zs.push(p[i - 1] + ((p[i + 1] - p[i - 1]) * j) / k); }
+    }
+    const m = xs.length;
+    if (m < 2) continue;
+    let h = new Float32Array(m);
+    let known = 0;
+    for (let i = 0; i < m; i++) { h[i] = isNaN(world.waterAt(xs[i], zs[i])) ? hf.at(xs[i], zs[i]) : NaN; if (!isNaN(h[i])) known++; }
+    if (known < m * 0.5) continue;
+    // fill the wet stretches from the dry ground either side
+    for (let i = 0; i < m; i++) {
+      if (!isNaN(h[i])) continue;
+      let a = i - 1; while (a >= 0 && isNaN(h[a])) a--;
+      let b = i + 1; while (b < m && isNaN(h[b])) b++;
+      const ha = a >= 0 ? h[a] : h[b], hb = b < m ? h[b] : ha;
+      for (let k = i; k < b; k++) h[k] = a >= 0 && b < m ? ha + ((hb - ha) * (k - a)) / (b - a) : a >= 0 ? ha : hb;
+      i = b - 1;
+    }
+    // smooth along the street, ends held
+    for (let pass = 0; pass < 3; pass++) {
+      const o = new Float32Array(m);
+      for (let i = 0; i < m; i++) {
+        let s = 0, c = 0;
+        for (let k = -R; k <= R; k++) { s += h[Math.min(m - 1, Math.max(0, i + k))]; c++; }
+        o[i] = s / c;
+      }
+      h = o;
+    }
+    const core = r.width / 2 + 1, edge = core + 6;
+    for (let i = 0; i < m; i++) {
+      const x = xs[i], z = zs[i];
+      const i0 = Math.max(0, Math.floor((x - edge - hf.x0) / st)), i1 = Math.min(n - 1, Math.ceil((x + edge - hf.x0) / st));
+      const j0 = Math.max(0, Math.floor((z - edge - hf.z0) / st)), j1 = Math.min(n - 1, Math.ceil((z + edge - hf.z0) / st));
+      for (let j = j0; j <= j1; j++) for (let ii = i0; ii <= i1; ii++) {
+        const d = Math.hypot(hf.x0 + ii * st - x, hf.z0 + j * st - z);
+        if (d >= edge) continue;
+        const t = d <= core ? 1 : 1 - (d - core) / (edge - core), w = t * t * (3 - 2 * t), k = j * n + ii;
+        // the nearest street sets the height: weight by closeness as well
+        const wc = w / (1 + d * 0.5);
+        sum[k] += h[i] * wc; wsum[k] += wc;
+        if (w > wmax[k]) wmax[k] = w;
+      }
+    }
+  }
+  for (let k = 0; k < n * n; k++) {
+    if (!wsum[k]) continue;
+    const target = sum[k] / wsum[k];
+    // the water's cut stays as it is (a quay street mapped over a canal's edge would fill it in)
+    if (!isNaN(world.waterY[k])) continue;
+    hf.data[k] += (target - hf.data[k]) * wmax[k];
+  }
+}

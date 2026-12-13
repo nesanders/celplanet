@@ -1,6 +1,6 @@
 import type { Input, Action } from '../core/input';
 
-/** On-screen controls: floating stick on the left, JUMP / TRICK / BOOST on the right, drag anywhere else to look. */
+/** On-screen controls: floating stick on the left, JUMP / TRICK (SPRAY by a wall) / BOOST on the right, drag anywhere else to look. */
 export class TouchControls {
   root: HTMLElement;
   private stick: HTMLElement;
@@ -11,6 +11,8 @@ export class TouchControls {
   private camLast = { x: 0, y: 0 };
 
   private holdTimer = 0;
+  private act: HTMLElement;
+  private spray = false;
   private holdAt = { x: 0, y: 0 };
 
   /** `onHold`: a finger left in one place on the view (not on a button) for over a second, with the other thumb off the stick */
@@ -27,23 +29,25 @@ export class TouchControls {
     this.knob.className = 'tknob';
     this.stick.appendChild(this.knob);
     this.root.appendChild(this.stick);
-    const btn = (a: Action, label: string, cls: string) => {
+    // each button remembers what it pressed, so a label that changes under the thumb lets go of the right action
+    const btn = (a: Action | (() => Action), label: string, cls: string) => {
       const b = document.createElement('div');
       b.className = `tbtn ${cls}`;
       b.textContent = label;
-      b.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); this.input.setTouchButton(a, true); b.classList.add('on'); }, { passive: false });
-      const off = (e: TouchEvent) => { e.preventDefault(); this.input.setTouchButton(a, false); b.classList.remove('on'); };
+      let held: Action | null = null;
+      b.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); held = typeof a === 'function' ? a() : a; this.input.setTouchButton(held, true); b.classList.add('on'); }, { passive: false });
+      const off = (e: TouchEvent) => { e.preventDefault(); if (held) this.input.setTouchButton(held, false); held = null; b.classList.remove('on'); };
       b.addEventListener('touchend', off, { passive: false });
       b.addEventListener('touchcancel', off, { passive: false });
       this.root.appendChild(b);
+      return b;
     };
     btn('jump', 'JUMP', 'b-jump');
-    btn('trick', 'TRICK', 'b-trick');
+    // TRICK, or SPRAY when there's a wall to paint in reach (or a piece under way)
+    this.act = btn(() => (this.spray ? 'spray' : 'trick'), 'TRICK', 'b-trick');
     btn('boost', 'BOOST', 'b-boost');
-    btn('spray', 'SPRAY', 'b-spray');
     btn('power', 'MAG', 'b-mag');
     btn('ladder', 'LADDER', 'b-ladder');
-    btn('camReset', '⟲', 'b-cam');
     const pause = document.createElement('div');
     pause.className = 'tpause';
     pause.textContent = 'II';
@@ -102,6 +106,14 @@ export class TouchControls {
     };
     zone.addEventListener('touchend', end);
     zone.addEventListener('touchcancel', end);
+  }
+
+  /** the action button reads SPRAY while there's paint work in reach */
+  setSpray(on: boolean) {
+    if (on === this.spray) return;
+    this.spray = on;
+    this.act.textContent = on ? 'SPRAY' : 'TRICK';
+    this.act.classList.toggle('spray', on);
   }
 
   show(on: boolean) { this.root.classList.toggle('hidden', !on); this.parent.classList.toggle('touch-on', on); }

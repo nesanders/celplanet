@@ -50,6 +50,7 @@ export const PLACES: Place[] = [
   { slug: 'colosseo', name: 'Colosseo', sub: 'Rome, Italy', lat: 41.8902, lon: 12.4922, types: ['landmark'], at: [41.8902, 12.4922], dir: 305, d: 170 },
   { slug: 'acropolis', name: 'Acropolis', sub: 'Athens, Greece', lat: 37.9715, lon: 23.7257, types: ['landmark'], at: [37.97153, 23.72664], dir: 265, d: 90, h: 20 },
   { slug: 'burj-khalifa', name: 'Burj Khalifa', sub: 'Dubai, UAE', lat: 25.1972, lon: 55.2744, types: ['landmark', 'downtown'], at: [25.19715, 55.27435], dir: 130, d: 340, h: 828 },
+  { slug: 'red-square', name: 'Red Square', sub: 'Moscow, Russia', lat: 55.7539, lon: 37.6208, types: ['landmark', 'water'], at: [55.75253, 37.62308], dir: 335, d: 210 },
   { slug: 'forbidden-city', name: 'Forbidden City', sub: 'Beijing, China', lat: 39.9163, lon: 116.3972, types: ['landmark'], at: [39.91582, 116.39078], dir: 180, d: 120, h: 37 },
   { slug: 'vancouver', name: 'Downtown', sub: 'Vancouver, Canada', lat: 49.2827, lon: -123.1207, types: ['downtown', 'water'] },
   { slug: 'mumbai-fort', name: 'Fort', sub: 'Mumbai, India', lat: 18.9322, lon: 72.8335, types: ['downtown', 'landmark'], at: [18.93025, 72.83065], dir: 270, d: 180, h: 85 },

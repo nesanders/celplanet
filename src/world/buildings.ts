@@ -225,7 +225,8 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     if (tex[i].n > 1) for (const t of [tex[i].map, tex[i].lit]) t.anisotropy = 4;
     return m;
   });
-  const roofMat = toon(0xffffff, { vertexColors: true, bands: 3, detail: true, map: roofTexture(77) });
+  // roofs are seen from below too (eaves, canopies, parts raised over an arch or a passage): both sides drawn
+  const roofMat = toon(0xffffff, { vertexColors: true, bands: 3, detail: true, map: roofTexture(77), side: THREE.DoubleSide });
   // street level: shop fronts, shutters and tags under anything that isn't a house
   // the shop fronts speak the local language (a little)
   const store = storefrontTextures(53, localeAt(md.proj.lat0, md.proj.lon0));
@@ -238,8 +239,8 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
   const infos: BuildingInfo[] = [];
   const col = new THREE.Color();
 
-  const tileMat = toon(0xffffff, { vertexColors: true, bands: 3, detail: false, map: shingleTexture(5) });
-  const tinMat = toon(0xffffff, { vertexColors: true, bands: 3, detail: false, map: tinTexture(6) });
+  const tileMat = toon(0xffffff, { vertexColors: true, bands: 3, detail: false, map: shingleTexture(5), side: THREE.DoubleSide });
+  const tinMat = toon(0xffffff, { vertexColors: true, bands: 3, detail: false, map: tinTexture(6), side: THREE.DoubleSide });
   const tiles: Acc[] = Array.from({ length: C * C }, () => acc());
   const tins: Acc[] = Array.from({ length: C * C }, () => acc());
   /** push a flat-shaded triangle, wound so its normal faces `up` (roughly) */
@@ -484,7 +485,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     const want = !b.arch ? -1 : designsOf(kinds[ki]).indexOf(/deco/.test(b.arch) ? 'deco' : /brutal/.test(b.arch) ? 'block' : /haussmann|second_empire/.test(b.arch) ? 'haussmann' : /victorian|georgian|federal|edwardian/.test(b.arch) ? 'walkup' : /mediterr|spanish|colonial/.test(b.arch) ? 'stucco' : '#');
     const dr = rnd(), design = b.solid || tex[ki].n === 1 || b.use === 'greenhouse' ? 0 : want >= 0 ? want : dr < 0.34 ? 0 : dr < 0.6 ? 1 : dr < 0.82 ? 2 : 3;
     const vo = design * 256;
-    info.sig = `${b.solid ? 'solid' : style ? 'house:' + style : facade}:${design}|${pitch ? 'pitch' : apexOk ? apex : raised && b.kind === 'roof' ? 'canopy' : 'flat'}`;
+    info.sig = `${b.solid ? 'solid' : style ? 'house:' + style : facade}:${design}|${pitch ? 'pitch' : apexOk ? apex : raised && b.kind === 'roof' && b.minHeight < 8 ? 'canopy' : 'flat'}`;
     const hex = b.colour && /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.test(b.colour) ? (b.colour.startsWith('#') ? b.colour : '#' + b.colour) : null;
     const cw = b.colour?.toLowerCase().replace(/[\s_-]/g, '');
     const named = cw && /^[a-z]+$/.test(cw) ? (COLOUR_WORDS[cw] ?? (cw in THREE.Color.NAMES ? cw : null)) : null;
@@ -494,7 +495,8 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     col.set(hex ?? named ?? matCol ?? pal[Math.floor(rnd() * pal.length)]);
     if (b.colour || matCol) col.lerp(new THREE.Color(0xffffff), 0.35); // mapped colours, softened toward the cel palette
     // a canopy: a thin awning-coloured slab on posts, not a floating block
-    const canopy = raised && b.kind === 'roof';
+    // (a roof mapped high up is part of something bigger, the roofs of a palace in pieces: no awning on posts)
+    const canopy = raised && b.kind === 'roof' && b.minHeight < 8;
     if (canopy && !b.colour && !roofTint) col.set(CANOPY_TINTS[Math.floor(rnd() * CANOPY_TINTS.length)]);
     else if (canopy && roofTint && !b.colour) col.copy(roofTint);
     const wr = col.r, wg = col.g, wb = col.b;

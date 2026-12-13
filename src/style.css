@@ -182,25 +182,32 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .tknob { position: absolute; left: 30px; top: 30px; width: 54px; height: 54px; border-radius: 50%; background: rgba(255,212,0,.75); border: 3px solid var(--ink); }
 .tbtn { position: absolute; border-radius: 50%; border: 3px solid var(--ink); display: flex; align-items: center; justify-content: center; font-size: 13px; color: var(--ink); box-shadow: 3px 3px 0 var(--ink); opacity: .85; }
 .tbtn.on { transform: scale(.92); opacity: 1; }
-.b-jump { right: 28px; bottom: 40px; width: 96px; height: 96px; background: var(--yel); font-size: 18px; }
-.b-trick { right: 136px; bottom: 36px; width: 70px; height: 70px; background: var(--mag); color: var(--cream); }
-.b-boost { right: 40px; bottom: 150px; width: 70px; height: 70px; background: var(--cya); }
-.b-cam { right: 130px; bottom: 128px; width: 46px; height: 46px; background: var(--cream); font-size: 20px; }
-.tpause { position: absolute; right: 50%; top: 10px; transform: translateX(50%); width: 44px; height: 36px; display: flex; align-items: center; justify-content: center; background: rgba(20,8,43,.7); border: 2px solid var(--ink); font-size: 16px; }
-.touch-on .minimap { bottom: auto; right: auto; left: 12px; top: 122px; width: clamp(80px, 11vw, 120px); }
+/* one cluster under the right thumb: JUMP in the corner, TRICK (SPRAY by a wall) beside it, BOOST
+   above, and MAG / LADDER in the gap between when you're carrying one */
+.b-jump { right: 22px; bottom: 26px; width: 92px; height: 92px; background: var(--yel); font-size: 18px; }
+.b-trick { right: 124px; bottom: 22px; width: 72px; height: 72px; background: var(--mag); color: var(--cream); transition: background .15s, color .15s; }
+.b-trick.spray { background: var(--lime); color: var(--ink); }
+.b-boost { right: 34px; bottom: 128px; width: 68px; height: 68px; background: var(--cya); }
+/* pause: small and faint, top centre beside the cassette */
+.tpause { position: absolute; right: calc(50% + 28px); top: 8px; width: 30px; height: 26px; display: flex; align-items: center; justify-content: center; background: rgba(20,8,43,.45); border: 2px solid rgba(20,8,43,.6); border-radius: 6px; font-size: 11px; color: rgba(255,251,224,.8); opacity: .7; }
+/* the minimap goes top right, out of the way of the stick (anywhere on the left), the score beside it */
+.touch-on .minimap { bottom: auto; left: auto; right: 10px; top: 8px; width: clamp(76px, 10vw, 104px); }
+.touch-on .style, .touch-on .paint { right: calc(clamp(76px, 10vw, 104px) + 22px); }
+.touch-on .hint { max-width: min(50vw, 440px); left: 45%; }
 /* the resting stick: a faint ring shows where your thumb goes */
 .tstick { opacity: .35; transition: opacity .15s; }
 .tstick.on { opacity: 1; }
 /* touch: the Walkman folds into a cassette button under the place name */
 .walkman .wm-mini { display: none; }
-.touch-on .walkman { left: 50%; bottom: auto; top: 54px; transform: translateX(-50%); z-index: 13; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.touch-on .walkman .wm-mini { display: flex; align-items: center; justify-content: center; gap: 4px; width: 64px; height: 38px; padding: 0;
-  background: linear-gradient(160deg, #ffd400, #ffb000); border: 3px solid var(--ink); border-radius: 8px; box-shadow: 3px 3px 0 var(--ink); color: var(--ink); font-size: 14px; }
-.touch-on .walkman .wm-mini .reel { width: 14px; height: 14px; }
+.touch-on .walkman { left: 50%; bottom: auto; top: 8px; transform: translateX(-50%); z-index: 13; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.touch-on .walkman .wm-mini { display: flex; align-items: center; justify-content: center; gap: 3px; width: 44px; height: 26px; padding: 0; opacity: .7;
+  background: linear-gradient(160deg, #ffd400, #ffb000); border: 2px solid var(--ink); border-radius: 6px; box-shadow: none; color: var(--ink); font-size: 10px; }
+.touch-on .walkman.open .wm-mini { opacity: 1; }
+.touch-on .walkman .wm-mini .reel { width: 9px; height: 9px; }
 .touch-on .walkman:not(.open) .wm-body { display: none; }
 .touch-on .walkman .wm-body { order: 2; }
-.touch-on .walkman .wm-flash { top: 44px; left: 50%; bottom: auto; margin-left: -60px; }
-.touch-on .helper { top: 100px; }
+.touch-on .walkman .wm-flash { top: 34px; left: 50%; bottom: auto; margin-left: -60px; }
+.touch-on .helper { top: 44px; }
 /* the HUD sits over the touch layer (its own parts ignore touches except the minimap), so a tap can reach the minimap */
 .touch-on .hud { z-index: 12; }
 
@@ -332,10 +339,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .helper kbd { font-family: var(--mono); background: var(--yel); color: var(--ink); border: 2px solid var(--ink); border-radius: 4px; padding: 0 5px; }
 .beatbar { position: absolute; left: 50%; bottom: 14%; width: min(520px, 86vw); transform: translateX(-50%); opacity: 0; transition: opacity .2s; pointer-events: none; }
 .beatbar.show { opacity: 1; }
-.b-spray { right: 214px; bottom: 54px; width: 58px; height: 58px; background: var(--lime); font-size: 11px; }
-.b-mag { right: 46px; bottom: 236px; width: 58px; height: 58px; background: var(--vio); color: var(--cream); font-size: 12px; display: none; animation: magpulse 1s ease-in-out infinite; }
+.b-mag { right: 116px; bottom: 108px; width: 56px; height: 56px; background: var(--vio); color: var(--cream); font-size: 12px; display: none; animation: magpulse 1s ease-in-out infinite; }
 body.has-mag .b-mag { display: flex; }
-.b-ladder { right: 112px; bottom: 236px; width: 58px; height: 58px; background: #f2b632; color: var(--ink); font-size: 10px; display: none; }
+.b-ladder { right: 184px; bottom: 104px; width: 56px; height: 56px; background: #f2b632; color: var(--ink); font-size: 10px; display: none; }
 body.has-ladder .b-ladder { display: flex; }
 
 /* MAG traction: ready in the pocket, then a draining bar while it runs */

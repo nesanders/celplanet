@@ -40,13 +40,13 @@ Needs a WebGL2 browser and network access to the map services below.
 |---|---|---|---|
 | Skate | WASD / arrows | left stick | left-side stick |
 | Jump (near a rail = grind) | Space | A | JUMP |
-| Trick (in the air) | Q or left click | X / LB | TRICK |
+| Trick (in the air) | Q or left click | X / LB | TRICK (turns SPRAY by a wall) |
 | Fire a power-up (MAG) | E | Y | MAG (shows when you have one) |
 | Put up a ladder | G (two-hand: N, arrows: B) | left stick click | LADDER (shows when you carry one) |
 | Boost | Shift or right click | triggers | BOOST |
-| Spray paint | F or middle click | B | SPRAY |
+| Spray paint | F or middle click | B | the TRICK button, which reads SPRAY (lime) while a wall to paint is in reach or a piece is under way |
 | Camera | mouse (click to lock); tilt right up to take in the skyline | right stick | drag on the right |
-| Recentre camera | R | right stick click | ⟲ |
+| Recentre camera | R | right stick click | (the camera swings back behind you on its own) |
 | Next Walkman tune | T | RB | ⏭ on the Walkman |
 | Peek at the map (hold) | Tab or M | Back / Select | hold the minimap to peek; tap it to open the full map |
 | Pause / menu | Esc or P | Start | II |
@@ -142,7 +142,11 @@ camera right up to look at the towers.
 **On a phone or tablet** the game goes fullscreen when you tap SKATE IT (and again on RESUME if you
 left it); switch that off under pause menu › Settings › View › Fullscreen. Added to the home
 screen it opens fullscreen too (`public/manifest.webmanifest`). iPhones don't let web pages go
-fullscreen, so there, add it to the home screen.
+fullscreen, so there, add it to the home screen. The touch layout keeps the left side clear for the
+stick: the buttons sit in one cluster under the right thumb (JUMP in the corner, TRICK/SPRAY beside
+it, BOOST above, MAG and LADDER between them when you have one), the minimap is in the top-right
+corner with the score beside it, and pause and the Walkman's cassette are a small, faint pair at the
+top centre.
 
 **BOOST** (pause menu › Settings › Gameplay) sets how long the boost tank lasts and how fast it refills: classic, or
 2×, 3× (the default) or 5× longer and faster.
@@ -344,7 +348,17 @@ an icon. Every wall you've hit shows your current tag.
   at street level (in Amsterdam, sunken canal bridges went from 104 of 133 to 1; Paris 20 of 25 to 3).
   Lakes, harbours and open sea stay one flat level. A long, mostly-wet road (a causeway or a
   waterfront highway the map draws over water) is treated as a bridge deck, so it stays up instead
-  of sinking; bridge rails that nearly meet are joined into one continuous rail.
+  of sinking; bridge rails that nearly meet are joined into one continuous rail. A bridge mapped as
+  a bare line bank to bank (Moscow's Bolshoy Moskvoretsky is two points) gets a point every 6 m
+  first, so it can arch over the river instead of lying flat on it; and a sidewalk tagged as bridge
+  along a bridge's whole approach, beside a roadway that's mapped on the ground (Vasilyevsky Spusk),
+  comes down onto the ground with the street instead of hanging in the air for 150 m.
+  Streets are graded (`gradeRoads` in `src/world/ground.ts`): elevation tiles are coarse and noisy,
+  so each street's height profile is smoothed along its length (water left out of it) and the
+  ground under it, fading out a few metres either side, follows that, so streets don't roll up and
+  down every block. Roads, paths and railways stop at the square's edge. Roofs are drawn from both
+  sides, so eaves, canopies and parts raised over an arch don't vanish when you look up at them; a
+  roof mapped high up (a palace's roofs in pieces) is a plain roof rather than an awning on posts.
   Which ways meet comes from shared OSM nodes; the bundled preset maps drop node ids to save space,
   so they're rebuilt from shared coordinates. Towers mapped from an upper floor
   (`building:min_level`) sit on the podium under them, or on the ground if none is mapped, and the

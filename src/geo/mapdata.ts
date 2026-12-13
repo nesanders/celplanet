@@ -541,7 +541,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
       // preset maps leave them out, so they're made up from the coordinates: ways that share a node
       // share its coordinates exactly
       const nodes = w.nodes?.length ? w.nodes : (w.geometry ?? []).filter((g) => !!g).map((g) => coordNode(g!.lat, g!.lon));
-      for (const piece of clipLine(pts, half + 30)) {
+      for (const piece of clipLine(pts, half)) {
         if (lineLength(piece.pts) < 0.5) continue;
         md.roads.push({
           id: w.id, pts: piece.pts, nodes: piece.src.map((s) => (s >= 0 ? nodes[s] ?? 0 : 0)), cls, width: Math.min(width, 40),
@@ -565,7 +565,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
       const upstairs = t.tunnel !== 'yes' && level >= 1 && layer >= -1 ? level : 0;
       const tunnel = !up && !upstairs && (t.tunnel === 'yes' || layer < 0 || t.railway === 'subway');
       if (tunnel) continue;
-      for (const piece of clipLine(pts, half + 30)) md.railways.push({ pts: piece.pts, bridge: up, layer: up ? Math.max(1, layer) : Math.max(0, layer), tunnel, kind: t.railway, name: t.name, level: upstairs || undefined });
+      for (const piece of clipLine(pts, half)) md.railways.push({ pts: piece.pts, bridge: up, layer: up ? Math.max(1, layer) : Math.max(0, layer), tunnel, kind: t.railway, name: t.name, level: upstairs || undefined });
       continue;
     }
     if (t.waterway && /^(river|canal|stream)$/.test(t.waterway) && t.tunnel !== 'yes' && t.tunnel !== 'culvert') {
