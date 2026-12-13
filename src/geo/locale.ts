@@ -1,6 +1,9 @@
 // What language the street speaks: shop signs, posters and some of the graffiti in the local
 // language and script. Kept light: signs mix local words with the international ones every city
 // has (CAFE, PIZZA, KARAOKE), and most graffiti stays in Latin letters, as it does in most places.
+// Picked by country (src/geo/country.ts), with a few countries split by language region.
+
+import { countryAt } from './country';
 
 export interface Locale {
   id: string;
@@ -112,7 +115,26 @@ const BOX: [number, number, number, number, string][] = [
   [-12, 5, 29, 42, 'sw'], // Kenya, Tanzania, Uganda
 ];
 
+/** the language of a country's streets (the boxes above are the fallback before the grid loads) */
+const BY_COUNTRY: Record<string, string> = {};
+for (const [id, codes] of Object.entries({
+  ja: 'JP', zhs: 'CN', zht: 'HK MO TW', ko: 'KR KP', th: 'TH', vi: 'VN', id: 'ID MY BN', hi: 'IN NP',
+  ar: 'MA DZ TN LY EG SD SA AE QA KW BH OM YE JO SY LB IQ PS MR EH', fa: 'IR AF', he: 'IL', tr: 'TR', ru: 'RU BY KZ KG',
+  uk: 'UA', el: 'GR CY', de: 'DE AT LI', fr: 'FR MC LU SN CI ML BF NE GN TG BJ CM HT', es: 'ES AR CL UY PY CO VE EC PE BO CU DO PR GT SV HN NI CR PA AD',
+  mx: 'MX', it: 'IT SM VA', pt: 'PT AO MZ CV', br: 'BR', nl: 'NL SR', pl: 'PL', cs: 'CZ SK', sv: 'SE AX', no: 'NO', da: 'DK FO', fi: 'FI', sw: 'KE TZ UG',
+})) for (const c of codes.split(' ')) BY_COUNTRY[c] = id;
+
 export function localeAt(lat: number, lon: number): Locale {
+  const c = countryAt(lat, lon);
+  if (c) {
+    // countries that speak more than one language down the street
+    if (c === 'CA') return lat > 45 && lon > -79.5 && lon < -57 ? L.fr : L.en; // Quebec
+    if (c === 'CH') return lon < 7.2 ? L.fr : lon > 8.4 && lat < 46.4 ? L.it : L.de;
+    if (c === 'BE') return lat > 50.77 && !(lat < 50.92 && lon > 4.3 && lon < 4.45) ? L.nl : L.fr; // Flanders; Brussels reads French
+    const id = BY_COUNTRY[c];
+    if (id) return L[id];
+    if (c !== '') return L.en;
+  }
   for (const [s, n, w, e, id] of BOX) if (lat >= s && lat <= n && lon >= w && lon <= e) return L[id];
   return L.en;
 }

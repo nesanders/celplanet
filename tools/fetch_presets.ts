@@ -23,7 +23,8 @@ const KEEP = new Set(('access amenity area barrier bridge building building:colo
   'building:part colour emergency foot height highway historic indoor junction landuse lanes layer leisure level location man_made ' +
   'min_height motor_vehicle name name:en natural office oneway place public_transport railway religion roof:levels service shop ' +
   'sidewalk sport tourism tunnel type water waterway width surface smoothness lit roof:shape roof:colour roof:height crane:type tower:type ' +
-  'leaf_type leaf_cycle wetland artwork_type material roof:material roof:direction roof:orientation memorial tomb').split(' '));
+  'leaf_type leaf_cycle wetland artwork_type material roof:material roof:direction roof:orientation memorial tomb ' +
+  'brand operator network route building:architecture').split(' '));
 const OUT = new URL('../public/presets/', import.meta.url);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const r6 = (v: number) => Math.round(v * 1e6) / 1e6;
@@ -43,7 +44,7 @@ function trim(d: OsmData): OsmData {
     const tags = trimTags(e.tags);
     if (e.type === 'node') { if (tags) out.push({ type: 'node', id: e.id, lat: r6(e.lat), lon: r6(e.lon), tags }); }
     else if (e.type === 'way') out.push({ type: 'way', id: e.id, tags, geometry: e.geometry?.map(pt) });
-    else out.push({ type: 'relation', id: e.id, tags, members: e.members.map((m) => ({ type: m.type, ref: m.ref, role: m.role, geometry: m.geometry?.map(pt) })) });
+    else out.push({ type: 'relation', id: e.id, tags, members: (e.members ?? []).map((m) => ({ type: m.type, ref: m.ref, role: m.role, geometry: m.geometry?.map(pt) })) });
   }
   return { elements: out };
 }

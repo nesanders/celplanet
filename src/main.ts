@@ -35,7 +35,9 @@ import { Sights } from './game/sights';
 import { cullNear, clearNear } from './render/nearinst';
 import { fontReady, loadDesign, saveDesign, type TagDesign } from './game/tagdesign';
 import { TagMaker } from './ui/tagmaker';
-import { regionAt, regionOf } from './geo/region';
+import { regionOf } from './geo/region';
+import { localRegion } from './world/buildings';
+import { loadCountries } from './geo/country';
 import { GlobeView, DetailMap, type Pick } from './ui/globe';
 import { favorites, favSaved, storeFav, MAX_FAVS } from './geo/favorites';
 import { PLACES, PLACE_TYPES, REGION_LABELS, presetAt, type Place } from './ui/places';
@@ -150,6 +152,8 @@ hud.extras.skaters = () => gangs?.dots() ?? [];
 const speedFx = new Overlay();
 app.appendChild(speedFx.canvas);
 const touch = new TouchControls(app, input, () => setPaused(true), (x, y) => holdLookUp(x, y));
+// the country grid, fetched early (it's needed before the first city is built)
+void loadCountries();
 const menu = h('<div class="menu hidden"><div class="mpanel"><div class="mtitle">PAUSED</div><div class="msub"></div><div class="mlist"></div><div class="mfoot"></div></div></div>');
 app.appendChild(menu);
 // the big street map, opened from the pause menu: drag to pan, wheel / pinch / buttons to zoom
@@ -910,6 +914,8 @@ async function startSkate(p0: Pick, bare = false) {
       if (skateableRelief(terrain)) throw new BareLand('Nothing much is mapped here, but the land has some shape to it. Skate the bare hills?');
       throw new Error('Nothing much is mapped here — open water or flat wilderness. Try somewhere with streets!');
     }
+    // which country (and so which regional character): the grid is a chunk of its own, fetched once
+    await loadCountries();
     const c = await buildCity(md, terrain, { detail: settings.quality ? 1 : 0.6, texSize: settings.quality ? 4096 : 2048, sunDir: DAYSKY.sunDir }, (pp, m) => status(m, 0.35 + pp * 0.55));
     if (signal.aborted) return;
     // presets start you looking at their landmark (before anything settles round the spawn)
@@ -927,7 +933,8 @@ async function startSkate(p0: Pick, bare = false) {
     scene.add(hemi, sun);
     const dens = new DensityMap(md, c.buildings.infos);
     prof.mark('density');
-    const region = regionAt(md.proj.lat0, md.proj.lon0);
+    // the country's character, leaned toward what this square's own map tags show
+    const region = localRegion(md);
     traffic = new Traffic(md, c.world, c.el, dens, settings.quality ? 90 : 55, seedFor(p.lat, p.lon), region);
     prof.mark('traffic');
     // who's out and what they're wearing: the hour the sky shows, and a guess at the weather
@@ -997,7 +1004,7 @@ async function startSkate(p0: Pick, bare = false) {
       for (const r of c.world.allRails) { mix(r.a.x); mix(r.a.y); mix(r.b.z); }
       for (const pad of c.kit.pads) { mix(pad.x); mix(pad.z); mix(pad.vy); }
       for (const car of (traffic as unknown as { cars: { active: boolean; x: number; z: number; colour: THREE.Color }[] }).cars) if (car.active) { mix(car.x); mix(car.z); mix(car.colour.r); }
-      (window as unknown as Record<string, unknown>).fp = { hash: h.toString(16), view: view?.target, spawn: c.spawn.toArray().map((v) => +v.toFixed(2)), stats: c.stats, cars: traffic.activeCount, peds: crowd.activeCount, region: region.id, animals: fauna.species, walls: graffiti.spots.length, cans: graffiti.cans.length, clutter: clutter.items.length + clutter.fixed.length, signals: traffic.signals.count, gatherings: crowd.gatherings.map((g) => g.g.kind), locals: locals.ids, skaters: gangs.count, ladders: ladder.count, urban: +dens.urban.toFixed(2) };
+      (window as unknown as Record<string, unknown>).fp = { hash: h.toString(16), view: view?.target, spawn: c.spawn.toArray().map((v) => +v.toFixed(2)), stats: c.stats, cars: traffic.activeCount, peds: crowd.activeCount, region: region.id, regionSub: region.sub, regionLabel: region.label, animals: fauna.species, walls: graffiti.spots.length, cans: graffiti.cans.length, clutter: clutter.items.length + clutter.fixed.length, signals: traffic.signals.count, gatherings: crowd.gatherings.map((g) => g.g.kind), locals: locals.ids, skaters: gangs.count, ladders: ladder.count, urban: +dens.urban.toFixed(2) };
     }
     hud.setMap(md, (x, z) => c.world.groundAt(x, z));
     setWaypoint(null);

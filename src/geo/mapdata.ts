@@ -141,6 +141,8 @@ export interface Poi {
   h?: number; w?: number;
   /** artworks: artwork_type (mural, statue, sculpture…) */
   art?: string;
+  /** shops and food: the chain (brand=, else operator=), for its colours */
+  brand?: string;
 }
 
 /** a named district (place=neighbourhood, suburb, quarter…), possibly outside the square */
@@ -169,6 +171,8 @@ export interface MapData {
   artLines: ArtLine[];
   /** a nearby place name for the HUD */
   label: string;
+  /** the bus, trolleybus and tram routes through the square: how many of each, and who runs them ('operator|network') */
+  transit?: { modes: Record<string, number>; operators: [string, number][] };
 }
 
 const CAR: Record<string, RoadClass> = {
@@ -502,15 +506,28 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
         });
         continue;
       }
-      if (k && Math.abs(x) <= half && Math.abs(z) <= half) md.pois.push({ x, z, kind: k, name: t.name, sub: t.amenity ?? t.shop ?? (t.emergency === 'fire_hydrant' ? 'fire_hydrant' : t.barrier === 'bollard' ? 'bollard' : t.railway) });
+      if (k && Math.abs(x) <= half && Math.abs(z) <= half) md.pois.push({ x, z, kind: k, name: t.name ?? (k === 'shop' || k === 'food' ? t.brand : undefined), brand: t.brand ?? (k === 'shop' || k === 'food' ? t.operator : undefined), sub: t.amenity ?? t.shop ?? (t.emergency === 'fire_hydrant' ? 'fire_hydrant' : t.barrier === 'bollard' ? 'bollard' : t.railway) });
       const nu = useOf(t);
       if (nu && nu !== 'parking' && Math.abs(x) <= half + 40 && Math.abs(z) <= half + 40) useMarks.push({ use: nu, x, z, brand: t.brand ?? t.operator });
       if (isLandmark(t) && Math.abs(x) <= half + 50 && Math.abs(z) <= half + 50) marks.push({ x, z, strong: !/^(attraction)$/.test(t.amenity ?? t.tourism ?? ''), style: lstyleOf(t) });
       if (k === 'station' && t.name) placeCounts.set(t.name, (placeCounts.get(t.name) ?? 0) + 5);
       continue;
     }
+    if (e.type === 'relation' && t.type === 'route') {
+      // (fetched as tags only: who runs the buses, and whether there are trams and trolleybuses)
+      const tr = (md.transit ??= { modes: {}, operators: [] });
+      if (t.route) tr.modes[t.route] = (tr.modes[t.route] ?? 0) + 1;
+      // (operator and network both: London's buses are run by a dozen firms in one network's red)
+      const op = t.operator || t.network ? `${t.operator ?? ''}|${t.network ?? ''}` : '';
+      if (op && (t.route === 'bus' || t.route === 'trolleybus')) {
+        const o = tr.operators.find((q) => q[0] === op);
+        if (o) o[1]++; else tr.operators.push([op, 1]);
+      }
+      continue;
+    }
     if (e.type === 'relation') {
       const r = e as OsmRel;
+      if (!r.members) continue;
       const outers = assembleRings(r.members.filter((m) => m.type === 'way' && m.role !== 'inner').flatMap((m) => geomParts(m.geometry)), half);
       const inners = assembleRings(r.members.filter((m) => m.type === 'way' && m.role === 'inner').flatMap((m) => geomParts(m.geometry)), half);
       addPolygon(t, outers, inners, r.id);

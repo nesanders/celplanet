@@ -526,11 +526,31 @@ an icon. Every wall you've hit shows your current tag.
   rebuilding each model per item (1.5 s → 0.05 s), land cover is classified on a coarse grid and
   only refined at the edges, the elevation tiles download alongside the map, and the ground is
   painted a step at a time so the loading bar keeps moving.
-- **Regions** (`src/geo/region.ts`): the map's centre picks one of thirteen broad regions, which
-  set the local flavour: house walls (clapboard, render, brick, Nordic timber, Japanese panel),
-  roof pitch, tile or tin roofs, flat-roofed houses, wall and roof colours, the traffic mix (kei
-  cars, pickups, tuk-tuks, scooters, London-style cabs) and taxi and bus colours. Add
-  `?region=japan` (or `uk`, `med`, `nordic`, …) to the URL to try another region's look anywhere.
+- **Regions** (`src/geo/region.ts`, `src/geo/country.ts`): the country the square is in picks one
+  of about forty regional profiles (Eastern Europe & Russia, France, the Balkans, Egypt, the Gulf,
+  West, East and Southern Africa, Brazil, the Andes, Hong Kong, Korea, Taiwan, New Zealand, …),
+  each a variation on one of thirteen broad families that the music, sports and gatherings key on.
+  They set the local flavour: house walls (clapboard, render, bare brick, timber dachas, Japanese
+  panel), roof pitch, tile or tin roofs (Moscow's green tin, Paris's grey zinc), flat-roofed houses,
+  wall and roof colours, the traffic mix (kei cars, pickups, tuk-tuks, scooters, matatus, London
+  cabs) and taxi, bus and minibus colours (Moscow's yellow taxis, Hong Kong's red ones, Lagos's
+  yellow danfos). Within about 25 km of a border the neighbour's character is blended in. The
+  country comes from a 0.05° grid of Natural Earth's country outlines (public domain), built by
+  `tools/build_countries.py` into `src/geo/countrygrid.ts` (about 150 KB gzipped, loaded as its own chunk
+  before the first city is built; until then, and in the tools, coarse lat/lon boxes stand in).
+  Shop-sign language follows the country too, with Quebec, Switzerland and Belgium split by
+  language area. Add `?region=ru` (or a family such as `japan`, `uk`, `med`) to the URL to try
+  another profile's look anywhere.
+- **What the map itself says** (`localRegion` in `src/world/buildings.ts`, `src/geo/brands.ts`):
+  the profile then leans toward the square's own tags. Where 25 or more buildings carry
+  `building:material` or `building:colour` (15 for `roof:colour`), the untagged ones take after
+  them, so a city mapped mostly in brick builds its unmapped houses in brick too. Real chains wear
+  their own colours on their shop signs, petrol station canopies and supermarket fascias (Shell,
+  Лукойл, Пятёрочка, Tesco, 7-Eleven, OXXO, McDonald's and about 150 more, matched on `brand=`
+  or the name), and a shop mapped with only a brand still gets its sign. The bus routes through
+  the square are fetched as tags only: where most are run by an operator whose livery is part of
+  the city's look (London Buses red, RATP white and green, BVG yellow, Mumbai's BEST red, KMB,
+  Toei, SL…), the buses wear it.
 - **Wildlife** (`src/sim/fauna.ts`): groups of local animals in parks, woods, fields, beaches and
   ponds at a moderate density (geese and deer in New England, sika deer in Nara, kangaroos and ibis
   in Australia, cows and monkeys in Delhi, capybaras in South America). They graze and wander;

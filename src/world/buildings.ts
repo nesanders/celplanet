@@ -13,7 +13,8 @@ import { carveCourts, buildCourt, insetRing } from './courtyards';
 import { segDist } from '../geo/geom';
 import { rooftop, shikhara } from './rooftop';
 import { wallDecor } from './walldecor';
-import { regionAt, pickWeighted, type Region, type HouseStyle } from '../geo/region';
+import { regionAt, pickWeighted, mixPairs, mixPal, type Region, type HouseStyle } from '../geo/region';
+import { transitLivery } from '../geo/brands';
 
 // Buildings: real footprints extruded to their mapped height (or a height guessed from the
 // building type and how dense the neighbourhood is), with cel facades, flat roofs you can skate,
@@ -119,6 +120,46 @@ function mappedColour(c?: string): THREE.Color | null {
   return new THREE.Color(hex ?? named!).lerp(new THREE.Color(0xffffff), 0.25);
 }
 
+// building:material, read as the wall finish of the houses round about
+const MATERIAL_STYLE: Record<string, HouseStyle> = {
+  brick: 'brick', wood: 'timber', timber_framing: 'timber', log: 'timber', plaster: 'render', stucco: 'render', render: 'render', stone: 'render',
+  concrete: 'panel', cement_block: 'panel', panel: 'panel', vinyl: 'siding', siding: 'siding', weatherboard: 'siding', wood_siding: 'siding',
+};
+const localCache = new WeakMap<MapData, Region>();
+
+/**
+ * The region as this square's own map shows it: the country's profile (regionAt), leaned toward
+ * what's actually tagged here. Where enough buildings carry building:material, building:colour or
+ * roof:colour, the untagged ones round them take after them (a city mapped mostly in brick builds
+ * its unmapped houses in brick too), and buses wear the livery of the operator running the routes.
+ */
+export function localRegion(md: MapData): Region {
+  const have = localCache.get(md);
+  if (have) return have;
+  const base = regionAt(md.proj.lat0, md.proj.lon0);
+  let r: Region = base;
+  const bs = md.buildings.filter((b) => !b.part && !b.landmark && !b.solid);
+  const styles = new Map<HouseStyle, number>();
+  const walls: string[] = [], roofCols: string[] = [];
+  let nm = 0;
+  for (const b of bs) {
+    const st = MATERIAL_STYLE[(b.material ?? '').toLowerCase()];
+    if (st) { styles.set(st, (styles.get(st) ?? 0) + 1); nm++; }
+    // (softened as a mapped colour is on the building itself)
+    const wc = mappedColour(b.colour);
+    if (wc) walls.push('#' + wc.lerp(new THREE.Color(0xffffff), 0.35).getHexString());
+    const rc = mappedColour(b.roofColour);
+    if (rc) roofCols.push('#' + rc.getHexString());
+  }
+  if (nm >= 25) r = { ...r, houseStyles: mixPairs(r.houseStyles, [...styles], Math.min(0.7, nm / 80)) };
+  if (walls.length >= 25) { const t = Math.min(0.6, walls.length / 100); r = { ...r, houseTints: mixPal(r.houseTints, walls, t), flatTints: mixPal(r.flatTints, walls, t) }; }
+  if (roofCols.length >= 15) r = { ...r, roofTints: mixPal(r.roofTints, roofCols, Math.min(0.6, roofCols.length / 60)) };
+  const bus = transitLivery(md.transit?.operators);
+  if (bus) r = { ...r, busPaint: bus };
+  localCache.set(md, r);
+  return r;
+}
+
 /** close enough to convex that rays from the centroid cross the outline once */
 function convexish(ring: number[]) {
   const n = ring.length / 2;
@@ -196,7 +237,7 @@ function layerSteps(bs: MapData['buildings']): Uint8Array {
   return steps;
 }
 
-export function buildBuildings(md: MapData, world: World, chunks = 8, region: Region = regionAt(md.proj.lat0, md.proj.lon0)): BuildingSet {
+export function buildBuildings(md: MapData, world: World, chunks = 8, region: Region = localRegion(md)): BuildingSet {
   const half = md.half, rnd = mulberry32(99);
   // gates through courtyard blocks and bowls in stadiums: cut into the footprints before anything is built
   const courts = carveCourts(md);

@@ -6,6 +6,7 @@ import { nearestWall } from './mapfeatures';
 import { GRADIENT_3 } from '../render/toon';
 import { localeAt, scriptFont, nonLatin } from '../geo/locale';
 import { mulberry32 } from '../core/math';
+import { brandColours } from '../geo/brands';
 
 // Real shop signs: named shops, cafes, bars and restaurants the map knows get their name on a
 // board over the shop front of the nearest wall, lit at night.
@@ -126,8 +127,9 @@ export function buildSigns(md: MapData, world: World, infos: BuildingInfo[], see
     const pw = Math.min(ATLAS, Math.round((ROW * (w / H)) / 8) * 8);
     const s = slotFor(name, pw);
     const A = atlases[s.a];
-    const h = hash(name), pal = p.kind === 'food' ? FOOD : SHOP;
-    col.set(pal[h % pal.length]).convertSRGBToLinear();
+    // a chain we know wears its own colour; anything else a stable one from its name
+    const h = hash(name), pal = p.kind === 'food' ? FOOD : SHOP, bc = brandColours(p.brand, name);
+    col.set(bc ? bc[0] : pal[h % pal.length]).convertSRGBToLinear();
     const y = wall.tw + 3.45;
     const ux = wall.nz, uz = -wall.nx; // left to right, seen from outside
     const cx = wall.mx + wall.nx * 0.14, cz = wall.mz + wall.nz * 0.14;

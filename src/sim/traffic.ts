@@ -130,6 +130,7 @@ export class Traffic implements Actor {
     const total = types.reduce((s, t) => s + shareOf(t.id), 0) || 1;
     // local colours: the region's paint for ordinary cars, its taxi and bus liveries
     const paletteOf = (t: VehicleType) => t.id === 'taxi' || t.id === 'cab' ? region.taxiPaint : t.id === 'bus' ? region.busPaint
+      : t.id === 'van' && region.vanPaint ? region.vanPaint
       : t.id === 'tuktuk' || t.id === 'scooter' ? t.palette : t.id === 'hatch' || t.id === 'kei' ? [...region.carPaint, ...t.palette.slice(0, 3)] : region.carPaint;
     let slot = 0;
     for (const t of types) {

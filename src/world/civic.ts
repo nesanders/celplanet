@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Building } from '../geo/mapdata';
 import { World, Oriented, WallSeg, Rail } from './collision';
 import { pointInRing, ringCentroid, bounds } from '../geo/geom';
+import { brandColours } from '../geo/brands';
 
 // What a building is for, built onto it: a church's bell tower and spire, a mosque's dome and
 // minaret, a petrol station's branded canopy with its pumps and price sign, a school's flagpole and
@@ -113,6 +114,8 @@ function edges(ring: number[]): Edge[] {
 /** a brand's two colours, from its name (no logos, just a livery) */
 const LIVERIES = [['#e8473c', '#ffd23f'], ['#1f9e5a', '#ffd84a'], ['#2d6fd6', '#ffffff'], ['#f08a24', '#2b3a8c'], ['#d82a3a', '#ffffff'], ['#11a0a8', '#fff2c8'], ['#7a3fc0', '#ffd23f'], ['#1d3f8f', '#e8473c']];
 function livery(brand: string | undefined, rnd: () => number): [V, V] {
+  const known = brandColours(brand);
+  if (known) return [hex(known[0]), hex(known[1])];
   let h = 0;
   if (brand) for (let i = 0; i < brand.length; i++) h = (h * 31 + brand.charCodeAt(i)) >>> 0;
   else h = Math.floor(rnd() * 1e6);

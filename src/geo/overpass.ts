@@ -74,6 +74,8 @@ export function overpassQuery(lat: number, lon: number) {
   node["historic"="memorial"]["memorial"~"^(obelisk|war_memorial|stele|monument|column|statue|cross)$"](${bb});
 );
 out geom(${bb}) qt;
+relation["type"="route"]["route"~"^(bus|trolleybus|tram|share_taxi|minibus)$"](${bb});
+out tags qt;
 node["place"~"^(neighbourhood|suburb|quarter|borough|village|hamlet)$"]["name"](${wide});
 out qt;`;
 }
