@@ -96,6 +96,8 @@ export class Thicket implements Surface {
   readonly cell = 2.5;
   minX: number; maxX: number; minZ: number; maxZ: number;
   name = 'woods';
+  /** solid for placing things, open to the skater */
+  soft = true;
   private nx: number; private nz: number;
   private top: Float32Array;
   private depth: Uint8Array;
@@ -226,8 +228,9 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
       }
     }
   }
-  // real woods are thickets: tall trees packed close, undergrowth between, and no way through
-  // except the mapped paths (a Thicket surface makes the inside solid up to the canopy)
+  // real woods are thickets: tall trees packed close, undergrowth between. A Thicket marks the
+  // inside as taken (nothing else gets placed there) but the skater can ride in among the trunks,
+  // over rough ground, bumping off the trees themselves
   const dense: [number, number, number, boolean][] = [], bushes: [number, number, number][] = [];
   // (only the trees near the player are drawn, so the budget can be generous)
   const DENSE_MAX = Math.round(14000 * detail), BUSH_MAX = Math.round(6000 * detail);
@@ -343,7 +346,12 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
     return g;
   })();
   const solid = trees.length;
-  for (const [x, z, sc, needle] of dense) trees.push([x, z, sc, needle, needle]);
+  for (const [x, z, sc, needle] of dense) {
+    trees.push([x, z, sc, needle, needle]);
+    // just the trunk is solid (thin, so there's room to weave between them)
+    const y = world.terrainAt(x, z), r = 0.15 * sc;
+    world.add(new Oriented(x, z, 0, y, -r, r, -r, r, () => 2.4 * sc, 'tree'));
+  }
   const nBroad = trees.filter((t) => !t[3]).length, nPine = trees.length - nBroad;
   const trunks = new THREE.InstancedMesh(trunkGeo, toon(0x7a4a3a), trees.length);
   const crowns = new THREE.InstancedMesh(crownGeo, toon(0xffffff, { bands: 3, rim: 0.25, rimColor: 0xeaffc0 }), Math.max(1, nBroad));

@@ -179,6 +179,11 @@ Hold **Tab** or **M** (Back/Select on a gamepad; press and hold the minimap on t
 mouse) and the whole square's street map comes up over the live game, with the walls left to paint,
 cans, skaters, ladders and how far you've skated; let go and it's gone. Nothing pauses.
 
+**Waypoints:** tap anywhere on the street map (from the pause menu, or a quick tap on the minimap on
+a phone) to drop a flag there. While you skate, an arrow round the minimap's rim points to it with
+the distance, and the flag itself shows on the minimap once it's close. Tap the flag (or ⚑✕) to
+remove it; skate up to it and it's done.
+
 ### Ladders
 
 Ladders lie about on the pavements beside buildings (`src/game/ladder.ts`), as many as the place is
@@ -477,9 +482,10 @@ an icon. Every wall you've hit shows your current tag.
   the street. The budget is shared over every house in the square, so a big suburb gets fewer shrubs
   a house rather than gardens only at one end.
 - **Woods, grassland and wetland** (`src/world/props.ts`): woods of at least 1,500 m² are dense
-  thickets of tall trees (thickest in the middle) with bushes along the edges, and you can't skate
-  through them: they're solid 9 m up, except where a path or road runs through (smaller woods,
-  parks and lawns keep a few trees you weave between). Wild grassland, meadows and scrub grow
+  thickets of tall trees (thickest in the middle) with bushes along the edges. You can skate in
+  and right through them over rough ground (slow, like a meadow), weaving between the trunks, which
+  are solid; the inside is a "soft" surface that keeps lamps, cans, crowds and scenes out but lets
+  the skater and camera pass (smaller woods, parks and lawns keep a few trees you weave between). Wild grassland, meadows and scrub grow
   clumps of long grass, and wetlands (`wetland=*`) grow reeds, with a few trees in swamps and
   mangroves; both roll slow, like loose ground.
 - **Streetlights** (`src/world/props.ts`): mapped lamps, plus lamps every 24–30 m along streets

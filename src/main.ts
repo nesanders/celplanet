@@ -43,7 +43,7 @@ import { startView } from './game/startview';
 import { Overlay } from './render/fx';
 import { CrewPreview } from './ui/crewpreview';
 import { HUD, MAP_COLS, HELP_NAMES } from './ui/hud';
-import { MARK, markIcon, drawYou, drawCan, drawPin, drawSkater, strokeRoute } from './ui/mapmarks';
+import { MARK, markIcon, drawYou, drawCan, drawPin, drawSkater, strokeRoute, drawFlag } from './ui/mapmarks';
 import { Gangs } from './sim/gangs';
 import { climateAt } from './sim/outfits';
 import { RouteRecorder, ROUTES_KEPT, fmtDist, fmtTime, type SavedRoute } from './game/route';
@@ -158,7 +158,7 @@ const legendRow = (icon: string, t: string, note = '', count = '') =>
 const swatch = (bg: string, cls = '') => `<i class="lg ${cls}" style="background:${bg}"></i>`;
 const bigMap = h(`<div class="bigmap hidden"><div class="bmwrap">
   <div class="bmframe"><canvas width="1400" height="1400"></canvas>
-    <div class="bmzoom"><button data-z="in">+</button><button data-z="out">−</button><button data-z="me" title="Centre on me">⌖</button><button data-z="what" title="What's here? Then tap the map">?</button></div>
+    <div class="bmzoom"><button data-z="in">+</button><button data-z="out">−</button><button data-z="me" title="Centre on me">⌖</button><button data-z="what" title="What's here? Then tap the map">?</button><button data-z="clear" title="Remove the waypoint" hidden>⚑✕</button></div>
 </div>
   <div class="bmlegend">
     <div class="lgsec"><div class="lgtitle">ON THE MAP</div>
@@ -169,6 +169,7 @@ const bigMap = h(`<div class="bigmap hidden"><div class="bmwrap">
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'roof')), 'ROOFTOP PIECE', '3 cans · on a roof', 'roof')}
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'tag', true)), 'PAINTED', 'your walls', 'done')}
       ${legendRow(markIcon((g, s) => drawSkater(g, 15 * s, 15 * s, s * 1.3, MARK.skater)), 'SKATERS', 'crews out cruising · wave hi', 'skaters')}
+      ${legendRow(markIcon((g, s) => drawFlag(g, 11 * s, 26 * s, s * 1.05)), 'WAYPOINT', 'tap the map to set · arrow on the minimap')}
       ${legendRow(markIcon((g, s) => strokeRoute(g, [[3 * s, 22 * s], [12 * s, 8 * s], [19 * s, 20 * s], [28 * s, 7 * s]], s * 0.7)), 'YOUR ROUTE', 'while the GPS track records', 'route')}
     </div>
     <div class="lgsec"><div class="lgtitle">STREETS</div><div class="lggrid">
@@ -184,7 +185,7 @@ const bigMap = h(`<div class="bigmap hidden"><div class="bmwrap">
     </div>
   </div></div>
   <button class="bmclose" title="Close">✕</button>
-  <div class="bmhint">DRAG TO PAN · SCROLL OR PINCH TO ZOOM · ? THEN TAP TO LOOK SOMETHING UP · ESC TO CLOSE</div></div>`);
+  <div class="bmhint">TAP TO SET A WAYPOINT · DRAG TO PAN · SCROLL OR PINCH TO ZOOM · ? THEN TAP TO LOOK SOMETHING UP · ESC TO CLOSE</div></div>`);
 app.appendChild(bigMap);
 const bmCanvas = bigMap.querySelector('canvas')!;
 let mapOpen = false;
@@ -231,12 +232,23 @@ function updateLegend() {
   bigMap.querySelector<HTMLElement>('.tstat')!.textContent = route ? `${fmtDist(route.dist)} · ${fmtTime(route.seconds)}${route.recording ? '' : ' · PAUSED'}` : '';
   bigMap.querySelector<HTMLButtonElement>('.tgpx')!.disabled = !route || route.points < 2;
 }
+/** when the map last opened: the click a tap sends after its touch ends lands on the new map's
+ * backdrop, and mustn't close it again */
+let mapOpenedAt = 0;
 function showMap(on: boolean) {
+  if (!on && mapOpen && performance.now() - mapOpenedAt < 450) return;
+  if (on) mapOpenedAt = performance.now();
   mapOpen = on;
   bigMap.classList.toggle('hidden', !on);
   menu.classList.toggle('hidden', on || !paused);
   if (on) { mapView.zoom = 1; mapView.cx = mapView.cz = 0; clampView(); redrawMap(); }
   else { setMapPick(false); whatsThis.close(); }
+}
+/** set (or clear) the waypoint: a flag on the map and an arrow round the minimap's rim */
+function setWaypoint(wp: { x: number; z: number } | null) {
+  hud.waypoint = wp;
+  bigMap.querySelector<HTMLButtonElement>('[data-z="clear"]')!.hidden = !wp;
+  mapDirty = true; redrawMap();
 }
 let mapPick = false;
 function setMapPick(on: boolean) {
@@ -359,11 +371,17 @@ function holdLookUp(x: number, y: number) {
   let pinch = 0;
   let downAt: { x: number; y: number; moved: number } | null = null;
   bmCanvas.addEventListener('pointerdown', (e) => { bmCanvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); pinch = 0; downAt = ptrs.size === 1 ? { x: e.clientX, y: e.clientY, moved: 0 } : null; });
-  // in look-up mode, a tap (not a drag) asks what's there
+  // a tap (not a drag) drops your waypoint there (tap the flag again to take it away); in look-up
+  // mode it asks what's there instead
   bmCanvas.addEventListener('pointerup', (e) => {
-    if (!mapPick || !downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 8) return;
-    const [x, y] = frac(e), span = hud.mapHalf * 2;
-    lookUp(mapView.cx + (x - 0.5) * span / mapView.zoom, mapView.cz + (y - 0.5) * span / mapView.zoom);
+    if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 8) return;
+    const [x, y, w] = frac(e), span = hud.mapHalf * 2;
+    const wx = mapView.cx + (x - 0.5) * span / mapView.zoom, wz = mapView.cz + (y - 0.5) * span / mapView.zoom;
+    if (mapPick) { lookUp(wx, wz); return; }
+    const mpp = span / mapView.zoom / w, wp = hud.waypoint;
+    // (the flag stands above its foot, so a tap on the flag itself counts too)
+    if (wp && Math.hypot(wp.x - wx, wp.z - (wz + 12 * mpp)) < 22 * mpp) setWaypoint(null);
+    else if (Math.abs(wx) < hud.mapHalf && Math.abs(wz) < hud.mapHalf) setWaypoint({ x: wx, z: wz });
   });
   bmCanvas.addEventListener('pointermove', (e) => {
     const p = ptrs.get(e.pointerId);
@@ -386,6 +404,7 @@ function holdLookUp(x: number, y: number) {
   bigMap.querySelector('.bmzoom')!.addEventListener('click', (e) => {
     const z = (e.target as HTMLElement).dataset.z;
     if (z === 'what') { setMapPick(!mapPick); return; }
+    if (z === 'clear') { setWaypoint(null); return; }
     if (z === 'in') zoomMap(1.6); else if (z === 'out') zoomMap(1 / 1.6); else if (z === 'me') { if (mapView.zoom < 3) mapView.zoom = 3; centreMapOnMe(); }
   });
   bigMap.querySelector('.bmclose')!.addEventListener('click', () => showMap(false));
@@ -981,6 +1000,7 @@ async function startSkate(p0: Pick, bare = false) {
       (window as unknown as Record<string, unknown>).fp = { hash: h.toString(16), view: view?.target, spawn: c.spawn.toArray().map((v) => +v.toFixed(2)), stats: c.stats, cars: traffic.activeCount, peds: crowd.activeCount, region: region.id, animals: fauna.species, walls: graffiti.spots.length, cans: graffiti.cans.length, clutter: clutter.items.length + clutter.fixed.length, signals: traffic.signals.count, gatherings: crowd.gatherings.map((g) => g.g.kind), locals: locals.ids, skaters: gangs.count, ladders: ladder.count, urban: +dens.urban.toFixed(2) };
     }
     hud.setMap(md, (x, z) => c.world.groundAt(x, z));
+    setWaypoint(null);
     prof.mark('minimap');
     if (q.has('prof')) console.log(prof.report());
     hud.setPlace(here.name, p.lat, p.lon);
@@ -1345,6 +1365,12 @@ function frame(now: number) {
     document.body.classList.toggle('has-ladder', ladder.held);
   }
   hud.update(dt, session);
+  // made it to the waypoint
+  const wp = hud.waypoint;
+  if (wp && Math.hypot(wp.x - session.player.pos.x, wp.z - session.player.pos.z) < 10) {
+    setWaypoint(null);
+    hud.announce('YOU MADE IT', MARK.flag, 'waypoint reached', 1.8);
+  }
   {
     const pl = session.player, hs = Math.hypot(pl.vel.x, pl.vel.z);
     const want = paused ? 0 : pl.boosting ? 0.55 + Math.min(0.45, (hs - 12) / 12) : Math.max(0, (hs - 13.5) / 10);
@@ -1361,4 +1387,4 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, input, globe, startSkate };
+(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, hud, input, globe, startSkate };

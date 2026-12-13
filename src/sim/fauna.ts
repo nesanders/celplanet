@@ -309,7 +309,7 @@ export class Fauna implements Actor {
   private groundY(a: Animal) {
     if (a.swim) { const w = this.world.waterAt(a.x, a.z); if (isFinite(w)) return w - (a.sp.sink ?? 0.12); }
     const t = this.world.terrainAt(a.x, a.z), g = this.world.groundAt(a.x, a.z, t + 0.5);
-    // in among the trees of a wood (solid to the skater, up to the canopy) they stay on the ground
+    // in among the trees of a wood (the inside is marked taken, up to the canopy) they stay on the ground
     return g - t > 3 && this.world.surfaceAt(a.x, a.z, t + 0.5)?.name === 'woods' ? t : Math.max(t, g);
   }
 

@@ -5,7 +5,7 @@
 
 export const INK = '#14082b';
 export const MARK = {
-  you: '#ffd400', tag: '#ff2e88', piece: '#ff8a1a', roof: '#1ee3ff', done: '#9b93b8', can: '#5cff6a', route: '#ff2e88', skater: '#fffbe0',
+  you: '#ffd400', tag: '#ff2e88', piece: '#ff8a1a', roof: '#1ee3ff', done: '#9b93b8', can: '#5cff6a', route: '#ff2e88', skater: '#fffbe0', flag: '#b06aff',
 };
 export type SpotKind = 'tag' | 'piece' | 'roof';
 
@@ -95,4 +95,27 @@ export function markIcon(draw: (g: CanvasRenderingContext2D, s: number) => void,
   c.width = w * k; c.height = h * k;
   draw(c.getContext('2d')!, k);
   return `<img class="lgicon" src="${c.toDataURL()}" width="${w}" height="${h}" alt="">`;
+}
+
+/** your waypoint: a chequered flag on a pole, its foot at (x, y) */
+export function drawFlag(g: CanvasRenderingContext2D, x: number, y: number, s: number) {
+  g.save();
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  // a ring where it stands
+  g.strokeStyle = MARK.flag; g.lineWidth = 2 * s;
+  g.beginPath(); g.ellipse(x, y, 6 * s, 2.6 * s, 0, 0, Math.PI * 2); g.stroke();
+  g.strokeStyle = INK; g.lineWidth = 2.6 * s;
+  g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - 20 * s); g.stroke();
+  g.fillStyle = MARK.flag;
+  g.beginPath(); g.moveTo(x, y - 20 * s); g.lineTo(x + 13 * s, y - 16 * s); g.lineTo(x, y - 11 * s); g.closePath(); g.fill(); g.stroke();
+  g.fillStyle = '#fffbe0'; g.beginPath(); g.arc(x + 4.5 * s, y - 15.7 * s, 1.6 * s, 0, 7); g.fill();
+  g.restore();
+}
+
+/** a fat arrow pointing along `angle` (screen radians, 0 = right), its tip at (x, y) */
+export function drawArrow(g: CanvasRenderingContext2D, x: number, y: number, s: number, angle: number, col: string) {
+  g.save(); g.translate(x, y); g.rotate(angle);
+  g.beginPath(); g.moveTo(0, 0); g.lineTo(-14 * s, -10 * s); g.lineTo(-10 * s, 0); g.lineTo(-14 * s, 10 * s); g.closePath();
+  g.fillStyle = col; g.fill(); g.lineJoin = 'round'; g.strokeStyle = INK; g.lineWidth = 2.5 * s; g.stroke();
+  g.restore();
 }

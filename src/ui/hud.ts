@@ -1,7 +1,7 @@
 import type { MapData } from '../geo/mapdata';
 import type { Session } from '../game/session';
 import { CAN_MAX, type Graffiti, type Ahead } from '../game/graffiti';
-import { MARK, INK, drawPin, drawCan, drawYou, drawSkater, strokeRoute } from './mapmarks';
+import { MARK, INK, drawPin, drawCan, drawYou, drawSkater, strokeRoute, drawFlag, drawArrow } from './mapmarks';
 
 /** HELP TIPS setting: 0 always, 1 each kind of tip a few times then quiet, 2 never */
 export const HELP_NAMES = ['ON', 'LESS', 'OFF'];
@@ -208,6 +208,8 @@ export class HUD {
    * you. `view` is the centre in world metres and the zoom (1 = the whole square fills the canvas).
    */
   extras: MapExtras = {};
+  /** where you said you're heading (set on the big map), or null */
+  waypoint: { x: number; z: number } | null = null;
 
   /** draw a marker at a point of the rotated, scaled minimap, the right way up and at screen size */
   private upright(g: CanvasRenderingContext2D, x: number, y: number, yaw: number, u: number, draw: (x: number, y: number) => void) {
@@ -276,8 +278,20 @@ export class HUD {
     }
     // other skaters
     for (const o of this.extras.skaters?.() ?? []) { if (!inView(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawSkater(g, x, y, ms, o.col); }
-    // you
+    // your waypoint, and a dotted line to it
     const p = s.player, [px, py] = P(p.pos.x, p.pos.z);
+    const wp = this.waypoint;
+    if (wp) {
+      const [wx, wy] = P(wp.x, wp.z);
+      g.save(); g.strokeStyle = MARK.flag; g.lineWidth = 4 * f; g.setLineDash([4 * f, 10 * f]); g.lineCap = 'round';
+      g.beginPath(); g.moveTo(px, py); g.lineTo(wx, wy); g.stroke(); g.restore();
+      drawFlag(g, wx, wy, ms * 1.8);
+      const d = Math.hypot(wp.x - p.pos.x, wp.z - p.pos.z);
+      g.font = `${Math.round(14 * f)}px "Rubik Mono One", sans-serif`; g.textAlign = 'center'; g.lineWidth = 5 * f; g.strokeStyle = INK; g.fillStyle = MARK.flag;
+      const t = d >= 1000 ? `${(d / 1000).toFixed(1)} KM` : `${Math.round(d)} M`;
+      g.strokeText(t, wx, wy + 18 * ms); g.fillText(t, wx, wy + 18 * ms);
+    }
+    // you
     drawYou(g, px, py, ms * 1.25, Math.PI - p.facing);
     g.font = `${Math.round(15 * f)}px "Rubik Mono One", sans-serif`; g.textAlign = 'center'; g.lineWidth = 5 * f; g.strokeStyle = INK; g.fillStyle = MARK.you;
     g.strokeText('YOU', px, py - 36 * ms); g.fillText('YOU', px, py - 36 * ms);
@@ -439,6 +453,23 @@ export class HUD {
       }
     }
     g.restore();
+    // the waypoint: a flag where it is if it's on the minimap, and an arrow round the rim pointing at it
+    const wp = this.waypoint;
+    if (wp && this.mapBase) {
+      const span = 360, rot = -(Math.PI - s.camera.yaw), dx = wp.x - p.pos.x, dz = wp.z - p.pos.z;
+      const sx = dx * Math.cos(rot) - dz * Math.sin(rot), sy = dx * Math.sin(rot) + dz * Math.cos(rot);
+      const px = W / span, d = Math.hypot(dx, dz), R = W / 2 - 10, a = Math.atan2(sy, sx);
+      g.save(); g.beginPath(); g.arc(W / 2, W / 2, W / 2 - 4, 0, Math.PI * 2); g.clip();
+      if (d * px < R - 20) drawFlag(g, W / 2 + sx * px, W / 2 + sy * px, 2.2);
+      g.restore();
+      // pulse a little so it catches the eye
+      const pulse = 1 + 0.08 * Math.sin(performance.now() / 160);
+      drawArrow(g, W / 2 + Math.cos(a) * R, W / 2 + Math.sin(a) * R, 2.6 * pulse, a, MARK.flag);
+      const t = d >= 1000 ? `${(d / 1000).toFixed(1)}km` : `${Math.round(d)}m`, tr = R - 62;
+      g.font = 'bold 30px Bungee, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+      g.lineWidth = 7; g.strokeStyle = INK; g.fillStyle = '#fffbe0';
+      g.strokeText(t, W / 2 + Math.cos(a) * tr, W / 2 + Math.sin(a) * tr); g.fillText(t, W / 2 + Math.cos(a) * tr, W / 2 + Math.sin(a) * tr);
+    }
     // the edge of the world
     g.strokeStyle = '#14082b'; g.lineWidth = 8; g.beginPath(); g.arc(W / 2, W / 2, W / 2 - 4, 0, Math.PI * 2); g.stroke();
     // you

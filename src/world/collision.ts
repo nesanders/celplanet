@@ -17,6 +17,9 @@ export interface Surface {
   climb?: THREE.Vector2;
   /** only solid for things at or above (top - DECK_REACH) */
   deck?: boolean;
+  /** fills the space for placing things (no lamp, can or crowd inside), but anything moving through
+   * at a known height (the skater, the camera) passes through it: the inside of a wood */
+  soft?: boolean;
   name?: string;
 }
 
@@ -220,6 +223,7 @@ export class World {
     const cell = this.surfaces.at(x, z);
     for (let i = 0; i < cell.length; i++) {
       const s = cell[i];
+      if (s.soft && y !== Infinity) continue;
       const v = s.height(x, z);
       if (v > h && (!s.deck || y >= v - DECK_REACH)) h = v;
     }
@@ -236,6 +240,7 @@ export class World {
     let best: Surface | null = null;
     let h = this.terrain.at(x, z) + 0.0001;
     for (const s of this.surfaces.at(x, z)) {
+      if (s.soft && y !== Infinity) continue;
       const v = s.height(x, z);
       if (v >= h && (!s.deck || y >= v - DECK_REACH)) { h = v; best = s; }
     }

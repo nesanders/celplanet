@@ -491,3 +491,4 @@ body.has-ladder .b-ladder { display: flex; }
 .chip.fav { border-color: var(--yel); }
 .gload .cancel { margin-top: 12px; }
 .gpick .gprow { padding-right: 52px; }
+.bmzoom button[hidden] { display: none; }

@@ -34,7 +34,7 @@ export function buildRoughness(md: MapData, ground: Road[]): Uint8Array {
   }
   // meadows and scrub drag at the wheels, a marsh barely rolls (plazas and paths over them don't)
   for (const a of md.areas) {
-    const k = a.kind === 'grass' || a.kind === 'scrub' ? 3 : a.kind === 'wetland' ? 4 : 0;
+    const k = a.kind === 'grass' || a.kind === 'scrub' || a.kind === 'wood' ? 3 : a.kind === 'wetland' ? 4 : 0;
     if (!k) continue;
     const b = bounds(a.outer);
     for (let j = Math.max(0, cellOf(b.minZ)); j <= Math.min(n - 1, cellOf(b.maxZ)); j++)
