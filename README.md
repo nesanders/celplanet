@@ -536,7 +536,7 @@ an icon. Every wall you've hit shows your current tag.
   cabs) and taxi, bus and minibus colours (Moscow's yellow taxis, Hong Kong's red ones, Lagos's
   yellow danfos). Within about 25 km of a border the neighbour's character is blended in. The
   country comes from a 0.05° grid of Natural Earth's country outlines (public domain), built by
-  `tools/build_countries.py` into `src/geo/countrygrid.ts` (about 150 KB gzipped, loaded as its own chunk
+  `tools/build_countries.py` into `src/geo/countrygrid.ts` (about 185 KB gzipped, loaded as its own chunk
   before the first city is built; until then, and in the tools, coarse lat/lon boxes stand in).
   Shop-sign language follows the country too, with Quebec, Switzerland and Belgium split by
   language area. Add `?region=ru` (or a family such as `japan`, `uk`, `med`) to the URL to try
