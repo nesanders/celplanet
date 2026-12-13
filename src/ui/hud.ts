@@ -393,14 +393,15 @@ export class HUD {
   trick(text: string, pts: number) {
     if (text === 'BAIL!') { this.announce('BAIL!', '#ff4d2e'); return; }
     const t = el('div', 'trick', this.tricks, `${text}${pts ? ` <b>+${pts}</b>` : ''}`);
-    setTimeout(() => t.remove(), 1700);
-    while (this.tricks.children.length > 5) this.tricks.firstElementChild!.remove();
+    setTimeout(() => t.remove(), 1400);
+    while (this.tricks.children.length > 3) this.tricks.firstElementChild!.remove();
   }
 
   combo(names: string[], pts: number) {
-    if (pts <= 0) return;
+    // a single trick is already in the trick feed: only combos get the note up top
+    if (pts <= 0 || names.length < 2) return;
     const mult = 1 + Math.max(0, names.length - 1) * 0.5;
-    this.comboEl.innerHTML = `<i>${names.length > 1 ? `${names.length}-HIT COMBO ×${mult.toFixed(1)}` : 'NICE'}</i><b>+${pts}</b>`;
+    this.comboEl.innerHTML = `<i>${names.length}-HIT COMBO ×${mult.toFixed(1)}</i><b>+${pts}</b>`;
     this.comboEl.classList.remove('show'); void this.comboEl.offsetWidth; this.comboEl.classList.add('show');
   }
 
