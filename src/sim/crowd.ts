@@ -1,3 +1,4 @@
+import { uploadUsed } from '../render/instdirty';
 import * as THREE from 'three';
 import { mulberry32 } from '../core/math';
 import type { MapData, Road } from '../geo/mapdata';
@@ -132,6 +133,9 @@ export class Crowd implements Actor {
   gatherings: GState[] = [];
   private time = 0;
   private props: { board: THREE.InstancedMesh; pole: THREE.InstancedMesh; crate: THREE.InstancedMesh; drum: THREE.InstancedMesh };
+
+  /** how far off people are drawn (phones: nearer; specks at 120 m cost as much as anyone) */
+  drawDist = DRAW_DIST;
 
   constructor(private md: MapData, private world: World, el: Elevation, private dens: DensityMap, public max = 220, seed = 1, opts: { region?: RegionId; roads?: RoadIndex; near?: { x: number; z: number }; climate?: Climate } = {}) {
     this.rnd = mulberry32(seed);
@@ -1129,7 +1133,7 @@ export class Crowd implements Actor {
     for (const p of this.peds) {
       if (!p.active) continue;
       const dx = p.x - cp.x, dz = p.z - cp.z;
-      if (dx * dx + dz * dz > DRAW_DIST * DRAW_DIST || dx * fx + dz * fz < -4) continue;
+      if (dx * dx + dz * dz > this.drawDist * this.drawDist || dx * fx + dz * fz < -4) continue;
       const rp = this.rolePose(p);
       const walking = p.state === 'walk' || p.state === 'return' || !!rp?.walk;
       const g = walking ? 1 - p.still : 0; // how much gait shows
@@ -1318,14 +1322,14 @@ export class Crowd implements Actor {
       n++;
     }
     PR.board.count = PR.pole.count = nBoard; PR.crate.count = nCrate; PR.drum.count = nDrum;
-    this.rodMesh.count = nRod; this.rodMesh.instanceMatrix.needsUpdate = true;
+    this.rodMesh.count = nRod; uploadUsed(this.rodMesh);
     // the scenes' things, and the balls in play
     const pn: Partial<Record<PropKind, number>> = {};
     let nBall = 0;
     for (const st of this.gatherings) {
       if (!st.on) continue;
       const g = st.g, dx = g.x - cp.x, dz = g.z - cp.z;
-      if (dx * dx + dz * dz > (DRAW_DIST + 10) ** 2) continue;
+      if (dx * dx + dz * dz > (this.drawDist + 10) ** 2) continue;
       for (const pr of g.props ?? []) {
         const m = this.sceneProps[pr.kind], i = pn[pr.kind] ?? 0;
         if (i >= m.instanceMatrix.count) continue;
@@ -1340,20 +1344,18 @@ export class Crowd implements Actor {
     }
     for (const k of Object.keys(this.sceneProps) as PropKind[]) {
       const m = this.sceneProps[k]; m.count = pn[k] ?? 0;
-      m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      uploadUsed(m);
     }
-    this.ballMesh.count = nBall; this.ballMesh.instanceMatrix.needsUpdate = true; if (this.ballMesh.instanceColor) this.ballMesh.instanceColor.needsUpdate = true;
-    for (const m of Object.values(PR)) m.instanceMatrix.needsUpdate = true;
-    if (PR.drum.instanceColor) PR.drum.instanceColor.needsUpdate = true;
+    this.ballMesh.count = nBall; uploadUsed(this.ballMesh);
+    for (const m of Object.values(PR)) uploadUsed(m);
     M.torso.count = M.head.count = n;
     M.bag.count = nb;
     M.upperArm.count = M.forearm.count = M.hand.count = M.thigh.count = M.shin.count = M.shoe.count = n * 2;
     this.hairMesh.forEach((m, i) => { m.count = hairUsed[i]; });
     for (const k in WR) WR[k as keyof typeof WR].count = wn[k];
-    for (const m of [...Object.values(M), ...this.hairMesh, ...Object.values(WR)]) {
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    }
+    for (const m of Object.values(M)) uploadUsed(m);
+    for (const m of this.hairMesh) uploadUsed(m);
+    for (const k in WR) uploadUsed(WR[k as keyof typeof WR]);
   }
 
   private look = new THREE.Vector3();

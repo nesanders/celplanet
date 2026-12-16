@@ -652,6 +652,31 @@ to see; the frame went from about 426 ms to 234 ms there, and the simulation fro
   glass pixels and fades out past 180–260 m, so fewer windows wouldn't buy much. `?rooms=0` turns
   them off.
 
+On phones (touch screens default to LOW quality; measured as an iPhone 13 in landscape, Times
+Square, software GL):
+
+- **Adaptive resolution** (`src/render/dynres.ts`): the drawing buffer follows the frame rate.
+  Below ~48 fps the pixel ratio drops (aiming at 18 ms, at most 20% a step, down to 60% of the
+  base); after a few seconds of full frame rate it creeps back up, to 1.5 where the screen is dense
+  enough to show it. If a drop doesn't speed things up (the CPU is the limit) the pixels go back and
+  it waits, twice as long each time, before trying again. Off in headless test runs unless
+  `?dynres=1`.
+- **Lighter post pipeline**: 8-bit targets (the scene stored as sRGB, so darks don't band) instead
+  of half float, and no FXAA pass; a phone's dense screen hides the jaggies. Dropping FXAA alone
+  took the software frame from 182 to 138 ms; the 8-bit targets halve each pass's memory traffic on
+  a phone's tiled GPU (software GL can't show that).
+- **Static things stay put** (`src/render/freeze.ts`): the city's few thousand meshes no longer
+  rebuild their matrices every frame, only the pads' arrows and the turning beacons.
+- **Upload what's drawn** (`src/render/instdirty.ts`): crowd and traffic instance buffers send only
+  the instances in use, not the whole buffer sized for the busiest moment.
+- **Less 2D work**: the minimap redraws at 30 Hz, and the HUD only touches the score and boost bar
+  when they change. People are drawn out to 90 m rather than 120.
+- **Canvas memory**: the painted ground and the shop-sign masks free their source canvases once
+  they're on the GPU (16 MB each at 2048 px); mobile Safari caps what all canvases may hold.
+
+Together the software-GL frame went from about 182 to 164 ms and the script time per frame from
+6.9 to 5.9 ms; on a real phone most of the gain is in fill rate, which software GL doesn't model.
+
 ## Data sources and attribution
 
 - Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL), via the

@@ -11,7 +11,11 @@ const FS_VERT = /* glsl */ `
   varying vec2 vUv;
   void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
-export interface PostSettings { msaa: number; bloom: boolean; edges: boolean; fxaa?: boolean; }
+/**
+ * `lite` (phones): 8-bit targets instead of half float, half the memory traffic per pass; the
+ * scene target stores sRGB so the darks don't band. Bloom then only catches what reaches white.
+ */
+export interface PostSettings { msaa: number; bloom: boolean; edges: boolean; fxaa?: boolean; lite?: boolean }
 
 export class Post {
   private target: THREE.WebGLRenderTarget;
@@ -34,10 +38,10 @@ export class Post {
 
   constructor(private renderer: THREE.WebGLRenderer) {
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-    this.target = this.makeTarget(size.x, size.y, 0);
+    this.target = this.makeTarget(size.x, size.y, 0, false);
     this.bloomA = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
     this.bloomB = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
-    this.ldr = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }); // linear values: half float avoids banding
+    this.ldr = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }); // linear values: half float avoids banding (sRGB bytes when lite)
     this.fxaaMat = new THREE.ShaderMaterial({
       uniforms: THREE.UniformsUtils.clone(FXAAShader.uniforms),
       vertexShader: FXAAShader.vertexShader,
@@ -156,21 +160,27 @@ export class Post {
     });
   }
 
-  private makeTarget(w: number, h: number, samples: number) {
+  private makeTarget(w: number, h: number, samples: number, lite: boolean) {
     const depth = new THREE.DepthTexture(w, h);
     depth.type = THREE.UnsignedIntType;
-    const t = new THREE.WebGLRenderTarget(w, h, { samples, depthTexture: depth, type: THREE.HalfFloatType });
-    t.texture.colorSpace = THREE.LinearSRGBColorSpace;
+    const t = new THREE.WebGLRenderTarget(w, h, { samples, depthTexture: depth, type: lite ? THREE.UnsignedByteType : THREE.HalfFloatType });
+    t.texture.colorSpace = lite ? THREE.SRGBColorSpace : THREE.LinearSRGBColorSpace;
     return t;
   }
 
   configure(s: PostSettings) {
-    const changed = s.msaa !== this.settings.msaa;
+    const was = this.settings;
     this.settings = { ...s };
-    if (changed) {
+    if (s.msaa !== was.msaa || !!s.lite !== !!was.lite) {
       const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
       this.target.dispose();
-      this.target = this.makeTarget(size.x, size.y, s.msaa);
+      this.target = this.makeTarget(size.x, size.y, s.msaa, !!s.lite);
+      for (const k of ['bloomA', 'bloomB', 'ldr'] as const) {
+        this[k].dispose();
+        this[k] = new THREE.WebGLRenderTarget(1, 1, { type: s.lite ? THREE.UnsignedByteType : THREE.HalfFloatType });
+        if (s.lite && k === 'ldr') this[k].texture.colorSpace = THREE.SRGBColorSpace;
+      }
+      this.setSize();
     }
   }
 

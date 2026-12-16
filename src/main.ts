@@ -14,6 +14,7 @@ import { prof } from './core/prof';
 import { Proj } from './geo/project';
 import { buildCity, type City } from './world/city';
 import { makeSky, makeClouds, CLOUDS_DAY, CLOUDS_SUNSET, CLOUDS_NIGHT, DAYSKY, SUNSET, NIGHT, type SkyTheme } from './render/sky';
+import { DynRes } from './render/dynres';
 import { Post } from './render/post';
 import { disposeTree } from './render/dispose';
 import { Session } from './game/session';
@@ -104,11 +105,20 @@ const app = document.getElementById('app')!;
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false, preserveDrawingBuffer: q.has('bot') });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 const basePR = () => Math.min(devicePixelRatio || 1, settings.quality ? 1.5 : 1);
+// the ratio actually used: adapts to the frame rate while skating (not in headless test runs,
+// whose software GL would sink it to the floor, unless ?dynres=1)
+const dynOn = !q.has('bot') || q.get('dynres') === '1';
+const dynLimits = (): [number, number, number] => [Math.max(0.5, basePR() * 0.6), Math.max(basePR(), Math.min(devicePixelRatio || 1, 1.5)), basePR()];
+const dyn = new DynRes(...dynLimits());
+const resetPR = () => { dyn.reset(...dynLimits()); renderer.setPixelRatio(dyn.pr); };
 renderer.setPixelRatio(basePR());
 renderer.setSize(innerWidth, innerHeight);
 renderer.domElement.className = 'gl';
 app.appendChild(renderer.domElement);
 const post = new Post(renderer);
+// phones: 8-bit targets and no FXAA pass (their dense screens hide the jaggies FXAA would soften)
+const postFor = () => post.configure({ msaa: 0, bloom: true, edges: true, fxaa: !touchy() || !!settings.quality, lite: touchy() && !settings.quality });
+postFor();
 post.setSize();
 const input = new Input(renderer.domElement);
 input.layout = LAYOUTS[settings.keys] ?? LAYOUTS[0];
@@ -1004,7 +1014,10 @@ async function startSkate(p0: Pick, bare = false) {
       for (const r of c.world.allRails) { mix(r.a.x); mix(r.a.y); mix(r.b.z); }
       for (const pad of c.kit.pads) { mix(pad.x); mix(pad.z); mix(pad.vy); }
       for (const car of (traffic as unknown as { cars: { active: boolean; x: number; z: number; colour: THREE.Color }[] }).cars) if (car.active) { mix(car.x); mix(car.z); mix(car.colour.r); }
-      (window as unknown as Record<string, unknown>).fp = { hash: h.toString(16), view: view?.target, spawn: c.spawn.toArray().map((v) => +v.toFixed(2)), stats: c.stats, cars: traffic.activeCount, peds: crowd.activeCount, region: region.id, regionSub: region.sub, regionLabel: region.label, animals: fauna.species, walls: graffiti.spots.length, cans: graffiti.cans.length, clutter: clutter.items.length + clutter.fixed.length, signals: traffic.signals.count, gatherings: crowd.gatherings.map((g) => g.g.kind), locals: locals.ids, skaters: gangs.count, ladders: ladder.count, urban: +dens.urban.toFixed(2) };
+      hud.mapEvery = touchy() ? 1 / 30 : 0;
+      if (!settings.quality) crowd.drawDist = 90;
+      dyn.hold(3);
+      (window as unknown as Record<string, unknown>).fp = { hash: h.toString(16), view: view?.target, spawn: c.spawn.toArray().map((v) => +v.toFixed(2)), stats: c.stats, cars: traffic.activeCount, peds: crowd.activeCount, region: region.id, regionSub: region.sub, regionLabel: region.label, animals: fauna.species, walls: graffiti.spots.length, cans: graffiti.cans.length, clutter: clutter.items.length + clutter.fixed.length, signals: traffic.signals.count, gatherings: crowd.gatherings.map((g) => g.g.kind), locals: locals.ids, skaters: gangs.count, ladders: ladder.count, urban: +dens.urban.toFixed(2), get pr() { return renderer.getPixelRatio(); } };
     }
     hud.setMap(md, (x, z) => c.world.groundAt(x, z));
     setWaypoint(null);
@@ -1153,7 +1166,7 @@ function buildMenu(page: 'main' | 'settings') {
       } }] : []),
       { label: 'NAME TAGS', note: 'names what you look at; cards for landmarks', value: () => (settings.sights ? 'ON' : 'OFF'), change: () => { settings.sights = !settings.sights; if (sights) sights.enabled = settings.sights; save(); } },
       { label: 'CAMERA', value: () => ['CLOSE', 'NORMAL', 'WIDE'][settings.cam], change: (d) => { settings.cam = cycle(3, settings.cam, d); save(); if (session) session.camera.zoom = [0.8, 1, 1.3][settings.cam]; } },
-      { label: 'QUALITY', note: 'crowds and detail apply to the next square', value: () => (settings.quality ? 'HIGH' : 'LOW'), change: () => { settings.quality = settings.quality ? 0 : 1; save(); renderer.setPixelRatio(basePR()); post.setSize(); } },
+      { label: 'QUALITY', note: 'crowds and detail apply to the next square', value: () => (settings.quality ? 'HIGH' : 'LOW'), change: () => { settings.quality = settings.quality ? 0 : 1; save(); resetPR(); postFor(); post.setSize(); } },
       { label: 'CONTROLS', head: true },
       { label: 'LAYOUT', value: () => input.layout.name, change: (d) => { settings.keys = cycle(LAYOUTS.length, settings.keys, d); input.layout = LAYOUTS[settings.keys]; save(); } },
       { label: 'INVERT CAMERA Y', value: () => (settings.invertY ? 'ON' : 'OFF'), change: () => { settings.invertY = !settings.invertY; input.invertY = settings.invertY; save(); } },
@@ -1176,6 +1189,7 @@ function setPaused(on: boolean) {
   if (!on && mapOpen) showMap(false);
   if (mode !== 'play') { paused = false; menu.classList.add('hidden'); app.classList.remove('app-paused'); return; }
   paused = on;
+  if (!on) dyn.hold(1);
   if (session) session.paused = on;
   if (on) route?.save();
   menu.classList.toggle('hidden', !on);
@@ -1241,7 +1255,7 @@ if (q.has('bot')) void startBoot();
 // ---------------------------------------------------------------------------
 renderer.domElement.addEventListener('click', () => { if (mode === 'play' && !paused && input.layout.mouse) input.requestPointerLock(); });
 addEventListener('resize', () => {
-  renderer.setPixelRatio(basePR());
+  resetPR();
   renderer.setSize(innerWidth, innerHeight);
   post.setSize();
   if (session) { session.camera.cam.aspect = innerWidth / innerHeight; session.camera.cam.updateProjectionMatrix(); }
@@ -1283,7 +1297,7 @@ function park() {
 }
 
 function frame(now: number) {
-  const dt = Math.min(0.1, (now - last) / 1000);
+  const raw = (now - last) / 1000, dt = Math.min(0.1, raw);
   last = now;
   ROOMS.uRoomTime.value = (now / 1000) % 3600;
   if (mode === 'boot') { requestAnimationFrame(frame); return; }
@@ -1386,6 +1400,7 @@ function frame(now: number) {
     speedFx.update(dt);
   }
   if (sky) sky.position.copy(session.camera.cam.position);
+  if (dynOn && dyn.update(raw)) renderer.setPixelRatio(dyn.pr);
   city?.near.update(renderer, session.player.pos.x, session.player.pos.z);
   cullNear(session.player.pos.x, session.player.pos.z, session.time);
   post.render(scene, session.camera.cam, session.time);

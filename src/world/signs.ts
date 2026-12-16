@@ -7,6 +7,7 @@ import { GRADIENT_3 } from '../render/toon';
 import { localeAt, scriptFont, nonLatin } from '../geo/locale';
 import { mulberry32 } from '../core/math';
 import { brandColours } from '../geo/brands';
+import { dropSourceAfterUpload } from '../render/dispose';
 
 // Real shop signs: named shops, cafes, bars and restaurants the map knows get their name on a
 // board over the shop front of the nearest wall, lit at night.
@@ -149,6 +150,7 @@ export function buildSigns(md: MapData, world: World, infos: BuildingInfo[], see
       src = document.createElement('canvas');
       src.width = ATLAS; src.height = used;
       src.getContext('2d')!.drawImage(A.canvas, 0, 0);
+      A.canvas.width = A.canvas.height = 1;
     }
     const tex = new THREE.CanvasTexture(src);
     tex.format = THREE.RedFormat;
@@ -160,6 +162,7 @@ export function buildSigns(md: MapData, world: World, infos: BuildingInfo[], see
     tex.anisotropy = 8;
     tex.unpackAlignment = 1;
     tex.needsUpdate = true;
+    dropSourceAfterUpload(tex);
     // rescale v to the cropped height
     for (let i = 1; i < A.uv.length; i += 2) A.uv[i] *= ATLAS / used;
     const m = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRADIENT_3, map: tex, vertexColors: true, emissive: 0xffffff, emissiveIntensity: 0.05, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });

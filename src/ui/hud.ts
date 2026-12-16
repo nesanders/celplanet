@@ -411,19 +411,33 @@ export class HUD {
     this.announceEl.classList.remove('show'); void this.announceEl.offsetWidth; this.announceEl.classList.add('show');
   }
 
+  /** seconds between minimap redraws (0: every frame); phones draw it at 30 Hz */
+  mapEvery = 0;
+  private mapT = 0;
+  private lastBoost = '';
+  private lastScore = NaN;
+
   hint(text: string, secs = 6) { this.hintEl.innerHTML = text; this.hintEl.classList.add('show'); this.hintT = secs; }
 
   update(dt: number, s: Session) {
     const p = s.player;
-    this.boostFill.style.transform = `scaleX(${p.boost.toFixed(3)})`;
+    const bf = `scaleX(${p.boost.toFixed(3)})`;
+    if (bf !== this.lastBoost) { this.boostFill.style.transform = bf; this.lastBoost = bf; }
     this.boostFill.parentElement!.parentElement!.classList.toggle('on', p.boosting);
     const live = s.styleTotal + (p.combo.active ? Math.round(p.combo.points) : 0);
     this.shownScore += (live - this.shownScore) * Math.min(1, dt * 8);
-    this.scoreEl.textContent = Math.round(this.shownScore).toLocaleString();
+    const sc = Math.round(this.shownScore);
+    if (sc !== this.lastScore) { this.scoreEl.textContent = sc.toLocaleString(); this.lastScore = sc; }
     this.scoreEl.classList.toggle('live', p.combo.active);
     if (this.hintT > 0) { this.hintT -= dt; if (this.hintT <= 0) this.hintEl.classList.remove('show'); }
     this.updatePaint();
-    // minimap: ~360 m across, rotated so the camera looks up the screen
+    this.mapT -= dt;
+    if (this.mapT <= 0) { this.mapT = this.mapEvery; this.drawMinimap(s); }
+  }
+
+  /** minimap: ~360 m across, rotated so the camera looks up the screen */
+  private drawMinimap(s: Session) {
+    const p = s.player;
     const c = this.map, g = c.getContext('2d')!, W = c.width;
     g.clearRect(0, 0, W, W);
     g.save();

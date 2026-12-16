@@ -20,6 +20,8 @@ export interface Features {
   group: THREE.Group;
   update(dt: number, t: number): void;
   setNight(k: number): void;
+  /** what turns (beams, rotors) */
+  movers: THREE.Object3D[];
   murals: Mural[];
   counts: Record<string, number>;
 }
@@ -611,6 +613,7 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
   }
 
   return {
+    movers: spinners.map((s) => s.obj),
     group, murals, counts,
     update(dt) { for (const s of spinners) if (!s.obj.userData.beam || s.obj.visible) s.obj.rotation[s.obj.userData.beam ? 'y' : 'z'] += dt * s.speed; },
     setNight(k) {

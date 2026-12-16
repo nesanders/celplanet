@@ -1,3 +1,4 @@
+import { uploadUsed } from '../render/instdirty';
 import * as THREE from 'three';
 import { mulberry32 } from '../core/math';
 import type { MapData, Road, RoadClass } from '../geo/mapdata';
@@ -543,9 +544,8 @@ export class Traffic implements Actor {
     }
     for (const m of this.meshes) {
       m.paint.count = m.fixed.count = m.used;
-      m.paint.instanceMatrix.needsUpdate = true;
-      m.fixed.instanceMatrix.needsUpdate = true;
-      if (m.paint.instanceColor) m.paint.instanceColor.needsUpdate = true;
+      uploadUsed(m.paint);
+      uploadUsed(m.fixed);
     }
   }
 

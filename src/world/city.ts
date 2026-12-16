@@ -1,3 +1,5 @@
+import { freezeStatic } from '../render/freeze';
+import { dropSourceAfterUpload } from '../render/dispose';
 import * as THREE from 'three';
 import type { MapData } from '../geo/mapdata';
 import type { Terrain } from '../geo/elevation';
@@ -85,6 +87,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   prof.mark('landcover');
   const art = new GroundArt(md, groundRoads, { sunDir: opts.sunDir, roofOf: (i) => buildings.infos[i].height, size: opts.texSize, cover });
   const tex = await art.paintAllAsync(frame);
+  dropSourceAfterUpload(tex);
   prof.mark('paint ground');
   const nearGround = new NearGround(art, opts.texSize >= 4096);
   await frame();
@@ -136,6 +139,8 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   const stats: Record<string, number> = {
     buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, ...features.counts, signs: signs.count, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined,
   };
+  // the pads' arrows bob and the beacons turn; everything else stays put
+  freezeStatic(group, [...kit.pads.map((p) => p.mesh.children[2]), ...features.movers]);
   progress(0.9, 'ready');
   return {
     md, world, group, el, buildings, props, kit, features, roads, spawn, stats, near: nearGround,

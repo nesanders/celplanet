@@ -27,3 +27,16 @@ export function disposeTree(root: THREE.Object3D) {
     if (mat) for (const x of Array.isArray(mat) ? mat : [mat]) disposeMaterial(x);
   });
 }
+
+/**
+ * Free a texture's source canvas once it's on the GPU. Big painted canvases (the ground, the shop
+ * sign masks) otherwise stay alive beside their textures, and mobile Safari caps the memory all
+ * canvases may hold together. Only for textures that are never redrawn.
+ */
+export function dropSourceAfterUpload(t: THREE.Texture) {
+  t.onUpdate = () => {
+    const im = t.image as HTMLCanvasElement | undefined;
+    if (im && 'getContext' in im) im.width = im.height = 1;
+    t.onUpdate = null;
+  };
+}
