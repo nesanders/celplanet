@@ -77,22 +77,37 @@ export class Walkman {
   }
   stop() { this.seq?.stop(); this.playing = false; this.root.classList.remove('on'); }
   toggle() { this.click(); if (this.playing) this.stop(); else this.play(); }
-  next() { this.click(1.2); this.idx = (this.idx + 1) % this.tracks.length; if (this.playing || this.audio) this.play(); else this.label(); }
-  prev() { this.click(0.9); this.idx = (this.idx + this.tracks.length - 1) % this.tracks.length; if (this.playing || this.audio) this.play(); else this.label(); }
-  /** Shuffle, then put a tune first: any of them can come up, but the region's favourites are three times as likely. */
+  next() { this.click(1.2); this.step(1); if (this.playing || this.audio) this.play(); else this.label(); }
+  prev() { this.click(0.9); this.step(-1); if (this.playing || this.audio) this.play(); else this.label(); }
+  private step(d: number) {
+    const n = this.tracks.length;
+    // off the end of the tape: deal a fresh shuffle rather than replaying the same order
+    if (d > 0 && this.idx === n - 1) { const last = this.order[this.idx]; this.deal(0, last); this.idx = 0; return; }
+    this.idx = (this.idx + d + n) % n;
+  }
+  /** the region the deck is biased toward; set by shuffleFor */
+  private region = '';
+  /** weight of each track for the current region: its favourites come up about three times as often */
+  private weight(i: number) { return (REGION_TRACKS[this.region] ?? []).includes(this.tracks[i].id) ? 3 : 1; }
+  /** Weighted shuffle of order[from..]: every tune is in there and the order is random, but the
+   *  region's favourites tend to sit nearer the front (sort by u^(1/w), Efraimidis–Spirakis). `avoid`
+   *  is kept out of the first slot so a reshuffle never repeats the tune that just played. */
+  private deal(from: number, avoid = -1) {
+    const rest = this.order.slice(from).map((i) => ({ i, k: Math.random() ** (1 / this.weight(i)) }));
+    rest.sort((a, b) => b.k - a.k);
+    if (rest.length > 1 && rest[0].i === avoid) [rest[0], rest[1]] = [rest[1], rest[0]];
+    this.order.splice(from, rest.length, ...rest.map((r) => r.i));
+  }
+  /** Random tape order biased toward the region's sound. Called at each new place: if a tune is
+   *  already playing it carries on and only what's queued after it is re-dealt. */
   shuffleFor(region: string) {
-    this.shuffle();
-    const fav = REGION_TRACKS[region] ?? [];
-    const w = this.order.map((i) => (fav.includes(this.tracks[i].id) ? 3 : 1));
-    let r = Math.random() * w.reduce((x, y) => x + y, 0), k = 0;
-    while (k < w.length - 1 && (r -= w[k]) >= 0) k++;
-    const [pick] = this.order.splice(k, 1);
-    this.order.unshift(pick);
-    this.idx = 0; this.label();
+    this.region = region;
+    if (this.playing) { this.deal(this.idx + 1); return; }
+    this.deal(0); this.idx = 0; this.label();
   }
   shuffle() {
-    for (let i = this.order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [this.order[i], this.order[j]] = [this.order[j], this.order[i]]; }
-    this.idx = 0; this.label();
+    this.region = '';
+    this.deal(0); this.idx = 0; this.label();
   }
 
   /** advance to the next tune at the end of a full pass through the song */

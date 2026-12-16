@@ -1032,7 +1032,7 @@ async function startSkate(p0: Pick, bare = false) {
     hud.show(true);
     touch.show(input.lastDevice === 'touch');
     walkman?.show(true);
-    if (walkman && !walkman.playing) { walkman.shuffleFor(region.id); walkman.play(); }
+    if (walkman) { const was = walkman.playing; walkman.shuffleFor(region.id); if (!was) walkman.play(); }
     if (empty) hud.announce(here.name.split(',')[0].toUpperCase(), '#ffd400', 'no streets, no rails · just the lie of the land');
     else hud.announce(here.name.split(',')[0].toUpperCase(), '#ffd400', `${md.buildings.length.toLocaleString()} buildings · ${c.stats.rails.toLocaleString()} rails · ${traffic.left ? 'traffic keeps left' : 'traffic keeps right'}`);
   } catch (e) {

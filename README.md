@@ -574,7 +574,7 @@ an icon. Every wall you've hit shows your current tag.
   from building walls that face open, reachable ground near a street, and from flat roofs, spaced
   out and seeded by the location. Tags and pieces are drawn on canvases from your design and
   revealed on the wall by a spray-wipe shader as you paint.
-- **Walkman** (`src/audio/tracks.ts`, `tracks2.ts`, `tracks3.ts`, `src/ui/walkman.ts`): twenty-five original tunes
+- **Walkman** (`src/audio/tracks.ts`, `tracks2.ts`, `tracks3.ts`, `tracks4.ts`, `src/ui/walkman.ts`): thirty original tunes
   hand-written in the engine's grid tracker notation. Side A: breakbeat funk, street-parade samba
   funk, electro funk, dusty hip-hop, taiko-and-koto breaks, big beat, a Hijaz darbuka shuffle with oud
   and ney, four-on-the-floor acid electro, afrobeat with agogo, djembe and kalimba, and city pop with
@@ -585,12 +585,18 @@ an icon. Every wall you've hit shows your current tag.
   Rooftop Reckoning, Graffiti Groove Patrol, Concrete Jungle Jive, Tokyo Tollbooth): jumpy
   breakbeats with ghost snares, chopped funk-guitar and wah loops (two-bar 120 BPM loops cut into
   eighth-note slices), a rubbery stand-up bass, scat chops, scratches and sax, flute or vibes hooks,
-  on a crate of samples of its own (`tools/build_hiphop_samples.py`). Everything plays through the synthesized instruments and CC0 samples
+  on a crate of samples of its own (`tools/build_hiphop_samples.py`). Side D takes that manner
+  flat out and toward hip-hop at 152–172 BPM (Turnstile Hop, Block Party Panic, Talkbox Turnpike,
+  Crossfader Chaos, Last Train Loco): funk breaks chopped and stuttered over hard programmed drums,
+  sixteenth-note slap and Moog bass, orchestra hits and brass stabs, shouted chops traded with
+  scratches, and a scratch break in every tune. Everything plays through the synthesized instruments and CC0 samples
   (`tools/build_regional_samples.py`; the vocal phrases are cut by `tools/build_vocal_phrases.py`).
   The samples load as Ogg Opus (`tools/encode_samples.py`: 1.8 MB instead of 13.6 MB of WAV);
   a browser whose Web Audio can't decode Opus (Safari before 18.4) gets the WAVs instead.
-  The tape shuffles when you first skate, and each region's favourite tunes (`REGION_TRACKS`) are
-  three times as likely to come up first. Sound effects never reuse a sample the tunes play (horns,
+  The tape order is random but leans toward the region: a weighted shuffle draws each region's
+  favourite tunes (`REGION_TRACKS`) three times as readily, so they tend to come up early; the queue is
+  re-dealt for the new region when you skate somewhere else (the tune playing carries on), and the
+  tape reshuffles when it runs out rather than repeating the same order. Sound effects never reuse a sample the tunes play (horns,
   claps, crowd, shouts and scratches each have an effect-only version), so a trick never sounds like
   part of the song.
 - **Other skaters** (`src/sim/gangs.ts`): the rideable ways (no motorways, steps or rough surfaces)

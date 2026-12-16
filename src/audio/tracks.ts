@@ -1,6 +1,7 @@
 import type { Track } from './sequencer';
 import { SIDE_B } from './tracks2';
 import { SIDE_C } from './tracks3';
+import { SIDE_D } from './tracks4';
 
 // The Walkman tape: twenty original tunes (side B is in tracks2.ts), hand-written in the tracker's grid notation (one token per
 // 16th, '|' between bars). Breakbeats, slap bass, brass stabs, chopped vocals and scratches.
@@ -476,21 +477,21 @@ export const HARBOUR_LIGHTS: Track = {
   loopTo: 1,
 };
 
-export const TAPE: Track[] = [GLOBE_TROTTIN, SKYLINE_SPRINT, CONCRETE_CARNIVAL, TIDE_POOL, LATE_BUS_HOME, MILE_HIGH_RIOT, SOUK_SHUFFLE, UBAHN_UNION, OKADA_RUSH, HARBOUR_LIGHTS, ...SIDE_B, ...SIDE_C];
+export const TAPE: Track[] = [GLOBE_TROTTIN, SKYLINE_SPRINT, CONCRETE_CARNIVAL, TIDE_POOL, LATE_BUS_HOME, MILE_HIGH_RIOT, SOUK_SHUFFLE, UBAHN_UNION, OKADA_RUSH, HARBOUR_LIGHTS, ...SIDE_B, ...SIDE_C, ...SIDE_D];
 
 /** each region's favourite tunes: these are three times as likely to start the tape there */
 export const REGION_TRACKS: Record<string, string[]> = {
-  na: ['globe', 'riot', 'skyline', 'latebus', 'godown', 'thisway', 'getdown', 'sundown'],
-  latam: ['carnival', 'okada', 'volar', 'handsup'],
-  uk: ['ubahn', 'riot', 'latebus', 'rightnow', 'feelbass'],
-  nordic: ['ubahn', 'latebus', 'feelbass'],
-  eu: ['ubahn', 'skyline', 'dancefloor', 'handsup'],
-  med: ['souk', 'carnival', 'latebus', 'volar'],
-  mena: ['souk'],
-  africa: ['okada', 'carnival', 'shakeit', 'getdown'],
-  south_asia: ['souk', 'globe'],
-  se_asia: ['harbour', 'tidepool'],
-  japan: ['tidepool', 'harbour'],
-  east_asia: ['harbour', 'tidepool', 'dancefloor'],
-  oceania: ['skyline', 'globe', 'harbour', 'sundown'],
+  na: ['sneaker', 'patrol', 'talkbox', 'turnstile', 'crossfader', 'globe', 'riot', 'skyline', 'latebus', 'godown', 'thisway', 'getdown', 'sundown'],
+  latam: ['blockparty', 'lasttrain', 'carnival', 'okada', 'volar', 'handsup'],
+  uk: ['rooftop', 'talkbox', 'crossfader', 'ubahn', 'riot', 'latebus', 'rightnow', 'feelbass'],
+  nordic: ['rooftop', 'turnstile', 'ubahn', 'latebus', 'feelbass'],
+  eu: ['patrol', 'turnstile', 'lasttrain', 'ubahn', 'skyline', 'dancefloor', 'handsup'],
+  med: ['blockparty', 'souk', 'carnival', 'latebus', 'volar'],
+  mena: ['lasttrain', 'souk'],
+  africa: ['jungle', 'blockparty', 'okada', 'carnival', 'shakeit', 'getdown'],
+  south_asia: ['jungle', 'souk', 'globe'],
+  se_asia: ['jungle', 'crossfader', 'harbour', 'tidepool'],
+  japan: ['toll', 'sneaker', 'lasttrain', 'tidepool', 'harbour'],
+  east_asia: ['toll', 'turnstile', 'harbour', 'tidepool', 'dancefloor'],
+  oceania: ['rooftop', 'blockparty', 'skyline', 'globe', 'harbour', 'sundown'],
 };
