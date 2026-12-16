@@ -20,6 +20,10 @@ export interface SkateCtx {
   comboBanked(points: number, names: string[]): void;
   sfx(name: string, pos?: THREE.Vector3, vol?: number): void;
   sparks(pos: THREE.Vector3, dir: THREE.Vector3, n: number): void;
+  /** camera punch, shake and hit-pause (seconds) for an impact */
+  jolt?(punch: number, shake?: number, pause?: number): void;
+  /** something worth watching happened here (0..1): bystanders react */
+  bigMoment?(at: THREE.Vector3, k: number): void;
   /** fell in the water */
   splash(at: THREE.Vector3): void;
 }

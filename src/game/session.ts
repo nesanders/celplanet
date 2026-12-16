@@ -20,6 +20,12 @@ export interface SessionHooks {
   splash?(): void;
 }
 
+/** the least time between two plays of one effect (seconds) */
+const FX_GAP: Record<string, number> = {
+  yelp: 2.5, cheer: 8, clap: 5, horn: 1.5, screech: 1, hit: 0.3, stroke: 0.12, skid: 0.4, coins: 0.3,
+  hitMetal: 0.12, hitPlastic: 0.12, hitWood: 0.12, hitPaper: 0.2, hitGlass: 0.2, spray: 0.3, clunk: 0.2, ring: 0.3,
+  grindStart: 0.12, land: 0.1, bigLand: 0.3, jump: 0.08, trick: 0.1,
+};
 const SPARK = [new THREE.Color(0xfff2a0), new THREE.Color(0xffa040), new THREE.Color(0xffffff)];
 const WATER = [new THREE.Color(0xbfefff), new THREE.Color(0xffffff), new THREE.Color(0x6fd0ff)];
 const tmp = new THREE.Vector3();
@@ -43,6 +49,12 @@ export class Session implements SkateCtx {
   styleTotal = 0;
   bestCombo = 0;
   private respawnT = 0;
+  /** a hit-pause: the world nearly stops for a beat on a big impact */
+  private hitstop = 0;
+  /** when each effect last played (so a crowd of the same sound doesn't pile up) */
+  private lastFx = new Map<string, number>();
+  /** who's watching: called on a big landing or a long grind (people turn and clap, crews wave) */
+  readonly witnesses: ((at: THREE.Vector3, k: number) => void)[] = [];
   private splashes = 0;
   private lastSplash = -99;
 
@@ -67,8 +79,19 @@ export class Session implements SkateCtx {
     this.styleTotal += points;
     this.bestCombo = Math.max(this.bestCombo, points);
     this.hooks.combo?.(names, points);
-    if (points > 0) this.audio?.fx('ding', 0.4, 1 + Math.min(1, names.length * 0.12));
+    if (points > 0) this.audio?.fx('ding', 0.32, 1 + Math.min(1, names.length * 0.12));
+    if (names.length >= 3) this.bigMoment(this.player.pos, Math.min(1, names.length / 6));
   }
+
+  /** a jolt to the camera: a punch of the lens, a shake, and optionally a hit-pause (seconds) */
+  jolt(punch: number, shake = 0, pause = 0) {
+    if (punch > 0) this.camera.punch(punch);
+    if (shake > 0) this.camera.shake(shake, 0.12 + shake * 4);
+    if (pause > 0) this.hitstop = Math.max(this.hitstop, pause);
+  }
+
+  /** something worth seeing just happened here; k 0..1 is how big */
+  bigMoment(at: THREE.Vector3, k: number) { for (const w of this.witnesses) w(at, k); }
 
   sparks(pos: THREE.Vector3, dir: THREE.Vector3, n: number) {
     for (let i = 0; i < n; i++) this.particles.emit(pos, dir.clone().multiplyScalar(3), 1.5, SPARK[(Math.random() * 3) | 0], 0.35, 14);
@@ -114,8 +137,13 @@ export class Session implements SkateCtx {
 
   sfx(name: string, pos?: THREE.Vector3, vol = 1) {
     if (pos && (name === 'land' || name === 'bail')) this.puffs.ring(pos, name === 'bail' ? 9 : Math.round(3 + vol * 6), 1.4 + vol * 2, 0.55 + vol * 0.35);
+    if (pos && name === 'bigLand') this.puffs.ring(pos, 16, 3 + vol * 3, 0.8 + vol * 0.5);
     const a = this.audio;
     if (!a || !a.ready) return;
+    // the same sound again so soon would stack into a racket: street sounds most of all
+    const now = this.time, gap = FX_GAP[name.split(':')[0]] ?? 0.05, last = this.lastFx.get(name) ?? -99;
+    if (now - last < gap) return;
+    this.lastFx.set(name, now);
     let v = vol, pan = 0;
     if (pos) {
       const cam = this.camera.cam;
@@ -130,7 +158,11 @@ export class Session implements SkateCtx {
       case 'bonk': a.fx('clank', 0.35 * v, 0.7, pan); a.fx('thump', 0.5 * v, 0.8, pan); break;
       case 'bail': a.fx('sfxSwat', 0.6 * v, 0.6, pan); a.fx('land', 0.8 * v, 0.8, pan); break;
       case 'trick': a.fx('whoosh', 0.45 * v, 1.2, pan); break;
-      case 'grindStart': a.fx('clank', 0.45 * v, 1.4, pan); break;
+      // a grind catches with a clank pitched by what it's on: wires ring high, ledges and coping thud
+      case 'grindStart:wire': a.fx('clank', 0.38 * v, 1.9, pan); a.fx('tick', 0.2 * v, 1.6, pan); break;
+      case 'grindStart:coping': a.fx('clank', 0.4 * v, 0.95, pan); a.fx('thump', 0.3 * v, 1.2, pan); break;
+      case 'grindStart:rail': case 'grindStart': a.fx('clank', 0.42 * v, 1.35, pan); a.fx('thump', 0.16 * v, 1.6, pan); break;
+      case 'bigLand': a.fx('land', 0.55 * v, 0.85, pan); a.fx('thump', 0.45 * v, 0.7, pan); a.fx('sfxWheels', 0.5 * v, 0.95, pan); break;
       case 'grindEnd': a.fx('tick', 0.3 * v, 1, pan); break;
       case 'boost': a.fx('sfxJet', 0.45 * v, 1, pan); break;
       case 'skid': a.fx('sfxSqueak', 0.35 * v, 1, pan); break;
@@ -138,9 +170,9 @@ export class Session implements SkateCtx {
       case 'pad': a.fx('thump', 0.7 * v, 1.8, pan); a.fx('whoosh', 0.6 * v, 1.3, pan); break;
       case 'magGrab': a.fx('clank', 0.4 * v, 1.9, pan); a.fx('blipHi', 0.25 * v, 0.7, pan); break;
       // street life
-      case 'screech': a.fx('sfxScreech', 0.55 * v, 1, pan); a.fx('sfxSqueak', 0.3 * v, 0.55, pan); break;
-      case 'horn': a.fx('sfxHorn', 0.22 * v, 1, pan); break;
-      case 'hit': a.fx('thump', 1 * v, 0.6, pan); a.fx('clank', 0.6 * v, 0.8, pan); break;
+      case 'screech': a.fx('sfxScreech', 0.3 * v, 1, pan); a.fx('sfxSqueak', 0.15 * v, 0.55, pan); break;
+      case 'horn': a.fx('sfxHorn', 0.12 * v, 1, pan); break;
+      case 'hit': a.fx('thump', 0.75 * v, 0.6, pan); a.fx('clank', 0.4 * v, 0.8, pan); break;
       // street clutter
       case 'hitMetal': a.fx('clank', 0.4 * v, 0.9 + Math.random() * 0.5, pan); a.fx('thump', 0.25 * v, 1.3, pan); break;
       case 'hitPlastic': a.fx('bounce', 0.5 * v, 0.9 + Math.random() * 0.4, pan); a.fx('tick', 0.15 * v, 0.6, pan); break;
@@ -151,8 +183,10 @@ export class Session implements SkateCtx {
       case 'clunk': a.fx('thump', 0.6 * v, 1.1, pan); a.fx('clank', 0.3 * v, 0.6, pan); break;
       case 'coins': for (let i = 0; i < 3; i++) a.fx('ding', 0.18 * v, 2.6 + i * 0.3, pan); break;
       case 'ring': a.fx('blipHi', 0.3 * v, 1.5, pan); a.fx('blipHi', 0.3 * v, 1.25, pan); break;
-      case 'cheer': a.fx('sfxApplause', 0.6 * v, 1, pan); a.fx('sfxWhistle', 0.2 * v, 1, pan); a.fx('ahYes', 0.3 * v, 1.05, pan); break;
-      case 'yelp': a.fx('ahYes', 0.35 * v, 1.15 + Math.random() * 0.2, pan); break;
+      // the crowd: applause, no voices (voices on every dive and cheer got old fast)
+      case 'cheer': a.fx('sfxApplause', 0.32 * v, 1, pan); break;
+      case 'clap': a.fx('sfxApplause', 0.18 * v, 1.08, pan); break;
+      case 'yelp': a.fx('swish', 0.22 * v, 1.1 + Math.random() * 0.2, pan); break;
       default: a.fx(name, 0.5 * v, 1, pan);
     }
   }
@@ -180,7 +214,8 @@ export class Session implements SkateCtx {
   /** feed one frame of input (null = nobody at the controls) */
   update(dt: number, f: Frame | null) {
     if (this.paused) return;
-    dt = Math.min(dt, 1 / 20) * this.timeScale;
+    dt = Math.min(dt, 1 / 20);
+    if (this.hitstop > 0) { this.hitstop -= dt; dt *= 0.06; } else dt *= this.timeScale;
     this.time += dt;
     const p = this.player, it = p.intent;
     const cam = this.camera;

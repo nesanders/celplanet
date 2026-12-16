@@ -60,6 +60,20 @@ big airs; ride the yellow spring pads onto rooftops and grind the wires strung b
 on a car roof to surf it; skate past pedestrians at speed. Falling in the water fishes you out at
 the last dry spot.
 
+**Feel.** A grind catches with a clank pitched by what it's on (wires ring high, ledges and coping
+thud), a spray of sparks and a nudge of the camera. Landings after more than a second in the air
+come down with weight: a ring of dust, a punch and shake of the lens, and from the biggest
+(1.5 s+) a beat where the world nearly stops. Pull off a big landing, a long grind or a combo of
+three or more near people and the ones strolling or standing about stop, turn and clap or throw
+their arms up (a ripple of applause if there are a few; hands full, they just watch), and passing
+skater crews wave you on.
+
+**Sound** stays out of the way: the crowd claps but doesn't talk (no voices on dives or cheers),
+horns and screeches are quieter, and every effect has a minimum gap before it can play again, so a
+busy moment can't stack into a racket. The effects bus rolls off the harsh top end and a soft
+compressor rounds off pile-ups. There's no controls pop-up on arrival; they're in the table above
+and under CONTROLS in the pause menu.
+
 **Street clutter** is fair game: cones, bins, A-frame signs, café chairs and tables, crates,
 shopping carts, wheelie bins, balls, cans, bottles and newspapers get knocked flying, rolled down
 hills, crushed flat or smashed (and score a little); bike racks, benches, planters and bus-shelter

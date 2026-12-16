@@ -248,6 +248,19 @@ export class Gangs implements Actor {
 
   // ---- each frame -------------------------------------------------------------
 
+  /** you pulled something off near a crew: the ones in sight wave you on */
+  witness(at: THREE.Vector3, k: number) {
+    const R = 22 + k * 14;
+    for (const g of this.gangs) for (const r of g.riders) {
+      if (!r.visible || r.waveCd > 14) continue;
+      const dx = at.x - r.x, dz = at.z - r.z;
+      if (dx * dx + dz * dz > R * R || Math.abs(at.y - r.y) > 12) continue;
+      const right = -(dx * Math.cos(r.yaw) - dz * Math.sin(r.yaw)) > 0;
+      r.model.animator.trigger('wave', right ? 1 : -1);
+      r.waveCd = 16;
+    }
+  }
+
   update(dt: number, s: Session) {
     const pl = s.player, pp = pl.pos;
     // which riders get drawn: the nearest few

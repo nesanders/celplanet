@@ -994,6 +994,7 @@ async function startSkate(p0: Pick, bare = false) {
       (crew) => hud.announce(crew.name.toUpperCase(), crew.css, `${crew.motto} · say hi!`, 2.4));
     prof.mark('gangs');
     session.actors.push(traffic, crowd, fauna, graffiti, clutter, locals, districts, mag, ladder, route, gangs, sights);
+    { const cr = crowd, gg = gangs, ss = session; ss.witnesses.push((at, k) => { cr.witness(at, k, ss); gg.witness(at, k); }); }
     scene.add(session.group, traffic.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group, mag.group, ladder.group, gangs.group);
     await fontReady(design); await graffiti.setDesign(design);
     prof.mark('tag design');
@@ -1034,10 +1035,6 @@ async function startSkate(p0: Pick, bare = false) {
     if (walkman && !walkman.playing) { walkman.shuffleFor(region.id); walkman.play(); }
     if (empty) hud.announce(here.name.split(',')[0].toUpperCase(), '#ffd400', 'no streets, no rails · just the lie of the land');
     else hud.announce(here.name.split(',')[0].toUpperCase(), '#ffd400', `${md.buildings.length.toLocaleString()} buildings · ${c.stats.rails.toLocaleString()} rails · ${traffic.left ? 'traffic keeps left' : 'traffic keeps right'}`);
-    if (empty) hud.hint(input.lastDevice === 'touch' ? '<b>STICK</b> skate · roll down the slopes for speed · <b>JUMP</b> off the crests · <b>BOOST</b> to climb' : '<b>WASD</b> skate · roll down the slopes for speed · <b>SPACE</b> jump off the crests · <b>SHIFT</b> boost to climb · <b>ESC</b> menu', 14);
-    else hud.hint(input.lastDevice === 'touch'
-      ? '<b>STICK</b> skate · <b>JUMP</b> near rails to grind · <b>TRICK</b> in the air, it turns <b>SPRAY</b> by a wall · <b>BOOST</b> to fly · ride along walls · yellow pads launch you up'
-      : `<b>WASD</b> skate · <b>SPACE</b> jump (near rails to grind) · <b>SHIFT</b> boost · <b>Q</b>/click trick · <b>${keysFor(input.layout, 'spray')[0] ?? 'F'}</b> spray paint at the pink and yellow pins · grab cans off rails and roofs · find a magnet, <b>${keysFor(input.layout, 'power')[0] ?? 'E'}</b> fires it · carry a ladder, <b>${keysFor(input.layout, 'ladder')[0] ?? 'G'}</b> leans it on a wall · hold <b>TAB</b> for the map · <b>T</b> next tune · <b>ESC</b> menu`, 14);
   } catch (e) {
     if (signal.aborted) return;
     console.error(e);

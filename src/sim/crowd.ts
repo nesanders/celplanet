@@ -53,6 +53,8 @@ class Ped {
   bag = false;
   /** heading they're turning toward */
   yawT = 0;
+  /** watching you pull something off: seconds left, and how (0 clapping, 1 arms up, 2 just watching) */
+  cheerT = 0; cheerDur = 1; cheerHow = 0;
   /** 0 striding .. 1 standing (blends gait into the idle pose) */
   still = 0;
   /** member of a gathering: what they're doing there, and where */
@@ -933,6 +935,29 @@ export class Crowd implements Actor {
     p.yaw += d * Math.min(1, dt * 7);
   }
 
+  /**
+   * Something worth seeing happened at `at` (k 0..1, how big): people strolling or standing near
+   * enough stop, turn to look and clap or throw their arms up; a quiet ripple of applause if
+   * there are a few of them.
+   */
+  witness(at: THREE.Vector3, k: number, ses: Session) {
+    const R = 13 + k * 9;
+    let n = 0;
+    for (const p of this.peds) {
+      if (!p.active || p.role || (p.state !== 'walk' && p.state !== 'idle') || p.cheerT > 0) continue;
+      const dx = p.x - at.x, dz = p.z - at.z;
+      if (dx * dx + dz * dz > R * R || Math.abs(p.y - at.y) > 8) continue;
+      if (this.rnd() < 0.25) continue; // not everyone looks up
+      p.state = 'idle';
+      p.cheerDur = p.cheerT = 2 + this.rnd() * 1.2 + k;
+      p.t = Math.max(p.t, p.cheerT + 0.4);
+      // hands full (a stroller, a parcel, a dog, shopping): they just turn and watch
+      p.cheerHow = p.carry === 'stroller' || p.carry === 'parcel' || p.carry === 'leash' || p.carry === 'bags' ? 2 : this.rnd() < 0.35 + k * 0.3 ? 1 : 0;
+      if (++n >= 14) break;
+    }
+    if (n >= 3) ses.sfx('clap', at, Math.min(1, 0.45 + n * 0.05 + k * 0.3));
+  }
+
   update(dt: number, ses: Session) {
     const P = ses.player, px = P.pos.x, pz = P.pos.z;
     const cam = ses.camera.basis();
@@ -1022,6 +1047,7 @@ export class Crowd implements Actor {
           p.still += ((p.state === 'idle' ? 1 : 0) - p.still) * Math.min(1, dt * 5);
           p.idleT += dt;
           this.place(p);
+          if (p.cheerT > 0) { p.cheerT -= dt; p.yawT = Math.atan2(px - p.x, pz - p.z); }
           this.steer(p, dt);
           p.pitch *= 0.9; p.arms *= 0.9;
           break;
@@ -1229,6 +1255,14 @@ export class Crowd implements Actor {
         }
         const si = side === 1 ? 0 : 1;
         if (rp && rp.arms[si]) { sh = rp.sh[si]; el = rp.el[si]; ab = rp.ab[si]; }
+        if (!rp && p.cheerT > 0 && p.cheerHow < 2) {
+          // a bystander who saw it: claps in front of the chest, or throws both arms up
+          const c = Math.min(1, p.cheerT * 2.5, (p.cheerDur - p.cheerT) * 5);
+          const ts = p.cheerHow === 0 ? -1.05 : -2.7 + Math.sin(T * 9 + side * 2 + p.act) * 0.25;
+          const te = p.cheerHow === 0 ? -1.15 : -0.2;
+          const ta = p.cheerHow === 0 ? -0.55 + Math.abs(Math.sin(T * 14 + p.act)) * 0.38 : 0.35;
+          sh += (ts - sh) * c; el += (te - el) * c; ab += (ta - ab) * c;
+        }
         // fling arms up when diving
         sh = sh * (1 - p.arms) - 2.8 * p.arms + Math.sin(p.phase * 2 + side) * 0.4 * p.arms;
         el = el * (1 - p.arms) - 0.3 * p.arms;

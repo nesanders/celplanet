@@ -627,7 +627,14 @@ export class Skater {
     }
     this.vertAir = false;
     this.model.animator.trigger('land', Math.max(impact, air * 6));
-    if (impact > 3) ctx.sfx('land', this.pos, Math.min(1, impact / 12));
+    if (air > 1.0 && this.state !== 'stun') {
+      // a big one lands with weight: a ring of dust, a punch and shake of the lens, and from the
+      // biggest a beat where the world nearly stops
+      const k = Math.min(1, (air - 1.0) / 1.4);
+      ctx.sfx('bigLand', this.pos, 0.5 + k * 0.5);
+      ctx.jolt?.(0.22 + k * 0.3, 0.015 + k * 0.035, air > 1.5 ? 0.045 + k * 0.04 : 0);
+      if (air > 1.2 || this.combo.names.length >= 2) ctx.bigMoment?.(this.pos, k);
+    } else if (impact > 3) ctx.sfx('land', this.pos, Math.min(1, impact / 12));
     this.lastLand = ctx.time;
   }
 
@@ -726,7 +733,14 @@ export class Skater {
     this.clearRot();
     if (this.airTricks.length) this.addTrick(ctx, this.airTricks.join(' + '), 60 * this.airTricks.length);
     this.airTricks = [];
-    ctx.sfx('grindStart', this.pos);
+    // the catch: a clank pitched by what it's on, a spray of sparks off the truck and a nudge of the lens
+    ctx.sfx(`grindStart:${r.kind}`, this.pos);
+    const hs = hLen(this.vel);
+    for (let i = 0; i < 14; i++) {
+      tmp2.set((Math.random() - 0.5) * 2.2 - this.vel.x * 0.06, 0.8 + Math.random() * 1.6, (Math.random() - 0.5) * 2.2 - this.vel.z * 0.06);
+      ctx.sparks(this.pos, tmp2, 1);
+    }
+    ctx.jolt?.(0.1 + Math.min(0.12, hs * 0.008), 0.006, 0);
   }
 
   private updateGrind(dt: number, ctx: SkateCtx) {
@@ -783,6 +797,7 @@ export class Skater {
       const name = r.kind === 'wire' ? 'WIRE GRIND' : r.name === 'train track' ? 'TRACK GRIND' : r.kind === 'coping' ? (r.name === 'roof edge' ? 'ROOF GRIND' : 'COPING GRIND') : this.grindTime > 1.4 ? 'LONG GRIND' : 'RAIL GRIND';
       this.addTrick(ctx, name, Math.round(this.grindTime * 40));
       ctx.sfx('grindEnd', this.pos);
+      if (this.grindTime > 2) ctx.bigMoment?.(this.pos, Math.min(1, (this.grindTime - 1) / 4));
     }
   }
 

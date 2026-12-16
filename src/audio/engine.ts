@@ -80,7 +80,12 @@ export class AudioEngine {
     this.sfx = c.createGain(); this.sfx.gain.value = this.sfxVolume;
     // effects stay out of the bass and kick: the music owns the low end
     const sfxHp = stereo(c.createBiquadFilter()); sfxHp.type = 'highpass'; sfxHp.frequency.value = 120; sfxHp.Q.value = 0.6;
-    this.sfx.connect(sfxHp).connect(this.master);
+    // and out of the ear-piercing top: a gentle roll-off, and a soft compressor that rounds off the
+    // clicks and clanks that pile up when a lot happens at once
+    const sfxLp = stereo(c.createBiquadFilter()); sfxLp.type = 'lowpass'; sfxLp.frequency.value = 8500; sfxLp.Q.value = 0.5;
+    const sfxComp = c.createDynamicsCompressor();
+    sfxComp.threshold.value = -20; sfxComp.ratio.value = 3; sfxComp.attack.value = 0.003; sfxComp.release.value = 0.12; sfxComp.knee.value = 10;
+    this.sfx.connect(sfxHp).connect(sfxLp).connect(sfxComp).connect(this.master);
 
     // send effects
     this.delayIn = c.createGain();

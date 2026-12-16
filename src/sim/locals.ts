@@ -226,7 +226,9 @@ export class Local {
     if (this.s > L - 1) this.dir = -1; else if (this.s < 1) this.dir = 1;
     routeAt(r, this.s, pt);
     this.x = pt.x; this.z = pt.z;
-    this.y = this.world.groundAt(pt.x, pt.z, this.y + 1);
+    // (a height that ever went bad would stick through the hint: start the search afresh then)
+    const y = this.world.groundAt(pt.x, pt.z, Number.isFinite(this.y) ? this.y + 1 : Infinity);
+    if (Number.isFinite(y)) this.y = y; else if (!Number.isFinite(this.y)) this.y = this.world.terrain.at(pt.x, pt.z) || 0;
     const want = Math.atan2(pt.dx * this.dir, pt.dz * this.dir);
     let dy = want - this.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     this.yaw += dy * Math.min(1, dt * 4);
@@ -1219,7 +1221,7 @@ function findSpots(md: MapData, world: World, rnd: () => number, region: RegionI
   }
   // tall facades for the window cleaner: a long wall of a tower with open ground at its foot
   for (const b of md.buildings) {
-    if (b.height < 26 || b.minHeight > 0) continue;
+    if (!(b.height >= 26) || b.minHeight > 0) continue;
     const n = b.outer.length / 2;
     for (let i = 0; i < n; i++) {
       const ax = b.outer[i * 2], az = b.outer[i * 2 + 1], bx = b.outer[((i + 1) % n) * 2], bz = b.outer[((i + 1) % n) * 2 + 1];
