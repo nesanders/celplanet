@@ -1,17 +1,19 @@
 // Sample bank: every one-shot is rendered once at boot with OfflineAudioContext, then
 // played back (and re-pitched) by the sequencer like a classic hardware sampler.
 
+import { SIDE_D_SYNTHS } from './samples4';
+
 export type SampleBank = Record<string, AudioBuffer>;
 
 const SR = 44100;
 
-async function render(seconds: number, build: (ctx: OfflineAudioContext) => void, channels = 1): Promise<AudioBuffer> {
+export async function render(seconds: number, build: (ctx: OfflineAudioContext) => void, channels = 1): Promise<AudioBuffer> {
   const ctx = new OfflineAudioContext(channels, Math.ceil(seconds * SR), SR);
   build(ctx);
   return ctx.startRendering();
 }
 
-function noiseBuffer(ctx: BaseAudioContext, seconds: number, seed = 1): AudioBuffer {
+export function noiseBuffer(ctx: BaseAudioContext, seconds: number, seed = 1): AudioBuffer {
   const b = ctx.createBuffer(1, Math.ceil(seconds * ctx.sampleRate), ctx.sampleRate);
   const d = b.getChannelData(0);
   let s = seed * 9301 + 49297;
@@ -22,7 +24,7 @@ function noiseBuffer(ctx: BaseAudioContext, seconds: number, seed = 1): AudioBuf
   return b;
 }
 
-function env(g: GainNode, t0: number, a: number, peak: number, d: number, sustain = 0, rel = 0.01) {
+export function env(g: GainNode, t0: number, a: number, peak: number, d: number, sustain = 0, rel = 0.01) {
   const p = g.gain;
   p.setValueAtTime(0, t0);
   p.linearRampToValueAtTime(peak, t0 + a);
@@ -30,7 +32,7 @@ function env(g: GainNode, t0: number, a: number, peak: number, d: number, sustai
   if (sustain) p.setTargetAtTime(0.0001, t0 + a + d, rel);
 }
 
-function shaper(ctx: BaseAudioContext, amount: number): WaveShaperNode {
+export function shaper(ctx: BaseAudioContext, amount: number): WaveShaperNode {
   const ws = ctx.createWaveShaper();
   const n = 1024, curve = new Float32Array(n);
   for (let i = 0; i < n; i++) {
@@ -615,6 +617,7 @@ export async function buildSampleBank(onProgress?: (p: number) => void): Promise
     ['clav', clav], ['organ', organ], ['moog', moog], ['talk', talk], ['cowbell', cowbell],
     ['congaHi', () => conga(330, false)], ['congaLo', () => conga(220, false)], ['congaSlap', () => conga(340, true)],
     ['blipHi', () => blip(880)], ['blipLo', () => blip(440)], ['ding', () => blip(1320, 0.3, 'triangle')], ['tick', () => blip(2000, 0.03)],
+    ...SIDE_D_SYNTHS,
   ];
   const bank: SampleBank = {};
   let done = 0;

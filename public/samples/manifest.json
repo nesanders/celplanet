@@ -741,5 +741,329 @@
   "file": "scat8.wav",
   "dur": 0.664,
   "opus": "scat8.opus"
+ },
+ "tsRock": {
+  "file": "tsRock.wav",
+  "dur": 1.084,
+  "opus": "tsRock.opus"
+ },
+ "tsRaise": {
+  "file": "tsRaise.wav",
+  "dur": 0.8,
+  "opus": "tsRaise.opus"
+ },
+ "tsHottest": {
+  "file": "tsHottest.wav",
+  "dur": 0.85,
+  "opus": "tsHottest.opus"
+ },
+ "tsSmokin": {
+  "file": "tsSmokin.wav",
+  "dur": 1.72,
+  "opus": "tsSmokin.opus"
+ },
+ "tsHereItIs": {
+  "file": "tsHereItIs.wav",
+  "dur": 1.02,
+  "opus": "tsHereItIs.opus"
+ },
+ "tsGetThere": {
+  "file": "tsGetThere.wav",
+  "dur": 1.14,
+  "opus": "tsGetThere.opus"
+ },
+ "tsScr1": {
+  "file": "tsScr1.wav",
+  "dur": 0.22,
+  "opus": "tsScr1.opus"
+ },
+ "tsScr2": {
+  "file": "tsScr2.wav",
+  "dur": 0.248,
+  "opus": "tsScr2.opus"
+ },
+ "tsScr3": {
+  "file": "tsScr3.wav",
+  "dur": 0.14,
+  "opus": "tsScr3.opus"
+ },
+ "tsScr4": {
+  "file": "tsScr4.wav",
+  "dur": 0.51,
+  "opus": "tsScr4.opus"
+ },
+ "tsScr5": {
+  "file": "tsScr5.wav",
+  "dur": 0.32,
+  "opus": "tsScr5.opus"
+ },
+ "tsBrk": {
+  "file": "tsBrk.wav",
+  "dur": 9.143,
+  "opus": "tsBrk.opus"
+ },
+ "tsTrumpet": {
+  "file": "tsTrumpet.wav",
+  "dur": 1.897,
+  "root": 77,
+  "opus": "tsTrumpet.opus"
+ },
+ "bpHeyCrowd": {
+  "file": "bpHeyCrowd.wav",
+  "dur": 0.445,
+  "opus": "bpHeyCrowd.opus"
+ },
+ "bpBigHey": {
+  "file": "bpBigHey.wav",
+  "dur": 0.544,
+  "opus": "bpBigHey.opus"
+ },
+ "bpOw": {
+  "file": "bpOw.wav",
+  "dur": 0.48,
+  "opus": "bpOw.opus"
+ },
+ "bpAhh": {
+  "file": "bpAhh.wav",
+  "dur": 0.686,
+  "opus": "bpAhh.opus"
+ },
+ "bpWoah": {
+  "file": "bpWoah.wav",
+  "dur": 1.31,
+  "opus": "bpWoah.opus"
+ },
+ "bpYeah": {
+  "file": "bpYeah.wav",
+  "dur": 0.239,
+  "opus": "bpYeah.opus"
+ },
+ "bpScr1": {
+  "file": "bpScr1.wav",
+  "dur": 0.373,
+  "opus": "bpScr1.opus"
+ },
+ "bpScr2": {
+  "file": "bpScr2.wav",
+  "dur": 0.19,
+  "opus": "bpScr2.opus"
+ },
+ "bpScr3": {
+  "file": "bpScr3.wav",
+  "dur": 0.58,
+  "opus": "bpScr3.opus"
+ },
+ "bpScr4": {
+  "file": "bpScr4.wav",
+  "dur": 0.513,
+  "opus": "bpScr4.opus"
+ },
+ "bpBrk": {
+  "file": "bpBrk.wav",
+  "dur": 9.6,
+  "opus": "bpBrk.opus"
+ },
+ "bpBone": {
+  "file": "bpBone.wav",
+  "dur": 0.759,
+  "root": 48,
+  "opus": "bpBone.opus"
+ },
+ "tbDropIt": {
+  "file": "tbDropIt.wav",
+  "dur": 0.448,
+  "opus": "tbDropIt.opus"
+ },
+ "tbGetUp": {
+  "file": "tbGetUp.wav",
+  "dur": 0.236,
+  "opus": "tbGetUp.opus"
+ },
+ "tbBoom": {
+  "file": "tbBoom.wav",
+  "dur": 0.431,
+  "opus": "tbBoom.opus"
+ },
+ "tbLose": {
+  "file": "tbLose.wav",
+  "dur": 0.791,
+  "opus": "tbLose.opus"
+ },
+ "tbGetReady": {
+  "file": "tbGetReady.wav",
+  "dur": 0.58,
+  "opus": "tbGetReady.opus"
+ },
+ "tbBassDrop": {
+  "file": "tbBassDrop.wav",
+  "dur": 0.721,
+  "opus": "tbBassDrop.opus"
+ },
+ "tbWhoot": {
+  "file": "tbWhoot.wav",
+  "dur": 0.515,
+  "opus": "tbWhoot.opus"
+ },
+ "tbScr1": {
+  "file": "tbScr1.wav",
+  "dur": 0.66,
+  "opus": "tbScr1.opus"
+ },
+ "tbScr2": {
+  "file": "tbScr2.wav",
+  "dur": 0.5,
+  "opus": "tbScr2.opus"
+ },
+ "tbScr3": {
+  "file": "tbScr3.wav",
+  "dur": 0.5,
+  "opus": "tbScr3.opus"
+ },
+ "tbScr4": {
+  "file": "tbScr4.wav",
+  "dur": 0.7,
+  "opus": "tbScr4.opus"
+ },
+ "cfDnb": {
+  "file": "cfDnb.wav",
+  "dur": 1.585,
+  "opus": "cfDnb.opus"
+ },
+ "cfHurry": {
+  "file": "cfHurry.wav",
+  "dur": 0.364,
+  "opus": "cfHurry.opus"
+ },
+ "cfEyoh": {
+  "file": "cfEyoh.wav",
+  "dur": 1.294,
+  "opus": "cfEyoh.opus"
+ },
+ "cfWho": {
+  "file": "cfWho.wav",
+  "dur": 0.262,
+  "opus": "cfWho.opus"
+ },
+ "cfAh": {
+  "file": "cfAh.wav",
+  "dur": 0.268,
+  "opus": "cfAh.opus"
+ },
+ "cfScr1": {
+  "file": "cfScr1.wav",
+  "dur": 0.941,
+  "opus": "cfScr1.opus"
+ },
+ "cfScr2": {
+  "file": "cfScr2.wav",
+  "dur": 1.03,
+  "opus": "cfScr2.opus"
+ },
+ "cfScr3": {
+  "file": "cfScr3.wav",
+  "dur": 0.34,
+  "opus": "cfScr3.opus"
+ },
+ "cfScr4": {
+  "file": "cfScr4.wav",
+  "dur": 0.31,
+  "opus": "cfScr4.opus"
+ },
+ "cfScr5": {
+  "file": "cfScr5.wav",
+  "dur": 0.38,
+  "opus": "cfScr5.opus"
+ },
+ "cfScr6": {
+  "file": "cfScr6.wav",
+  "dur": 1.1,
+  "opus": "cfScr6.opus"
+ },
+ "cfBrk": {
+  "file": "cfBrk.wav",
+  "dur": 2.526,
+  "opus": "cfBrk.opus"
+ },
+ "cfGtr": {
+  "file": "cfGtr.wav",
+  "dur": 8.727,
+  "opus": "cfGtr.opus"
+ },
+ "cfPiano": {
+  "file": "cfPiano.wav",
+  "dur": 1.991,
+  "root": 65,
+  "opus": "cfPiano.opus"
+ },
+ "ltKickIt1": {
+  "file": "ltKickIt1.wav",
+  "dur": 0.492,
+  "opus": "ltKickIt1.opus"
+ },
+ "ltKickIt2": {
+  "file": "ltKickIt2.wav",
+  "dur": 0.521,
+  "opus": "ltKickIt2.opus"
+ },
+ "ltKickIt3": {
+  "file": "ltKickIt3.wav",
+  "dur": 0.506,
+  "opus": "ltKickIt3.opus"
+ },
+ "ltHey": {
+  "file": "ltHey.wav",
+  "dur": 0.683,
+  "opus": "ltHey.opus"
+ },
+ "ltYeah": {
+  "file": "ltYeah.wav",
+  "dur": 0.497,
+  "opus": "ltYeah.opus"
+ },
+ "ltOk": {
+  "file": "ltOk.wav",
+  "dur": 0.468,
+  "opus": "ltOk.opus"
+ },
+ "ltScr1": {
+  "file": "ltScr1.wav",
+  "dur": 0.321,
+  "opus": "ltScr1.opus"
+ },
+ "ltScr2": {
+  "file": "ltScr2.wav",
+  "dur": 0.18,
+  "opus": "ltScr2.opus"
+ },
+ "ltScr3": {
+  "file": "ltScr3.wav",
+  "dur": 0.097,
+  "opus": "ltScr3.opus"
+ },
+ "ltScr4": {
+  "file": "ltScr4.wav",
+  "dur": 0.343,
+  "opus": "ltScr4.opus"
+ },
+ "ltScr5": {
+  "file": "ltScr5.wav",
+  "dur": 0.367,
+  "opus": "ltScr5.opus"
+ },
+ "ltBrk": {
+  "file": "ltBrk.wav",
+  "dur": 8.0,
+  "opus": "ltBrk.opus"
+ },
+ "ltHarp": {
+  "file": "ltHarp.wav",
+  "dur": 2.15,
+  "root": 70.86,
+  "opus": "ltHarp.opus"
+ },
+ "ltBrass": {
+  "file": "ltBrass.wav",
+  "dur": 0.27,
+  "opus": "ltBrass.opus"
  }
 }

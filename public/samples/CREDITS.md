@@ -103,3 +103,45 @@ Credit is not required but is given with thanks.
 - "Vinyl Crackle Analogue 2.wav" by HenKonen — https://freesound.org/s/682194/
 - "funk guitar loop" by tombrcz — https://freesound.org/s/635543/
 - "wah_funky_a1.wav" by craqs — https://freesound.org/s/78422/
+- "rock the house 1.wav" by glennp61 — https://freesound.org/s/75237/
+- "rock the house 2.wav" by glennp61 — https://freesound.org/s/75238/
+- "Dj_Puzzle_Scratch_05.wav" by SaschaRettberg — https://freesound.org/s/661407/
+- "Breakbeats_105BPM_1.wav" by synxwtf — https://freesound.org/s/615773/
+- "Trumpet - sustain - E#5" by sgossner — https://freesound.org/s/374161/
+- "Hey - Men Shouting together - Jewish Wedding" by khenshom — https://freesound.org/s/527740/
+- "Big Hey" by letztergeist — https://freesound.org/s/653386/
+- "female_shout_01.wav" by slamaxu — https://freesound.org/s/509882/
+- "female_shout_02.wav" by slamaxu — https://freesound.org/s/509881/
+- "woahohoh.wav" by nharasha — https://freesound.org/s/653024/
+- "YEAH.mp3" by johnnypanic — https://freesound.org/s/617625/
+- "Scratch 4x.wav" by LiftPizzas — https://freesound.org/s/610676/
+- "Breakbeat Drums 100bpm" by Robo9418 — https://freesound.org/s/863446/
+- "Multiple trombone blips Ab-C.wav" by HootOwl — https://freesound.org/s/468909/
+- "Drop it" by Sadiquecat — https://freesound.org/s/802511/
+- "Getup" by Sadiquecat — https://freesound.org/s/802515/
+- "Boom (vocal)" by Sadiquecat — https://freesound.org/s/802505/
+- "Loose control" by Sadiquecat — https://freesound.org/s/802528/
+- "Get ready (multi-take)" by Sadiquecat — https://freesound.org/s/802514/
+- "Bass drop" by Sadiquecat — https://freesound.org/s/802503/
+- "Whoot" by Sadiquecat — https://freesound.org/s/802537/
+- "57926_Trance-Scratch.wav" by hello_flowers — https://freesound.org/s/28676/
+- "57934_Indu-Scratch.wav" by hello_flowers — https://freesound.org/s/28683/
+- "We Love Drum`n`Bass.mp3" by Bratok999 — https://freesound.org/s/173572/
+- "HEY VERY LOW 4.WAV" by metrostock99 — https://freesound.org/s/345083/
+- "Yelling Eyoh in Empty Parking Garage" by qubodup — https://freesound.org/s/859347/
+- "male_shout_01.wav" by slamaxu — https://freesound.org/s/509885/
+- "male_shout_02.wav" by slamaxu — https://freesound.org/s/509884/
+- "fast_rumbling_scratch_4" by PuzzleAndy — https://freesound.org/s/751099/
+- "slow_rumbling_scratch_5" by PuzzleAndy — https://freesound.org/s/751126/
+- "95.011bpm hiphop break" by msx2plus — https://freesound.org/s/678304/
+- "Funk guitar loop 110 bpm.wav" by josefpres — https://freesound.org/s/483627/
+- "Fm - Piano Chord" by blakengouda — https://freesound.org/s/528025/
+- ""Kick It!" DJ Vocal Samples (Young Adult Male)" by jackieAZ — https://freesound.org/s/400630/
+- "Male_Heyyy_01" by Artmasterrich — https://freesound.org/s/345431/
+- "Male_Yeah_02" by Artmasterrich — https://freesound.org/s/345424/
+- "Male_OK_02" by Artmasterrich — https://freesound.org/s/345468/
+- "scratch-011.wav" by primoferal — https://freesound.org/s/607040/
+- "Scratch Sample" by templeofhades — https://freesound.org/s/151822/
+- "nicks breakbeat #2" by druidbloke — https://freesound.org/s/256901/
+- "HarmonicaB4.wav" by deleted_user_2296865 — https://freesound.org/s/214298/
+- "Old School Brass Stab" by SirCartaux — https://freesound.org/s/730339/

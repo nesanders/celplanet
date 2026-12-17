@@ -587,9 +587,12 @@ an icon. Every wall you've hit shows your current tag.
   eighth-note slices), a rubbery stand-up bass, scat chops, scratches and sax, flute or vibes hooks,
   on a crate of samples of its own (`tools/build_hiphop_samples.py`). Side D takes that manner
   flat out and toward hip-hop at 152–172 BPM (Turnstile Hop, Block Party Panic, Talkbox Turnpike,
-  Crossfader Chaos, Last Train Loco): funk breaks chopped and stuttered over hard programmed drums,
-  sixteenth-note slap and Moog bass, orchestra hits and brass stabs, shouted chops traded with
-  scratches, and a scratch break in every tune. Everything plays through the synthesized instruments and CC0 samples
+  Crossfader Chaos, Last Train Loco): breaks chopped and stuttered over hard programmed drums,
+  sixteenth-note basses, stabs, shouted chops traded with scratches, and a scratch break in every
+  tune. Each Side D tune plays a crate of its own that no other tune on the tape touches: its own
+  voices, scratch record, break, drum kit, bass and keys (`tools/build_side_d_samples.py` for the
+  recordings, pre-pitched so the loops land in key at the song's tempo; `src/audio/samples4.ts`
+  for the synth voices). Everything plays through the synthesized instruments and CC0 samples
   (`tools/build_regional_samples.py`; the vocal phrases are cut by `tools/build_vocal_phrases.py`).
   The samples load as Ogg Opus (`tools/encode_samples.py`: 1.8 MB instead of 13.6 MB of WAV);
   a browser whose Web Audio can't decode Opus (Safari before 18.4) gets the WAVs instead.

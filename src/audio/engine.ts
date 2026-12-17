@@ -1,4 +1,5 @@
 import { buildSampleBank, SampleBank } from './samples';
+import { SIDE_D_ROOTS } from './samples4';
 
 export interface Channel {
   gain: GainNode; pan: StereoPannerNode; delay: GainNode; verb: GainNode;
@@ -12,6 +13,7 @@ export interface PlayOpts {
 export const SAMPLE_ROOT: Record<string, number> = {
   slap: 36, sub: 36, ep: 60, brass: 60, lead: 60, pad: 60, orch: 48, wah: 48, koto: 60, shaku: 72,
   clav: 60, organ: 60, moog: 36, talk: 48,
+  ...SIDE_D_ROOTS,
 };
 
 const CHANNELS: Record<string, { gain: number; pan: number; delay: number; verb: number }> = {
