@@ -86,6 +86,8 @@ export function qpProfile(R: number, H: number, deck: number) {
 export class Rail {
   readonly dir = new THREE.Vector3();
   readonly len: number;
+  /** a lift rail: grinding uphill on it holds at least this speed (a line's way up to the roofs) */
+  lift?: number;
   constructor(public a: THREE.Vector3, public b: THREE.Vector3, public name = 'rail', public kind: 'rail' | 'coping' | 'wire' = 'rail') {
     this.dir.subVectors(b, a);
     this.len = this.dir.length();

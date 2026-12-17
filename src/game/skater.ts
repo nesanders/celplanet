@@ -608,7 +608,9 @@ export class Skater {
       const vn = v.x * nx + v.z * nz;
       const hs = hLen(v);
       const along = Math.abs(v.x * r.dir.x + v.z * r.dir.z);
-      if (this.grounded && above < 1.05 && hs > 6 && along > hs * 0.82 && t > 0.03 && t < 0.97 && this.railCd <= 0) {
+      // onto the rail from the side, or rolling onto one end of it heading in
+      const into = v.x * r.dir.x + v.z * r.dir.z;
+      if (this.grounded && above < 1.05 && hs > 6 && along > hs * 0.82 && (t > 0.03 || into > 0) && (t < 0.97 || into < 0) && this.railCd <= 0) {
         this.grounded = false;
         this.startGrind(r, t * r.len, ctx);
         p.y = ry;
@@ -795,7 +797,9 @@ export class Skater {
     const canControl = ctx.canAct();
     this.grindTime += dt;
     const slope = r.dir.y * this.railSign;
-    this.railSpeed += -PHYS.grindAccelSlope * slope * dt - PHYS.grindFriction * dt;
+    // a lift rail carries you up at its own speed; any other rail slows you going uphill
+    if (r.lift && slope > 0) this.railSpeed = Math.max(this.railSpeed - PHYS.grindFriction * dt, r.lift);
+    else this.railSpeed += -PHYS.grindAccelSlope * slope * dt - PHYS.grindFriction * dt;
     this.boosting = canControl && it.boost && !this.exhausted && this.boost > 0.02;
     if (this.boosting) this.railSpeed = Math.min(PHYS.boostSpeed + 2, this.railSpeed + 14 * dt);
     this.railSpeed = clamp(this.railSpeed, 2.5, 26);

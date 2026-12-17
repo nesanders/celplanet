@@ -14,7 +14,11 @@ export const MAP_COLS = {
 };
 export const SPOT_COLS = { tag: MARK.tag, piece: MARK.piece, roof: MARK.roof };
 /** what else the street map shows: your recorded route and the other skaters (set by the game) */
-export interface MapExtras { route?: () => number[]; skaters?: () => { x: number; z: number; col: string }[] }
+export interface MapExtras {
+  route?: () => number[]; skaters?: () => { x: number; z: number; col: string }[];
+  /** skate lines over the roofs: x, z pairs from the start */
+  lines?: () => { path: number[]; col: string; name: string }[];
+}
 
 const el = (tag: string, cls: string, parent?: HTMLElement, html = '') => {
   const e = document.createElement(tag);
@@ -254,6 +258,25 @@ export class HUD {
       g.restore();
     }
     const ms = f * Math.min(1.35, 0.9 + view.zoom * 0.12); // marker scale
+    // skate lines: a dashed run in each line's colour, a ringed dot where it starts
+    for (const ln of this.extras.lines?.() ?? []) {
+      const pts: [number, number][] = [];
+      for (let i = 0; i < ln.path.length; i += 2) pts.push(P(ln.path[i], ln.path[i + 1]));
+      if (pts.length < 2 || !pts.some(([x, y]) => x > -50 && y > -50 && x < g.canvas.width + 50 && y < g.canvas.height + 50)) continue;
+      g.lineJoin = g.lineCap = 'round';
+      for (const [w, col, dash] of [[7, INK, []], [3.6, ln.col, [10, 7]]] as [number, string, number[]][]) {
+        g.strokeStyle = col; g.lineWidth = w * ms; g.setLineDash(dash.map((d) => d * ms));
+        g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke();
+      }
+      g.setLineDash([]);
+      const [sx, sy] = pts[0];
+      g.fillStyle = ln.col; g.strokeStyle = INK; g.lineWidth = 2.6 * ms;
+      g.beginPath(); g.arc(sx, sy, 6.5 * ms, 0, 7); g.fill(); g.stroke();
+      if (view.zoom >= 2) {
+        g.font = `${Math.round(13 * f)}px "Rubik Mono One", "Arial Black", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'bottom';
+        g.lineWidth = 4 * f; g.strokeStyle = INK; g.strokeText(ln.name, sx, sy - 9 * ms); g.fillStyle = ln.col; g.fillText(ln.name, sx, sy - 9 * ms);
+      }
+    }
     // your route, if you're recording one
     const rt = this.extras.route?.();
     if (rt && rt.length >= 4) {
@@ -450,6 +473,23 @@ export class HUD {
       g.rotate(-(Math.PI - s.camera.yaw));
       g.scale(scale, scale);
       g.drawImage(this.mapBase, -(p.pos.x + this.half) * k, -(p.pos.z + this.half) * k);
+      // skate lines nearby: dashed in their colours, under the markers
+      g.lineJoin = g.lineCap = 'round';
+      for (const ln of this.extras.lines?.() ?? []) {
+        const q = ln.path;
+        let near = false;
+        for (let i = 0; i < q.length && !near; i += 2) near = Math.abs(q[i] - p.pos.x) < 260 && Math.abs(q[i + 1] - p.pos.z) < 260;
+        if (!near) continue;
+        for (const [w, col, dash] of [[6, INK, []], [3, ln.col, [8, 6]]] as [number, string, number[]][]) {
+          g.strokeStyle = col; g.lineWidth = w / scale; g.setLineDash(dash.map((d) => d / scale));
+          g.beginPath();
+          for (let i = 0; i < q.length; i += 2) { const x = (q[i] - p.pos.x) * k, y = (q[i + 1] - p.pos.z) * k; if (i) g.lineTo(x, y); else g.moveTo(x, y); }
+          g.stroke();
+        }
+        g.setLineDash([]);
+        g.fillStyle = ln.col; g.strokeStyle = INK; g.lineWidth = 2 / scale;
+        g.beginPath(); g.arc((q[0] - p.pos.x) * k, (q[1] - p.pos.z) * k, 5 / scale, 0, 7); g.fill(); g.stroke();
+      }
       const gr = this.graffiti;
       if (gr) {
         const u = 1 / scale, lim = span * 0.6;

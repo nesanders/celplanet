@@ -12,6 +12,7 @@ import { pointInRing, bounds, offsetLine, ringCentroid } from '../geo/geom';
 import { RoadIndex, openGround } from './props';
 import { cylinderBetween } from './shapes';
 import { PHYS } from '../config';
+import { buildLines, type Lines } from './lines';
 
 // The skate layer: real places get the street furniture a Jet Set crew would want. Stairs get
 // handrails, sidewalks get guard rails, plazas and car parks become skate spots, long blank walls
@@ -30,6 +31,8 @@ export interface SkateKit {
   counts: Record<string, number>;
   /** good places to start: skate spots */
   spots: THREE.Vector3[];
+  /** linked runs over the roofs (lines.ts): their gaps are scored as you hit them */
+  lines: Lines;
   update(dt: number, t: number): void;
 }
 
@@ -296,6 +299,12 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
     }
   }
 
+  // ---- 3b. lines: chains of roofs linked by gaps, with a way up from the street and a rail back down
+  const lines = buildLines({
+    md, world, infos, roads, B, rnd, detail, freeOf, claim, clearRect, addKicker, addPad, place,
+    ramp: (prof, len, v0, v1) => rampGeo(prof, len, v0, v1, 4), art: artMats, rampBody, postMat, count,
+  });
+
   // ---- 4. buildings: quarter pipes on long blank walls, bank ramps and spring pads up to roofs
   const wallBudget = { qp: Math.round(30 * detail), bank: Math.round(30 * detail), pad: Math.round(40 * detail) };
   // (not raised parts or canopies: there's open air under their walls)
@@ -499,7 +508,7 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
   }
   void sleeper;
   return {
-    group, pads, counts, spots,
+    group, pads, counts, spots, lines,
     update(dt, t) {
       for (const p of pads) {
         p.cd -= dt;
