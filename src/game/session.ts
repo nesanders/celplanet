@@ -8,6 +8,7 @@ import type { City } from '../world/city';
 import { ChaseCamera } from './camera';
 import { Skater, SkaterDef } from './skater';
 import type { SkateCtx } from './types';
+import { TrapCheck } from './trapcheck';
 
 /** Things that live in the city and react to the skater (traffic, crowds). */
 export interface Actor {
@@ -33,6 +34,8 @@ const tmp = new THREE.Vector3();
 /** One skater loose in one square mile. No goals, no clock: skate, trick, bank combos. */
 export class Session implements SkateCtx {
   readonly player: Skater;
+  /** walled-in pockets too small for escape pads: jump throws you out */
+  readonly trap = new TrapCheck();
   readonly camera: ChaseCamera;
   readonly particles = new Particles(700);
   readonly puffs = new Puffs(200);
@@ -231,6 +234,7 @@ export class Session implements SkateCtx {
     } else { it.moveX = it.moveZ = 0; it.jump = it.jumpPressed = it.boost = it.trickPressed = false; }
 
     this.world.focus(p.pos.x, p.pos.z, 26);
+    this.trap.update(dt, this); // before the skater's own jump takes the press
     p.update(dt, this);
     this.wheels(dt);
 

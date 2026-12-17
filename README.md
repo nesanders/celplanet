@@ -387,7 +387,10 @@ an icon. Every wall you've hit shows your current tag.
   every train line as one very long rail. Facade edges are wall-rideable; roof edges are grindable.
   A flood fill over the square then finds ground you can drop into but not climb out of (stadium
   bowls, walled courtyards) and puts green escape pads there, each aimed to throw you over the
-  lowest way out.
+  lowest way out. That fill runs on a 2.5 m grid, so a riad patio or a pocket between two blocks
+  can slip through it; while you're on the ground, `src/game/trapcheck.ts` runs a 0.5 m flood fill
+  around you, and if there's no way out on foot, jump throws you over the lowest wall (and so does
+  pushing around in there for three seconds).
   Mapped buildings still overlap and leave slivers between walls, so the skater is also watched
   (`src/game/skater.ts`): steer for 2.5 s without getting anywhere with hardly a way out, and you're
   lifted to the nearest roomy open ground. When walls squeeze the chase camera against your back

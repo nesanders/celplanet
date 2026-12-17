@@ -196,6 +196,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .touch-on .minimap { bottom: auto; left: auto; right: 10px; top: 8px; width: clamp(76px, 10vw, 104px); }
 .touch-on .style, .touch-on .paint { right: calc(clamp(76px, 10vw, 104px) + 22px); }
 .touch-on .tricks { bottom: auto; top: 128px; right: calc(clamp(76px, 10vw, 104px) + 22px); }
+.magslot.ready .mbar { display: none; }
+.magslot.ready .mlabel { animation: magpulse 1s ease-in-out infinite; }
+/* touch screens have the MAG button for this */
+.touch-on .magslot.ready { display: none; }
 .touch-on .hint { max-width: min(50vw, 440px); left: 45%; }
 /* the resting stick: a faint ring shows where your thumb goes */
 .tstick { opacity: .35; transition: opacity .15s; }
@@ -353,8 +357,6 @@ body.has-ladder .b-ladder { display: flex; }
 .magslot .mlabel { font-family: var(--mono); font-size: 12px; letter-spacing: 1px; color: var(--ink); background: var(--cya); border: 2px solid var(--ink); border-radius: 4px; padding: 1px 6px; box-shadow: 2px 2px 0 var(--ink); transform: skewX(-8deg); }
 .magslot .mbar { width: 120px; height: 8px; border: 2px solid var(--ink); border-radius: 4px; background: rgba(20,8,43,.45); overflow: hidden; transform: skewX(-8deg); }
 .magslot .mbar i { display: block; height: 100%; background: linear-gradient(90deg, var(--vio), var(--cya), #e8ffff); transition: width .2s linear; }
-.magslot.ready .mbar { display: none; }
-.magslot.ready .mlabel { animation: magpulse 1s ease-in-out infinite; }
 .magslot.on .mlabel { color: var(--cya); background: var(--ink); text-shadow: 0 0 6px var(--cya); }
 .ladslot { position: absolute; right: 18px; top: calc(12px + clamp(24px, 3.6vw, 40px) * 1.2 + 120px); display: none; font-family: var(--mono); font-size: 12px; letter-spacing: 1px; color: var(--ink); background: #f2b632; border: 2px solid var(--ink); border-radius: 4px; padding: 1px 6px; box-shadow: 2px 2px 0 var(--ink); transform: skewX(-8deg); }
 .ladslot.show { display: block; }
