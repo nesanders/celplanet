@@ -145,3 +145,24 @@ Credit is not required but is given with thanks.
 - "nicks breakbeat #2" by druidbloke — https://freesound.org/s/256901/
 - "HarmonicaB4.wav" by deleted_user_2296865 — https://freesound.org/s/214298/
 - "Old School Brass Stab" by SirCartaux — https://freesound.org/s/730339/
+- "Ready Set Go! (male)" by dastudiospr — https://freesound.org/s/529843/
+- "Male Voice - Alright.wav" by akennedybrewer — https://freesound.org/s/389182/
+- "Woo noise" by yes2022 — https://freesound.org/s/638130/
+- "Surfer dude - alright dude" by Sadiquecat — https://freesound.org/s/818910/
+- "YEAAAUH RASP NORMAL TONE.WAV" by metrostock99 — https://freesound.org/s/345087/
+- "woo.wav" by Reitanna — https://freesound.org/s/215341/
+- "Young man saying "right from the get go"" by magicjoshua — https://freesound.org/s/704176/
+- "Cute Anime Girl "Okay" Sound Effect" by DarkNightPrincess — https://freesound.org/s/648637/
+- "go2.wav" by jerrarjombler — https://freesound.org/s/180723/
+- "Voiceover Pack" and "Voiceover Pack: Fighter" by Kenney (CC0) — https://kenney.nl/assets/series:Voiceover
+- "UFO-Type Vocal - "Drop The Beat!"" by WatermelonDreams — https://freesound.org/s/794477/
+- "UFO-Type Vocal - "Oh Wow!"" by WatermelonDreams — https://freesound.org/s/794479/
+- "UFO-Type Vocal - "Ooh Baby!"" by WatermelonDreams — https://freesound.org/s/794480/
+- "Sadiquecat MKE600 - Greetings - Yo" by Sadiquecat — https://freesound.org/s/818149/
+- "young boy saying Hey clearly" by SkyRaeVoicing — https://freesound.org/s/363588/
+- "UFO-Type Vocal - "Lalala"" by WatermelonDreams — https://freesound.org/s/794478/
+- "Weird Girl Vocal FX - ''Ahhhh''" by WatermelonDreams — https://freesound.org/s/794482/
+- "Weird Girl Vocal FX - "Eeehhh!"" by WatermelonDreams — https://freesound.org/s/794484/
+- "Weird Girl Vocal FX - "IIIHHH!"" by WatermelonDreams — https://freesound.org/s/794486/
+- "yuhhh" by harrisonlace — https://freesound.org/s/730085/
+- "Woop.wav" by BaDoink — https://freesound.org/s/563387/

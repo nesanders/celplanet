@@ -592,9 +592,14 @@ an icon. Every wall you've hit shows your current tag.
   tune. Each Side D tune plays a crate of its own that no other tune on the tape touches: its own
   voices, scratch record, break, drum kit, bass and keys (`tools/build_side_d_samples.py` for the
   recordings, pre-pitched so the loops land in key at the song's tempo; `src/audio/samples4.ts`
-  for the synth voices). Everything plays through the synthesized instruments and CC0 samples
+  for the synth voices). Every tune on the tape also has chopped vocals in its breaks and closing
+  section (`src/audio/chops.ts`): one of its own voices cut to a 32nd note, gated and re-triggered
+  in rhythm, stepped up a scale, stuttered and answered by the whole phrase. The tracker writes these
+  as `name^n>m@c~s` (shift n semitones, start m/100 s in, clip to c 32nds, stutter s times). Each tune
+  chops only voices that no other tune uses. Side C's verses also get worded call-outs (Kenney's CC0
+  voiceover packs and CC0 Freesound takes) on top of its scat. Everything plays through the synthesized instruments and CC0 samples
   (`tools/build_regional_samples.py`; the vocal phrases are cut by `tools/build_vocal_phrases.py`).
-  The samples load as Ogg Opus (`tools/encode_samples.py`: 1.8 MB instead of 13.6 MB of WAV);
+  The samples load as Ogg Opus (`tools/encode_samples.py`: 3.5 MB instead of 26.5 MB of WAV);
   a browser whose Web Audio can't decode Opus (Safari before 18.4) gets the WAVs instead.
   The tape order is random but leans toward the region: a weighted shuffle draws each region's
   favourite tunes (`REGION_TRACKS`) three times as readily, so they tend to come up early; the queue is

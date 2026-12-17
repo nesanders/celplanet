@@ -7,7 +7,9 @@ import { AudioEngine, SAMPLE_ROOT } from './engine';
 //   drums:   X = accent, x = normal, o = ghost, r = 32nd roll, . = rest
 //   notes:   C2 / Eb3 / F#1 ; chords join with '+' (Ab3+C4+Eb4) ; '-' ties the previous note
 //            append '!' for accent, '?' for ghost
-//   samples: any sample name, optionally '^n' semitone shift and '~n' stutter count
+//   samples: any sample name, optionally '^n' semitone shift, '>m' start m hundredths of a second
+//            in (pick a later syllable), '@n' clip to n 32nd notes, and '~n' stutter count:
+//            "tsRock@1" is a clipped "r", "tsRock>30@2^5" a later syllable, chopped, a fourth up
 
 export interface PatternDef {
   ch: string; // channel
@@ -44,7 +46,7 @@ export interface Track {
   calls?: VoxCalls;
 }
 
-interface Ev { step: number; sample: string; rate: number; vel: number; len: number; stutter: number; slice?: number; pitched?: boolean; }
+interface Ev { step: number; sample: string; rate: number; vel: number; len: number; stutter: number; slice?: number; pitched?: boolean; /** start offset (s) */ from?: number; /** clip length in 32nd notes */ clip?: number; }
 interface Compiled { def: PatternDef; steps: number; events: Ev[][]; }
 
 const NOTE: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
@@ -91,10 +93,11 @@ function compile(def: PatternDef): Compiled {
         cur.push({ step: i, sample: def.sample, rate, vel, len: 1, stutter: 1, pitched: true });
       } else {
         // sample token with modifiers
-        const m = /^([a-zA-Z0-9]+)(\^(-?\d+))?(~(\d+))?$/.exec(part);
+        const m = /^([a-zA-Z0-9]+)(\^(-?\d+))?(>(\d+))?(@(\d+))?(~(\d+))?$/.exec(part);
         if (!m) continue;
         const shift = m[3] ? parseInt(m[3], 10) : 0;
-        cur.push({ step: i, sample: m[1], rate: Math.pow(2, shift / 12), vel, len: 1, stutter: m[5] ? parseInt(m[5], 10) : 1 });
+        cur.push({ step: i, sample: m[1], rate: Math.pow(2, shift / 12), vel, len: 1, stutter: m[9] ? parseInt(m[9], 10) : 1,
+          from: m[5] ? parseInt(m[5], 10) / 100 : undefined, clip: m[7] ? parseInt(m[7], 10) : undefined });
       }
     }
     events[i].push(...cur);
@@ -245,14 +248,17 @@ export class Sequencer {
           }
           continue;
         }
-        const dur = c.def.legato ? e.len * this.stepDur : undefined;
+        // a clipped chop is gated to its length with a quick release, so repeats stay crisp
+        const clip = e.clip ? e.clip * this.stepDur / 2 : undefined;
+        const dur = clip ?? (c.def.legato ? e.len * this.stepDur : undefined);
+        const rel = clip ? 0.008 : undefined;
         if (e.stutter > 1) {
           const sub = this.stepDur / e.stutter * (e.stutter > 2 ? 2 : 1);
           for (let k = 0; k < e.stutter; k++) {
-            this.eng.play(e.sample, when + k * sub, { rate: e.rate, gain: g * (k === 0 ? 1 : 0.8), channel: c.def.ch, dur: sub * 0.95, pan: c.def.pan });
+            this.eng.play(e.sample, when + k * sub, { rate: e.rate, gain: g * (k === 0 ? 1 : 0.8), channel: c.def.ch, dur: Math.min(sub * 0.95, clip ?? 99), offset: e.from, release: rel, pan: c.def.pan });
           }
         } else {
-          this.eng.play(e.sample, when, { rate: e.rate, gain: g, channel: c.def.ch, dur, pan: c.def.pan });
+          this.eng.play(e.sample, when, { rate: e.rate, gain: g, channel: c.def.ch, dur, offset: e.from, release: rel, pan: c.def.pan });
         }
       }
     }

@@ -2,6 +2,7 @@ import type { Track } from './sequencer';
 import { SIDE_B } from './tracks2';
 import { SIDE_C } from './tracks3';
 import { SIDE_D } from './tracks4';
+import { addChops } from './chops';
 
 // The Walkman tape: twenty original tunes (side B is in tracks2.ts), hand-written in the tracker's grid notation (one token per
 // 16th, '|' between bars). Breakbeats, slap bass, brass stabs, chopped vocals and scratches.
@@ -479,6 +480,7 @@ export const HARBOUR_LIGHTS: Track = {
 
 const SIDE_A: Track[] = [GLOBE_TROTTIN, SKYLINE_SPRINT, CONCRETE_CARNIVAL, TIDE_POOL, LATE_BUS_HOME, MILE_HIGH_RIOT, SOUK_SHUFFLE, UBAHN_UNION, OKADA_RUSH, HARBOUR_LIGHTS];
 export const TAPE: Track[] = [...SIDE_A, ...SIDE_B, ...SIDE_C, ...SIDE_D];
+addChops(TAPE);
 /** the tape's four sides, for the select screen's track list */
 export const SIDES: { side: string; blurb: string; tracks: Track[] }[] = [
   { side: 'A', blurb: 'breakbeat funk round the world', tracks: SIDE_A },

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-Add the recorded samples for Side D of the Walkman tape (src/audio/tracks4.ts). Each of the five
+Add the recorded samples for Side D of the Walkman tape (src/audio/tracks4.ts), and the shouts
+that give each Side C tune (src/audio/tracks3.ts) words of its own beside its scat. Each of the five
 tunes gets a crate of its own: its own voices, its own scratch record, its own break and its own
 recorded instruments, so no two tunes on the tape share a vocal or an instrument. All CC0
 recordings from freesound.org (each listed as Creative Commons 0 on its freesound page).
@@ -68,7 +69,34 @@ SOURCES = {
     256901: (P + '256/256901_331583-hq.mp3', 'nicks breakbeat #2', 'druidbloke'),
     214298: (P + '214/214298_2296865-hq.mp3', 'HarmonicaB4.wav', 'deleted_user_2296865'),
     730339: (P + '730/730339_14744438-hq.mp3', 'Old School Brass Stab', 'SirCartaux'),
+    # Side C's shouts, a voice per tune
+    529843: (P + '529/529843_10761583-hq.mp3', 'Ready Set Go! (male)', 'dastudiospr'),
+    389182: (P + '389/389182_7268131-hq.mp3', 'Male Voice - Alright.wav', 'akennedybrewer'),
+    638130: (P + '638/638130_14062589-hq.mp3', 'Woo noise', 'yes2022'),
+    818910: (P + '818/818910_5287430-hq.mp3', 'Surfer dude - alright dude', 'Sadiquecat'),
+    345087: (P + '345/345087_1256155-hq.mp3', 'YEAAAUH RASP NORMAL TONE.WAV', 'metrostock99'),
+    215341: (P + '215/215341_950925-hq.mp3', 'woo.wav', 'Reitanna'),
+    704176: (P + '704/704176_6893335-hq.mp3', 'Young man saying "right from the get go"', 'magicjoshua'),
+    794477: (P + '794/794477_17081855-hq.mp3', 'UFO-Type Vocal - "Drop The Beat!"', 'WatermelonDreams'),
+    794479: (P + '794/794479_17081855-hq.mp3', 'UFO-Type Vocal - "Oh Wow!"', 'WatermelonDreams'),
+    794480: (P + '794/794480_17081855-hq.mp3', 'UFO-Type Vocal - "Ooh Baby!"', 'WatermelonDreams'),
+    818149: (P + '818/818149_5287430-hq.mp3', 'Sadiquecat MKE600 - Greetings - Yo', 'Sadiquecat'),
+    794478: (P + '794/794478_17081855-hq.mp3', 'UFO-Type Vocal - "Lalala"', 'WatermelonDreams'),
+    794482: (P + '794/794482_17081855-hq.mp3', "Weird Girl Vocal FX - ''Ahhhh''", 'WatermelonDreams'),
+    794484: (P + '794/794484_17081855-hq.mp3', 'Weird Girl Vocal FX - "Eeehhh!"', 'WatermelonDreams'),
+    794486: (P + '794/794486_17081855-hq.mp3', 'Weird Girl Vocal FX - "IIIHHH!"', 'WatermelonDreams'),
+    730085: (P + '730/730085_9839964-hq.mp3', 'yuhhh', 'harrisonlace'),
+    563387: (P + '563/563387_2019171-hq.mp3', 'Woop.wav', 'BaDoink'),
+    363588: (P + '363/363588_6695178-hq.mp3', 'young boy saying Hey clearly', 'SkyRaeVoicing'),
+    648637: (P + '648/648637_13567167-hq.mp3', 'Cute Anime Girl "Okay" Sound Effect', 'DarkNightPrincess'),
+    180723: (P + '180/180723_1092201-hq.mp3', 'go2.wav', 'jerrarjombler'),
 }
+
+# Kenney's "Voiceover Pack" and "Voiceover Pack: Fighter" (CC0, https://kenney.nl/assets/voiceover-pack
+# and https://kenney.nl/assets/voiceover-pack-fighter): download both and unzip them into
+# tools/.cache/kenney/voiceover-pack and tools/.cache/kenney/voiceover-pack-fighter.
+KENNEY = '- "Voiceover Pack" and "Voiceover Pack: Fighter" by Kenney (CC0) — https://kenney.nl/assets/series:Voiceover'
+M, F, X = 'kenney:voiceover-pack/Male/', 'kenney:voiceover-pack/Female/', 'kenney:voiceover-pack-fighter/Audio/'
 
 # name: (source id, start s, end s, options); root = MIDI note of a pitched sample
 CUTS = {
@@ -143,10 +171,61 @@ CUTS = {
     'ltBrk':      (256901, 0.0, 4 * 4 * 60 / 120, {'raw': True, 'shift': -3.2}),
     'ltHarp':     (214298, 0.05, 2.2, {'root': 70.86, 'fadeOut': 0.35}),
     'ltBrass':    (730339, 0.0, 0.27, {}),
+    # ---- Side C: Sneaker Scramble, Rooftop Reckoning, Graffiti Groove Patrol, Concrete Jungle Jive,
+    #      Tokyo Tollbooth
+    'snReady':    (529843, 0.0, 1.45, {}),
+    'rfAlright':  (389182, 0.0, 0.83, {}),
+    'rfWhee':     (638130, 0.0, 0.95, {'fadeOut': 0.2}),
+    'ptDude':     (818910, 0.0, 0.78, {}),
+    'ptYeah':     (345087, 0.0, 0.9, {'fadeOut': 0.2}),
+    'jgWoo':      (215341, 0.0, 0.6, {}),
+    'jgGetGo':    (704176, 0.0, 1.3, {}),
+    'ptDropBeat': (794477, 0.0, 1.52, {'fadeOut': 0.15}),
+    'ptOhWow':    (794479, 0.0, 1.8, {'fadeOut': 0.2}),
+    'ptYo':       (818149, 0.0, 0.4, {}),
+    'jgOohBaby':  (794480, 0.0, 1.68, {'fadeOut': 0.2}),
+    'jgHey':      (363588, 0.2, 0.5, {}),
+    # chop fodder for older tunes whose voices are shared with other tunes
+    'cvLalala':   (794478, 0.0, 2.99, {'fadeOut': 0.2}),
+    'sdAhh':      (794482, 0.26, 1.86, {'fadeOut': 0.3}),
+    'okEeh':      (794484, 0.37, 1.9, {'fadeOut': 0.3}),
+    'skIhh':      (794486, 0.34, 1.89, {'fadeOut': 0.3}),
+    'sdYuh':      (730085, 0.0, 0.69, {'fadeOut': 0.1}),
+    'okWoop':     (563387, 0.0, 0.37, {}),
+    'tlOkay':     (648637, 0.0, 0.7, {}),
+    'tlGo':       (180723, 0.0, 0.5, {}),
+    # Kenney's voices: the male one for Sneaker Scramble, the female for Rooftop Reckoning, the
+    # fighting-game announcer for Tokyo Tollbooth
+    'snGoGoGo':   (M + 'war_go_go_go', 0.0, 1.0, {}),
+    'snHurry':    (M + 'hurry_up', 0.0, 0.7, {}),
+    'snGetDown':  (M + 'war_get_down', 0.0, 0.86, {}),
+    'snLookOut':  (M + 'war_look_out', 0.0, 0.62, {}),
+    'snOne':      (M + '1', 0.0, 0.66, {}),
+    'snTwo':      (M + '2', 0.0, 0.64, {}),
+    'snThree':    (M + '3', 0.0, 0.78, {}),
+    'snFour':     (M + '4', 0.0, 0.75, {}),
+    'rfLevelUp':  (F + 'level_up', 0.0, 0.79, {}),
+    'rfPowerUp':  (F + 'power_up', 0.0, 0.77, {}),
+    'rfHighscore': (F + 'new_highscore', 0.0, 1.14, {}),
+    'rfGo':       (F + 'go', 0.0, 0.6, {}),
+    'rfWatch':    (F + 'war_watch_my_back', 0.0, 0.88, {}),
+    'tlCombo':    (X + 'combo', 0.0, 1.17, {'fadeOut': 0.2}),
+    'tlBreaker':  (X + 'combo_breaker', 0.0, 1.6, {'fadeOut': 0.2}),
+    'tlReady':    (X + 'ready', 0.0, 1.04, {'fadeOut': 0.2}),
+    'tlBegin':    (X + 'begin', 0.0, 1.23, {'fadeOut': 0.2}),
+    'tlWinner':   (X + 'winner', 0.0, 1.43, {'fadeOut': 0.2}),
+    'tlPlayer1':  (X + 'player_1', 0.0, 1.34, {'fadeOut': 0.2}),
+    'tlPrepare':  (X + 'prepare_yourself', 0.0, 1.7, {'fadeOut': 0.2}),
 }
 
 
 def fetch(i):
+    if isinstance(i, str):
+        # a line from Kenney's CC0 voiceover packs (unzipped into tools/.cache/kenney, see KENNEY)
+        path = os.path.join(CACHE, 'kenney', i.split(':', 1)[1] + '.ogg')
+        raw = subprocess.run(['ffmpeg', '-loglevel', 'error', '-i', path, '-ac', '1', '-ar', str(SR), '-f', 'f32le', '-'],
+                             check=True, capture_output=True).stdout
+        return np.frombuffer(raw, dtype=np.float32).astype(np.float64)
     os.makedirs(CACHE, exist_ok=True)
     mp3 = os.path.join(CACHE, f'{i}.mp3')
     if not os.path.exists(mp3) or os.path.getsize(mp3) == 0:
@@ -189,6 +268,7 @@ def main():
     open(mpath, 'a').write('\n')
     cpath = os.path.join(OUT, 'CREDITS.md')
     credits = open(cpath).read()
+    if KENNEY not in credits: credits = credits.rstrip('\n') + '\n' + KENNEY + '\n'
     for sid, (_, title, author) in SOURCES.items():
         line = f'- "{title}" by {author} — https://freesound.org/s/{sid}/'
         if f'/s/{sid}/' not in credits: credits = credits.rstrip('\n') + '\n' + line + '\n'
