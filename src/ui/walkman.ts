@@ -65,6 +65,22 @@ export class Walkman {
 
   private click(rate = 1) { this.audio?.fx('tick', 0.5, rate); this.audio?.fx('thump', 0.25, 2.2); }
 
+  /** called whenever the tune or the play state changes (the select screen's deck listens) */
+  onChange: (() => void) | null = null;
+  /** where the tape is: 1-based position and the tape length */
+  get position() { return [this.idx + 1, this.tracks.length] as const; }
+
+  /** Cue a particular tune (from the track list) and play it; the rest of the tape plays on after it. */
+  playTrack(id: string) {
+    const i = this.tracks.findIndex((t) => t.id === id);
+    if (i < 0) return;
+    const at = this.order.indexOf(i);
+    // swap it into the current slot, so nothing else drops out of this pass through the tape
+    [this.order[this.idx], this.order[at]] = [this.order[at], this.order[this.idx]];
+    this.click(1.1);
+    this.play();
+  }
+
   play() {
     if (!this.audio || !this.seq) return;
     this.audio.resume();
@@ -74,11 +90,12 @@ export class Walkman {
     this.label();
     this.flash.textContent = `▶ ${this.track.title}`;
     this.flash.classList.remove('show'); void this.flash.offsetWidth; this.flash.classList.add('show');
+    this.onChange?.();
   }
-  stop() { this.seq?.stop(); this.playing = false; this.root.classList.remove('on'); }
+  stop() { this.seq?.stop(); this.playing = false; this.root.classList.remove('on'); this.onChange?.(); }
   toggle() { this.click(); if (this.playing) this.stop(); else this.play(); }
-  next() { this.click(1.2); this.step(1); if (this.playing || this.audio) this.play(); else this.label(); }
-  prev() { this.click(0.9); this.step(-1); if (this.playing || this.audio) this.play(); else this.label(); }
+  next() { this.click(1.2); this.step(1); if (this.playing || this.audio) this.play(); else { this.label(); this.onChange?.(); } }
+  prev() { this.click(0.9); this.step(-1); if (this.playing || this.audio) this.play(); else { this.label(); this.onChange?.(); } }
   private step(d: number) {
     const n = this.tracks.length;
     // off the end of the tape: deal a fresh shuffle rather than replaying the same order
@@ -103,11 +120,11 @@ export class Walkman {
   shuffleFor(region: string) {
     this.region = region;
     if (this.playing) { this.deal(this.idx + 1); return; }
-    this.deal(0); this.idx = 0; this.label();
+    this.deal(0); this.idx = 0; this.label(); this.onChange?.();
   }
   shuffle() {
     this.region = '';
-    this.deal(0); this.idx = 0; this.label();
+    this.deal(0); this.idx = 0; this.label(); this.onChange?.();
   }
 
   /** advance to the next tune at the end of a full pass through the song */

@@ -51,6 +51,7 @@ import { Gangs } from './sim/gangs';
 import { climateAt } from './sim/outfits';
 import { RouteRecorder, ROUTES_KEPT, fmtDist, fmtTime, type SavedRoute } from './game/route';
 import { Walkman } from './ui/walkman';
+import { MenuDeck } from './ui/menudeck';
 import { WhatsThis } from './ui/lookup';
 import { pointInRing } from './geo/geom';
 import { TouchControls } from './ui/touch';
@@ -59,9 +60,9 @@ import { TouchControls } from './ui/touch';
 // settings
 // ---------------------------------------------------------------------------
 type TimeOfDay = 'live' | 'day' | 'sunset' | 'night';
-interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean }
+interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean }
 const mobile = matchMedia('(pointer: coarse)').matches;
-const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 0, full: true, sights: true, sound: true };
+const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 0, full: true, sights: true, sound: true, menuMusic: true };
 const settings: Settings = (() => {
   try { return { ...defaults, ...JSON.parse(localStorage.getItem('celplanet-settings') ?? '{}') }; } catch { return { ...defaults }; }
 })();
@@ -448,6 +449,7 @@ function openMaker() {
 
 let audio: AudioEngine | null = null;
 let walkman: Walkman | null = null;
+let deck: MenuDeck | null = null;
 
 // ---------------------------------------------------------------------------
 // globe screen
@@ -1226,6 +1228,10 @@ async function startBoot() {
   walkman = new Walkman(app, audio);
   walkman.shuffle();
   walkman.show(false);
+  // the select screen's music deck plays the same tape, so the tune carries on into the skate
+  deck = new MenuDeck(gscreen, walkman, audio);
+  walkman.onChange = () => deck?.refresh();
+  deck.onToggle = (on) => { settings.menuMusic = on; save(); };
   boot.classList.add('gone');
   setTimeout(() => boot.remove(), 600);
   mode = 'globe';
@@ -1240,6 +1246,9 @@ async function startBoot() {
       if (q.get('go') !== '0') void startSkate(globe.pick!, q.has('bare'));
     }
   }
+  // background music on the select screen (unless it was switched off there last time); a shared
+  // link that drops straight into a square starts its own region-picked tune instead
+  if (mode === 'globe' && settings.menuMusic && !q.has('bot') && walkman && !walkman.playing) walkman.play();
 }
 boot.classList.add('ready');
 boot.querySelector<HTMLElement>('.bmsg')!.textContent = mobile ? 'TAP TO START' : 'CLICK OR PRESS ANY KEY';
@@ -1312,8 +1321,11 @@ function frame(now: number) {
       if (Math.abs(f.moveX) + Math.abs(f.moveY) > 0.1) globe.rotate(f.moveX * dt * 40, f.moveY * dt * 30);
       if (!f.down.confirm) globeArmed = true;
       if (globeArmed && f.pressed.confirm && globe.pick && !maker.isOpen) void startSkate(globe.pick);
+      // T / RB skips the tune here too (not while typing a search)
+      if (f.pressed.track && !(document.activeElement instanceof HTMLInputElement)) walkman?.next();
       input.consumeEdges();
     }
+    if (mode !== 'play') { walkman?.update(); deck?.update(); }
     return;
   }
   if (q.has('bot')) bot(dt);

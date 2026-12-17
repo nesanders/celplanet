@@ -596,7 +596,11 @@ an icon. Every wall you've hit shows your current tag.
   The tape order is random but leans toward the region: a weighted shuffle draws each region's
   favourite tunes (`REGION_TRACKS`) three times as readily, so they tend to come up early; the queue is
   re-dealt for the new region when you skate somewhere else (the tune playing carries on), and the
-  tape reshuffles when it runs out rather than repeating the same order. Sound effects never reuse a sample the tunes play (horns,
+  tape reshuffles when it runs out rather than repeating the same order.
+  The select screen has its own music deck in the bottom corner (`src/ui/menudeck.ts`), playing the
+  same tape while you pick a place, so the tune carries straight on into the skate: play / pause,
+  skip (or T / RB), a level meter, and a track list by side to cue any tune or reshuffle. Switching it
+  off there is remembered; a shared link that drops you straight into a square skips the menu music. Sound effects never reuse a sample the tunes play (horns,
   claps, crowd, shouts and scratches each have an effect-only version), so a trick never sounds like
   part of the song.
 - **Other skaters** (`src/sim/gangs.ts`): the rideable ways (no motorways, steps or rough surfaces)

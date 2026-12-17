@@ -477,7 +477,15 @@ export const HARBOUR_LIGHTS: Track = {
   loopTo: 1,
 };
 
-export const TAPE: Track[] = [GLOBE_TROTTIN, SKYLINE_SPRINT, CONCRETE_CARNIVAL, TIDE_POOL, LATE_BUS_HOME, MILE_HIGH_RIOT, SOUK_SHUFFLE, UBAHN_UNION, OKADA_RUSH, HARBOUR_LIGHTS, ...SIDE_B, ...SIDE_C, ...SIDE_D];
+const SIDE_A: Track[] = [GLOBE_TROTTIN, SKYLINE_SPRINT, CONCRETE_CARNIVAL, TIDE_POOL, LATE_BUS_HOME, MILE_HIGH_RIOT, SOUK_SHUFFLE, UBAHN_UNION, OKADA_RUSH, HARBOUR_LIGHTS];
+export const TAPE: Track[] = [...SIDE_A, ...SIDE_B, ...SIDE_C, ...SIDE_D];
+/** the tape's four sides, for the select screen's track list */
+export const SIDES: { side: string; blurb: string; tracks: Track[] }[] = [
+  { side: 'A', blurb: 'breakbeat funk round the world', tracks: SIDE_A },
+  { side: 'B', blurb: 'double funky', tracks: SIDE_B },
+  { side: 'C', blurb: 'jet set breaks', tracks: SIDE_C },
+  { side: 'D', blurb: 'flat-out hip-hop', tracks: SIDE_D },
+];
 
 /** each region's favourite tunes: these are three times as likely to start the tape there */
 export const REGION_TRACKS: Record<string, string[]> = {
