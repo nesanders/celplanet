@@ -113,6 +113,9 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   const features = buildFeatures(md, world, buildings.infos, roads, B, kit.pads, Math.round(md.proj.lat0 * 1e4) ^ Math.round(md.proj.lon0 * 1e4) * 31);
   group.add(features.group);
   prof.mark('map features');
+  // buildings' own grind edges stop where they meet a taller neighbour
+  world.trimEdgesAtWalls();
+  prof.mark('trim edges');
   const signs = buildSigns(md, world, buildings.infos, Math.round(md.proj.lon0 * 1e4));
   group.add(signs.group);
   prof.mark('shop signs');

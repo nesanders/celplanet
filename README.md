@@ -166,6 +166,28 @@ top centre.
 **BOOST** (pause menu › Settings › Gameplay) sets how long the boost tank lasts and how fast it refills: classic, or
 2×, 3× (the default) or 5× longer and faster.
 
+### Lines and gaps
+
+Every square gets up to sixteen **skate lines**, built from whatever the map has: strings of flat
+roofs heading roughly one way, in the spirit of Tony Hawk's gap-linked parks and the rooftop routes
+of Jet Set Radio and Bomb Rush Cyberfunk. Each one starts in the street with a way up: a bank ramp
+onto a low roof, a glowing green **lift rail** that carries you up the side of a tall one (it holds
+its speed uphill), or a launch pad aimed onto the roof. From roof to roof, each hop gets what it
+needs, measured against the skater's own jump: nothing but a painted lip and an edge to grind where
+an ollie at cruising speed clears it; a launch pad aimed exactly at the next roof where it doesn't;
+and over the wider streets a wire, or a lift rail up to a higher roof. A long pink rail takes you
+back down to the street at speed (or down onto a lower roof), with a kicker where it lands.
+Chevrons painted in the line's colour show the way, and the lines are drawn dashed on the minimap
+and the pause map, with a dot where each starts.
+
+Every hop is a **named gap**, named after the building you land on or the street you clear
+(STEP UP, SKY DIVE, WIRE WALK, SKY LIFT, … when there's no name). Gaps score inside your combo, and
+linking most of a line's gaps in one combo scores the whole line.
+
+No rail goes through a building: every rail the kit, the lines, the bridges and the train tracks
+place is checked against the buildings' walls (and against sitting inside one), and the buildings'
+own grind edges are trimmed where they meet a taller neighbour.
+
 ### MAG traction
 
 Three horseshoe magnets are hidden in every square mile (`src/game/magnet.ts`): one on a roof only
@@ -384,6 +406,8 @@ an icon. Every wall you've hit shows your current tag.
   a painted texture with roads, lane markings, zebra crossings, parking stalls and cel cast shadows.
   Collision is a height field over a spatial grid, as in the original engine, extended with decks,
   arbitrary-angle walls and moving car roofs.
+- **Lines** (`src/world/lines.ts`, scored by `src/game/gaps.ts`): roof-to-roof runs with lift rails,
+  aimed pads, wires and rails back down, built before the rest of the kit so they get first pick of space.
 - **Skate kit** (`src/world/skatekit.ts`): procedurally placed on top of the real layout — handrails
   on stairs, guard rails along sidewalks, ledges and rails on pedestrian streets, funboxes and
   kickers in plazas and car parks, mini bowls in parks, quarter pipes against long blank walls,

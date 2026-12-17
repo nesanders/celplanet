@@ -542,7 +542,7 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
     const c = Math.cos(yaw), s = Math.sin(yaw);
     const P = (u: number, v: number) => V(x + u * c - v * s, base + h + 0.02, z + u * s + v * c);
     const cs: [number, number][] = [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]];
-    for (let k = 0; k < 4; k++) world.addRail(new Rail(P(...cs[k]), P(...cs[(k + 1) % 4]), 'plinth', 'coping'));
+    for (let k = 0; k < 4; k++) { const a = P(...cs[k]), b = P(...cs[(k + 1) % 4]); if (!world.railHitsWall(a, b)) world.addRail(new Rail(a, b, 'plinth', 'coping')); }
     return base + h;
   }
 

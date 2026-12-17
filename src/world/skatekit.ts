@@ -112,6 +112,7 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
     B.add(geo, mat, new THREE.Matrix4().makeRotationY(-ang).setPosition(cx, base, cz), outline);
 
   const addRail = (a: THREE.Vector3, b: THREE.Vector3, name: string, mat = railMat, posts = true, kind: Rail['kind'] = 'rail') => {
+    if (world.railHitsWall(a, b)) return; // never through a building
     world.addRail(new Rail(a, b, name, kind));
     B.add(cylinderBetween(a, b, 0.06, 8), mat, undefined, 0.02);
     if (!posts) return;
@@ -433,6 +434,7 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
     const sag = Math.min(2.5, a.distanceTo(b) * 0.05);
     const p1 = new THREE.Vector3().lerpVectors(a, b, 1 / 3), p2 = new THREE.Vector3().lerpVectors(a, b, 2 / 3);
     p1.y -= sag; p2.y -= sag;
+    if (world.railHitsWall(a, p1) || world.railHitsWall(p1, p2) || world.railHitsWall(p2, b)) continue;
     let prev = a;
     for (const q of [p1, p2, b]) { world.addRail(new Rail(prev, q, 'wire', 'wire')); B.add(cylinderBetween(prev, q, 0.045, 5), wireMat); prev = q; }
     // poles at each end
@@ -457,6 +459,8 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
       if (len < 0.2) continue;
       const ang = Math.atan2(bz - az, bx - ax);
       const ya = ys[i], yb = ys[i + 1];
+      // into a building (a station the map draws the tracks through): the track stops at its wall
+      if (world.railHitsWall(new THREE.Vector3(ax, ya + 0.3, az), new THREE.Vector3(bx, yb + 0.3, bz))) { prev = null; continue; }
       const elevated = rw.bridge && Math.max(ya - world.terrainAt(ax, az), yb - world.terrainAt(bx, bz)) > 1.2;
       if (elevated) {
         const dy = yb - ya;

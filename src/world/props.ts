@@ -566,6 +566,8 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
       if (roads.clearance((ax + bx) / 2, (az + bz) / 2, true) < 0 && kind !== 'fence') continue;
       const mat = kind === 'hedge' ? hedgeMat : kind === 'fence' ? fenceMat : wallMat;
       const top = Math.max(ya, yb) + h;
+      // a garden wall the map runs into a building stops at the building
+      if (world.railHitsWall(new THREE.Vector3(ax, top, az), new THREE.Vector3(bx, top, bz))) { prev = null; continue; }
       const g = new THREE.BoxGeometry(len, top - y0 + 0.3, th);
       g.applyMatrix4(new THREE.Matrix4().makeRotationY(-ang).setPosition((ax + bx) / 2, (top + y0 - 0.3) / 2, (az + bz) / 2));
       B.add(g, mat);

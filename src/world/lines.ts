@@ -172,6 +172,7 @@ export function buildLines(T: LineTools): Lines {
   /** a rail's footprint is clear: nothing built up into it, and low parts off the carriageway */
   let whyClear = '', blockAt = 0;
   const railClear = (a: THREE.Vector3, b: THREE.Vector3, skipNear: (x: number, z: number) => boolean) => {
+    if (world.railHitsWall(a, b)) { const c = world.wallCuts(a, b); whyClear = 'wall'; blockAt = c.length ? Math.max(0, c[0] * a.distanceTo(b) - 1) : 0; return false; }
     const L = a.distanceTo(b);
     for (let s = 0; s <= L; s += 1) {
       const p = new THREE.Vector3().lerpVectors(a, b, s / L);
@@ -328,7 +329,7 @@ export function buildLines(T: LineTools): Lines {
         // a painted lip and an edge to grind on the way over
         const vx = -h.dz, vz = h.dx;
         const e1 = new THREE.Vector3(h.ex - vx * 2, a.top + 0.32, h.ez - vz * 2), e2 = new THREE.Vector3(h.ex + vx * 2, a.top + 0.32, h.ez + vz * 2);
-        if (inside(a, e1.x - h.dx * 0.3, e1.z - h.dz * 0.3) && inside(a, e2.x - h.dx * 0.3, e2.z - h.dz * 0.3)) {
+        if (inside(a, e1.x - h.dx * 0.3, e1.z - h.dz * 0.3) && inside(a, e2.x - h.dx * 0.3, e2.z - h.dz * 0.3) && !world.railHitsWall(e1, e2)) {
           world.addRail(new Rail(e1, e2, 'roof edge', 'coping'));
           B.add(cylinderBetween(e1, e2, 0.07, 8), downMat, undefined, 0.02);
         }
@@ -376,7 +377,7 @@ export function buildLines(T: LineTools): Lines {
       if ((a.y - b.y) / run > 0.7) continue;
       if (!railClear(a, b, (x, z) => inside(last, x, z))) {
         // a lower building in the way: stop the rail over it and drop onto its roof
-        if (whyClear !== 'solid' || blockAt < 10) { continue; }
+        if ((whyClear !== 'solid' && whyClear !== 'wall') || blockAt < 10) { continue; }
         const L = a.distanceTo(b), hit = new THREE.Vector3().lerpVectors(a, b, (blockAt + 1.5) / L);
         const top = world.groundAt(hit.x, hit.z);
         const b2 = new THREE.Vector3().lerpVectors(a, b, (blockAt - 0.3) / L);

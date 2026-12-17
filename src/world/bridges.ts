@@ -372,6 +372,7 @@ export function buildDecks(md: MapData, world: World, el: Elevation, B: Batcher,
           // a plain street until it rises (stairs keep their handrails all the way)
           const raised = r.cls === 'steps' || ys[i] - world.terrainAt(p[i * 2], p[i * 2 + 1]) > 0.9 || (i > 0 && ys[i - 1] - world.terrainAt(p[i * 2 - 2], p[i * 2 - 1]) > 0.9);
           if (!raised) { prev = q; continue; }
+          if (prev && prev.distanceTo(q) > 0.3 && world.railHitsWall(prev, q)) { prev = q; continue; } // into a building: leave a gap
           if (prev && prev.distanceTo(q) > 0.3) {
             const rail = new Rail(prev, q, r.cls === 'steps' ? 'stair rail' : 'bridge rail');
             world.addRail(rail); made.push(rail);
@@ -420,6 +421,7 @@ function joinRails(rails: Rail[], world: World, B: Batcher, mat: THREE.Material)
     if (!best) continue;
     done.add(e); done.add(best);
     const a = e.p.clone(), b = best.p.clone();
+    if (world.railHitsWall(a, b)) continue;
     world.addRail(new Rail(a, b, 'bridge rail'));
     B.add(cylinderBetween(a, b, 0.055, 6), mat);
   }

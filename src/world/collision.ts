@@ -182,6 +182,73 @@ export class World {
     this.allRails.push(r);
     return r;
   }
+  removeRail(r: Rail) {
+    this.railGrid.remove(r, Math.min(r.a.x, r.b.x), Math.min(r.a.z, r.b.z), Math.max(r.a.x, r.b.x), Math.max(r.a.z, r.b.z));
+    const k = this.allRails.indexOf(r);
+    if (k >= 0) this.allRails.splice(k, 1);
+  }
+
+  /** where the straight a-b passes through a wall at that wall's height: fractions along it, sorted */
+  wallCuts(a: THREE.Vector3, b: THREE.Vector3): number[] {
+    const ws = this.wallGrid.query(Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z));
+    const out: number[] = [], d1x = b.x - a.x, d1z = b.z - a.z;
+    for (const w of ws) {
+      const d2x = w.bx - w.ax, d2z = w.bz - w.az, den = d1x * d2z - d1z * d2x;
+      if (Math.abs(den) < 1e-9) continue;
+      const t = ((w.ax - a.x) * d2z - (w.az - a.z) * d2x) / den, u = ((w.ax - a.x) * d1z - (w.az - a.z) * d1x) / den;
+      if (t < 0 || t > 1 || u < -0.01 || u > 1.01) continue;
+      const y = a.y + (b.y - a.y) * t;
+      if (y > w.base + 0.05 && y < w.top - 0.1) out.push(t);
+    }
+    return out.sort((p, q) => p - q);
+  }
+
+  /** a point inside a building: under one of its roofs, well below it */
+  insideBuilding(x: number, y: number, z: number) {
+    for (const s of this.surfaces.at(x, z)) {
+      if (!(s instanceof PolySurface) || s.deck) continue;
+      if (s.height(x, z) > y + 1.5) return true;
+    }
+    return false;
+  }
+
+  /** a rail from a to b would run through a building (or any other wall), or sit inside one */
+  railHitsWall(a: THREE.Vector3, b: THREE.Vector3) {
+    if (this.wallCuts(a, b).length > 0) return true;
+    for (const t of [0.5, 0.15, 0.85]) {
+      if (this.insideBuilding(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Buildings' own grind edges (roof edges, gutters, ridges) have no mesh of their own, so they can
+   * be cut after the fact: where one runs on into a taller neighbour, trim it at the wall and drop
+   * the part inside.
+   */
+  trimEdgesAtWalls(names = ['roof edge', 'gutter', 'roof ridge']) {
+    let cut = 0;
+    for (const r of this.allRails.slice()) {
+      if (!names.includes(r.name)) continue;
+      // wholly inside a taller part of the building: nothing to reach
+      const c = r.a.clone().lerp(r.b, 0.5);
+      if (this.insideBuilding(c.x, c.y, c.z)) { this.removeRail(r); cut++; continue; }
+      const ts = this.wallCuts(r.a, r.b).filter((t) => t > 1e-3 && t < 1 - 1e-3);
+      if (!ts.length) continue;
+      this.removeRail(r); cut++;
+      const len = r.a.distanceTo(r.b), m = 0.3 / len, ks = [0, ...ts, 1];
+      for (let i = 0; i + 1 < ks.length; i++) {
+        const t0 = ks[i] + (i > 0 ? m : 0), t1 = ks[i + 1] - (i + 1 < ks.length - 1 ? m : 0);
+        if ((t1 - t0) * len < 1) continue;
+        const pa = new THREE.Vector3().lerpVectors(r.a, r.b, t0), pb = new THREE.Vector3().lerpVectors(r.a, r.b, t1);
+        const mid = pa.clone().lerp(pb, 0.5);
+        if (this.groundAt(mid.x, mid.z) > mid.y + 0.3) continue; // inside the taller building
+        this.addRail(new Rail(pa, pb, r.name, r.kind));
+      }
+    }
+    return cut;
+  }
+
   addWall(w: WallSeg) { this.wallGrid.add(w, Math.min(w.ax, w.bx), Math.min(w.az, w.bz), Math.max(w.ax, w.bx), Math.max(w.az, w.bz)); if (w.name === 'ladder') this.ladders++; return w; }
   removeWall(w: WallSeg) { this.wallGrid.remove(w, Math.min(w.ax, w.bx), Math.min(w.az, w.bz), Math.max(w.ax, w.bx), Math.max(w.az, w.bz)); if (w.name === 'ladder') this.ladders--; }
   /** ladders standing anywhere: walls you can climb without MAG */
