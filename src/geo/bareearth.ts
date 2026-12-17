@@ -61,6 +61,11 @@ export function bareEarth(t: Terrain, md: MapData): Terrain {
   for (let k = 0; k < N; k++) land[k] = Math.max(0, raw.data[k]);
   const g0 = grade(smooth(land, n, Math.round(12 / st)));
   if (g0.n < 60 || g0.p50 < 0.07) return t;
+  // ...and only where there are towers to carry: mountain roads (Mount Rushmore, the Alps) climb
+  // steeply over ground that really is that steep
+  let tall = 0, cover = 0;
+  for (const b of md.buildings) { if (b.height >= 30) tall++; cover += b.area; }
+  if (tall < 20 && cover / ((md.half * 2) ** 2) < 0.2) return t;
   // smooth it until they'd be roads again (keeping the broad lie of the land: a hillside a few
   // hundred metres across stays a hillside)
   let g = land, r = 0, p = g0.p50;

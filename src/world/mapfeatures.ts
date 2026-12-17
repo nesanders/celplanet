@@ -61,6 +61,8 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
     bronze: toon(0x6fa088, { bands: 3, rim: 0.35, rimColor: 0xd8fff0 }),
     stone: toon(0xe2dccf, { bands: 3, rim: 0.3, rimColor: 0xffffff }),
     plinth: toon(0xcfc6d8, { bands: 3 }),
+    granite: toon(0xbdb4aa, { bands: 3, rim: 0.25, rimColor: 0xfff4e0 }),
+    graniteDark: toon(0x6e6670, { bands: 2 }),
     sail: toon(0xfff4dc, { bands: 3 }),
     glow: toon(0xfff3c4, { emissive: 0xffe08a, emissiveIntensity: 0.2 }),
     beacon: toon(0xff3040, { emissive: 0xff2030, emissiveIntensity: 0.6 }),
@@ -455,10 +457,13 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
     }
   }
   const STATUE = /statue|bust|sculpture|stone|installation|artwork|relief/;
-  let statues = 0, sculpts = 0;
+  let statues = 0, sculpts = 0, carvings = 0;
   const muralTex: THREE.CanvasTexture[] = [];
   let monuments = 0;
   const placed: { x: number; z: number }[] = [];
+  // sculptures on cliffs (see carving), found first so their neighbours join them
+  const slope = (x: number, z: number) => Math.hypot(world.terrainAt(x + 20, z) - world.terrainAt(x - 20, z), world.terrainAt(x, z + 20) - world.terrainAt(x, z - 20)) / 40;
+  const cliffs = pieces.filter((p) => STATUE.test(p.art) && inside(p.x, p.z, 3) && slope(p.x, p.z) >= 0.75);
   for (const p of pieces) {
     if (!inside(p.x, p.z, 3)) continue;
     if (/mural|graffiti|painting/.test(p.art)) { if (murals.length < 40) mural(p); continue; }
@@ -473,10 +478,12 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
       continue;
     }
     if (!STATUE.test(p.art) || statues + sculpts >= 70) continue;
+    // a sculpture mapped on a cliff is carved into it (Mount Rushmore, Stone Mountain, Crazy Horse)
+    if (carvings < 8 && carving(p)) { carvings++; continue; }
     if (!openGround(world, p.x, p.z, 1.6) || roads.clearance(p.x, p.z) < 1) continue;
     if (/statue|bust/.test(p.art) || (p.art === 'artwork' && rnd() < 0.5)) { statue(p, /bust/.test(p.art)); statues++; } else { sculpture(p); sculpts++; }
   }
-  counts.statues = statues; counts.sculptures = sculpts; counts.monuments = monuments;
+  counts.statues = statues; counts.sculptures = sculpts; counts.carvings = carvings; counts.monuments = monuments;
 
   /** a tapering four-sided shaft and its pyramidion, on a stepped base you can grind */
   function obelisk(p: ArtSpot) {
@@ -568,6 +575,44 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
     }
     for (const g of parts) { g.scale(sc, sc, sc); add(g, mat, m, 0.025); }
     world.add(column(p.x, p.z, top, bust ? 0.45 : 0.4, (bust ? 1.1 : 2) * sc, p.name ?? 'statue'));
+  }
+
+  /**
+   * A colossal head carved out of a mountainside, facing down the slope. Only where the ground
+   * there is a cliff (rises over 30 m across 40 m); returns false elsewhere.
+   */
+  function carving(p: ArtSpot): boolean {
+    const t = (x: number, z: number) => world.terrainAt(x, z);
+    const gx = (t(p.x + 20, p.z) - t(p.x - 20, p.z)) / 40, gz = (t(p.x, p.z + 20) - t(p.x, p.z - 20)) / 40;
+    const g = Math.hypot(gx, gz);
+    // a neighbour of a carving is part of the same rock face even where the grid has smoothed it
+    const near = cliffs.some((q) => q !== p && Math.hypot(q.x - p.x, q.z - p.z) < 45);
+    if (g < (near ? 0.3 : 0.75)) return false;
+    const fx = -gx / g, fz = -gz / g; // downhill: the way the face looks
+    const H = clamp(p.h ?? 17, 8, 30), y0 = t(p.x, p.z);
+    // set back into the rock so the slope swallows the back of the head
+    const cx = p.x - fx * H * 0.15, cz = p.z - fz * H * 0.15;
+    const m = at(cx, y0, cz, Math.atan2(fx, fz));
+    const r = H / 2, k = Math.floor(rnd() * 4);
+    const GR = mats.granite, D = mats.graniteDark;
+    const parts: [THREE.BufferGeometry, THREE.Material][] = [
+      [new THREE.SphereGeometry(r * 0.78, 14, 10).scale(0.9, 1.25, 0.95).translate(0, r * 1.05, -r * 0.1), GR], // the head
+      [new THREE.BoxGeometry(r * 1.2, r * 0.22, r * 0.4).translate(0, r * 1.38, r * 0.55), GR], // brow
+      [new THREE.ConeGeometry(r * 0.16, r * 0.5, 4).rotateX(-1.25).translate(0, r * 1.12, r * 0.78), GR], // nose
+      [new THREE.SphereGeometry(r * 0.1, 8, 6).scale(1.3, 0.8, 0.5).translate(-r * 0.25, r * 1.26, r * 0.66), D], // eyes
+      [new THREE.SphereGeometry(r * 0.1, 8, 6).scale(1.3, 0.8, 0.5).translate(r * 0.25, r * 1.26, r * 0.66), D],
+      [new THREE.BoxGeometry(r * 0.5, r * 0.06, r * 0.1).translate(0, r * 0.78, r * 0.72), D], // mouth
+      [new THREE.SphereGeometry(r * 0.45, 10, 8).scale(1, 0.85, 0.9).translate(0, r * 0.55, r * 0.35), GR], // jaw and chin
+      [new THREE.SphereGeometry(r * 0.18, 8, 6).scale(0.5, 1.2, 0.9).translate(-r * 0.7, r * 1.1, 0), GR], // ears
+      [new THREE.SphereGeometry(r * 0.18, 8, 6).scale(0.5, 1.2, 0.9).translate(r * 0.7, r * 1.1, 0), GR],
+      [new THREE.CylinderGeometry(r * 0.55, r * 0.9, r * 0.7, 12).translate(0, r * 0.1, -r * 0.15), GR], // neck into the rock
+    ];
+    if (k === 0) parts.push([new THREE.SphereGeometry(r * 0.5, 10, 8).scale(1.1, 0.75, 0.8).translate(0, r * 0.5, r * 0.4), GR]); // a beard
+    if (k === 1) parts.push([new THREE.BoxGeometry(r * 0.7, r * 0.12, r * 0.15).translate(0, r * 0.88, r * 0.74), GR]); // a moustache
+    if (k === 2) parts.push([new THREE.SphereGeometry(r * 0.8, 12, 8, 0, TAU, 0, 1.2).scale(1, 0.7, 1).translate(0, r * 1.55, -r * 0.15), GR]); // swept-back hair
+    for (const [geo, mat] of parts) add(geo, mat, m, 0.06);
+    world.add(column(cx, cz, y0, r * 0.75, H * 1.15, p.name ?? 'carving'));
+    return true;
   }
 
   function sculpture(p: ArtSpot) {
