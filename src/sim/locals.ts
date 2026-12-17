@@ -1320,14 +1320,19 @@ export class Locals implements Actor {
   readonly list: Local[] = [];
   private met = metLocals();
   constructor(md: MapData, world: World, region: RegionId, night: number, seed: number, near: { x: number; z: number } | undefined,
-    private onMeet: (def: CharDef, firstTime: boolean, total: number) => void = () => {}, force: string[] = []) {
+    private onMeet: (def: CharDef, firstTime: boolean, total: number) => void = () => {}, force: string[] = [],
+    /** where groups are already gathered (dancers, a cypher, a picnic): no one sets up in the middle of them */
+    avoid: { x: number; z: number; r: number }[] = []) {
     this.group.name = 'locals';
     // scramble the seed first: neighbouring squares have similar seeds, and similar first dice
     let h = (seed ^ 0x51ed270b) >>> 0;
     h = Math.imul(h ^ (h >>> 16), 0x85ebca6b); h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35); h ^= h >>> 16;
     const rnd = mulberry32(h >>> 0);
     for (let i = 0; i < 4; i++) rnd();
-    const spots = findSpots(md, world, rnd, region, near);
+    const clear = (x: number, z: number) => avoid.every((a) => Math.hypot(a.x - x, a.z - z) > a.r + 5);
+    const spots = findSpots(md, world, rnd, region, near).filter((s) => clear(s.x, s.z)
+      // walkers too: their beat mustn't cut through a group
+      && (!s.route || s.route.every((v, i) => i % 2 || clear(v, s.route![i + 1]))));
     // three to six of them, more in busier places
     const want = Math.min(6, 2 + Math.round(rnd() * 2 + Math.min(2, md.buildings.length / 1500)));
     const pool = CHARACTERS.map((d) => {

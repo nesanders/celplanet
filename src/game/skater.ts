@@ -7,6 +7,7 @@ import type { AnimInput, GrindStyle } from './anim';
 import { SkateCtx, Intent, emptyIntent } from './types';
 import { DEFAULT_STYLE, chooseTrick, trickById, type TrickStyle, type AirPose } from './tricks';
 import { blobShadowMaterial } from '../render/fx';
+import { toon } from '../render/toon';
 import { SURFACE_FEEL } from '../world/surfaces';
 import type { SurfaceClass } from '../geo/mapdata';
 
@@ -120,6 +121,13 @@ export class Skater {
   exhausted = false;
   /** 0..1, eased: how winded the skater looks */
   tired = 0;
+  /** a hang glider, opened with jump while airborne high enough */
+  gliding = false;
+  /** seconds glided this flight (for tests and the HUD) */
+  glideT = 0;
+  private glideBank = 0;
+  private glideOpen = 0;
+  readonly glider = makeGlider();
   private sndBoost = false; private sndBrake = false; private sndStrokes = 0;
   private sndSkidCd = 0; private sndBoostCd = 0; private sndBoostT = 0; private sndBrakeT = 0;
 
@@ -130,6 +138,18 @@ export class Skater {
     sg.rotateX(-Math.PI / 2);
     this.shadow = new THREE.Mesh(sg, blobShadowMaterial(0.6));
     this.shadow.renderOrder = 1;
+    this.glider.visible = false;
+    this.model.root.add(this.glider);
+  }
+
+  /** how high above whatever is below (for the glider: it needs room to open) */
+  heightAbove(ctx: SkateCtx) { return this.pos.y - ctx.world.groundAt(this.pos.x, this.pos.z, this.pos.y); }
+
+  private setGlide(on: boolean, ctx: SkateCtx) {
+    if (on === this.gliding) return;
+    this.gliding = on;
+    if (on) { this.glideT = 0; this.airTricks.push('GLIDE'); ctx.sfx('boost', this.pos, 0.5); }
+    else ctx.sfx('stroke', this.pos, 0.6);
   }
 
   get name() { return this.def.name; }
@@ -241,6 +261,8 @@ export class Skater {
       default: this.updateFree(dt, ctx);
     }
 
+    // the glider folds away on touching anything: ground, a rail, a wall; or on a knock
+    if (this.gliding && (this.grounded || this.state !== 'air')) this.setGlide(false, ctx);
     if (!this.grounded || this.state !== 'skate') this.rough = 0;
     if (this.boosting) this.boost = Math.max(0, this.boost - (PHYS.boostDrain / TUNE.boost) * dt);
     else this.boost = Math.min(1, this.boost + PHYS.boostRegen * TUNE.boost * dt);
@@ -379,6 +401,30 @@ export class Skater {
     } else {
       this.coyote -= dt;
       this.airTime += dt;
+      // jump again in the air: open the glider (with room below), or let go of it
+      if (canControl && it.jumpPressed && this.state === 'air' && this.coyote <= 0) {
+        if (this.gliding) this.setGlide(false, ctx);
+        else if (this.airTime > 0.15 && this.heightAbove(ctx) > 2.5) this.setGlide(true, ctx);
+        this.jumpBuffer = 0;
+      }
+    }
+    if (!this.grounded && this.gliding) {
+      // glide: steer with the stick, sink slowly, boost to dive faster
+      this.glideT += dt;
+      const hs = hLen(this.vel);
+      let yaw = hs > 0.5 ? Math.atan2(this.vel.x, this.vel.z) : this.facing, turn = 0;
+      if (mag > 0.1) {
+        const diff = wrapAngle(Math.atan2(mx, mz) - yaw);
+        turn = clamp(diff, -1, 1);
+        yaw += clamp(diff, -1.7 * dt, 1.7 * dt);
+      }
+      this.glideBank = damp(this.glideBank, turn, 4, dt);
+      const sp = damp(hs, this.boosting ? 16 : 10.5, this.boosting ? 1.5 : 0.8, dt);
+      this.vel.x = Math.sin(yaw) * sp; this.vel.z = Math.cos(yaw) * sp;
+      // gravity still pulls in step(): add it back, easing the fall to a gentle sink
+      this.vel.y = damp(this.vel.y, this.boosting ? -4 : -1.6, 2.5, dt) + PHYS.gravity * dt;
+      this.facing = dampAngle(this.facing, yaw, 8, dt);
+    } else if (!this.grounded) {
       if (mag > 0.1) {
         const ac = PHYS.airControl * (this.vertAir ? 1.3 : 1);
         const before = hLen(this.vel);
@@ -1092,6 +1138,15 @@ export class Skater {
     this.actionSounds(dt, ctx);
     const m = this.model;
     m.root.position.copy(this.pos);
+    // the glider pops open above the head and banks into turns
+    this.glideOpen = damp(this.glideOpen, this.gliding ? 1 : 0, this.gliding ? 14 : 20, dt);
+    const gl = this.glider;
+    gl.visible = this.glideOpen > 0.02;
+    if (gl.visible) {
+      const k = this.glideOpen;
+      gl.scale.set(0.85 * k, 0.85 * (0.4 + 0.6 * k), 0.85 * (0.6 + 0.4 * k));
+      gl.rotation.set(-0.12 + (this.gliding ? Math.max(-0.3, Math.min(0.3, this.vel.y * 0.05)) : 0), 0, -this.glideBank * 0.45);
+    }
     const left = this.rotLeft;
     if (left > 0) {
       const k = Math.min(1, (this.rotRate * dt * (ctx.timeScale ?? 1)) / left);
@@ -1166,3 +1221,36 @@ export class Skater {
     this.shadow.quaternion.setFromUnitVectors(UP, gn);
   }
 }
+
+/** a delta-wing hang glider in loud cel colours: sail, keel, cross bar and the A-frame you hang from */
+function makeGlider(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'glider';
+  const sail = new THREE.BufferGeometry();
+  // nose, left tip, tail notch, right tip (the sail billows up a little in the middle)
+  const v = [0, 0.35, 1.7, -3.3, 0, -0.9, 0, 0.2, -0.5, 3.3, 0, -0.9, -1.6, 0.32, 0.25, 1.6, 0.32, 0.25];
+  sail.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  sail.setIndex([0, 4, 2, 4, 1, 2, 0, 2, 5, 5, 2, 3]);
+  sail.computeVertexNormals();
+  const col = (c: number) => toon(c, { bands: 3 });
+  const top = new THREE.Mesh(sail, toon(0xff2e88, { bands: 3, side: THREE.DoubleSide }));
+  const stripe = new THREE.Mesh(sail.clone().scale(0.55, 1.02, 0.55).translate(0, 0.02, 0.5), toon(0xffd400, { bands: 3, side: THREE.DoubleSide }));
+  // an inked edge (a flat sail has no inside for the usual back-face outline)
+  const ink = new THREE.LineSegments(new THREE.EdgesGeometry(sail, 1), new THREE.LineBasicMaterial({ color: 0x14082b }));
+  g.add(top, stripe, ink);
+  const tube = (a: THREE.Vector3, b: THREE.Vector3, r = 0.035) => {
+    const d = b.clone().sub(a), m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, d.length(), 5), col(0x2a2440));
+    m.position.copy(a).add(b).multiplyScalar(0.5);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+    g.add(m);
+  };
+  const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  tube(V(0, 0.3, 1.7), V(0, 0.18, -0.5)); // keel
+  tube(V(-1.7, 0.25, 0.15), V(1.7, 0.25, 0.15)); // cross bar
+  tube(V(0, 0.22, 0.2), V(-0.55, -1.05, 0.35)); tube(V(0, 0.22, 0.2), V(0.55, -1.05, 0.35)); // A-frame
+  tube(V(-0.55, -1.05, 0.35), V(0.55, -1.05, 0.35), 0.045); // the bar in your hands
+  g.position.set(0, 2.75, 0);
+  g.scale.setScalar(0.85);
+  return g;
+}
+

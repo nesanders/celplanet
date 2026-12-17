@@ -976,7 +976,16 @@ async function startSkate(p0: Pick, bare = false) {
     prof.mark('clutter');
     // one-of-a-kind characters: a few per square, never the same one twice in it
     locals = new Locals(md, c.world, region.id, themeFor(settings.time, p.lon).night, seedFor(p.lat, p.lon), c.spawn, (def, first, total) =>
-      hud.announce(def.name.toUpperCase(), '#b4ff3a', `${def.blurb} · ${first ? 'new local! ' : ''}${total}/${CHARACTERS.length} met`, 3.6), q.get('locals')?.split(',') ?? []);
+      hud.announce(def.name.toUpperCase(), '#b4ff3a', `${def.blurb} · ${first ? 'new local! ' : ''}${total}/${CHARACTERS.length} met`, 3.6), q.get('locals')?.split(',') ?? [],
+      crowd.gatherings.flatMap((st) => {
+        const g = st.g, out = [{ x: g.x, z: g.z, r: g.r + 2 }];
+        // a march: every 8 m of its route
+        if (g.route) for (let i = 0; i + 3 < g.route.length; i += 2) {
+          const ax = g.route[i], az = g.route[i + 1], bx = g.route[i + 2], bz = g.route[i + 3], L = Math.hypot(bx - ax, bz - az);
+          for (let d = 0; d <= L; d += 8) out.push({ x: ax + ((bx - ax) * d) / L, z: az + ((bz - az) * d) / L, r: g.r + 2 });
+        }
+        return out;
+      }));
     prof.mark('locals');
     // the neighbourhood you're in: a title card each time you cross into another
     const districts = new Districts(md, (pl, first) => {
@@ -1269,6 +1278,8 @@ addEventListener('resize', () => {
 });
 // a test pilot for headless runs: skate forward, weave, jump and trick
 let botT = 0;
+let glideTipped = false;
+let glideTips = Number(localStorage.getItem('cel.glideTips') ?? 0) || 0;
 function bot(dt: number) {
   // tests can park the pilot and drive the keys themselves
   if ((window as unknown as { botManual?: boolean }).botManual) return;
@@ -1384,6 +1395,13 @@ function frame(now: number) {
   showPeek(!!f.down.map && !paused);
   drawPeek(dt);
   walkman?.update();
+  // first few flights high enough for it: say the glider's there
+  if (session?.player.grounded) glideTipped = false;
+  if (session && !glideTipped && hud.helpers < 2 && glideTips < 3 && session.player.state === 'air' && !session.player.gliding && session.player.vel.y < 0 && session.player.heightAbove(session) > 5) {
+    glideTips++; glideTipped = true; localStorage.setItem('cel.glideTips', String(glideTips));
+    hud.hint(`<kbd>${hud.jumpKey}</kbd> in the air: hang glider`, 3);
+  }
+  if (session?.player.gliding && glideTips < 99) { glideTips = 99; localStorage.setItem('cel.glideTips', '99'); }
   hud.jumpKey = input.lastDevice === 'touch' ? 'JUMP' : input.lastDevice === 'gamepad' ? 'A' : (keysFor(input.layout, 'jump')[0] ?? 'SPACE');
   hud.sprayKey = input.lastDevice === 'touch' ? 'SPRAY' : input.lastDevice === 'gamepad' ? 'B' : (keysFor(input.layout, 'spray')[0] ?? 'F');
   if (mag) {
