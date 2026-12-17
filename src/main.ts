@@ -135,7 +135,7 @@ app.appendChild(labels);
 const gscreen = h(`<div class="gscreen hidden">
   <div class="gtitle"><div class="l1">${GAME_TITLE}</div><div class="l2">pick your square mile</div></div>
   <div class="gside">
-    <form class="gsearch"><input type="search" placeholder="search a city, street, park…" aria-label="search places" /><button type="submit">GO</button></form>
+    <form class="gsearch"><input type="search" placeholder="search a city, street, park…" aria-label="search places" /><button type="submit">GO</button><button type="button" class="gloc" title="skate where you are (asks for your location)" aria-label="use my location">⌖ ME</button></form>
     <div class="gresults hidden"></div>
     <div class="gpresets"></div>
     <div class="goffline hidden"></div>
@@ -727,6 +727,25 @@ form.addEventListener('submit', async (e) => {
   } catch { results.innerHTML = ''; resultsHead('search is offline — click the globe instead'); }
 });
 form.addEventListener('keydown', (e) => e.stopPropagation());
+// where you are: the browser asks for permission; the position only goes where any picked spot
+// goes (the map and elevation servers for that square, and the link if you share it)
+const locBtn = form.querySelector<HTMLButtonElement>('.gloc')!;
+const locSay = (text: string) => { showResults(true); results.innerHTML = ''; resultsHead(text); };
+locBtn.addEventListener('click', () => {
+  if (!('geolocation' in navigator) || !window.isSecureContext) { locSay('this browser can\'t share its location here'); return; }
+  locBtn.classList.add('busy');
+  locBtn.textContent = '…';
+  navigator.geolocation.getCurrentPosition((pos) => {
+    locBtn.classList.remove('busy'); locBtn.textContent = '⌖ ME';
+    showResults(false);
+    globe.select(pos.coords.latitude, pos.coords.longitude, 'Your location', true);
+    audio?.fx('blipHi', 0.4);
+  }, (err) => {
+    locBtn.classList.remove('busy'); locBtn.textContent = '⌖ ME';
+    locSay(err.code === err.PERMISSION_DENIED ? 'location is blocked: allow it for this site in the browser, then try again'
+      : err.code === err.TIMEOUT ? 'no fix on your location yet: try again, or search instead' : 'your location isn\'t available right now');
+  }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 10 * 60 * 1000 });
+});
 // crew + time pickers
 const crewEl = pickBox.querySelector<HTMLElement>('.crew')!, blurb = pickBox.querySelector<HTMLElement>('.crewblurb')!;
 const crewView = new CrewPreview(130, 150);

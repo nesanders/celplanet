@@ -113,7 +113,8 @@ the Astronomer, the Mountaineer (out in the wilds — try Everest), the Bubble M
 Cleaner halfway up a tower, the Ice Cream Seller, the Conductor, the Pigeon Whisperer (whose birds
 scatter when you roll through), the Stilt Walker, the Astronaut, the Piper, the Roller Waiter, the
 Surveyor and the Kite Flyer. Each turns up where they belong and more often in some parts of the
-world than others. Roll up to one to say hello: they wave, you score, and they join the collection
+world than others. They set up clear of any group already gathered there (dancers, a cypher, a
+picnic, a march's route). Roll up to one to say hello: they wave, you score, and they join the collection
 of locals you've met (kept in your browser).
 
 **Other skaters:** crews of skaters cruise the streets in a loose line, the leader picking the way
@@ -287,7 +288,10 @@ an icon. Every wall you've hit shows your current tag.
   heights over Hong Kong come back as smooth 10-20 m swells every block, on flat reclaimed land),
   the map gives it away: on that ground the main roads would climb 8-15% half the time, against
   1-5% elsewhere (hilly San Francisco and Cape Town included). There the terrain is smoothed until
-  they'd be roads again, keeping hillsides a few hundred metres across.
+  they'd be roads again, keeping hillsides a few hundred metres across. Steep main roads alone
+  aren't enough (mountain roads climb too): the square must also have twenty-odd buildings over
+  30 m or be a fifth covered in buildings, so Mount Rushmore keeps its mountain. A sculpture
+  mapped on a cliff is carved into it as a colossal granite head looking down the slope.
 - **Landmarks** (`markLandmarks` in `src/geo/mapdata.ts`): churches, monuments, museums, palaces,
   town halls, ruins and the like (from the building's own tags, or a landmark point inside it, since
   vector tiles carry no building types) are dressed for show, with no shop fronts or tag spots, in
@@ -649,6 +653,14 @@ until you ask.
 
 Spring pads throw you the way you were going when you hit them (escape pads in courtyards keep
 their aim at a landing spot).
+
+**Hang glider:** in the air with room below (2.5 m or more), press jump again to open a hang
+glider. Steer with the stick; it sinks about 1.6 m/s at 10 m/s, and boost dives it faster. Jump
+again to let go; it folds away when you touch ground, a rail or a wall.
+
+**Your location:** the ⌖ ME button by the search box asks the browser for your position and drops
+the pin there. The position goes only where any picked spot goes: to the map and elevation servers
+for that square, and into the link if you share it.
 
 ### Gates, courtyards and stadiums
 

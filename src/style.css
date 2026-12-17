@@ -43,6 +43,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .gsearch { display: flex; transform: skewX(-8deg); border: 3px solid var(--ink); box-shadow: 4px 4px 0 var(--ink); }
 .gsearch input { flex: 1; min-width: 0; font-family: var(--mono); font-size: 13px; padding: 9px 10px; border: 0; background: var(--cream); color: var(--ink); outline: none; user-select: text; -webkit-user-select: text; }
 .gsearch button { background: var(--mag); color: var(--yel); border: 0; padding: 0 12px; font-family: var(--block); }
+.gsearch .gloc { background: var(--cya); color: var(--ink); border-left: 3px solid var(--ink); white-space: nowrap; cursor: pointer; }
+.gsearch .gloc.busy { opacity: .6; }
 .gresults { background: rgba(20,8,43,.92); border: 3px solid var(--ink); flex: 1 1 auto; min-height: 140px; overflow: auto; overscroll-behavior: contain; }
 .gresults .gres { padding: 8px 10px; font-family: sans-serif; font-size: 13px; cursor: pointer; border-bottom: 1px solid rgba(255,255,255,.08); display: flex; flex-direction: column; gap: 2px; }
 .gresults .gres b { font-size: 14px; color: var(--cream); }
