@@ -310,7 +310,12 @@ an icon. Every wall you've hit shows your current tag.
   heights over Hong Kong come back as smooth 10-20 m swells every block, on flat reclaimed land),
   the map gives it away: on that ground the main roads would climb 8-15% half the time, against
   1-5% elsewhere (hilly San Francisco and Cape Town included). There the terrain is smoothed until
-  they'd be roads again, keeping hillsides a few hundred metres across. Steep main roads alone
+  they'd be roads again, keeping hillsides a few hundred metres across. Tokyo, Paris and Osaka are subtler:
+  their tiles carry rooftops a few metres high, so streets bend up and down block by block (Shibuya's
+  bend half a metre in 10 m, against a quarter in hilly San Francisco and centimetres in New York).
+  Where they do, the rooftops are taken out by a morphological opening (the lowest point within
+  60 m, then the highest of those, which keeps landforms wider than that) and the result is
+  smoothed; the bend decides how much of it to use, so San Francisco's and Lisbon's hills stay. Steep main roads alone
   aren't enough (mountain roads climb too): the square must also have twenty-odd buildings over
   30 m or be a fifth covered in buildings, so Mount Rushmore keeps its mountain. A sculpture
   mapped on a cliff is carved into it as a colossal granite head looking down the slope.
@@ -393,6 +398,10 @@ an icon. Every wall you've hit shows your current tag.
   first, so it can arch over the river instead of lying flat on it; and a sidewalk tagged as bridge
   along a bridge's whole approach, beside a roadway that's mapped on the ground (Vasilyevsky Spusk),
   comes down onto the ground with the street instead of hanging in the air for 150 m.
+  A street that crosses a river or canal the map doesn't tag as a bridge (the Shibuya River under
+  its little road bridges) becomes a bridge over that stretch, as long as there's water on both
+  sides of it; a building mapped across a street (a gate block, a station concourse) is lifted to
+  stand on the street instead of walling it off.
   Streets are graded (`gradeRoads` in `src/world/ground.ts`): elevation tiles are coarse and noisy,
   so each street's height profile is smoothed along its length (water left out of it) and the
   ground under it, fading out a few metres either side, follows that, so streets don't roll up and

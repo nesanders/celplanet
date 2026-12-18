@@ -8,8 +8,8 @@ import { Batcher } from './batcher';
 import { landCover } from './landcover';
 import { mendNetwork } from '../geo/mend';
 import { carveWater, gradeRoads, GroundArt, NearGround, terrainMeshes, dioramaEdge, cloudSea, PAINT } from './ground';
-import { buildBuildings, BuildingSet } from './buildings';
-import { elevate, buildDecks, Elevation } from './bridges';
+import { buildBuildings, liftOverRoads, BuildingSet } from './buildings';
+import { elevate, buildDecks, bridgeCrossings, Elevation } from './bridges';
 import { buildProps, RoadIndex, Props, openGround } from './props';
 import { buildFeatures, Features } from './mapfeatures';
 import { buildSigns } from './signs';
@@ -56,6 +56,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   group.name = 'city';
   progress(0.05, 'filling the rivers…');
   carveWater(world, md, terrain);
+  const crossings = bridgeCrossings(md, world);
   gradeRoads(world, md);
   prof.mark('water');
   await frame();
@@ -63,6 +64,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   try { await Promise.race([Promise.all(['40px "Bungee"', '40px "Permanent Marker"', '20px "Rubik Mono One"'].map((f) => document.fonts.load(f))), new Promise((r) => setTimeout(r, 3000))]); } catch { /* fall back to system fonts */ }
   progress(0.15, 'raising the buildings…');
   prof.mark('fonts');
+  const overRoads = liftOverRoads(md);
   const buildings = buildBuildings(md, world);
   prof.mark('buildings');
   group.add(buildings.group);
@@ -140,7 +142,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   spawn.y = world.groundAt(spawn.x, spawn.z);
   prof.mark('spawn');
   const stats: Record<string, number> = {
-    buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, ...features.counts, signs: signs.count, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined,
+    buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, ...features.counts, signs: signs.count, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined, crossings, overRoads,
   };
   // the pads' arrows bob and the beacons turn; everything else stays put
   freezeStatic(group, [...kit.pads.map((p) => p.mesh.children[2]), ...features.movers]);

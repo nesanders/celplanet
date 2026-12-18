@@ -32,6 +32,77 @@ function cumLen(p: number[]) {
   return s;
 }
 
+/**
+ * A street that crosses a river or canal for a few metres without the map calling it a bridge (a
+ * crossing over Tokyo's walled-in Shibuya River, a lane over a canal) would dip down the channel
+ * wall and through the water. Split it at the banks: the stretch over the water becomes a bridge
+ * of its own, with new shared nodes at the cuts so traffic still drives across. Run once the water
+ * is carved and before the streets are graded.
+ */
+export function bridgeCrossings(md: MapData, world: World) {
+  let nodeId = 1e14, made = 0;
+  const wetAt = (x: number, z: number) => !isNaN(world.waterAt(x, z));
+  const out: Road[] = [];
+  const bridgeNodes = new Set<number>();
+  for (const r of md.roads) if (r.bridge) for (const nd of r.nodes) if (nd) bridgeNodes.add(nd);
+  for (const r of md.roads) {
+    if (r.bridge || r.cls === 'steps') { out.push(r); continue; }
+    // walk it every 2 m: distance along, and which samples are over water
+    const p = r.pts, n = p.length / 2, cum = [0];
+    for (let i = 1; i < n; i++) cum.push(cum[i - 1] + Math.hypot(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]));
+    const L = cum[n - 1];
+    if (L < 6) { out.push(r); continue; }
+    const pointAt = (d: number): [number, number] => {
+      let i = 1; while (i < n - 1 && cum[i] < d) i++;
+      const t = (d - cum[i - 1]) / Math.max(1e-6, cum[i] - cum[i - 1]);
+      return [p[i * 2 - 2] + (p[i * 2] - p[i * 2 - 2]) * t, p[i * 2 - 1] + (p[i * 2 + 1] - p[i * 2 - 1]) * t];
+    };
+    const runs: [number, number][] = [];
+    let start = -1;
+    for (let d = 0; d <= L + 1e-6; d += 2) {
+      const [x, z] = pointAt(Math.min(d, L)), w = wetAt(x, z);
+      if (w && start < 0) start = d;
+      if (!w && start >= 0) { runs.push([start, d]); start = -1; }
+    }
+    if (start >= 0) runs.push([start, L]);
+    // only crossings: dry on both sides, and short enough to be a bridge rather than a causeway;
+    // or a few wet metres at one end, where a mapped bridge stops short of the bank (the river is
+    // drawn wider than the bridge): the street carries the bridge on to dry land
+    // ...and it has to cross: water up- and downstream of it at the middle (a riverside walk that
+    // strays over the edge of the water has the bank on one side)
+    const crosses = ([a, b]: [number, number]) => {
+      const m = (a + b) / 2, [x, z] = pointAt(m), [x2, z2] = pointAt(Math.min(L, m + 1)), [x1, z1] = pointAt(Math.max(0, m - 1));
+      const dx = x2 - x1, dz = z2 - z1, l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l;
+      return wetAt(x, z) && wetAt(x + nx * 3, z + nz * 3) && wetAt(x - nx * 3, z - nz * 3);
+    };
+    const onBridge = (atStart: boolean) => bridgeNodes.has(r.nodes[atStart ? 0 : n - 1] ?? 0);
+    const cuts = runs.filter(([a, b]) => (a > 0 && b < L && b - a <= 60 && crosses([a, b])) || ((a === 0) !== (b >= L) && b - a <= 25 && onBridge(a === 0))).map(([a, b]) => [a === 0 ? 0 : Math.max(0.5, a - 4), b >= L ? L : Math.min(L - 0.5, b + 4)] as [number, number]);
+    if (!cuts.length) { out.push(r); continue; }
+    // the pieces between the cuts, alternating ground and bridge
+    const marks: { d: number; bridge: boolean }[] = [];
+    for (const [a, b] of cuts) { marks.push({ d: a, bridge: true }, { d: b, bridge: false }); }
+    let from = 0, fromNode = r.nodes[0] ?? 0, bridge = false;
+    const piece = (d0: number, d1: number, n0: number, n1: number, br: boolean) => {
+      if (d1 - d0 < 0.5) return;
+      const pts: number[] = [], nodes: number[] = [];
+      const [x0, z0] = pointAt(d0); pts.push(x0, z0); nodes.push(n0);
+      for (let i = 1; i < n - 1; i++) if (cum[i] > d0 + 0.05 && cum[i] < d1 - 0.05) { pts.push(p[i * 2], p[i * 2 + 1]); nodes.push(r.nodes[i] ?? 0); }
+      const [x1, z1] = pointAt(d1); pts.push(x1, z1); nodes.push(n1);
+      out.push({ ...r, pts, nodes, bridge: br, layer: br ? Math.max(1, r.layer) : r.layer });
+    };
+    for (const m of marks) {
+      // a cut at the very end of the street keeps that end's own node (it joins the mapped bridge)
+      const nn = m.d <= 0 ? r.nodes[0] ?? 0 : m.d >= L ? r.nodes[n - 1] ?? 0 : nodeId++;
+      piece(from, m.d, fromNode, nn, bridge);
+      from = m.d; fromNode = nn; bridge = m.bridge;
+    }
+    piece(from, L, fromNode, r.nodes[n - 1] ?? 0, bridge);
+    made += cuts.length;
+  }
+  md.roads.splice(0, md.roads.length, ...out);
+  return made;
+}
+
 export function elevate(md: MapData, world: World): Elevation {
   const roadY = new Map<Road, Float32Array>();
   const decks = new Set<Road>();

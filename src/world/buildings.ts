@@ -237,6 +237,67 @@ function layerSteps(bs: MapData['buildings']): Uint8Array {
   return steps;
 }
 
+/**
+ * A street the map runs right through a building at ground level (no tunnel or passage tagged):
+ * a deck, a station concourse or an office block built over the road (Shibuya's west deck, the
+ * bridges between station buildings). On the ground it would be a wall across the street. Lift it
+ * clear of the traffic instead, so the street runs on underneath. A road that only clips a corner
+ * is left as it is. Returns how many were lifted.
+ */
+export function liftOverRoads(md: MapData) {
+  const CLEAR = 5, RUN = 8;
+  const streets = md.roads.filter((r) => !r.bridge && r.layer === 0 && (r.car || r.cls === 'pedestrian'));
+  // nodes where streets meet: a street ending there carries on as another
+  const uses = new Map<number, number>();
+  for (const r of streets) for (const nd of [r.nodes[0], r.nodes[r.nodes.length - 1]]) if (nd) uses.set(nd, (uses.get(nd) ?? 0) + 1);
+  // every street every metre, on a coarse grid (x, z, street, along, and whether this point is a
+  // street end that stops there)
+  const C = 50, grid = new Map<number, number[]>(), pts: number[] = [];
+  streets.forEach((r, ri) => {
+    const p = r.pts, n = p.length / 2;
+    const deadA = !((uses.get(r.nodes[0]) ?? 0) > 1), deadB = !((uses.get(r.nodes[n - 1]) ?? 0) > 1);
+    let along = 0;
+    for (let i = 1; i < n; i++) {
+      const L = Math.hypot(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]);
+      for (let s = i === 1 ? 0 : 1; s <= L; s += 1) {
+        const x = p[i * 2 - 2] + ((p[i * 2] - p[i * 2 - 2]) * s) / L, z = p[i * 2 - 1] + ((p[i * 2 + 1] - p[i * 2 - 1]) * s) / L;
+        const dead = (i === 1 && s === 0 && deadA) || (i === n - 1 && s + 1 > L && deadB);
+        const k = pts.length; pts.push(x, z, ri, along + s, dead ? 1 : 0);
+        const key = Math.floor(x / C) * 100003 + Math.floor(z / C);
+        let l = grid.get(key); if (!l) grid.set(key, l = []); l.push(k);
+      }
+      along += L;
+    }
+  });
+  let lifted = 0;
+  for (const b of md.buildings) {
+    if (b.minHeight > 1 || b.solid || b.landmark) continue;
+    const bb = bounds(b.outer);
+    // the street points inside the footprint, per street: how far along each one runs inside
+    const per = new Map<number, { lo: number; hi: number; dead: boolean }>();
+    for (let gx = Math.floor(bb.minX / C); gx <= Math.floor(bb.maxX / C); gx++) for (let gz = Math.floor(bb.minZ / C); gz <= Math.floor(bb.maxZ / C); gz++) {
+      for (const k of grid.get(gx * 100003 + gz) ?? []) {
+        const x = pts[k], z = pts[k + 1];
+        if (x < bb.minX || x > bb.maxX || z < bb.minZ || z > bb.maxZ) continue;
+        if (!pointInRing(x, z, b.outer) || b.holes.some((h) => pointInRing(x, z, h))) continue;
+        const ri = pts[k + 2], d = pts[k + 3];
+        const e = per.get(ri);
+        if (!e) per.set(ri, { lo: d, hi: d, dead: !!pts[k + 4] });
+        else { e.lo = Math.min(e.lo, d); e.hi = Math.max(e.hi, d); e.dead ||= !!pts[k + 4]; }
+      }
+    }
+    // a street that stops dead inside isn't running through (a service way into a loading bay)
+    let best = 0;
+    for (const e of per.values()) if (!e.dead) best = Math.max(best, e.hi - e.lo);
+    if (best < RUN) continue;
+    const h = isFinite(b.height) ? b.height : 0;
+    // a slab of a deck keeps a few metres of itself; a taller building stands on the clearance
+    b.minHeight = h && h < CLEAR + 3 ? Math.max(3.2, h - 2.5) : CLEAR;
+    lifted++;
+  }
+  return lifted;
+}
+
 export function buildBuildings(md: MapData, world: World, chunks = 8, region: Region = localRegion(md)): BuildingSet {
   const half = md.half, rnd = mulberry32(99);
   // gates through courtyard blocks and bowls in stadiums: cut into the footprints before anything is built
