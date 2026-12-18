@@ -11,6 +11,7 @@ import { parseOsm } from './geo/mapdata';
 import { fetchTerrain, type Terrain } from './geo/elevation';
 import { bareEarth } from './geo/bareearth';
 import { prof } from './core/prof';
+import { musicLoading, pumpMusic } from './audio/sequencer';
 import { Proj } from './geo/project';
 import { buildCity, type City } from './world/city';
 import { makeSky, makeClouds, CLOUDS_DAY, CLOUDS_SUNSET, CLOUDS_NIGHT, DAYSKY, SUNSET, NIGHT, type SkyTheme } from './render/sky';
@@ -56,6 +57,9 @@ import { MenuDeck } from './ui/menudeck';
 import { WhatsThis } from './ui/lookup';
 import { pointInRing } from './geo/geom';
 import { TouchControls } from './ui/touch';
+
+// a load step done: top up the music queue before the next one blocks the thread
+prof.onMark = pumpMusic;
 
 // ---------------------------------------------------------------------------
 // settings
@@ -902,6 +906,8 @@ async function startSkate(p0: Pick, bare = false) {
   bare ||= !!presetAt(p.lat, p.lon)?.bare;
   audio?.resume();
   mode = 'loading';
+  // the build blocks the main thread for seconds at a time: queue the music well ahead meanwhile
+  musicLoading(true);
   globe.locked = true;
   here = { lat: p.lat, lon: p.lon, name: pickName || p.name };
   showPick(false);
@@ -1088,6 +1094,8 @@ async function startSkate(p0: Pick, bare = false) {
       loadErr.querySelector('.retry')!.replaceWith(go);
     }
     teardown();
+  } finally {
+    musicLoading(false);
   }
 }
 

@@ -106,8 +106,25 @@ function compile(def: PatternDef): Compiled {
   return { def, steps, events };
 }
 
+const live = new Set<Sequencer>();
+/**
+ * Top up every playing sequencer's queue now. Long synchronous work (building a city) calls this
+ * between its steps, since the 25 ms timer can't run while the main thread is busy.
+ */
+export function pumpMusic() { for (const s of live) s.pump(); }
+
+/** how far ahead notes are queued normally, and while a map loads (its steps block for seconds) */
+export const LOOKAHEAD = 0.14, LOOKAHEAD_LOADING = 4;
+let loading = false;
+/** while a map loads, queue seconds of music ahead so the build's long steps don't starve it */
+export function musicLoading(on: boolean) { loading = on; if (on) pumpMusic(); }
+
 export class Sequencer {
   track: Track | null = null;
+  /** seconds of music queued ahead of the audio clock */
+  lookahead = LOOKAHEAD;
+  /** queued notes that haven't started yet, so a stop or a new track can cut them */
+  private queued: { src: AudioBufferSourceNode; t: number }[] = [];
   private compiled = new Map<string, Compiled>();
   private section = 0;
   private bar = 0;
@@ -138,7 +155,12 @@ export class Sequencer {
     this.playing = true;
     this.nextTime = this.eng.ctx.currentTime + 0.08;
     this.timer = window.setInterval(() => this.tick(), 25);
+    live.add(this);
+    this.tick();
   }
+
+  /** queue up to the lookahead now (see pumpMusic) */
+  pump() { if (this.playing && this.timer !== null) this.tick(); }
 
   /** freeze in place (the audio clock is suspended too): no scheduler ticks until released */
   hold(on: boolean) {
@@ -151,6 +173,11 @@ export class Sequencer {
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
     this.playing = false;
+    live.delete(this);
+    // notes queued for later don't play on after the music stops (with seconds queued while loading)
+    const now = this.eng.ctx.currentTime;
+    for (const q of this.queued) if (q.t > now) { try { q.src.stop(); } catch { /* already stopped */ } }
+    this.queued = [];
   }
 
   /** Continuous beat position (quarter notes since start) for syncing animation to the music. */
@@ -187,7 +214,9 @@ export class Sequencer {
   private tick() {
     const t = this.track!;
     const ctx = this.eng.ctx;
-    const ahead = ctx.currentTime + 0.14;
+    const ahead = ctx.currentTime + (loading ? Math.max(this.lookahead, LOOKAHEAD_LOADING) : this.lookahead);
+    // forget the notes that have started
+    if (this.queued.length > 256) this.queued = this.queued.filter((q) => q.t > ctx.currentTime);
     // background tabs throttle timers to ~1 s: skip what was missed instead of firing it all at once
     if (this.nextTime < ctx.currentTime - 0.05) {
       while (this.nextTime < ctx.currentTime + 0.02) this.advance();
@@ -216,6 +245,11 @@ export class Sequencer {
     }
   }
 
+  private q(...a: Parameters<AudioEngine['play']>) {
+    const src = this.eng.play(...a);
+    if (src) this.queued.push({ src, t: a[1] });
+  }
+
   private schedule(time: number) {
     const t = this.track!;
     const sec = t.song[this.section];
@@ -242,9 +276,9 @@ export class Sequencer {
           const off = (e.slice % n) * sliceDur;
           if (e.stutter > 1) {
             const sub = this.stepDur / e.stutter * (e.stutter > 2 ? 2 : 1);
-            for (let k = 0; k < e.stutter; k++) this.eng.play(e.sample, when + k * sub, { rate, gain: g, channel: c.def.ch, offset: off, dur: sub * 0.92, release: 0.006, pan: c.def.pan });
+            for (let k = 0; k < e.stutter; k++) this.q(e.sample, when + k * sub, { rate, gain: g, channel: c.def.ch, offset: off, dur: sub * 0.92, release: 0.006, pan: c.def.pan });
           } else {
-            this.eng.play(e.sample, when, { rate, gain: g, channel: c.def.ch, offset: off, dur: Math.min(e.len * this.stepDur, (buf.duration - off) / rate) * 0.98, release: 0.006, pan: c.def.pan });
+            this.q(e.sample, when, { rate, gain: g, channel: c.def.ch, offset: off, dur: Math.min(e.len * this.stepDur, (buf.duration - off) / rate) * 0.98, release: 0.006, pan: c.def.pan });
           }
           continue;
         }
@@ -255,10 +289,10 @@ export class Sequencer {
         if (e.stutter > 1) {
           const sub = this.stepDur / e.stutter * (e.stutter > 2 ? 2 : 1);
           for (let k = 0; k < e.stutter; k++) {
-            this.eng.play(e.sample, when + k * sub, { rate: e.rate, gain: g * (k === 0 ? 1 : 0.8), channel: c.def.ch, dur: Math.min(sub * 0.95, clip ?? 99), offset: e.from, release: rel, pan: c.def.pan });
+            this.q(e.sample, when + k * sub, { rate: e.rate, gain: g * (k === 0 ? 1 : 0.8), channel: c.def.ch, dur: Math.min(sub * 0.95, clip ?? 99), offset: e.from, release: rel, pan: c.def.pan });
           }
         } else {
-          this.eng.play(e.sample, when, { rate: e.rate, gain: g, channel: c.def.ch, dur, offset: e.from, release: rel, pan: c.def.pan });
+          this.q(e.sample, when, { rate: e.rate, gain: g, channel: c.def.ch, dur, offset: e.from, release: rel, pan: c.def.pan });
         }
       }
     }

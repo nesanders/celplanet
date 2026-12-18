@@ -4,12 +4,15 @@ const marks: [string, number][] = [];
 let last = 0;
 
 export const prof = {
+  /** called after every mark: loading tops up the music queue here, between steps that block */
+  onMark: null as null | (() => void),
   start() { marks.length = 0; last = performance.now(); },
   /** close the stage running since the last mark under this name */
   mark(name: string) {
     const t = performance.now();
     marks.push([name, Math.round(t - last)]);
     last = t;
+    prof.onMark?.();
   },
   get list() { return marks.slice(); },
   report() {
