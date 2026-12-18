@@ -40,6 +40,8 @@ export interface Region {
   gable: number;
   /** share of houses with flat roofs (courtyard and concrete-block regions) */
   flatHouses: number;
+  /** share of low apartment blocks (up to about six floors) under a pitched roof, as in most of Europe */
+  pitchedFlats?: number;
   // ---- vehicles
   /** fleet mix by vehicle type id */
   fleet: Record<string, number>;
@@ -84,6 +86,7 @@ export const REGIONS: Record<RegionId, Region> = {
     fauna: ['pigeon', 'dog', 'capybara', 'parrot', 'vulture', 'chicken'],
   }),
   uk: R('uk', {
+    pitchedFlats: 0.45,
     houseStyles: [['brick', 5], ['render', 3]],
     houseTints: ['#ffffff', '#f6ecd6', '#fff3dc', '#e9f2ff', '#f2e6cf', '#d7e8c8', '#ffe9c4'],
     flatTints: ['#f2e6cf', '#e8dccb', '#d9d2e8', '#ffffff', '#cfe3e0', '#f6e7a8'], roofTints: ['#4a4e5e', '#5a5f6e', '#3e4250', '#8a4a3a', '#7a3b2e'], roofKinds: [['tiles', 1]],
@@ -93,6 +96,7 @@ export const REGIONS: Record<RegionId, Region> = {
     fauna: ['pigeon', 'squirrel', 'duck', 'swan', 'fox', 'rabbit', 'gull', 'sheep'],
   }),
   nordic: R('nordic', {
+    pitchedFlats: 0.6,
     houseStyles: [['timber', 5], ['render', 1]],
     houseTints: ['#a8322d', '#a8322d', '#e0a93a', '#ffffff', '#c9d8e8', '#3e6e5a', '#f6e7a8'],
     flatTints: ['#e0a93a', '#f2e6cf', '#ffffff', '#c9d8e8', '#d98a5a', '#f6e7a8'], roofTints: ['#2a2a33', '#3a3a48', '#8a2a2a', '#4a4e5e'], roofKinds: [['tiles', 1], ['tin', 1]],
@@ -102,6 +106,7 @@ export const REGIONS: Record<RegionId, Region> = {
     fauna: ['pigeon', 'duck', 'swan', 'moose', 'squirrel', 'gull', 'crow'],
   }),
   eu: R('eu', {
+    pitchedFlats: 0.65,
     houseStyles: [['render', 4], ['brick', 2], ['siding', 1]],
     houseTints: ['#fff6e6', '#f6ead0', '#ffffff', '#f6e7a8', '#f2d0c4', '#ececf2', '#ffe9c4', '#d7e8c8'],
     flatTints: PASTEL, roofTints: ['#b5442f', '#c8553d', '#3a3a48', '#8a3a2a', '#a0522d', '#4a4e5e'], roofKinds: [['tiles', 1]],
@@ -265,6 +270,8 @@ const SUBS: Record<string, { family: RegionId; label: string; o: Over }> = {
   nordic: { family: 'nordic', label: 'Nordics', o: {} },
   // Europe
   west: { family: 'eu', label: 'Western Europe', o: {
+    // rendered Altbau and Alpine blocks with shutters, under steep roofs (no Paris, no fire escapes)
+    flats: ['stucco', 'modern', 'block', 'stucco'], pitchedFlats: 0.75,
     roofTints: ['#8a3a2a', '#a0522d', '#3a3a48', '#4a4e5e', '#b5442f', '#5a5f6e'], taxiPaint: [0xf2e6c0, 0xf2e6c0, 0x2a2838, 0xf6f6f2], busPaint: [0xffd24a, 0xf6f6f2, 0xe0202a, 0x2f8bff] } },
   lowc: { family: 'eu', label: 'Low Countries', o: {
     // canal houses: dark brick, white window frames, steep gables on the street
@@ -273,7 +280,7 @@ const SUBS: Record<string, { family: RegionId; label: string; o: Over }> = {
     roofTints: ['#3a3a48', '#4a4e5e', '#8a3a2a', '#5a5f6e', '#2e3038'], taxiPaint: [0x2a2838, 0xf6f6f2], busPaint: [0xffd24a, 0xf6f6f2, 0xe0202a, 0x2f8bff] } },
   fr: { family: 'eu', label: 'France', o: {
     // cream limestone and grey zinc: Paris (no brick walk-ups with fire escapes)
-    flats: ['haussmann', 'modern', 'stucco', 'block'],
+    flats: ['haussmann', 'modern', 'stucco', 'block'], pitchedFlats: 0.15,
     houseTints: ['#efe4cc', '#f6ead0', '#ffffff', '#e8dcc0', '#f2d0c4', '#ececf2', '#ffe9c4'], flatTints: ['#efe4cc', '#e8dcc0', '#f2ead8', '#f6efe0', '#ddd2bc', '#ffffff'],
     roofTints: ['#6a7584', '#5a6372', '#7a8594', '#b5442f', '#4a4e5e'], taxiPaint: [0x2a2838, 0xf6f6f2, 0xc9ccd6], busPaint: [0x3cd38a, 0xf6f6f2, 0x2f8bff] } },
   ceu: { family: 'eu', label: 'Central Europe', o: {

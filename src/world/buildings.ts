@@ -205,7 +205,10 @@ function guessLevels(b: Building, density: number, r: () => number) {
   if (k === 'school' || k === 'kindergarten') return 3;
   if (b.area < 60) return 1 + Math.round(r() * 1.5 + density * 2);
   const base = /^(apartments|residential|dormitory|hotel)$/.test(k) ? 4 : /^(commercial|office|retail)$/.test(k) ? 4 : 2;
-  return Math.max(1, Math.round(base * (0.5 + density) + r() * (2 + density * 10) * Math.min(1, b.area / 400)));
+  // a plain "building" out on its own (a farm, a mountain hut, an observatory's offices) stays low:
+  // the random extra floors come with the neighbourhood's density
+  const spread = base === 2 ? 1 + density * 12 : 2 + density * 10;
+  return Math.max(1, Math.round(base * (0.5 + density) + r() * spread * Math.min(1, b.area / 400)));
 }
 
 /** greedy colouring of the footprint-neighbour graph into 8 steps (0..7), smallest free step first */
@@ -555,7 +558,9 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     // a stadium's stands stop at a believable height
     if (court?.stand) height = clamp(height, Math.max(14, hi - base + 6), Math.max(28, hi - base + 8));
     let top = base + height;
-    const facade: Facade = b.landmark ? monumentStyle(b, region) : b.use === 'greenhouse' ? 'glass' : /^(garage|garages|shed|industrial|warehouse|manufacture|hangar|barn|carport|service)$/.test(b.kind) ? 'shed'
+    // a telescope's enclosure: a white drum under a dome (the map rarely says more than its name)
+    const scope = !b.landmark && !b.part && (b.kind === 'observatory' || /telescope|observator|teleskop|telescopio|observatoire/i.test(b.name ?? '')) && b.area < 2500 && !b.roofShape;
+    const facade: Facade = b.landmark ? monumentStyle(b, region) : scope ? 'shed' : b.use === 'greenhouse' ? 'glass' : /^(garage|garages|shed|industrial|warehouse|manufacture|hangar|barn|carport|service)$/.test(b.kind) ? 'shed'
       : b.use === 'market' && height < 12 ? 'shed'
       : height > 24 && !b.use && (/^(commercial|office|retail|hotel|yes)$/.test(b.kind)) ? 'glass'
         : /^(house|detached|semidetached_house|bungalow|terrace|farm|cabin|church|chapel)$/.test(b.kind) || height < 8 ? 'house' : 'flats';
@@ -563,7 +568,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     // the roof the map says it has, where it says
     const shapeTag = (b.roofShape ?? '').toLowerCase();
     const mappedPitch = /^(gabled|hipped|half-hipped|side_hipped|gambrel|mansard|saltbox)$/.test(shapeTag) ? (shapeTag === 'gabled' || shapeTag === 'saltbox' || shapeTag === 'gambrel' ? 'gable' as const : 'hip' as const) : undefined;
-    const apex = /^(pyramidal|cone|conical)$/.test(shapeTag) ? 'pyramid' as const : /^(dome|round)$/.test(shapeTag) ? 'dome' as const : shapeTag === 'onion' ? 'onion' as const
+    const apex = /^(pyramidal|cone|conical)$/.test(shapeTag) ? 'pyramid' as const : /^(dome|round)$/.test(shapeTag) || scope ? 'dome' as const : shapeTag === 'onion' ? 'onion' as const
       // a Hindu or Jain temple: the curved shikhara over the sanctum
       : facade === 'indic' && (!shapeTag || shapeTag === 'flat') && b.area < 2500 ? 'shikhara' as const : undefined;
     // pyramids, cones, domes and onions over (roughly convex) footprints, and how tall
@@ -587,9 +592,11 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     const roofTint = mappedColour(b.roofColour) ?? (roofMatTint ? new THREE.Color(roofMatTint) : null);
     // the Low Countries' terraces: narrow houses (and walk-up flats) with their gable on the street
     const gableFront = !!region.gableFronts && !mappedPitch && !churchRoof && !apex && !b.landmark && !b.use && (facade === 'house' || facade === 'flats') && b.area < 450 && height < 25 && (!shapeTag || shapeTag === 'gabled');
-    const box = !raised && !b.holes.length && b.area > 18 && (mappedPitch || churchRoof ? b.area < 3000 && height < 60 : gableFront || (facade === 'house' && b.area < 500 && height < 14 && !/^(church|chapel|cathedral)$/.test(b.kind) && !/^(fuel|market|parking|hospital|fire|greenhouse)$/.test(b.use ?? ''))) ? obb(b.outer) : null;
+    // a low block of flats under a pitched roof (most of Europe), where the footprint is a plain box
+    const pitchedFlat = !!region.pitchedFlats && facade === 'flats' && !b.use && !b.landmark && !shapeTag && height < 20 && b.area < 1400 && !gableFront && rnd() < region.pitchedFlats;
+    const box = !raised && !b.holes.length && b.area > 18 && (mappedPitch || churchRoof ? b.area < 3000 && height < 60 : gableFront || pitchedFlat || (facade === 'house' && b.area < 500 && height < 14 && !/^(church|chapel|cathedral)$/.test(b.kind) && !/^(fuel|market|parking|hospital|fire|greenhouse)$/.test(b.use ?? ''))) ? obb(b.outer) : null;
     // some regions build houses flat-roofed (courtyard houses, concrete blocks you can sit on)
-    let pitch = box && b.area / box.area > (mappedPitch || churchRoof ? 0.6 : gableFront ? 0.8 : 0.7) && box.hw > 1.6 && (mappedPitch || churchRoof || gableFront || rnd() >= region.flatHouses) ? box : null;
+    let pitch = box && b.area / box.area > (mappedPitch || churchRoof ? 0.6 : gableFront ? 0.8 : 0.7) && box.hw > 1.6 && (mappedPitch || churchRoof || gableFront || pitchedFlat || rnd() >= region.flatHouses) ? box : null;
     // (a Dutch gable faces the street: on a narrow house that's the short side, so the ridge runs front to back)
     const dutch = gableFront && !!pitch && box!.hw <= 5.5;
     if (gableFront && pitch && !dutch) pitch = null;
@@ -616,7 +623,8 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     const wa = b.solid ? roofs[ci] : walls[ci][ki];
     // which of the family's designs (the region's commonest first; greenhouses keep the plain glass)
     // (building:architecture picks the design where the family has it: art deco, brutalist, Haussmann…)
-    const want = !b.arch ? -1 : designsOf(kinds[ki]).indexOf(/deco/.test(b.arch) ? 'deco' : /brutal/.test(b.arch) ? 'block' : /haussmann|second_empire/.test(b.arch) ? 'haussmann' : /victorian|georgian|federal|edwardian/.test(b.arch) ? 'walkup' : /mediterr|spanish|colonial/.test(b.arch) ? 'stucco' : '#');
+    // (an observatory's walls are plain painted concrete: the tilt-up design)
+    const want = scope ? Math.max(0, designsOf(kinds[ki]).indexOf('tiltup')) : !b.arch ? -1 : designsOf(kinds[ki]).indexOf(/deco/.test(b.arch) ? 'deco' : /brutal/.test(b.arch) ? 'block' : /haussmann|second_empire/.test(b.arch) ? 'haussmann' : /victorian|georgian|federal|edwardian/.test(b.arch) ? 'walkup' : /mediterr|spanish|colonial/.test(b.arch) ? 'stucco' : '#');
     const dr = rnd(), design = b.solid || tex[ki].n === 1 || b.use === 'greenhouse' ? 0 : want >= 0 ? want : dr < 0.34 ? 0 : dr < 0.6 ? 1 : dr < 0.82 ? 2 : 3;
     const vo = design * 256;
     info.sig = `${b.solid ? 'solid' : style ? 'house:' + style : facade}:${design}|${pitch ? 'pitch' : apexOk ? apex : raised && b.kind === 'roof' && b.minHeight < 8 ? 'canopy' : 'flat'}`;
@@ -628,6 +636,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     const matCol = !hex && !named ? MATERIAL_TINTS[(b.material ?? '').toLowerCase()] : undefined;
     col.set(hex ?? named ?? matCol ?? pal[Math.floor(rnd() * pal.length)]);
     if (b.colour || matCol) col.lerp(new THREE.Color(0xffffff), 0.35); // mapped colours, softened toward the cel palette
+    else if (scope) col.set('#f4f2ee');
     // a canopy: a thin awning-coloured slab on posts, not a floating block
     // (a roof mapped high up is part of something bigger, the roofs of a palace in pieces: no awning on posts)
     const canopy = raised && b.kind === 'roof' && b.minHeight < 8;
@@ -635,7 +644,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     else if (canopy && roofTint && !b.colour) col.copy(roofTint);
     const wr = col.r, wg = col.g, wb = col.b;
     // shop fronts where the street is busy enough to have shops, on anything but houses
-    const hasShops = !b.solid && !/^(church|mosque|school|hospital|fire|parking|greenhouse|fuel)$/.test(b.use ?? '') && facade !== 'house' && !MONUMENT.has(facade) && height > STORE.height + 2 && (facade === 'shed' || density > 0.2 || /^(commercial|retail)$/.test(b.kind)) && b.minHeight < 1;
+    const hasShops = !b.solid && !scope && !/^(church|mosque|school|hospital|fire|parking|greenhouse|fuel)$/.test(b.use ?? '') && facade !== 'house' && !MONUMENT.has(facade) && height > STORE.height + 2 && (facade === 'shed' || density > 0.2 || /^(commercial|retail)$/.test(b.kind)) && b.minHeight < 1;
     const shopOff = Math.floor(rnd() * STORE.bays) * STORE.bayW;
     const decks = b.use === 'parking' && !b.solid && !raised && height > 5;
     // a stadium's outside is bare concrete, piers and its open concourse, not rows of windows
@@ -788,7 +797,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     }
     if (apexOk) {
       const r = apexRise;
-      const tint = apex === 'shikhara' && !roofTint ? new THREE.Color(wr, wg, wb) : roofTint ?? new THREE.Color(apex === 'dome' ? (rnd() < 0.5 ? '#7fc4a8' : '#e8e4dc') : apex === 'onion' ? (rnd() < 0.5 ? '#f2c84a' : '#5ab89a') : region.roofTints[Math.floor(rnd() * region.roofTints.length)]);
+      const tint = apex === 'shikhara' && !roofTint ? new THREE.Color(wr, wg, wb) : roofTint ?? new THREE.Color(scope ? '#f8f8f6' : apex === 'dome' ? (rnd() < 0.5 ? '#7fc4a8' : '#e8e4dc') : apex === 'onion' ? (rnd() < 0.5 ? '#f2c84a' : '#5ab89a') : region.roofTints[Math.floor(rnd() * region.roofTints.length)]);
       apexRoof(b, top, r, apex!, tint, ra);
       info.ridge = top + r; info.pitched = true;
     }

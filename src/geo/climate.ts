@@ -33,6 +33,14 @@ const DRY: [number, number, number, number, number][] = [
   [37, 43, -120, -110, 0.55], // Great Basin
   [-30, -5, -76, -68, 0.9], // Atacama and the Peruvian coast
   [-50, -38, -72, -64, 0.5], // Patagonia
+  // summer-dry Mediterranean climates: the hills go gold and grey-green, not lawn green
+  [36, 41.5, 19.5, 29, 0.5], // Greece and the Aegean
+  [36, 40.5, -9.5, 0.5, 0.5], // central and southern Iberia
+  [36.5, 38.5, 12, 16.5, 0.45], // Sicily and Calabria
+  [31, 37.5, 34, 43, 0.7], // the Levant's interior
+  [34, 39, -123, -119, 0.45], // coastal California
+  [-35.5, -31, -72, -70, 0.45], // central Chile
+  [-34.5, -32, 17.5, 20, 0.45], // the Western Cape
 ];
 
 export function climateAt(lat: number, lon: number): Climate {

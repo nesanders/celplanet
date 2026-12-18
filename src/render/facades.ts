@@ -378,9 +378,9 @@ export const DESIGNS: Record<string, Painter> = { indic, ribbon, fins, diagrid, 
 
 /** the four flats designs a region builds (the first is the commonest) */
 export const FLATS_BY_REGION: Record<string, FlatsDesign[]> = {
-  na: ['modern', 'walkup', 'deco', 'block'], latam: ['modern', 'stucco', 'block', 'walkup'], uk: ['walkup', 'modern', 'block', 'haussmann'],
-  nordic: ['modern', 'walkup', 'block', 'haussmann'], eu: ['haussmann', 'modern', 'walkup', 'stucco'], med: ['stucco', 'haussmann', 'modern', 'block'],
-  mena: ['stucco', 'block', 'modern', 'deco'], africa: ['modern', 'block', 'stucco', 'walkup'], south_asia: ['block', 'stucco', 'modern', 'deco'],
+  na: ['modern', 'walkup', 'deco', 'block'], latam: ['modern', 'stucco', 'block', 'deco'], uk: ['walkup', 'modern', 'block', 'haussmann'],
+  nordic: ['modern', 'walkup', 'block', 'haussmann'], eu: ['haussmann', 'modern', 'stucco', 'block'], med: ['stucco', 'haussmann', 'modern', 'block'],
+  mena: ['stucco', 'block', 'modern', 'deco'], africa: ['modern', 'block', 'stucco', 'deco'], south_asia: ['block', 'stucco', 'modern', 'deco'],
   se_asia: ['block', 'modern', 'stucco', 'deco'], japan: ['modern', 'block', 'stucco', 'deco'], east_asia: ['block', 'modern', 'deco', 'stucco'],
   oceania: ['modern', 'walkup', 'stucco', 'deco'],
 };

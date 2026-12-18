@@ -386,7 +386,7 @@ export interface PaintOpts { sunDir: THREE.Vector3; roofOf: (i: number) => numbe
 
 const boxCache = new WeakMap<object, { minX: number; maxX: number; minZ: number; maxZ: number }>();
 /** downtown cells: 25 m, paved where buildings cover this share of the ground round them */
-const URBAN_CELL = 25, URBAN_COVER = 0.3;
+const URBAN_CELL = 25, URBAN_COVER = 0.3, URBAN_PACKED = 0.5;
 const bbox = (o: object, p: Pts) => { let b = boxCache.get(o); if (!b) boxCache.set(o, b = bounds(p)); return b; };
 
 /**
@@ -413,26 +413,29 @@ export class GroundArt {
   urban(): Float32Array {
     if (this.urbanC) return this.urbanC;
     const { md } = this, half = md.half, C = URBAN_CELL, G = Math.ceil((half * 2) / C);
-    const cov = new Float32Array(G * G);
+    // blocks, and everything (a medina, Lagos Island, a hutong: small buildings packed so tight
+    // there's no room left for a garden)
+    const cov = new Float32Array(G * G), all = new Float32Array(G * G);
     const ci = (v: number) => Math.max(0, Math.min(G - 1, Math.floor((v + half) / C)));
     for (const b of md.buildings) {
+      if (b.part) continue;
       // only blocks count: rows of houses keep their back gardens
-      if (b.part || /^(house|detached|semidetached_house|terrace|bungalow|garage|garages|shed|hut|cabin|static_caravan)$/.test(b.kind) || (b.height < 11 && b.area < 400)) continue;
+      const block = !(/^(house|detached|semidetached_house|terrace|bungalow|garage|garages|shed|hut|cabin|static_caravan)$/.test(b.kind) || (b.height < 11 && b.area < 400));
       // spread over the cells the footprint's box spans, so a big block counts where it stands
       const bb = bbox(b, b.outer), i0 = ci(bb.minX), i1 = ci(bb.maxX), j0 = ci(bb.minZ), j1 = ci(bb.maxZ);
       const share = b.area / ((i1 - i0 + 1) * (j1 - j0 + 1) * C * C);
-      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) cov[j * G + i] += share;
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { all[j * G + i] += share; if (block) cov[j * G + i] += share; }
     }
     const out: number[] = [];
     for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
       // coverage over the 75 m round the cell, the cell itself counting double
-      let s = cov[j * G + i], w = 1;
+      let s = cov[j * G + i], sa = all[j * G + i], w = 1;
       for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
         const ii = i + di, jj = j + dj;
         if (ii < 0 || jj < 0 || ii >= G || jj >= G) continue;
-        s += cov[jj * G + ii]; w++;
+        s += cov[jj * G + ii]; sa += all[jj * G + ii]; w++;
       }
-      if (s / w >= URBAN_COVER) out.push(-half + (i + 0.5) * C, -half + (j + 0.5) * C);
+      if (s / w >= URBAN_COVER || sa / w >= URBAN_PACKED) out.push(-half + (i + 0.5) * C, -half + (j + 0.5) * C);
     }
     return (this.urbanC = new Float32Array(out));
   }
@@ -516,10 +519,13 @@ export class GroundArt {
     // what the surface tags say: setts and cobbles, paving slabs, gravel (anchored to the world too)
     const surf = surfacePatterns(g, P, k);
     const order: Area['kind'][] = ['farmland', 'industrial', 'school', 'railway', 'grass', 'scrub', 'wetland', 'park', 'wood', 'sand', 'rock', 'snow', 'pitch', 'parking', 'plaza', 'water'];
+    // wild grass and scrub dry out with the climate, parks partly (pitches are watered)
+    const arid = opts.cover?.clim.arid ?? 0;
+    const dry = (wet: string, parched: string, k = 1) => '#' + new THREE.Color(wet).lerp(new THREE.Color(parched), k * Math.min(1, Math.max(0, (arid - 0.15) / 0.45))).getHexString();
     const fill: Record<Area['kind'], string | CanvasPattern> = {
-      farmland: PAINT.farmland, industrial: PAINT.industrial, school: PAINT.school, railway: PAINT.railway, grass: '#9bd877', park: PAINT.park, wood: PAINT.wood,
+      farmland: PAINT.farmland, industrial: PAINT.industrial, school: PAINT.school, railway: PAINT.railway, grass: dry('#9bd877', '#d2c47c'), park: dry(PAINT.park, '#bcbc72', 0.75), wood: PAINT.wood,
       sand: PAINT.sand, pitch: PAINT.pitch, parking: PAINT.parking, plaza: tiles, water: PAINT.water,
-      rock: COVER_COLS[1][0], snow: COVER_COLS[0][0], scrub: '#8fae5a', wetland: '#6fae86',
+      rock: COVER_COLS[1][0], snow: COVER_COLS[0][0], scrub: dry('#8fae5a', '#b4ac72'), wetland: '#6fae86',
     };
     for (const kind of order) {
       md.areas.forEach((a, ai) => {
