@@ -15,6 +15,7 @@ import { buildProps, RoadIndex, Props, openGround } from './props';
 import { buildFeatures, Features } from './mapfeatures';
 import { buildSigns } from './signs';
 import { buildBillboards } from './billboards';
+import { buildScaffolds } from './scaffold';
 import { buildSkateKit, SkateKit } from './skatekit';
 import { buildRoughness } from './surfaces';
 import { toon } from '../render/toon';
@@ -130,6 +131,8 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   const signs = buildSigns(md, world, buildings.infos, Math.round(md.proj.lon0 * 1e4), boards.rects);
   group.add(signs.group);
   prof.mark('shop signs');
+  const scaffolds = buildScaffolds(md, world, buildings.infos, roads, B, Math.round(md.proj.lat0 * 1e4) ^ Math.round(md.proj.lon0 * 1e4), boards.rects);
+  prof.mark('scaffolding');
   B.build(group);
   prof.mark('batch merge');
   await frame();
@@ -151,7 +154,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   spawn.y = world.groundAt(spawn.x, spawn.z);
   prof.mark('spawn');
   const stats: Record<string, number> = {
-    buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, ...features.counts, signs: signs.count, blades: signs.blades, billboards: boards.count, screens: boards.screens, quays: quays.count, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined, crossings, overRoads,
+    buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, ...features.counts, signs: signs.count, blades: signs.blades, billboards: boards.count, screens: boards.screens, scaffolds: scaffolds.count, quays: quays.count, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined, crossings, overRoads,
   };
   // the pads' arrows bob and the beacons turn; everything else stays put
   freezeStatic(group, [...kit.pads.map((p) => p.mesh.children[2]), ...features.movers]);

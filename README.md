@@ -540,6 +540,13 @@ an icon. Every wall you've hit shows your current tag.
   brands, cans, bottles, phones, sneakers and faces with slogans in the local script. About half are
   video screens that cycle ads every five seconds and glow at night. Not in mainland Europe, whose
   old centres don't carry them.
+- **Scaffolding** (`src/world/scaffold.ts`): about one in 45 ordinary mid-rise buildings in
+  built-up areas (flats, terraces and stone blocks; never landmarks, glass towers or houses in
+  the suburbs), up to 14 per map and 90 m apart, has a tube-and-plank scaffold up one street wall
+  (only a wall facing a road, over open pavement; not courtyards or back alleys). It runs the whole
+  wall or part of it, to the eaves or a few lifts short, and some are wrapped in netting. Every lift
+  is a plank deck you can land on and ride under, and every guardrail is a grind rail: a ladder of
+  lines up the facade to the roof.
 - **Roofs** (`src/world/buildings.ts`): `roof:shape` is honoured: gabled and hipped (and mansard,
   gambrel, saltbox…) roofs go on any building whose footprint is close to a rectangle, pyramids,
   cones, domes and onions rise over rounder ones, all skateable. `roof:colour`, `roof:height` and
