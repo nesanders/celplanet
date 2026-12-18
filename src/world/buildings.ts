@@ -362,13 +362,14 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
    * undersides), wall-coloured gable ends, sometimes a chimney. It's skateable: the slopes are a
    * surface, the ridge and the gutters are grind rails.
    */
-  const pitchedRoof = (o: Box, eave: number, rise: number, ci: number, wall: number[], base: number, fill: number, wa: Acc, tin: boolean, shape?: 'gable' | 'hip', tint?: THREE.Color | null, vo = 0) => {
+  const pitchedRoof = (o: Box, eave: number, rise: number, ci: number, wall: number[], base: number, fill: number, wa: Acc, tin: boolean, shape?: 'gable' | 'hip', tint?: THREE.Color | null, vo = 0, dutch = false) => {
     const c = Math.cos(o.ang), s = Math.sin(o.ang);
     const W = (u: number, v: number, y: number) => [o.cx + u * c - v * s, y, o.cz + u * s + v * c];
     // gables only on true rectangles (an L-shape would leave a gable end hanging over its notch)
     // (unless the map says which it is)
     const gable = shape ? shape === 'gable' : fill > 0.88 && rnd() < (o.hl / o.hw > 1.25 ? region.gable : region.gable * 0.45);
-    const { hl, hw } = o, ov = 0.45, slope = rise / hw;
+    // (a Dutch gable stands up past the roof at each end, and the roof stops at it)
+    const { hl, hw } = o, ov = dutch ? 0.06 : 0.45, slope = rise / hw;
     const ridgeH = hl - (gable ? 0 : hw); // half length of the ridge line
     const ridgeY = eave + rise, eY = eave - ov * slope;
     const tc = tint ?? new THREE.Color(region.roofTints[Math.floor(rnd() * region.roofTints.length)]);
@@ -391,7 +392,33 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
       tri(ta, [E0, E1, F1], [[0, 0], [0, 0], [0, 0]], [0.95, 0.95, 0.98], out); tri(ta, [E0, F1, F0], [[0, 0], [0, 0], [0, 0]], [0.95, 0.95, 0.98], out);
     }
     for (const su of [1, -1]) {
-      if (gable) {
+      if (gable && dutch) {
+        // a stepped or neck gable: the end wall climbs past the roof in steps to a narrow top
+        const neck = rnd() < 0.35, steps = neck ? 1 : 3;
+        const tw = hw * (neck ? 0.38 : 0.26), ytop = ridgeY + (neck ? 1.4 : 0.8);
+        const roofAt = (v: number) => eave + rise * (1 - Math.abs(v) / hw);
+        const d = (hw - tw) / steps;
+        const left: number[][] = [[-hw, eave]];
+        for (let k = 0; k < steps; k++) {
+          const x0 = -hw + k * d, x1 = x0 + d, yk = roofAt(x1) + (neck ? 0.25 : 0.45);
+          left.push([x0, yk], [x1, yk]);
+        }
+        left.push([-tw, ytop]);
+        const outline = [...left, ...left.slice().reverse().map(([v, y]) => [-v, y])];
+        const tv = (y: number) => vo + (y - base) / 12.8;
+        const nrm = [su * c, 0, su * s], back = [-su * c, 0, -su * s];
+        const C = W(su * hl, 0, eave);
+        for (let i = 0; i < outline.length - 1; i++) {
+          const [va, ya] = outline[i], [vb, yb] = outline[i + 1];
+          if (Math.abs(va - vb) < 1e-4 && Math.abs(ya - yb) < 1e-4) continue;
+          const A = W(su * hl, va, ya), B = W(su * hl, vb, yb);
+          const uvs = [[hw / 12, tv(eave)], [(va + hw) / 12, tv(ya)], [(vb + hw) / 12, tv(yb)]];
+          tri(wa, [C, A, B], uvs, wall, nrm);
+          // its back, seen from the roof
+          const Ci = W(su * (hl - 0.2), 0, eave), Ai = W(su * (hl - 0.2), va, ya), Bi = W(su * (hl - 0.2), vb, yb);
+          tri(wa, [Ci, Ai, Bi], uvs, wall, back);
+        }
+      } else if (gable) {
         // gable end: a wall triangle up to the ridge, with the facade (an attic window) on it
         const A = W(su * hl, -hw, eave), B = W(su * hl, hw, eave), R = W(su * hl, 0, ridgeY);
         const tv = (y: number) => vo + (y - base) / 12.8;
@@ -558,9 +585,14 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     const churchRoof = b.use === 'church' && !b.part && !apex && (!shapeTag || shapeTag === 'gabled');
     const roofMatTint = ROOF_MATERIAL_TINTS[(b.roofMaterial ?? '').toLowerCase()];
     const roofTint = mappedColour(b.roofColour) ?? (roofMatTint ? new THREE.Color(roofMatTint) : null);
-    const box = !raised && !b.holes.length && b.area > 18 && (mappedPitch || churchRoof ? b.area < 3000 && height < 60 : facade === 'house' && b.area < 500 && height < 14 && !/^(church|chapel|cathedral)$/.test(b.kind) && !/^(fuel|market|parking|hospital|fire|greenhouse)$/.test(b.use ?? '')) ? obb(b.outer) : null;
+    // the Low Countries' terraces: narrow houses (and walk-up flats) with their gable on the street
+    const gableFront = !!region.gableFronts && !mappedPitch && !churchRoof && !apex && !b.landmark && !b.use && (facade === 'house' || facade === 'flats') && b.area < 450 && height < 25 && (!shapeTag || shapeTag === 'gabled');
+    const box = !raised && !b.holes.length && b.area > 18 && (mappedPitch || churchRoof ? b.area < 3000 && height < 60 : gableFront || (facade === 'house' && b.area < 500 && height < 14 && !/^(church|chapel|cathedral)$/.test(b.kind) && !/^(fuel|market|parking|hospital|fire|greenhouse)$/.test(b.use ?? ''))) ? obb(b.outer) : null;
     // some regions build houses flat-roofed (courtyard houses, concrete blocks you can sit on)
-    let pitch = box && b.area / box.area > (mappedPitch || churchRoof ? 0.6 : 0.7) && box.hw > 1.6 && (mappedPitch || churchRoof || rnd() >= region.flatHouses) ? box : null;
+    let pitch = box && b.area / box.area > (mappedPitch || churchRoof ? 0.6 : gableFront ? 0.8 : 0.7) && box.hw > 1.6 && (mappedPitch || churchRoof || gableFront || rnd() >= region.flatHouses) ? box : null;
+    // (a Dutch gable faces the street: on a narrow house that's the short side, so the ridge runs front to back)
+    const dutch = gableFront && !!pitch && box!.hw <= 5.5;
+    if (gableFront && pitch && !dutch) pitch = null;
     // the ridge runs along the long side, unless the map says it runs across or which way it points
     if (pitch && (b.across || (b.ridge !== undefined && Math.abs(Math.cos(b.ridge - pitch.ang)) < Math.SQRT1_2))) {
       pitch = { ...pitch, ang: pitch.ang + Math.PI / 2, hl: pitch.hw, hw: pitch.hl };
@@ -569,7 +601,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     const style = facade === 'house' ? pickWeighted(region.houseStyles, rnd()) : null;
     if (pitch) {
       const [p0, p1] = region.pitch;
-      rise = b.roofHeight ? clamp(b.roofHeight, 0.8, pitch.hw * 1.6) : churchRoof ? clamp(pitch.hw * 1.1, 2.5, 14) : Math.min(mappedPitch ? 9 : 5.5, pitch.hw * (p0 + rnd() * (p1 - p0)));
+      rise = b.roofHeight ? clamp(b.roofHeight, 0.8, pitch.hw * 1.6) : churchRoof ? clamp(pitch.hw * 1.1, 2.5, 14) : dutch ? clamp(pitch.hw * (1.3 + rnd() * 0.4), 2.4, 8) : Math.min(mappedPitch ? 9 : 5.5, pitch.hw * (p0 + rnd() * (p1 - p0)));
       // a mapped height includes the roof; a guessed one is the walls
       if (b.roofIncluded) { top = Math.max(base + 2.8, hi + 2.4, top - rise); height = top - base; }
     }
@@ -664,7 +696,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     if (canopy && b.use === 'fuel') continue;
     if (pitch) {
       const ct = churchRoof && !roofTint ? new THREE.Color(rnd() < 0.55 ? '#6a6a80' : region.roofTints[0]) : roofTint;
-      pitchedRoof(pitch, top, rise, ci, [wr, wg, wb], base, b.area / pitch.area, wa, !churchRoof && pickWeighted(region.roofKinds, rnd()) === 'tin', churchRoof ? 'gable' : mappedPitch, ct, vo);
+      pitchedRoof(pitch, top, rise, ci, [wr, wg, wb], base, b.area / pitch.area, wa, !churchRoof && !dutch && pickWeighted(region.roofKinds, rnd()) === 'tin', churchRoof || dutch ? 'gable' : mappedPitch, ct, vo, dutch);
       continue;
     }
     // roof

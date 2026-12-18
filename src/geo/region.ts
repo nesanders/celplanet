@@ -29,7 +29,9 @@ export interface Region {
   /** wall colours for apartment blocks and shops */
   flatTints: string[];
   /** apartment-block designs, commonest first (src/render/facades.ts FLATS_BY_REGION when not set) */
-  flats?: ('modern' | 'walkup' | 'block' | 'haussmann' | 'stucco' | 'deco')[];
+  flats?: ('modern' | 'walkup' | 'block' | 'haussmann' | 'stucco' | 'deco' | 'canal')[];
+  /** narrow terraced houses with their gable on the street (stepped parapets, steep roofs): the Low Countries */
+  gableFronts?: boolean;
   roofTints: string[];
   roofKinds: [RoofKind, number][];
   /** roof rise per metre of half-width: low tropical tin to steep northern gables */
@@ -264,6 +266,11 @@ const SUBS: Record<string, { family: RegionId; label: string; o: Over }> = {
   // Europe
   west: { family: 'eu', label: 'Western Europe', o: {
     roofTints: ['#8a3a2a', '#a0522d', '#3a3a48', '#4a4e5e', '#b5442f', '#5a5f6e'], taxiPaint: [0xf2e6c0, 0xf2e6c0, 0x2a2838, 0xf6f6f2], busPaint: [0xffd24a, 0xf6f6f2, 0xe0202a, 0x2f8bff] } },
+  lowc: { family: 'eu', label: 'Low Countries', o: {
+    // canal houses: dark brick, white window frames, steep gables on the street
+    houseStyles: [['brick', 5], ['render', 1]], flats: ['canal', 'canal', 'modern', 'block'], gableFronts: true,
+    flatTints: ['#ffffff', '#f6efe6', '#f2e6dc', '#ece4f0', '#fff4ec'],
+    roofTints: ['#3a3a48', '#4a4e5e', '#8a3a2a', '#5a5f6e', '#2e3038'], taxiPaint: [0x2a2838, 0xf6f6f2], busPaint: [0xffd24a, 0xf6f6f2, 0xe0202a, 0x2f8bff] } },
   fr: { family: 'eu', label: 'France', o: {
     // cream limestone and grey zinc: Paris (no brick walk-ups with fire escapes)
     flats: ['haussmann', 'modern', 'stucco', 'block'],
@@ -382,7 +389,8 @@ put('southcone', 'AR CL UY PY FK');
 put('gb', 'GB IM JE GG');
 put('ie', 'IE');
 put('nordic', 'NO SE FI DK IS FO AX GL');
-put('west', 'DE AT CH NL BE LU LI');
+put('west', 'DE AT CH LI');
+put('lowc', 'NL BE LU');
 put('fr', 'FR MC');
 put('ceu', 'PL CZ SK HU SI LT LV EE');
 put('balkans', 'RO BG RS HR BA ME MK AL XK MD');

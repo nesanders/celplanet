@@ -133,6 +133,23 @@ const walkup: Painter = (g, h, r, litCol) => {
   }
 };
 
+/** an Amsterdam canal house: dark brick, tall white-framed windows with small panes, stone lintels */
+const canal: Painter = (g, h, r, litCol) => {
+  bricks(g, r, ['#6a3428', '#5a2c24', '#7a3c2c', '#4e2a24', '#82442e', '#5e3a30']);
+  for (let fy = 0; fy < 4; fy++) for (let bx = 0; bx < 4; bx++) {
+    const x = bx * B, y = fy * B, wx = x + 32, wy = y + 14, ww = 64, wh = 92;
+    inkRect(g, wx - 8, wy - 12, ww + 16, 9, '#f2ece0', 2);
+    inkRect(g, wx - 5, wy - 2, ww + 10, wh + 4, '#ffffff', 3);
+    pane(g, wx, wy, ww, wh, '#25304e', '#6f86c4');
+    dress(g, r, wx, wy, ww, wh);
+    // small panes: three across, four down
+    g.fillStyle = '#ffffff';
+    const bars = (m: CanvasRenderingContext2D) => { for (let k = 1; k < 3; k++) m.fillRect(wx + (ww * k) / 3 - 1.5, wy, 3, wh); for (let k = 1; k < 4; k++) m.fillRect(wx, wy + (wh * k) / 4 - 1.5, ww, 3); };
+    bars(g); unglass(bars);
+    lit(h, r, litCol, wx, wy, ww, wh);
+  }
+};
+
 /** a concrete tower block: panel joints, small windows, loggias, AC units and laundry on poles */
 const block: Painter = (g, h, r, litCol) => {
   g.fillStyle = '#f4f2ee'; g.fillRect(0, 0, S, S);
@@ -356,8 +373,8 @@ const indic: Painter = (g, h, r) => {
   drips(g, r, 0, S - 60, S, 60, 0.08);
 };
 
-export type FlatsDesign = 'modern' | 'walkup' | 'block' | 'haussmann' | 'stucco' | 'deco';
-export const DESIGNS: Record<string, Painter> = { indic, ribbon, fins, diagrid, walkup, block, haussmann, stucco, deco, warehouse, tiltup, blockwork };
+export type FlatsDesign = 'modern' | 'walkup' | 'block' | 'haussmann' | 'stucco' | 'deco' | 'canal';
+export const DESIGNS: Record<string, Painter> = { indic, ribbon, fins, diagrid, walkup, canal, block, haussmann, stucco, deco, warehouse, tiltup, blockwork };
 
 /** the four flats designs a region builds (the first is the commonest) */
 export const FLATS_BY_REGION: Record<string, FlatsDesign[]> = {
