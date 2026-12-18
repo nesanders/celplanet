@@ -549,6 +549,29 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
   // different step for every pair of neighbours (touching or overlapping footprints, as stacked
   // parts and duplicates in dense cities are), so no two of them ever draw on the same plane
   const shade = layerSteps(md.buildings);
+  // a part held up in the air (a portico's roof, a dome's drum) stands on the building under it, so it
+  // measures its heights from that building's ground, not from the ground beneath its own outline
+  // (on a hill the two differ by metres, and the part floats or sinks)
+  const groundOf = (b: Building) => { let m = Infinity; for (let k = 0; k < b.outer.length; k += 2) m = Math.min(m, world.terrainAt(b.outer[k], b.outer[k + 1])); return m; };
+  const heldBase = new Map<Building, number>();
+  {
+    const low = md.buildings.filter((b) => b.minHeight < 1 && b.outer.length >= 6);
+    const lb = low.map((b) => bounds(b.outer));
+    for (const b of md.buildings) {
+      if (b.minHeight <= 2.3) continue;
+      const [x, z] = ringCentroid(b.outer);
+      let best: Building | null = null, bestA = Infinity;
+      for (let j = 0; j < low.length; j++) {
+        const o = low[j], ob = lb[j];
+        if (x < ob.minX || x > ob.maxX || z < ob.minZ || z > ob.maxZ || !pointInRing(x, z, o.outer)) continue;
+        // (the tightest footprint round it: the wing it sits on, not the whole complex's outline;
+        // but not a kiosk under a canopy)
+        if (o.area >= bestA || o.area < b.area * 0.3) continue;
+        best = o; bestA = o.area;
+      }
+      if (best) heldBase.set(b, groundOf(best));
+    }
+  }
   let bIdx = 0;
   for (const b of md.buildings) {
     const step = shade[bIdx++];
@@ -557,6 +580,8 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     const density = dens[cell(cx, cz)];
     let base = Infinity, hi = -Infinity;
     for (let k = 0; k < b.outer.length; k += 2) { const t = world.terrainAt(b.outer[k], b.outer[k + 1]); base = Math.min(base, t); hi = Math.max(hi, t); }
+    const held = heldBase.get(b);
+    if (held !== undefined) { hi = Math.max(hi, held); base = held; }
     let height = b.height;
     // a roof part on the ground with no height: a skylight over something underground (a visitor
     // centre under a plaza, a station concourse), not a storeys-high block
