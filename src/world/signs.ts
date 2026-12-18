@@ -8,6 +8,7 @@ import { localeAt, scriptFont, nonLatin } from '../geo/locale';
 import { mulberry32 } from '../core/math';
 import { brandColours } from '../geo/brands';
 import { dropSourceAfterUpload } from '../render/dispose';
+import type { BillboardRect } from './billboards';
 
 // Real shop signs: named shops, cafes, bars and restaurants the map knows get their name on a
 // board over the shop front of the nearest wall, lit at night.
@@ -38,7 +39,7 @@ export interface Signs { group: THREE.Group; setNight(k: number): void; count: n
 /** a stable small hash, so a chain's colour is the same everywhere */
 function hash(s: string) { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; }
 
-export function buildSigns(md: MapData, world: World, infos: BuildingInfo[], seed: number): Signs {
+export function buildSigns(md: MapData, world: World, infos: BuildingInfo[], seed: number, boards: BillboardRect[] = []): Signs {
   const group = new THREE.Group();
   group.name = 'signs';
   const rnd = mulberry32(seed ^ 0x5165);
@@ -139,6 +140,8 @@ export function buildSigns(md: MapData, world: World, infos: BuildingInfo[], see
       near.sort((a, b) => a.y0 - b.y0);
       for (const q of near) if (y0 + bh > q.y0 - 0.35 && y0 < q.y1 + 0.35) y0 = q.y1 + 0.35;
       if (y0 + bh > ceil) continue;
+      // not through a billboard on the same wall
+      if (boards.some((r) => Math.abs((x - r.x) * r.ux + (z - r.z) * r.uz) < r.w / 2 + 1.1 && Math.abs((x - r.x) * r.uz - (z - r.z) * r.ux) < 1.5 && y0 < r.y1 + 0.3 && y0 + bh > r.y0 - 0.3)) continue;
       const bl = { x, z, y0, y1: y0 + bh };
       if (!bladeGrid.has(k0)) bladeGrid.set(k0, []);
       bladeGrid.get(k0)!.push(bl);

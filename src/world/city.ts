@@ -13,6 +13,7 @@ import { elevate, buildDecks, bridgeCrossings, Elevation } from './bridges';
 import { buildProps, RoadIndex, Props, openGround } from './props';
 import { buildFeatures, Features } from './mapfeatures';
 import { buildSigns } from './signs';
+import { buildBillboards } from './billboards';
 import { buildSkateKit, SkateKit } from './skatekit';
 import { buildRoughness } from './surfaces';
 import { toon } from '../render/toon';
@@ -118,7 +119,10 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   // buildings' own grind edges stop where they meet a taller neighbour
   world.trimEdgesAtWalls();
   prof.mark('trim edges');
-  const signs = buildSigns(md, world, buildings.infos, Math.round(md.proj.lon0 * 1e4));
+  const boards = buildBillboards(md, world, buildings.infos, roads, Math.round(md.proj.lat0 * 1e4));
+  group.add(boards.group);
+  prof.mark('billboards');
+  const signs = buildSigns(md, world, buildings.infos, Math.round(md.proj.lon0 * 1e4), boards.rects);
   group.add(signs.group);
   prof.mark('shop signs');
   B.build(group);
@@ -142,14 +146,14 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   spawn.y = world.groundAt(spawn.x, spawn.z);
   prof.mark('spawn');
   const stats: Record<string, number> = {
-    buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, ...features.counts, signs: signs.count, blades: signs.blades, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined, crossings, overRoads,
+    buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, ...features.counts, signs: signs.count, blades: signs.blades, billboards: boards.count, screens: boards.screens, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined, crossings, overRoads,
   };
   // the pads' arrows bob and the beacons turn; everything else stays put
   freezeStatic(group, [...kit.pads.map((p) => p.mesh.children[2]), ...features.movers]);
   progress(0.9, 'ready');
   return {
     md, world, group, el, buildings, props, kit, features, roads, spawn, stats, near: nearGround,
-    update(dt, t) { props.update(dt, t); kit.update(dt, t); features.update(dt, t); },
-    setNight(k) { buildings.setNight(k); props.setNight(k); features.setNight(k); signs.setNight(k); },
+    update(dt, t) { props.update(dt, t); kit.update(dt, t); features.update(dt, t); boards.update(t); },
+    setNight(k) { buildings.setNight(k); props.setNight(k); features.setNight(k); signs.setNight(k); boards.setNight(k); },
   };
 }
