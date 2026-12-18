@@ -31,7 +31,7 @@ export const PAINT = {
  * floods a bank and the steps between the flat water tiles stay invisible. Lakes and the sea stay
  * flat. Returns false (leaving the levels alone) for a body that isn't channel-like.
  */
-function channelLevels(hf: Terrain['hf'], wet: Uint8Array, cells: number[], out: Float32Array): boolean {
+function channelLevels(hf: Terrain['hf'], wet: Uint8Array, cells: number[], out: Float32Array, drop: number): boolean {
   const n = hf.n, inBody = new Set(cells);
   // distance (in cells) from the nearest bank, by a breadth-first walk in from the shore
   const dist = new Map<number, number>(), shore: number[] = [];
@@ -77,7 +77,7 @@ function channelLevels(hf: Terrain['hf'], wet: Uint8Array, cells: number[], out:
         if ((si - ci) * (si - ci) + (sj - cj) * (sj - cj) <= r * r && hf.data[s] < m) m = hf.data[s];
       }
     }
-    lv.set(c, m - 0.6);
+    lv.set(c, m - drop);
   }
   // only ever lowered: no step between neighbours over 0.12 m (cells with no bank in reach take
   // their level from the nearest that has one)
@@ -100,9 +100,20 @@ function channelLevels(hf: Terrain['hf'], wet: Uint8Array, cells: number[], out:
   return true;
 }
 
-export function carveWater(world: World, md: MapData, terrain: Terrain) {
+/** how far a city canal sits below its banks, and how far the wet cut reaches past the mapped edge */
+export const QUAY_DROP = 1.3, QUAY_PAD = 2.2;
+
+/**
+ * Rivers, canals and the sea cut into the terrain and levelled. A body with streets and buildings
+ * along most of its banks is a city canal or river: it sits deeper (QUAY_DROP below the banks rather
+ * than 0.6 m) and its cut reaches QUAY_PAD past the mapped edge, so the 4 m grid's sloping bank is
+ * under water at the edge itself, where quays.ts stands a vertical quay wall. Returns which samples
+ * belong to such bodies.
+ */
+export function carveWater(world: World, md: MapData, terrain: Terrain): Uint8Array {
   const hf = terrain.hf, n = hf.n;
-  const wet = new Uint8Array(n * n);
+  // 1 = mapped water (areas, wide waterways), 2 = the sea; pad = within QUAY_PAD outside a mapped edge
+  const wet = new Uint8Array(n * n), pad = new Uint8Array(n * n);
   const waterAreas = md.areas.filter((a) => a.kind === 'water');
   const boxes = waterAreas.map((a) => bounds(a.outer));
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
@@ -114,17 +125,44 @@ export function carveWater(world: World, md: MapData, terrain: Terrain) {
       if (pointInRing(x, z, a.outer) && !a.holes.some((h) => pointInRing(x, z, h))) { wet[j * n + i] = 1; break; }
     }
   }
-  for (const wl of md.waterlines) {
-    if (wl.width < 5) continue;
-    const p = wl.pts, r = wl.width / 2;
-    for (let s = 0; s < p.length / 2 - 1; s++) {
-      const ax = p[s * 2], az = p[s * 2 + 1], bx = p[s * 2 + 2], bz = p[s * 2 + 3];
+  const band = (p: Pts, r: number, set: Uint8Array, closed = false) => {
+    const m = p.length / 2;
+    for (let s = 0; s < (closed ? m : m - 1); s++) {
+      const ax = p[s * 2], az = p[s * 2 + 1], bx = p[((s + 1) % m) * 2], bz = p[((s + 1) % m) * 2 + 1];
       const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - r - hf.x0) / hf.step)), i1 = Math.min(n - 1, Math.ceil((Math.max(ax, bx) + r - hf.x0) / hf.step));
       const j0 = Math.max(0, Math.floor((Math.min(az, bz) - r - hf.z0) / hf.step)), j1 = Math.min(n - 1, Math.ceil((Math.max(az, bz) + r - hf.z0) / hf.step));
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-        if (segDist(hf.x0 + i * hf.step, hf.z0 + j * hf.step, ax, az, bx, bz)[0] <= r) wet[j * n + i] = 1;
+        if (segDist(hf.x0 + i * hf.step, hf.z0 + j * hf.step, ax, az, bx, bz)[0] <= r) set[j * n + i] = 1;
       }
     }
+  };
+  for (const wl of md.waterlines) {
+    if (wl.width < 5) continue;
+    band(wl.pts, wl.width / 2, wet);
+    band(wl.pts, wl.width / 2 + QUAY_PAD, pad);
+  }
+  for (const a of waterAreas) for (const ring of [a.outer, ...a.holes]) band(ring, QUAY_PAD, pad, true);
+  // what's built up: within 20 m of a building or a street
+  const built = new Uint8Array(n * n);
+  {
+    const R = 5;
+    const mark = (x: number, z: number) => {
+      const i = Math.round((x - hf.x0) / hf.step), j = Math.round((z - hf.z0) / hf.step);
+      for (let dj = -R; dj <= R; dj++) for (let di = -R; di <= R; di++) {
+        const ii = i + di, jj = j + dj;
+        if (ii >= 0 && jj >= 0 && ii < n && jj < n) built[jj * n + ii] = 1;
+      }
+    };
+    const along = (p: Pts, closed: boolean) => {
+      const m = p.length / 2;
+      for (let s = 0; s < (closed ? m : m - 1); s++) {
+        const ax = p[s * 2], az = p[s * 2 + 1], bx = p[((s + 1) % m) * 2], bz = p[((s + 1) % m) * 2 + 1];
+        const k = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 8));
+        for (let t = 0; t <= k; t++) mark(ax + (bx - ax) * t / k, az + (bz - az) * t / k);
+      }
+    };
+    for (const b of md.buildings) along(b.outer, true);
+    for (const r of md.roads) if (!r.bridge && r.cls !== 'path' && r.cls !== 'track') along(r.pts, false);
   }
   // the sea: deep negative DEM heights, or the far side of the mapped coastline, with no streets
   // or buildings nearby
@@ -139,38 +177,78 @@ export function carveWater(world: World, md: MapData, terrain: Terrain) {
     };
     for (const b of md.buildings) for (let k = 0; k < b.outer.length; k += 2) mark(b.outer[k], b.outer[k + 1]);
     for (const r of md.roads) if (!r.bridge) for (let k = 0; k < r.pts.length; k += 2) mark(r.pts[k], r.pts[k + 1]);
-    if (terrain.ok) for (let k = 0; k < n * n; k++) if (terrain.raw.data[k] < -2 && !landGrid[k]) wet[k] = 1;
+    if (terrain.ok) for (let k = 0; k < n * n; k++) if (terrain.raw.data[k] < -2 && !landGrid[k] && !wet[k]) wet[k] = 2;
     // the DEM isn't always right near the shore (off Copacabana it reads 20 m of dry land a long way
     // out to sea), but the coastline is: it runs with the land on its left
-    if (md.coast?.length) for (const k of seaFromCoast(md.coast, hf, landGrid)) wet[k] = 1;
+    if (md.coast?.length) for (const k of seaFromCoast(md.coast, hf, landGrid)) if (!wet[k]) wet[k] = 2;
   }
+  const urban = new Uint8Array(n * n);
   // connected bodies, each levelled at its lowest dry neighbour
   const comp = new Int32Array(n * n).fill(-1);
   const stack: number[] = [];
+  const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
   let id = 0;
   for (let k = 0; k < n * n; k++) {
     if (!wet[k] || comp[k] >= 0) continue;
     const cells: number[] = [];
-    let shore = Infinity, inner = Infinity;
+    let inner = Infinity, mapped = 0;
     stack.push(k); comp[k] = id;
     while (stack.length) {
       const c = stack.pop()!;
       cells.push(c);
-      inner = Math.min(inner, hf.data[c]);
+      if (wet[c] === 1) mapped++;
       const ci = c % n, cj = (c / n) | 0;
-      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      for (const [di, dj] of N4) {
         const ii = ci + di, jj = cj + dj;
         if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue;
         const nk = jj * n + ii;
-        if (wet[nk]) { if (comp[nk] < 0) { comp[nk] = id; stack.push(nk); } }
-        else shore = Math.min(shore, hf.data[nk]);
+        if (wet[nk] && comp[nk] < 0) { comp[nk] = id; stack.push(nk); }
       }
     }
-    const level = (shore < Infinity ? shore : inner) - 0.6;
-    if (!(shore < Infinity) || !channelLevels(hf, wet, cells, world.waterY)) for (const c of cells) world.waterY[c] = level;
+    const shoreOf = () => {
+      const s = new Set<number>();
+      for (const c of cells) {
+        const ci = c % n, cj = (c / n) | 0;
+        for (const [di, dj] of N4) {
+          const ii = ci + di, jj = cj + dj;
+          if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue;
+          const nk = jj * n + ii;
+          if (!wet[nk]) s.add(nk);
+        }
+      }
+      return s;
+    };
+    let shoreCells = shoreOf();
+    let builtN = 0;
+    for (const s of shoreCells) if (built[s]) builtN++;
+    // a city's canal or river: mostly mapped water, banks mostly built up, bigger than a fountain
+    const city = mapped > cells.length * 0.5 && cells.length >= 30 && shoreCells.size > 0 && builtN >= shoreCells.size * 0.5;
+    if (city) {
+      // the cut reaches past the mapped edge, so the wall there stands in water
+      const q = [...cells];
+      while (q.length) {
+        const c = q.pop()!;
+        const ci = c % n, cj = (c / n) | 0;
+        for (const [di, dj] of N4) {
+          const ii = ci + di, jj = cj + dj;
+          if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue;
+          const nk = jj * n + ii;
+          if (!wet[nk] && pad[nk] && comp[nk] < 0) { wet[nk] = 1; comp[nk] = id; cells.push(nk); q.push(nk); }
+        }
+      }
+      shoreCells = shoreOf();
+      for (const c of cells) urban[c] = 1;
+    }
+    let shore = Infinity;
+    for (const s of shoreCells) shore = Math.min(shore, hf.data[s]);
+    for (const c of cells) inner = Math.min(inner, hf.data[c]);
+    const drop = city ? QUAY_DROP : 0.6;
+    const level = (shore < Infinity ? shore : inner) - drop;
+    if (!(shore < Infinity) || !channelLevels(hf, wet, cells, world.waterY, drop)) for (const c of cells) world.waterY[c] = level;
     for (const c of cells) hf.data[c] = world.waterY[c] - 2.2;
     id++;
   }
+  return urban;
 }
 
 /**
@@ -686,7 +764,7 @@ export function addNearGround(m: THREE.Material, near: NearGround) {
 }
 
 /** The terrain as chunked grid meshes carrying the painted map. */
-export function terrainMeshes(world: World, tex: THREE.Texture, near?: NearGround, chunks = 8): THREE.Group {
+export function terrainMeshes(world: World, tex: THREE.Texture, near?: NearGround, chunks = 8, extra?: THREE.BufferGeometry | null): THREE.Group {
   const hf = world.terrain, half = world.half;
   const grp = new THREE.Group();
   grp.name = 'terrain';
@@ -720,6 +798,8 @@ export function terrainMeshes(world: World, tex: THREE.Texture, near?: NearGroun
     geo.computeBoundingSphere();
     grp.add(new THREE.Mesh(geo, mat));
   }
+  // pieces of ground that aren't on the grid (the strips along quay walls)
+  if (extra) grp.add(new THREE.Mesh(extra, mat));
   return grp;
 }
 

@@ -368,7 +368,10 @@ an icon. Every wall you've hit shows your current tag.
   modern, a brick walk-up with sash windows and a fire escape (not in France or Japan), a concrete tower block with loggias,
   laundry, window cages and air-con boxes, Haussmann (French windows, iron balconettes, the long
   second-floor balcony), Mediterranean stucco with shutters and pots, or art deco (piers, chevron
-  spandrels), four of those to a region; sheds are corrugated, a brick warehouse with arched
+  spandrels), or a Dutch canal house (dark brick, white window frames with glazing bars), four of
+  those to a region. In the Netherlands, Belgium and Luxembourg narrow, deep houses and flats up to
+  about six floors turn a steep gable to the street, finished as a stepped or neck gable, and
+  keep a skateable roof behind it; sheds are corrugated, a brick warehouse with arched
   windows, tilt-up concrete with a roller door, or blockwork with a clerestory; each house finish has
   four window layouts. What's on top (`src/world/rooftop.ts`) goes with the design: setback tiers in
   the building's own facade, spires, crowns of fins and masts on towers; a mansard with dormers and
@@ -394,6 +397,12 @@ an icon. Every wall you've hit shows your current tag.
   and narrow rivers aren't flattened to their lowest shore: each stretch sits 0.6 m below its nearby
   banks, stepping down gently along the channel, so a canal through raised streets keeps its bridges
   at street level (in Amsterdam, sunken canal bridges went from 104 of 133 to 1; Paris 20 of 25 to 3).
+  Where streets and buildings line most of a canal's or river's banks (Amsterdam's grachten, the
+  Seine, Dotonbori, Venice) it sits 1.3 m down instead, behind a vertical stone quay wall
+  (`src/world/quays.ts`) along the mapped edge of the water, with a pale coping you can grind and
+  wall-ride below; the cut reaches 2.2 m past the edge so the 4 m grid's sloping bank is under
+  water at the wall, and a strip of pavement in the ground's own texture carries the street to it.
+  Walls stop under bridges and where a house stands on the water.
   Lakes, harbours and open sea stay one flat level. A long, mostly-wet road (a causeway or a
   waterfront highway the map draws over water) is treated as a bridge deck, so it stays up instead
   of sinking; bridge rails that nearly meet are joined into one continuous rail. A bridge mapped as
@@ -516,6 +525,13 @@ an icon. Every wall you've hit shows your current tag.
   where named shops crowd (six or more in a 60 m cell), each also gets a tall blade sign standing
   out from the wall in vertical type (CJK characters upright, one under another), stacked up the
   building where they crowd, as on Center Gai, Dotonbori and Sai Yeung Choi Street (up to 1,200).
+- **Billboards and screens** (`src/world/billboards.ts`): where shops, bars, theatres and sights
+  crowd round a big crossing or square (Times Square, Shibuya, Dotonbori, Mong Kok, the Loop), the
+  tall walls with the longest view across open ground carry lit billboards, up to 40 in the four
+  busiest clusters, sized to the wall and stacked on the biggest. The ads are original: made-up
+  brands, cans, bottles, phones, sneakers and faces with slogans in the local script. About half are
+  video screens that cycle ads every five seconds and glow at night. Not in mainland Europe, whose
+  old centres don't carry them.
 - **Roofs** (`src/world/buildings.ts`): `roof:shape` is honoured: gabled and hipped (and mansard,
   gambrel, saltbox…) roofs go on any building whose footprint is close to a rectangle, pyramids,
   cones, domes and onions rise over rounder ones, all skateable. `roof:colour`, `roof:height` and

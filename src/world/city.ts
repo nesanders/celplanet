@@ -7,6 +7,7 @@ import { World } from './collision';
 import { Batcher } from './batcher';
 import { landCover } from './landcover';
 import { mendNetwork } from '../geo/mend';
+import { buildQuays } from './quays';
 import { carveWater, gradeRoads, GroundArt, NearGround, terrainMeshes, dioramaEdge, cloudSea, PAINT } from './ground';
 import { buildBuildings, liftOverRoads, BuildingSet } from './buildings';
 import { elevate, buildDecks, bridgeCrossings, Elevation } from './bridges';
@@ -56,7 +57,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   const group = new THREE.Group();
   group.name = 'city';
   progress(0.05, 'filling the rivers…');
-  carveWater(world, md, terrain);
+  const urbanWater = carveWater(world, md, terrain);
   const crossings = bridgeCrossings(md, world);
   gradeRoads(world, md);
   prof.mark('water');
@@ -69,6 +70,10 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   const buildings = buildBuildings(md, world);
   prof.mark('buildings');
   group.add(buildings.group);
+  // quay walls along city canals (after the buildings, so they stop where a house stands on the water)
+  const quays = buildQuays(world, md, urbanWater);
+  group.add(quays.group);
+  prof.mark('quays');
   await frame();
   progress(0.35, 'lifting the bridges…');
   // join up viaducts and skywalks the map leaves in pieces
@@ -95,7 +100,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   const nearGround = new NearGround(art, opts.texSize >= 4096);
   await frame();
   progress(0.6, 'shaping the hills…');
-  group.add(terrainMeshes(world, tex, nearGround));
+  group.add(terrainMeshes(world, tex, nearGround, 8, quays.caps));
   prof.mark('terrain mesh');
   group.add(dioramaEdge(world));
   let minY = Infinity;
@@ -146,7 +151,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   spawn.y = world.groundAt(spawn.x, spawn.z);
   prof.mark('spawn');
   const stats: Record<string, number> = {
-    buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, ...features.counts, signs: signs.count, blades: signs.blades, billboards: boards.count, screens: boards.screens, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined, crossings, overRoads,
+    buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, ...features.counts, signs: signs.count, blades: signs.blades, billboards: boards.count, screens: boards.screens, quays: quays.count, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined, crossings, overRoads,
   };
   // the pads' arrows bob and the beacons turn; everything else stays put
   freezeStatic(group, [...kit.pads.map((p) => p.mesh.children[2]), ...features.movers]);
