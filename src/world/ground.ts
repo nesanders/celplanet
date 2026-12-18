@@ -307,6 +307,8 @@ function pattern(draw: (g: CanvasRenderingContext2D, s: number) => void, s: numb
 export interface PaintOpts { sunDir: THREE.Vector3; roofOf: (i: number) => number; size: number; cover?: LandCover }
 
 const boxCache = new WeakMap<object, { minX: number; maxX: number; minZ: number; maxZ: number }>();
+/** downtown cells: 25 m, paved where buildings cover this share of the ground round them */
+const URBAN_CELL = 25, URBAN_COVER = 0.3;
 const bbox = (o: object, p: Pts) => { let b = boxCache.get(o); if (!b) boxCache.set(o, b = bounds(p)); return b; };
 
 /**
@@ -318,9 +320,43 @@ export class GroundArt {
   private car: Road[];
   private foot: Road[];
   private coverC: HTMLCanvasElement | null = null;
+  /** centres of the 25 m cells that are downtown (see urban()) */
+  private urbanC: Float32Array | null = null;
   constructor(private md: MapData, roadsOnGround: Road[], private opts: PaintOpts) {
     this.car = roadsOnGround.filter((r) => r.car).sort((a, b) => a.width - b.width);
     this.foot = roadsOnGround.filter((r) => !r.car);
+  }
+
+  /**
+   * Downtown: where buildings cover a good share of the ground round about, what's between them
+   * and the street is paved (Wabash Avenue, Nathan Road, the Dotonbori promenade), not lawn. Lawns
+   * and parks the map draws are painted on top as before; leafy streets of houses stay green.
+   */
+  urban(): Float32Array {
+    if (this.urbanC) return this.urbanC;
+    const { md } = this, half = md.half, C = URBAN_CELL, G = Math.ceil((half * 2) / C);
+    const cov = new Float32Array(G * G);
+    const ci = (v: number) => Math.max(0, Math.min(G - 1, Math.floor((v + half) / C)));
+    for (const b of md.buildings) {
+      // only blocks count: rows of houses keep their back gardens
+      if (b.part || /^(house|detached|semidetached_house|terrace|bungalow|garage|garages|shed|hut|cabin|static_caravan)$/.test(b.kind) || (b.height < 11 && b.area < 400)) continue;
+      // spread over the cells the footprint's box spans, so a big block counts where it stands
+      const bb = bbox(b, b.outer), i0 = ci(bb.minX), i1 = ci(bb.maxX), j0 = ci(bb.minZ), j1 = ci(bb.maxZ);
+      const share = b.area / ((i1 - i0 + 1) * (j1 - j0 + 1) * C * C);
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) cov[j * G + i] += share;
+    }
+    const out: number[] = [];
+    for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
+      // coverage over the 75 m round the cell, the cell itself counting double
+      let s = cov[j * G + i], w = 1;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        const ii = i + di, jj = j + dj;
+        if (ii < 0 || jj < 0 || ii >= G || jj >= G) continue;
+        s += cov[jj * G + ii]; w++;
+      }
+      if (s / w >= URBAN_COVER) out.push(-half + (i + 0.5) * C, -half + (j + 0.5) * C);
+    }
+    return (this.urbanC = new Float32Array(out));
   }
 
   /** the whole square at the configured size */
@@ -374,8 +410,15 @@ export class GroundArt {
       g.globalAlpha = 1;
     }
     yield;
-    // paving around every building, as if the plots were paved
+    // downtown the ground between the buildings is paved
     g.fillStyle = PAINT.paving;
+    const urb = this.urban(), ur = URBAN_CELL * 0.75;
+    for (let i = 0; i < urb.length; i += 2) {
+      const x = urb[i], z = urb[i + 1];
+      if (x < P.x0 - ur || x > P.x0 + P.span + ur || z < P.z0 - ur || z > P.z0 + P.span + ur) continue;
+      g.beginPath(); g.arc(P.px(x), P.pz(z), ur * k, 0, Math.PI * 2); g.fill();
+    }
+    // paving around every building, as if the plots were paved
     for (const b of md.buildings) {
       if (!P.sees(bbox(b, b.outer), 5)) continue;
       g.beginPath();

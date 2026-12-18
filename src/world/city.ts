@@ -142,7 +142,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   spawn.y = world.groundAt(spawn.x, spawn.z);
   prof.mark('spawn');
   const stats: Record<string, number> = {
-    buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, ...features.counts, signs: signs.count, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined, crossings, overRoads,
+    buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, ...features.counts, signs: signs.count, blades: signs.blades, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined, crossings, overRoads,
   };
   // the pads' arrows bob and the beacons turn; everything else stays put
   freezeStatic(group, [...kit.pads.map((p) => p.mesh.children[2]), ...features.movers]);

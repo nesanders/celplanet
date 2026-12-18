@@ -358,11 +358,14 @@ an icon. Every wall you've hit shows your current tag.
   the ground is chosen from height above sea level, slope and a rough climate (deserts, steppes,
   tropics, polar cold): snow above a snowline that falls toward the poles, rock on cliffs, scree and
   alpine meadow above the treeline, then sand, dry grass or green below. Trees stop at the treeline.
-  OSM glaciers, bare rock, scree, scrub and wetland are painted too.
+  OSM glaciers, bare rock, scree, scrub and wetland are painted too. Downtown, where mid-rise and big buildings
+  cover three tenths or more of the ground round about, the space between them and the kerb is
+  paved rather than lawn (Wabash Avenue, Nathan Road); rows of houses keep their gardens, and the
+  lawns and parks the map draws are painted on top as before.
 - **City** (`src/world/`): buildings are extruded with procedural facades and lit windows at
   night. Each family has four designs (`src/render/facades.ts`), picked per building: glass towers
   are curtain wall, ribbon windows between concrete spandrels, bronze fins or a diagrid; flats are
-  modern, a brick walk-up with sash windows and a fire escape, a concrete tower block with loggias,
+  modern, a brick walk-up with sash windows and a fire escape (not in France or Japan), a concrete tower block with loggias,
   laundry, window cages and air-con boxes, Haussmann (French windows, iron balconettes, the long
   second-floor balcony), Mediterranean stucco with shutters and pots, or art deco (piers, chevron
   spandrels), four of those to a region; sheds are corrugated, a brick warehouse with arched
@@ -509,6 +512,10 @@ an icon. Every wall you've hit shows your current tag.
   lettering is a one-byte mask (board, outline, letters) shelf-packed into shared atlases and the
   board colour is a vertex colour, about 15 KB of texture a sign; chains share one mask and keep
   one colour. Up to 1,500 are shown, taken a 60 m cell at a time across the whole square.
+  In Japan, Korea, Hong Kong, Taiwan and China the facades above the shop fronts are signs as well:
+  where named shops crowd (six or more in a 60 m cell), each also gets a tall blade sign standing
+  out from the wall in vertical type (CJK characters upright, one under another), stacked up the
+  building where they crowd, as on Center Gai, Dotonbori and Sai Yeung Choi Street (up to 1,200).
 - **Roofs** (`src/world/buildings.ts`): `roof:shape` is honoured: gabled and hipped (and mansard,
   gambrel, saltbox…) roofs go on any building whose footprint is close to a rectangle, pyramids,
   cones, domes and onions rise over rounder ones, all skateable. `roof:colour`, `roof:height` and
@@ -568,7 +575,9 @@ an icon. Every wall you've hit shows your current tag.
   with a sweeping beam at night, lattice and TV towers, guyed masts (the guy wires grind), windmills
   with turning sails, and cooling towers. Rooftop antennas stay small. A spring pad at the foot of
   each crane, water tower, lighthouse and windmill launches you onto its jib or gallery. Statues
-  and busts (bronze or stone) and abstract sculptures stand on plinths with grindable coping, as do
+  and busts (bronze or stone) and abstract sculptures stand on plinths with grindable coping (a
+  statue mapped as a footprint 6 m or more across is a monument: a wide grindable step, a tall
+  pedestal and a figure to match, like the Marianne on Place de la République), as do
   obelisks (`man_made=obelisk`, at their mapped height: the Washington Monument, Buenos Aires'
   Obelisco), memorial stones, crosses and columns topped with a figure (`historic=monument` and
   `memorial` points);

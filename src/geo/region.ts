@@ -28,6 +28,8 @@ export interface Region {
   houseTints: string[];
   /** wall colours for apartment blocks and shops */
   flatTints: string[];
+  /** apartment-block designs, commonest first (src/render/facades.ts FLATS_BY_REGION when not set) */
+  flats?: ('modern' | 'walkup' | 'block' | 'haussmann' | 'stucco' | 'deco')[];
   roofTints: string[];
   roofKinds: [RoofKind, number][];
   /** roof rise per metre of half-width: low tropical tin to steep northern gables */
@@ -263,7 +265,8 @@ const SUBS: Record<string, { family: RegionId; label: string; o: Over }> = {
   west: { family: 'eu', label: 'Western Europe', o: {
     roofTints: ['#8a3a2a', '#a0522d', '#3a3a48', '#4a4e5e', '#b5442f', '#5a5f6e'], taxiPaint: [0xf2e6c0, 0xf2e6c0, 0x2a2838, 0xf6f6f2], busPaint: [0xffd24a, 0xf6f6f2, 0xe0202a, 0x2f8bff] } },
   fr: { family: 'eu', label: 'France', o: {
-    // cream limestone and grey zinc: Paris
+    // cream limestone and grey zinc: Paris (no brick walk-ups with fire escapes)
+    flats: ['haussmann', 'modern', 'stucco', 'block'],
     houseTints: ['#efe4cc', '#f6ead0', '#ffffff', '#e8dcc0', '#f2d0c4', '#ececf2', '#ffe9c4'], flatTints: ['#efe4cc', '#e8dcc0', '#f2ead8', '#f6efe0', '#ddd2bc', '#ffffff'],
     roofTints: ['#6a7584', '#5a6372', '#7a8594', '#b5442f', '#4a4e5e'], taxiPaint: [0x2a2838, 0xf6f6f2, 0xc9ccd6], busPaint: [0x3cd38a, 0xf6f6f2, 0x2f8bff] } },
   ceu: { family: 'eu', label: 'Central Europe', o: {

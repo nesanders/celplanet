@@ -8,7 +8,7 @@ import type { RoadIndex } from './props';
 import { openGround } from './props';
 import { toon } from '../render/toon';
 import { clamp, mulberry32 } from '../core/math';
-import { pointInRing, ringCentroid } from '../geo/geom';
+import { pointInRing, ringCentroid, ringArea } from '../geo/geom';
 import { cylinderBetween } from './shapes';
 
 // Things the map knows about that stand out from the street: tall structures (tower cranes with
@@ -452,8 +452,8 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
       const x = (l.pts[k * 2] + l.pts[Math.min(n - 1, k + 1) * 2]) / 2, z = (l.pts[k * 2 + 1] + l.pts[Math.min(n - 1, k + 1) * 2 + 1]) / 2;
       pieces.push({ x, z, art: 'mural', name: l.name });
     } else if (closed) {
-      const [x, z] = ringCentroid(l.pts.slice(0, -2));
-      pieces.push({ x, z, art: l.art, name: l.name });
+      const ring = l.pts.slice(0, -2), [x, z] = ringCentroid(ring);
+      pieces.push({ x, z, art: l.art, name: l.name, w: Math.sqrt(Math.abs(ringArea(ring))) });
     }
   }
   const STATUE = /statue|bust|sculpture|stone|installation|artwork|relief/;
@@ -480,7 +480,11 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
     if (!STATUE.test(p.art) || statues + sculpts >= 70) continue;
     // a sculpture mapped on a cliff is carved into it (Mount Rushmore, Stone Mountain, Crazy Horse)
     if (carvings < 8 && carving(p)) { carvings++; continue; }
-    if (!openGround(world, p.x, p.z, 1.6) || roads.clearance(p.x, p.z) < 1) continue;
+    // a statue mapped with a big footprint is a monument on a tall pedestal (the map's outline is the
+    // authority on where it stands, so the road check doesn't apply)
+    const grand = /statue/.test(p.art) && (p.w ?? 0) >= 6;
+    if (!openGround(world, p.x, p.z, 1.6) || (!grand && roads.clearance(p.x, p.z) < 1)) continue;
+    if (grand) { grandStatue(p); statues++; continue; }
     if (/statue|bust/.test(p.art) || (p.art === 'artwork' && rnd() < 0.5)) { statue(p, /bust/.test(p.art)); statues++; } else { sculpture(p); sculpts++; }
   }
   counts.statues = statues; counts.sculptures = sculpts; counts.carvings = carvings; counts.monuments = monuments;
@@ -546,13 +550,36 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
     return base + h;
   }
 
+  /**
+   * A monument statue (Place de la République's Marianne, a general on his column base): a wide
+   * step all round you can grind, a tall pedestal, and the figure on top, sized to the footprint
+   * the map draws (or to its height tag).
+   */
+  function grandStatue(p: ArtSpot) {
+    const yaw = rnd() * TAU;
+    const W = clamp((p.w ?? 6) * 0.8, 5, 24);
+    const step = plinth(p.x, p.z, yaw, W, W, 1.1);
+    let ph = clamp(W * 0.9, 3, 16), sc = clamp(W * 0.3, 1.6, 5);
+    if (p.h && p.h > 4) { ph = p.h * 0.6; sc = (p.h * 0.4) / 2.1; }
+    const pw = clamp(W * 0.42, 2.4, 8);
+    const m0 = at(p.x, step, p.z, -yaw);
+    add(new THREE.BoxGeometry(pw, ph, pw).translate(0, ph / 2, 0), mats.plinth, m0);
+    add(new THREE.BoxGeometry(pw + 0.5, 0.5, pw + 0.5).translate(0, ph - 0.25, 0), mats.stone, m0);
+    add(new THREE.BoxGeometry(pw + 0.4, 0.6, pw + 0.4).translate(0, 0.3, 0), mats.stone, m0);
+    world.add(new Oriented(p.x, p.z, yaw, step, -pw / 2 - 0.25, pw / 2 + 0.25, -pw / 2 - 0.25, pw / 2 + 0.25, () => ph, 'pedestal'));
+    figure(p, step + ph, yaw, sc, rnd() < 0.6 ? mats.bronze : mats.stone, false);
+  }
+
   function statue(p: ArtSpot, bust: boolean) {
     const yaw = rnd() * TAU;
     const h = bust ? 1.5 : 1.1 + rnd() * 0.6, w = bust ? 1.1 : 2.4 + rnd() * 1.2;
     const top = plinth(p.x, p.z, yaw, w, w, h);
     const mat = rnd() < 0.6 ? mats.bronze : mats.stone;
+    figure(p, top, yaw, bust ? 1.3 : 1.15 + rnd() * 0.4, mat, bust);
+  }
+
+  function figure(p: ArtSpot, top: number, yaw: number, sc: number, mat: THREE.Material, bust: boolean) {
     const m = at(p.x, top, p.z, -yaw);
-    const sc = bust ? 1.3 : 1.15 + rnd() * 0.4;
     const parts: THREE.BufferGeometry[] = [];
     if (bust) {
       parts.push(new THREE.CylinderGeometry(0.42, 0.5, 0.55, 10).translate(0, 0.28, 0));
@@ -574,7 +601,7 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
       if (pose === 2) parts.push(new THREE.SphereGeometry(0.3, 8, 6).scale(1, 0.4, 1).translate(0, 1.95, 0)); // a hat
     }
     for (const g of parts) { g.scale(sc, sc, sc); add(g, mat, m, 0.025); }
-    world.add(column(p.x, p.z, top, bust ? 0.45 : 0.4, (bust ? 1.1 : 2) * sc, p.name ?? 'statue'));
+    world.add(column(p.x, p.z, top, (bust ? 0.45 : 0.4) * Math.max(1, sc / 1.4), (bust ? 1.1 : 2) * sc, p.name ?? 'statue'));
   }
 
   /**

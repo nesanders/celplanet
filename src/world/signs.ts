@@ -17,16 +17,23 @@ import { dropSourceAfterUpload } from '../render/dispose';
 // board's colour comes from the vertex colour. About 15 KB of texture a sign, so a busy square
 // can show a thousand or more. Chains reuse one mask (and keep one colour). When there are more
 // shops than the cap, they're taken evenly across the square, not just the ones by the start.
+//
+// In Japan, Korea, Hong Kong, Taiwan and China the facades above the shop fronts are signs too:
+// tall blade signs standing out from the wall, a floor's bars, karaoke rooms and clinics stacked up
+// the building in vertical type. There each named shop where shops crowd also gets one of those (the ones whose
+// board wouldn't fit on the shop front still get theirs), stacked up the wall where they crowd.
 
 const ATLAS = 2048, ROW = 48, ROWS = ATLAS / ROW;
-const MAX = 1500;
+const MAX = 1500, BLADES = 1200;
+/** blade signs go where shops crowd: at least this many named shops in the 60 m cell */
+const BLADE_CROWD = 6;
 const CELL = 60;
 const FOOD = ['#ff5a3a', '#ffb000', '#ff2e88', '#e8403a', '#2a9a6a', '#ff8a2e'];
 const SHOP = ['#1ee3ff', '#7a2cff', '#5cff6a', '#00b3ff', '#2a2a6a', '#ff6a00', '#f4f0ea', '#e8e04a'];
 // mask levels
 const OUT = 0, BOARD = 85, LINE = 170, TEXT = 255;
 
-export interface Signs { group: THREE.Group; setNight(k: number): void; count: number }
+export interface Signs { group: THREE.Group; setNight(k: number): void; count: number; blades: number }
 
 /** a stable small hash, so a chain's colour is the same everywhere */
 function hash(s: string) { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; }
@@ -62,6 +69,7 @@ export function buildSigns(md: MapData, world: World, infos: BuildingInfo[], see
     if (!cells.has(k)) cells.set(k, []);
     cells.get(k)!.push(p);
   }
+  const cellOf = (p: { x: number; z: number }) => Math.floor((p.x + md.half) / CELL) + Math.floor((p.z + md.half) / CELL) * 1000;
   const lists = [...cells.values()];
   for (const l of lists) for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; }
   for (let i = lists.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [lists[i], lists[j]] = [lists[j], lists[i]]; }
@@ -82,8 +90,8 @@ export function buildSigns(md: MapData, world: World, infos: BuildingInfo[], see
   };
   /** where each name's mask went: atlas, pixel rect */
   const slots = new Map<string, { a: number; x: number; y: number; w: number }>();
-  const slotFor = (name: string, pw: number) => {
-    const key = `${name}|${pw}`;
+  const slotFor = (name: string, pw: number, vertical = false) => {
+    const key = `${name}|${pw}${vertical ? '|v' : ''}`;
     const have = slots.get(key);
     if (have) return have;
     let A = atlases[atlases.length - 1] ?? newAtlas();
@@ -91,7 +99,7 @@ export function buildSigns(md: MapData, world: World, infos: BuildingInfo[], see
     if (A.row >= ROWS) { A = newAtlas(); }
     const slot = { a: atlases.indexOf(A), x: A.x, y: A.row * ROW, w: pw };
     A.x += pw;
-    paintMask(A.g, slot.x, slot.y, pw, name, nonLatin(name) ? other : latin);
+    paintMask(A.g, slot.x, slot.y, pw, name, nonLatin(name) ? other : latin, vertical);
     slots.set(key, slot);
     return slot;
   };
@@ -101,6 +109,61 @@ export function buildSigns(md: MapData, world: World, infos: BuildingInfo[], see
   const pgrid = new Map<number, Placed[]>();
   const pkey = (x: number, z: number) => Math.floor((x + md.half) / 10) + Math.floor((z + md.half) / 10) * 1000;
   const col = new THREE.Color();
+  const colourOf = (kind: string, brand: string | undefined, name: string) => {
+    const h = hash(name), pal = kind === 'food' ? FOOD : SHOP, bc = brandColours(brand, name);
+    return col.set(bc ? bc[0] : pal[h % pal.length]).convertSRGBToLinear();
+  };
+
+  // blade signs (CJK cities): standing out from the wall above the shop fronts, stacked upwards
+  const blades = loc.script === 'cjk';
+  let nBlades = 0;
+  type Blade = { x: number; z: number; y0: number; y1: number };
+  const bladeGrid = new Map<number, Blade[]>();
+  const BW = 0.85, BOUT = 0.12;
+  const blade = (kind: string, brand: string | undefined, name: string, wall: NonNullable<ReturnType<typeof nearestWall>>) => {
+    const chars = [...name], cjk = nonLatin(name);
+    const bh = Math.min(5, Math.max(1.8, cjk ? 0.6 * chars.length + 0.5 : 0.36 * chars.length + 0.7));
+    const floor = wall.tw + 4.4, ceil = wall.tw + wall.room - 0.6;
+    if (ceil - floor < bh) return;
+    // by the shop, at a free spot along the wall: beside or above the blades already there
+    const half = wall.len / 2 - 0.8;
+    const tries = [0, 1.9, -1.9, 3.8, -3.8];
+    for (const off of tries) {
+      const along = Math.max(-half, Math.min(half, off + (rnd() - 0.5) * 0.6));
+      const x = wall.mx + wall.ux * along, z = wall.mz + wall.uz * along;
+      let y0 = floor;
+      const k0 = pkey(x, z);
+      const near: Blade[] = [];
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const q of bladeGrid.get(k0 + a + b * 1000) ?? []) if (Math.hypot(q.x - x, q.z - z) < 1.5) near.push(q);
+      // climb over the ones in the way
+      near.sort((a, b) => a.y0 - b.y0);
+      for (const q of near) if (y0 + bh > q.y0 - 0.35 && y0 < q.y1 + 0.35) y0 = q.y1 + 0.35;
+      if (y0 + bh > ceil) continue;
+      const bl = { x, z, y0, y1: y0 + bh };
+      if (!bladeGrid.has(k0)) bladeGrid.set(k0, []);
+      bladeGrid.get(k0)!.push(bl);
+      nBlades++;
+      const pw = Math.min(ATLAS, Math.round((ROW * (bh / BW)) / 8) * 8);
+      const s = slotFor(name, pw, true);
+      const A = atlases[s.a];
+      const c = colourOf(kind, brand, name);
+      const u0 = s.x / ATLAS, u1 = (s.x + s.w) / ATLAS, vt = s.y / ATLAS, vb = (s.y + ROW) / ATLAS;
+      // two faces, one each side; each reads with the top of the type up and the slot's top row on its right
+      for (const side of [1, -1]) {
+        const ox = wall.ux * side * 0.03, oz = wall.uz * side * 0.03;
+        // the viewer's right on this face (looking along -side * u)
+        const rx = wall.uz * side, rz = -wall.ux * side;
+        const outRight = rx * wall.nx + rz * wall.nz > 0;
+        const pIn = [x + wall.nx * BOUT + ox, z + wall.nz * BOUT + oz], pOut = [x + wall.nx * (BOUT + BW) + ox, z + wall.nz * (BOUT + BW) + oz];
+        const L = outRight ? pIn : pOut, R = outRight ? pOut : pIn;
+        const q = [[L[0], y0, L[1]], [R[0], y0, R[1]], [R[0], y0 + bh, R[1]], [L[0], y0 + bh, L[1]]];
+        const quv = [[u1, vb], [u1, vt], [u0, vt], [u0, vb]];
+        for (const i of [0, 1, 2, 0, 2, 3]) { A.pos.push(...q[i]); A.uv.push(...quv[i]); A.col.push(c.r, c.g, c.b); }
+      }
+      return;
+    }
+  };
+
   for (const p of order) {
     if (placed.length >= MAX) break;
     const name = p.name!;
@@ -109,7 +172,7 @@ export function buildSigns(md: MapData, world: World, infos: BuildingInfo[], see
     const wall = nearestWall(world, infos, p.x, p.z, 12, 4.6, wantW / 2, near(p.x, p.z));
     if (!wall) continue;
     const w = Math.min(wantW, wall.len * 0.85);
-    if (w < 1.6) continue;
+    if (w < 1.6) { if (blades && nBlades < BLADES && cells.get(cellOf(p))!.length >= BLADE_CROWD) blade(p.kind, p.brand, name, wall); continue; }
     // not on top of another board on the same wall
     let clash = false;
     for (let a = -1; a <= 1 && !clash; a++) for (let b = -1; b <= 1 && !clash; b++) {
@@ -117,6 +180,7 @@ export function buildSigns(md: MapData, world: World, infos: BuildingInfo[], see
         if (q.nx * wall.nx + q.nz * wall.nz > 0.7 && Math.hypot(q.x - wall.mx, q.z - wall.mz) < (q.w + w) / 2 + 0.3) { clash = true; break; }
       }
     }
+    if (blades && nBlades < BLADES && cells.get(cellOf(p))!.length >= BLADE_CROWD) blade(p.kind, p.brand, name, wall);
     if (clash) continue;
     const pl = { x: wall.mx, z: wall.mz, nx: wall.nx, nz: wall.nz, w };
     placed.push(pl);
@@ -129,8 +193,7 @@ export function buildSigns(md: MapData, world: World, infos: BuildingInfo[], see
     const s = slotFor(name, pw);
     const A = atlases[s.a];
     // a chain we know wears its own colour; anything else a stable one from its name
-    const h = hash(name), pal = p.kind === 'food' ? FOOD : SHOP, bc = brandColours(p.brand, name);
-    col.set(bc ? bc[0] : pal[h % pal.length]).convertSRGBToLinear();
+    colourOf(p.kind, p.brand, name);
     const y = wall.tw + 3.45;
     const ux = wall.nz, uz = -wall.nx; // left to right, seen from outside
     const cx = wall.mx + wall.nx * 0.14, cz = wall.mz + wall.nz * 0.14;
@@ -190,11 +253,11 @@ export function buildSigns(md: MapData, world: World, infos: BuildingInfo[], see
     g.computeBoundingSphere();
     group.add(new THREE.Mesh(g, m));
   }
-  return { group, count: placed.length, setNight(k) { for (const m of mats) m.emissiveIntensity = 0.05 + k * 0.85; } };
+  return { group, count: placed.length, blades: nBlades, setNight(k) { for (const m of mats) m.emissiveIntensity = 0.05 + k * 0.85; } };
 }
 
 /** the sign's lettering as mask levels: board, an ink outline and drop shadow, the letters */
-function paintMask(g: CanvasRenderingContext2D, x: number, y: number, w: number, name: string, font: string) {
+function paintMask(g: CanvasRenderingContext2D, x: number, y: number, w: number, name: string, font: string, vertical = false) {
   const h = ROW, lv = (v: number) => `rgb(${v},${v},${v})`;
   g.save();
   g.beginPath(); g.rect(x, y, w, h); g.clip();
@@ -203,6 +266,23 @@ function paintMask(g: CanvasRenderingContext2D, x: number, y: number, w: number,
   g.roundRect(x + 2, y + 2, w - 4, h - 4, 7);
   g.fillStyle = lv(BOARD); g.fill();
   g.lineWidth = 3; g.strokeStyle = lv(LINE); g.stroke();
+  if (vertical && nonLatin(name)) {
+    // the slot is turned a quarter clockwise on the sign: draw each character a quarter back, so
+    // they stand upright one under another
+    const chars = [...name], step = (w - 14) / chars.length;
+    const size = Math.max(14, Math.min(32, Math.floor(step * 0.92)));
+    g.font = `${size}px ${font}`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    chars.forEach((ch, i) => {
+      const cx = x + 7 + (i + 0.5) * step, cy = y + h / 2;
+      g.save(); g.translate(cx, cy); g.rotate(-Math.PI / 2);
+      g.fillStyle = lv(LINE); g.fillText(ch, 2, 2);
+      g.fillStyle = lv(TEXT); g.fillText(ch, 0, 0);
+      g.restore();
+    });
+    g.restore();
+    return;
+  }
   const text = nonLatin(name) ? name : name.toUpperCase();
   let size = 28;
   g.font = `${size}px ${font}`;

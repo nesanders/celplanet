@@ -364,6 +364,6 @@ export const FLATS_BY_REGION: Record<string, FlatsDesign[]> = {
   na: ['modern', 'walkup', 'deco', 'block'], latam: ['modern', 'stucco', 'block', 'walkup'], uk: ['walkup', 'modern', 'block', 'haussmann'],
   nordic: ['modern', 'walkup', 'block', 'haussmann'], eu: ['haussmann', 'modern', 'walkup', 'stucco'], med: ['stucco', 'haussmann', 'modern', 'block'],
   mena: ['stucco', 'block', 'modern', 'deco'], africa: ['modern', 'block', 'stucco', 'walkup'], south_asia: ['block', 'stucco', 'modern', 'deco'],
-  se_asia: ['block', 'modern', 'stucco', 'deco'], japan: ['modern', 'block', 'deco', 'walkup'], east_asia: ['block', 'modern', 'deco', 'stucco'],
+  se_asia: ['block', 'modern', 'stucco', 'deco'], japan: ['modern', 'block', 'stucco', 'deco'], east_asia: ['block', 'modern', 'deco', 'stucco'],
   oceania: ['modern', 'walkup', 'stucco', 'deco'],
 };

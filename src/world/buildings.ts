@@ -317,7 +317,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
   // each family's texture holds four designs (an atlas: see facadeTextures), so the walls of one
   // material still differ building to building; which design is said by the wall's v (k * 256 + v)
   const designsOf = (k: string) => k.startsWith('house:') ? ['v0', 'v1', 'v2', 'v3'] : k === 'glass' ? ['', 'ribbon', 'fins', 'diagrid']
-    : k === 'flats' ? (FLATS_BY_REGION[region.id] ?? FLATS_BY_REGION.na).map((d) => d === 'modern' ? '' : d) : k === 'shed' ? ['', 'warehouse', 'tiltup', 'blockwork'] : [];
+    : k === 'flats' ? (region.flats ?? FLATS_BY_REGION[region.id] ?? FLATS_BY_REGION.na).map((d) => d === 'modern' ? '' : d) : k === 'shed' ? ['', 'warehouse', 'tiltup', 'blockwork'] : [];
   const tex = kinds.map((k, i) => k.startsWith('house:') ? facadeTextures('house', 31 + i, k.slice(6) as HouseStyle, designsOf(k)) : facadeTextures(k as Facade, 31 + i, undefined, designsOf(k)));
   const wallMats = kinds.map((_, i) => {
     const m = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRADIENT_3, map: tex[i].map, vertexColors: true, emissive: 0xffffff, emissiveMap: tex[i].lit, emissiveIntensity: 0 });
