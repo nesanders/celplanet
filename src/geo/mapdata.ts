@@ -226,7 +226,10 @@ const PLACE = /^(neighbourhood|suburb|quarter|borough|village|hamlet|city_block)
 /** made things tall enough to see across the square */
 const STRUCT = /^(crane|water_tower|chimney|lighthouse|tower|mast|windmill)$/;
 // towers only when they're the tall freestanding kind (bell towers belong to their church)
-const structOk = (t: Record<string, string>) => t.man_made !== 'tower' || /^(communication|observation|lighting|radar|television|radio|cooling)$/.test(t['tower:type'] ?? '') || num(t.height) > 25;
+// a tall tower with no type is a mast of some kind; a stone one (a medieval town's defensive
+// towers, a belfry, a clock tower) or one mapped as a building is left to the buildings
+const structOk = (t: Record<string, string>) => t.man_made !== 'tower' || /^(communication|observation|lighting|radar|television|radio|cooling)$/.test(t['tower:type'] ?? '')
+  || (num(t.height) > 25 && !t.building && !t.historic && !/^(defensive|watchtower|bell_tower|belfry|clock|church|minaret|fortification|siege|monument|tower_house)$/.test(t['tower:type'] ?? ''));
 const STRUCT_H: Record<string, number> = { crane: 42, water_tower: 26, chimney: 45, lighthouse: 24, tower: 70, mast: 50, windmill: 16 };
 
 function areaKind(t: Record<string, string>): AreaKind | null {

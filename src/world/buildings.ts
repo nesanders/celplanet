@@ -186,6 +186,9 @@ export interface BuildingSet {
   setNight(k: number): void;
 }
 
+/** what a tower is called, in a few languages */
+const TOWER_NAME = /(^|\s)(torre|tower|turm|toren|tour|torn|wieża|башня)(\s|$)/i;
+
 function guessLevels(b: Building, density: number, r: () => number) {
   const k = b.kind;
   // what it's for says more than what it's called
@@ -197,6 +200,8 @@ function guessLevels(b: Building, density: number, r: () => number) {
     case 'hospital': return 3 + Math.round(r() * 3 + density * 4);
     case 'parking': return 3 + Math.round(r() * 3);
   }
+  // a tower (a medieval town's, a belfry, a castle keep): slender and tall, about five times its width
+  if (b.area < 400 && (k === 'tower' || TOWER_NAME.test(b.name ?? ''))) return Math.round(Math.min(50, Math.max(12, Math.sqrt(b.area) * 5)) / 3.2);
   if (/^(garage|garages|shed|carport|hut|kiosk|cabin|toilets|service|transformer_tower|bunker)$/.test(k)) return 1;
   if (/^(house|detached|semidetached_house|bungalow|farm|static_caravan)$/.test(k)) return 2;
   if (k === 'terrace') return 3;
@@ -560,9 +565,10 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     let top = base + height;
     // a telescope's enclosure: a white drum under a dome (the map rarely says more than its name)
     const scope = !b.landmark && !b.part && (b.kind === 'observatory' || /telescope|observator|teleskop|telescopio|observatoire/i.test(b.name ?? '')) && b.area < 2500 && !b.roofShape;
-    const facade: Facade = b.landmark ? monumentStyle(b, region) : scope ? 'shed' : b.use === 'greenhouse' ? 'glass' : /^(garage|garages|shed|industrial|warehouse|manufacture|hangar|barn|carport|service)$/.test(b.kind) ? 'shed'
+    const towerish = b.area < 400 && (b.kind === 'tower' || TOWER_NAME.test(b.name ?? ''));
+    const facade: Facade = b.landmark ? monumentStyle(b, region) : scope ? 'shed' : towerish && height > 12 ? 'stone' : b.use === 'greenhouse' ? 'glass' : /^(garage|garages|shed|industrial|warehouse|manufacture|hangar|barn|carport|service)$/.test(b.kind) ? 'shed'
       : b.use === 'market' && height < 12 ? 'shed'
-      : height > 24 && !b.use && (/^(commercial|office|retail|hotel|yes)$/.test(b.kind)) ? 'glass'
+      : height > 24 && !b.use && b.area > 150 && (/^(commercial|office|retail|hotel|yes)$/.test(b.kind)) ? 'glass'
         : /^(house|detached|semidetached_house|bungalow|terrace|farm|cabin|church|chapel)$/.test(b.kind) || height < 8 ? 'house' : 'flats';
     // ordinary houses get a pitched roof when their footprint is close to a rectangle
     // the roof the map says it has, where it says

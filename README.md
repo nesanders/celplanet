@@ -356,16 +356,19 @@ an icon. Every wall you've hit shows your current tag.
   at night people heading out, a few of them unsteady late on. `?temp=` and `?hour=` override it.
 - **Land cover** (`src/world/landcover.ts`, `src/geo/climate.ts`): where the map has nothing to say,
   the ground is chosen from height above sea level, slope and a rough climate (deserts, steppes,
-  tropics, polar cold): snow above a snowline that falls toward the poles, rock on cliffs, scree and
+  tropics, polar cold, and the summer-dry Mediterranean belts of Greece, Iberia, the Levant,
+  California, central Chile and the Western Cape): snow above a snowline that falls toward the poles, rock on cliffs, scree and
   alpine meadow above the treeline, then sand, dry grass or green below. Trees stop at the treeline.
   OSM glaciers, bare rock, scree, scrub and wetland are painted too. Downtown, where mid-rise and big buildings
   cover three tenths or more of the ground round about, the space between them and the kerb is
-  paved rather than lawn (Wabash Avenue, Nathan Road); rows of houses keep their gardens, and the
-  lawns and parks the map draws are painted on top as before.
+  paved rather than lawn (Wabash Avenue, Nathan Road), and so is ground where buildings of any
+  kind cover half of it (a medina, a hutong); rows of houses keep their gardens, and the
+  lawns and parks the map draws are painted on top as before. Mapped grass and scrub dry out with
+  the climate, parks partly (Athens' hills go olive and gold, not lawn green).
 - **City** (`src/world/`): buildings are extruded with procedural facades and lit windows at
   night. Each family has four designs (`src/render/facades.ts`), picked per building: glass towers
   are curtain wall, ribbon windows between concrete spandrels, bronze fins or a diagrid; flats are
-  modern, a brick walk-up with sash windows and a fire escape (not in France or Japan), a concrete tower block with loggias,
+  modern, a brick walk-up with sash windows and a fire escape (North America, Britain, the Nordics and Oceania), a concrete tower block with loggias,
   laundry, window cages and air-con boxes, Haussmann (French windows, iron balconettes, the long
   second-floor balcony), Mediterranean stucco with shutters and pots, or art deco (piers, chevron
   spandrels), or a Dutch canal house (dark brick, white window frames with glazing bars), four of
@@ -386,7 +389,12 @@ an icon. Every wall you've hit shows your current tag.
   and a granite plinth. They're placed after every building is down, so each checks there's open
   air in front of the wall rather than the building next door; balconies and canopies are decks
   you can land on and pass under; heights come from OSM tags or are estimated from building
-  type and neighbourhood density. Bridges become decks you can skate over *and under*
+  type and neighbourhood density (a plain building out on its own stays low; a small one called a
+  tower, torre or Turm is slender and tall and built in stone, as San Gimignano's are; a stone
+  or defensive tower is never mistaken for a radio mast). A telescope or observatory is a white
+  drum under a white dome. In Europe most low blocks of flats carry a pitched roof (three in four
+  in Germany, Austria and Switzerland, where the flats are rendered with shutters, not Parisian or
+  New York brick). Bridges become decks you can skate over *and under*
   (`src/world/bridges.ts`): a deck comes down where it meets a street, or where it meets nothing and
   isn't running into a building (a footbridge into a mall stays up); one too short to come down at
   a ridable grade stays up and the street, path or flight of stairs it meets climbs to it instead,
