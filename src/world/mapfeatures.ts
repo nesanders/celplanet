@@ -705,7 +705,8 @@ export function nearestWall(world: World, infos: BuildingInfo[], x: number, z: n
   let best: WallSpot | null = null;
   for (const bi of cand ?? infos.keys()) {
     const info = infos[bi];
-    if (Math.abs(info.cx - x) > 80 || Math.abs(info.cz - z) > 80) continue;
+    // (no shop signs or murals on a landmark: the gift shop inside doesn't put its name on the Capitol)
+    if (info.b.landmark || Math.abs(info.cx - x) > 80 || Math.abs(info.cz - z) > 80) continue;
     const ring = info.b.outer, n = ring.length / 2;
     for (let e = 0; e < n; e++) {
       const f = (e + 1) % n, ax = ring[e * 2], az = ring[e * 2 + 1], bx = ring[f * 2], bz = ring[f * 2 + 1];

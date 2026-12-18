@@ -59,7 +59,9 @@ const MONUMENT_TINTS: Partial<Record<Facade, string[]>> = {
 /** how a landmark is dressed: as the map says, else as the region builds them */
 function monumentStyle(b: Building, region: Region): Facade {
   // a skyscraper that happens to be famous is still a glass tower (unless the map says otherwise)
-  if (!b.lstyle && isFinite(b.height) && b.height > 60) return 'glass';
+  // (not a dome's drum or a statue on top, a stone or marble building, or a capitol, church or museum)
+  if (!b.lstyle && isFinite(b.height) && b.height > 60 && b.minHeight < 20 && !/^(stone|marble|limestone|sandstone|granite|travertine|brick)$/i.test(b.material ?? '')
+    && !/^(dome|onion|round)$/i.test(b.roofShape ?? '') && !/^(church|cathedral|basilica|chapel|mosque|synagogue|monastery|civic|government|public|museum|palace|castle|monument|townhall|courthouse|parliament|fort)$/.test(b.kind)) return 'glass';
   const asia = region.id === 'east_asia' || region.id === 'japan';
   // (gates, walls and castles in China and Japan are timber and lacquer on a stone base too)
   const s = asia && (!b.lstyle || b.lstyle === 'castle') ? 'eastasian' : b.lstyle ?? (region.id === 'mena' ? 'islamic' : 'classical');
@@ -556,9 +558,13 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     let base = Infinity, hi = -Infinity;
     for (let k = 0; k < b.outer.length; k += 2) { const t = world.terrainAt(b.outer[k], b.outer[k + 1]); base = Math.min(base, t); hi = Math.max(hi, t); }
     let height = b.height;
-    if (!isFinite(height)) height = guessLevels(b, density, rnd) * 3.2 + 0.6 + rnd() * 0.8;
+    // a roof part on the ground with no height: a skylight over something underground (a visitor
+    // centre under a plaza, a station concourse), not a storeys-high block
+    const skylight = !isFinite(height) && b.part && b.kind === 'roof' && b.minHeight < 1;
+    if (skylight) height = 0.9 + (hi - base);
+    else if (!isFinite(height)) height = guessLevels(b, density, rnd) * 3.2 + 0.6 + rnd() * 0.8;
     // on a slope the roof sits above the uphill side, not the lowest corner
-    height = Math.max(height, hi - base + 2.6);
+    if (!skylight) height = Math.max(height, hi - base + 2.6);
     const court = courts.get(b);
     // a stadium's stands stop at a believable height
     if (court?.stand) height = clamp(height, Math.max(14, hi - base + 6), Math.max(28, hi - base + 8));

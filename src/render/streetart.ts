@@ -249,13 +249,25 @@ function stoneFacade(g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, r
     g.fillStyle = '#f4f0fa';
     g.beginPath(); g.moveTo(ax - 8, bot); g.lineTo(ax - 8, top); g.arc(cx, top, aw / 2 + 8, Math.PI, 0); g.lineTo(ax + aw + 8, bot); g.closePath(); g.fill();
     g.strokeStyle = INK; g.lineWidth = 3; g.stroke();
-    g.fillStyle = '#3a3366';
-    g.beginPath(); g.moveTo(ax, bot); g.lineTo(ax, top); g.arc(cx, top, aw / 2, Math.PI, 0); g.lineTo(ax + aw, bot); g.closePath(); g.fill();
-    // inner depth: a lit sliver on one side, a keystone on top
-    g.fillStyle = 'rgba(140,130,210,0.55)'; g.fillRect(ax + aw - 10, top, 6, bot - top);
+    // a tall arched window, glazed and barred, over a solid panel: a window, never a doorway or a
+    // shop front (a dark opening to the ground reads as an arcade of shops at street level)
+    const sill = bot - 52;
+    g.fillStyle = '#4c5590';
+    g.beginPath(); g.moveTo(ax, sill); g.lineTo(ax, top); g.arc(cx, top, aw / 2, Math.PI, 0); g.lineTo(ax + aw, sill); g.closePath(); g.fill();
+    g.fillStyle = 'rgba(150,170,235,0.45)'; g.fillRect(ax + 4, top + 6, 12, sill - top - 10);
+    g.fillStyle = '#ffffff';
+    g.fillRect(cx - 2, top - aw / 2 + 2, 4, sill - top + aw / 2 - 2);
+    for (let y = top + 28; y < sill - 8; y += 30) g.fillRect(ax, y, aw, 3);
+    g.fillStyle = INK; g.fillRect(ax - 8, sill, aw + 16, 3);
+    // the panel under it, and a sill
+    inkRect(g, ax + 4, sill + 10, aw - 8, bot - sill - 16, '#f4f0fa', 2);
+    g.fillStyle = SH; g.fillRect(ax + 8, sill + 14, aw - 16, 4);
+    inkRect(g, ax - 12, sill - 2, aw + 24, 9, '#ffffff', 2);
+    // inner depth: a shadow down one side
     g.fillStyle = '#ffffff'; g.beginPath(); g.moveTo(cx - 8, top - aw / 2 - 10); g.lineTo(cx + 8, top - aw / 2 - 10); g.lineTo(cx + 5, top - aw / 2 + 4); g.lineTo(cx - 5, top - aw / 2 + 4); g.closePath(); g.fill();
     g.strokeStyle = INK; g.lineWidth = 2; g.stroke();
-    if (r() < 0.3) { h.fillStyle = 'rgba(255,214,150,0.55)'; h.fillRect(ax, top, aw, bot - top); }
+    g.fillStyle = 'rgba(50,35,100,0.3)'; g.fillRect(ax + aw - 8, top, 6, sill - top);
+    if (r() < 0.3) { h.fillStyle = 'rgba(255,214,150,0.55)'; h.fillRect(ax, top, aw, sill - top); }
     // a pedimented niche below the balustrade
     const nw = 40, nx = cx - nw / 2, ny = 412, nh = 72;
     g.fillStyle = '#ffffff';
