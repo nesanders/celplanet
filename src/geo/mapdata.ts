@@ -79,6 +79,8 @@ export interface Road {
   bridge: boolean;
   layer: number;
   car: boolean;
+  /** closed to traffic for the session (road works, a moving truck in the way) */
+  closed?: boolean;
   foot: boolean;
   name?: string;
   sidewalk: boolean;
@@ -121,6 +123,9 @@ export interface Area {
   wild?: boolean;
 }
 
+/** street clutter something else asked for (cones round road works, a food truck's tables) */
+export interface ClutterAsk { id: string; x: number; z: number; ang: number; onRoad?: boolean }
+
 export interface Waterline { pts: Pts; width: number }
 export interface Railway {
   pts: Pts; bridge: boolean; layer: number; tunnel: boolean; kind: string; name?: string;
@@ -160,6 +165,8 @@ export interface MapData {
   buildings: Building[];
   roads: Road[];
   areas: Area[];
+  /** street clutter asked for by the city builder, placed first */
+  extraClutter?: ClutterAsk[];
   waterlines: Waterline[];
   /** the shoreline of the sea (natural=coastline), drawn with the land on its left */
   coast?: Pts[];

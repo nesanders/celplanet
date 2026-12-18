@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { MapData } from '../geo/mapdata';
-import { World, PolySurface, Rail } from './collision';
+import { World, PolySurface, Rail, Oriented } from './collision';
 import type { BuildingInfo } from './buildings';
 import type { Batcher } from './batcher';
 import type { BillboardRect } from './billboards';
@@ -13,12 +13,13 @@ import { mulberry32 } from '../core/math';
 // Only on ordinary mid-rise buildings (flats, terraces, stone blocks; not landmarks, glass towers,
 // sheds or houses out in the suburbs) and only where the wall looks out over open pavement. Each
 // lift is a plank deck you can land on, and each guardrail is a grind rail: a ladder of lines up
-// the face to the roof.
+// the face to the roof. Some have a rubbish chute down into a skip on the pavement.
 
 /** at most this many per map, and about one in this many of the buildings that could have one */
 const MAX = 14, ONE_IN = 45;
 /** the frame: inner standards this far off the wall, the outer ones this far, bays and lifts (m) */
 const IN = 0.3, OUT = 1.45, BAY = 2.5, LIFT = 2.0, RAIL = 1.0;
+const SKIPS = ['#f2b51a', '#2f7fd8', '#e0453a', '#3a8a4a'];
 const NETS = ['#2f7fd8', '#3faa5a', '#e9edf2', '#2f7fd8', '#f2f2f2'];
 
 export interface Scaffolds { count: number }
@@ -26,6 +27,7 @@ export interface Scaffolds { count: number }
 export function buildScaffolds(md: MapData, world: World, infos: BuildingInfo[], roads: RoadIndex, B: Batcher, seed: number, boards: BillboardRect[] = []): Scaffolds {
   const rnd = mulberry32(seed ^ 0x5caff01d);
   const tube = toon('#b4bac8'), plank = toon('#c8945a'), toe = toon('#f2a52a');
+  const chuteA = toon('#ff7a1a', { side: THREE.DoubleSide }), chuteB = toon('#ffc21a', { side: THREE.DoubleSide }), rubble = toon('#8a7a6a');
   const nets = new Map<string, THREE.MeshToonMaterial>();
   const netOf = (c: string) => {
     let m = nets.get(c);
@@ -154,6 +156,45 @@ export function buildScaffolds(md: MapData, world: World, infos: BuildingInfo[],
       X.set(ux, 0, uz); Y.set(0, 1, 0); Z.set(nx, 0, nz);
       m4.makeBasis(X, Y, Z).setPosition(mx, (y0 + y1) / 2, mz);
       B.add(new THREE.PlaneGeometry(L + 0.3, y1 - y0), netOf(NETS[Math.floor(rnd() * NETS.length)]), m4);
+    }
+    // a rubbish chute from the top deck down into a skip on the pavement (on some)
+    if (lifts >= 3 && rnd() < 0.55) {
+      const su = rnd() < 0.5 ? Math.min(L - 1.9, 1.9) : Math.max(1.9, L - 1.9);
+      const sv0 = OUT + 0.35, sv1 = sv0 + 1.8, svm = (sv0 + sv1) / 2;
+      let fits = true, sg = -Infinity;
+      for (const du of [-1.7, 0, 1.7]) for (const v of [sv0, sv1]) {
+        const [x, z] = at(su + du, v);
+        if (!openGround(world, x, z) || roads.clearance(x, z, true) < 0.1) fits = false;
+        sg = Math.max(sg, world.terrainAt(x, z));
+      }
+      if (fits) {
+        const [sx, sz] = at(su, svm), ang = Math.atan2(uz, ux);
+        // the skip: sloped ends, a load of rubble, grindable rims
+        const skipM = toon(SKIPS[Math.floor(rnd() * SKIPS.length)]);
+        B.box(2.6, 1.2, 1.75, sx, sg + 0.6, sz, skipM, 0, -ang);
+        for (const e of [-1, 1]) {
+          X.set(ux, 0, uz); Y.set(0, 1, 0); Z.set(nx, 0, nz);
+          const ex = sx + ux * e * 1.45, ez = sz + uz * e * 1.45;
+          m4.makeBasis(X, Y, Z).multiply(S.makeRotationZ(-e * 0.45)).multiply(new THREE.Matrix4().makeScale(0.12, 1.3, 1.75)).setPosition(ex, sg + 0.62, ez);
+          B.add(geo, skipM, m4);
+        }
+        B.box(2.9, 0.12, 1.6, sx, sg + 1.18, sz, rubble, 0, -ang);
+        world.add(new Oriented(sx, sz, ang, sg, -1.45, 1.45, -0.88, 0.88, () => 1.25, 'skip'));
+        for (const e of [-0.88, 0.88]) { const [a, b] = [[sx - ux * 1.45 - nx * e, sz - uz * 1.45 - nz * e], [sx + ux * 1.45 - nx * e, sz + uz * 1.45 - nz * e]]; world.addRail(new Rail(new THREE.Vector3(a[0], sg + 1.3, a[1]), new THREE.Vector3(b[0], sg + 1.3, b[1]), 'skip', 'coping')); }
+        // the chute: a chain of tapered tubes hung off the top lift, a hopper at its mouth
+        const [cx, cz] = at(su, OUT + 0.75), yTop = g0 + lifts * LIFT + 0.7, yBot = sg + 1.5;
+        let k = 0;
+        for (let y = yTop; y > yBot; y -= 0.85, k++) {
+          const h = Math.min(1.0, y - yBot + 0.15);
+          m4.makeTranslation(cx, y - h / 2, cz);
+          B.add(new THREE.CylinderGeometry(0.36, 0.3, h, 8, 1, true), k % 2 ? chuteA : chuteB, m4);
+        }
+        m4.makeTranslation(cx, yTop + 0.35, cz);
+        B.add(new THREE.CylinderGeometry(0.6, 0.36, 0.7, 8, 1, true), chuteA, m4);
+        const [hx, hz] = at(su, OUT);
+        bar(hx, yTop + 0.3, hz, cx, yTop + 0.3, cz, 0.06, tube);
+        bar(hx, yTop - LIFT * 1.5, hz, cx, yTop - LIFT * 1.5, cz, 0.06, tube);
+      }
     }
     placed.push({ x: info.cx, z: info.cz });
     count++;

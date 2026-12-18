@@ -323,7 +323,9 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     dens[j * G + i] = Math.min(1, (s / w) * 1.6);
   }
   // houses come in the region's wall finishes, each its own texture
-  const kinds: string[] = [...new Set(['glass', 'flats', 'shed', ...md.buildings.filter((b) => b.landmark).map((b) => monumentStyle(b, region)), ...region.houseStyles.map(([st]) => 'house:' + st)])];
+  const kinds: string[] = [...new Set(['glass', 'flats', 'shed', ...md.buildings.filter((b) => b.landmark).map((b) => monumentStyle(b, region)),
+    // (a town's stone tower that isn't a mapped landmark still dresses in stone)
+    ...(md.buildings.some((b) => !b.landmark && b.area < 400 && (b.kind === 'tower' || TOWER_NAME.test(b.name ?? ''))) ? ['stone'] : []), ...region.houseStyles.map(([st]) => 'house:' + st)])];
   // each family's texture holds four designs (an atlas: see facadeTextures), so the walls of one
   // material still differ building to building; which design is said by the wall's v (k * 256 + v)
   const designsOf = (k: string) => k.startsWith('house:') ? ['v0', 'v1', 'v2', 'v3'] : k === 'glass' ? ['', 'ribbon', 'fins', 'diagrid']
@@ -656,7 +658,8 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
 
     const ci = Math.min(C - 1, Math.max(0, Math.floor((cx + half) / cs))) + Math.min(C - 1, Math.max(0, Math.floor((cz + half) / cs))) * C;
     // masses with no floors in them (pyramids, tombs, canopy fascias) get plain walls: the roof material, no windows
-    const ki = kinds.indexOf(style ? 'house:' + style : facade);
+    // (a facade family no atlas was made for falls back to flats rather than failing the city)
+    const kf = kinds.indexOf(style ? 'house:' + style : facade), ki = kf >= 0 ? kf : kinds.indexOf('flats');
     const wa = b.solid ? roofs[ci] : walls[ci][ki];
     // which of the family's designs (the region's commonest first; greenhouses keep the plain glass)
     // (building:architecture picks the design where the family has it: art deco, brutalist, Haussmann…)

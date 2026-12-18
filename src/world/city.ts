@@ -16,6 +16,8 @@ import { buildFeatures, Features } from './mapfeatures';
 import { buildSigns } from './signs';
 import { buildBillboards } from './billboards';
 import { buildScaffolds } from './scaffold';
+import { buildStreetWorks } from './streetworks';
+import { buildBanners } from './banners';
 import { buildSkateKit, SkateKit } from './skatekit';
 import { buildRoughness } from './surfaces';
 import { toon } from '../render/toon';
@@ -38,6 +40,8 @@ export interface City {
   update(dt: number, t: number): void;
   setNight(k: number): void;
   stats: Record<string, number>;
+  /** where the street works, trucks and docks went (for tests and the map) */
+  extras: { kind: string; x: number; z: number; ang: number }[];
 }
 
 const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
@@ -133,6 +137,10 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   prof.mark('shop signs');
   const scaffolds = buildScaffolds(md, world, buildings.infos, roads, B, Math.round(md.proj.lat0 * 1e4) ^ Math.round(md.proj.lon0 * 1e4), boards.rects);
   prof.mark('scaffolding');
+  const street = buildStreetWorks(md, world, buildings.infos, roads, B, Math.round(md.proj.lat0 * 1e4) * 7 ^ Math.round(md.proj.lon0 * 1e4));
+  prof.mark('street works');
+  const banners = buildBanners(md, world, buildings.infos, roads, B, Math.round(md.proj.lat0 * 1e4) ^ 0x51);
+  prof.mark('banners');
   B.build(group);
   prof.mark('batch merge');
   await frame();
@@ -154,13 +162,13 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   spawn.y = world.groundAt(spawn.x, spawn.z);
   prof.mark('spawn');
   const stats: Record<string, number> = {
-    buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, ...features.counts, signs: signs.count, blades: signs.blades, billboards: boards.count, screens: boards.screens, scaffolds: scaffolds.count, quays: quays.count, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined, crossings, overRoads,
+    buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, ...features.counts, signs: signs.count, blades: signs.blades, billboards: boards.count, screens: boards.screens, scaffolds: scaffolds.count, works: street.works, foodTrucks: street.foodTrucks, movers: street.movers, docks: street.docks, banners: banners.count, quays: quays.count, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined, crossings, overRoads,
   };
   // the pads' arrows bob and the beacons turn; everything else stays put
   freezeStatic(group, [...kit.pads.map((p) => p.mesh.children[2]), ...features.movers]);
   progress(0.9, 'ready');
   return {
-    md, world, group, el, buildings, props, kit, features, roads, spawn, stats, near: nearGround,
+    md, world, group, el, buildings, props, kit, features, roads, spawn, stats, near: nearGround, extras: [...street.where, ...banners.where],
     update(dt, t) { props.update(dt, t); kit.update(dt, t); features.update(dt, t); boards.update(t); },
     setNight(k) { buildings.setNight(k); props.setNight(k); features.setNight(k); signs.setNight(k); boards.setNight(k); },
   };

@@ -419,6 +419,9 @@ export class Clutter implements Actor {
     };
     const near = (x: number, z: number, ang: number, du: number, dv: number) => ({ x: x + du * Math.cos(ang) - dv * Math.sin(ang), z: z + du * Math.sin(ang) + dv * Math.cos(ang) });
 
+    // ---- what the city asked for (cones round road works, a food truck's tables)
+    for (const a of md.extraClutter ?? []) put(a.id, a.x, a.z, a.ang, a.onRoad);
+
     // ---- mapped furniture first: it's where the map says it is
     for (const p of md.pois) {
       const sub = p.sub ?? '';

@@ -546,7 +546,30 @@ an icon. Every wall you've hit shows your current tag.
   (only a wall facing a road, over open pavement; not courtyards or back alleys). It runs the whole
   wall or part of it, to the eaves or a few lifts short, and some are wrapped in netting. Every lift
   is a plank deck you can land on and ride under, and every guardrail is a grind rail: a ladder of
-  lines up the facade to the roof.
+  lines up the facade to the roof. About half of the taller ones have a rubbish chute: a chain of
+  orange and yellow tubes hung off the top lift into a skip on the pavement (the skip's rims are
+  grindable, its load a ledge).
+- **Banners** (`src/world/banners.ts`): museums, galleries, theatres, opera houses and libraries
+  (found by name, or by a `tourism=museum|gallery` / `amenity=theatre|arts_centre|library` point
+  inside them) hang two to four tall printed banners down their street front on brackets: a
+  made-up exhibition or show in the local language and script (EXPOSITION · ÉCHOS, 特別展 · 光と影)
+  over bold cel art, with dates. Up to ten buildings per map, all in one atlas.
+- **Street works** (`src/world/streetworks.ts`): up to three short side streets are closed for road
+  works (barriers and a no-entry sign at each end, a trench behind orange-and-white barrier boards
+  whose tops are rails, steel plates, a heap of spoil, pipes, a small digger, cones you can scatter);
+  up to four moving trucks stand in alleys and driveways by flats with the ramp down (a kicker), a
+  sofa and boxes on the pavement; up to eight food trucks park on squares, in parks and car parks and
+  on wide pedestrian streets (never on the tracks), hatch open, with tables and chairs out front, and
+  their roofs are ledges; and every bike-share station the map marks (`amenity=bicycle_rental`) gets
+  a dock of matching bikes in the region's colour with a kiosk and a grind rail along the bars.
+  Closed streets drop out of the traffic network.
+- **Roof terraces and gardens** (`src/world/rooftop.ts`): flat roofs of flats, walk-ups, housing
+  blocks, hot-country houses and the odd hotel tower carry gardens of the region's kind: timber-decked
+  terraces with tables under parasols and string lights; rooftop bars with a counter and stools
+  (New York, Sydney); green sedum roofs with a gravel path (northern Europe); allotments of raised
+  vegetable beds with bean canes, a shed and a water butt (Tokyo, Seoul, housing blocks); glasshouses
+  (rooftop farms); and vine-covered pergolas (the Mediterranean, Latin America, the Middle East).
+  Decks, beds, counters, sheds and glasshouse roofs are all solid and skateable.
 - **Roofs** (`src/world/buildings.ts`): `roof:shape` is honoured: gabled and hipped (and mansard,
   gambrel, saltbox…) roofs go on any building whose footprint is close to a rectangle, pyramids,
   cones, domes and onions rise over rounder ones, all skateable. `roof:colour`, `roof:height` and

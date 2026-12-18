@@ -167,7 +167,7 @@ function garden(d: RoofCtx, taken: number[]) {
 
 const DECK: V = [0.7, 0.5, 0.34], SOIL: V = [0.42, 0.3, 0.22], BULB: V = [1, 0.92, 0.6], WHITE: V = [0.95, 0.95, 0.97];
 const CANVAS: V[] = [[0.95, 0.95, 0.92], [0.9, 0.32, 0.28], [0.22, 0.5, 0.42], [0.96, 0.76, 0.3], [0.24, 0.36, 0.62], [0.94, 0.6, 0.62]];
-const SEDUM: V[] = [[0.46, 0.66, 0.34], [0.56, 0.7, 0.32], [0.62, 0.48, 0.32], [0.7, 0.72, 0.36], [0.4, 0.58, 0.36], [0.66, 0.4, 0.36]];
+const SEDUM: V[] = [[0.36, 0.62, 0.3], [0.42, 0.66, 0.32], [0.5, 0.64, 0.3], [0.4, 0.58, 0.34], [0.55, 0.6, 0.32], [0.62, 0.5, 0.36]];
 
 /** a flat disc facing down (the underside of a parasol) */
 function underDisc(d: RoofCtx, x: number, z: number, r: number, y: number, c: V, n = 8) {
@@ -235,9 +235,9 @@ function terrace(d: RoofCtx, taken: number[], bar: boolean) {
   // only as big as the roof is under it
   let fu = hu, fv = hv;
   while (fu > 2 && ![W(fu, fv), W(-fu, fv), W(fu, -fv), W(-fu, -fv)].every(([x, z]) => pointInRing(x, z, d.b.outer))) { fu *= 0.85; fv *= 0.85; }
-  obox(d.ra, p[0], p[1], ang, fu, fv, d.top, d.top + 0.12, DECK);
-  for (let u = -fu + 0.15; u < fu; u += 0.3) { const [ax, az] = W(u, -fv), [bx, bz] = W(u, fv); face(d.ra, [[ax - 0.01, d.top + 0.125, az], [bx - 0.01, d.top + 0.125, bz], [bx + 0.01, d.top + 0.125, bz], [ax + 0.01, d.top + 0.125, az]], [0, 1, 0], mul(DECK, 0.8)); }
-  d.world.add(new Oriented(p[0], p[1], ang, d.top, -fu, fu, -fv, fv, () => 0.12, 'roof terrace'));
+  obox(d.ra, p[0], p[1], ang, fu, fv, d.top, d.top + 0.18, DECK);
+  for (let u = -fu + 0.15; u < fu; u += 0.3) { const [ax, az] = W(u, -fv), [bx, bz] = W(u, fv); face(d.ra, [[ax - 0.01, d.top + 0.185, az], [bx - 0.01, d.top + 0.185, bz], [bx + 0.01, d.top + 0.185, bz], [ax + 0.01, d.top + 0.185, az]], [0, 1, 0], mul(DECK, 0.8)); }
+  d.world.add(new Oriented(p[0], p[1], ang, d.top, -fu, fu, -fv, fv, () => 0.18, 'roof terrace'));
   const theme = CANVAS[Math.floor(r() * CANVAS.length)], seat = r() < 0.5 ? WHITE : [0.3, 0.3, 0.36] as V;
   const sets = Math.max(1, Math.floor((fu * fv) / (bar ? 3.5 : 5)));
   for (let k = 0; k < sets; k++) {
@@ -265,7 +265,8 @@ function terrace(d: RoofCtx, taken: number[], bar: boolean) {
 /** a green roof: sedum in patches of green, rust and straw over most of the roof, gravel paths */
 function sedum(d: RoofCtx, taken: number[]) {
   const o = d.o!, r = d.rnd, co = Math.cos(o.ang), si = Math.sin(o.ang), S = 2;
-  const y = d.top + 0.05;
+  // (over the roof, which sits up to 0.14 m up to keep neighbours apart, and under its lip)
+  const y = d.top + 0.17;
   for (let u = -o.hl + 0.8; u < o.hl - 0.8; u += S) for (let v = -o.hw + 0.8; v < o.hw - 0.8; v += S) {
     const u1 = Math.min(u + S, o.hl - 0.8), v1 = Math.min(v + S, o.hw - 0.8);
     const P = [[u, v], [u1, v], [u1, v1], [u, v1]].map(([a, b]) => [o.cx + a * co - b * si, y, o.cz + a * si + b * co]);
@@ -345,7 +346,7 @@ function pergola(d: RoofCtx, taken: number[]) {
   const co = Math.cos(ang), si = Math.sin(ang), H = 2.5;
   const W = (u: number, v: number, y: number): V => [p[0] + u * co - v * si, y, p[1] + u * si + v * co];
   const timber: V = r() < 0.5 ? WOOD : WHITE;
-  obox(d.ra, p[0], p[1], ang, hu, hv, d.top, d.top + 0.06, r() < 0.5 ? [0.82, 0.56, 0.42] : [0.86, 0.84, 0.78]);
+  obox(d.ra, p[0], p[1], ang, hu, hv, d.top, d.top + 0.18, r() < 0.5 ? [0.82, 0.56, 0.42] : [0.86, 0.84, 0.78]);
   for (const a of [-1, 1]) for (const b of [-1, 1]) { const q = W(a * (hu - 0.1), b * (hv - 0.1), 0); obox(d.ra, q[0], q[2], ang, 0.08, 0.08, d.top, d.top + H, timber); }
   for (const b of [-1, 1]) strut(d, W(-hu, b * (hv - 0.1), d.top + H), W(hu, b * (hv - 0.1), d.top + H), 0.07, timber);
   for (let u = -hu + 0.2; u <= hu; u += 0.45) strut(d, W(u, -hv - 0.2, d.top + H + 0.1), W(u, hv + 0.2, d.top + H + 0.1), 0.05, timber);
@@ -544,7 +545,7 @@ export function rooftop(d: RoofCtx): RoofResult {
     if (ds === 'walkup') {
       cornice(d, 0.55, 0.7);
       pick('walkup'); if (r() < (d.region === 'na' ? 0.6 : 0.25)) waterTower(d, taken);
-      if (r() < 0.25) pick(roofGarden(d, taken, d.region === 'na' && r() < 0.6 ? 'bar' : undefined)); else { stairBox(d, taken); vents(d, taken, 1); }
+      if (r() < 0.18) pick(roofGarden(d, taken, d.region === 'na' && r() < 0.35 ? 'bar' : undefined)); else { stairBox(d, taken); vents(d, taken, 1); }
       return res;
     }
     if (ds === 'deco') {

@@ -159,7 +159,7 @@ export class Traffic implements Actor {
   // ---- network ---------------------------------------------------------------
 
   private buildLanes(el: Elevation) {
-    const roads = this.md.roads.filter((r) => r.car && SPEED[r.cls] !== undefined && r.pts.length >= 4);
+    const roads = this.md.roads.filter((r) => r.car && !r.closed && SPEED[r.cls] !== undefined && r.pts.length >= 4);
     // split ways wherever another drivable way shares a node, so the graph has real junctions
     const use = new Map<number, number>();
     for (const r of roads) for (const n of r.nodes) if (n) use.set(n, (use.get(n) ?? 0) + 1);
