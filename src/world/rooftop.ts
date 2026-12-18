@@ -163,6 +163,222 @@ function garden(d: RoofCtx, taken: number[]) {
   }
 }
 
+// ---- roof terraces and gardens ---------------------------------------------------------------
+
+const DECK: V = [0.7, 0.5, 0.34], SOIL: V = [0.42, 0.3, 0.22], BULB: V = [1, 0.92, 0.6], WHITE: V = [0.95, 0.95, 0.97];
+const CANVAS: V[] = [[0.95, 0.95, 0.92], [0.9, 0.32, 0.28], [0.22, 0.5, 0.42], [0.96, 0.76, 0.3], [0.24, 0.36, 0.62], [0.94, 0.6, 0.62]];
+const SEDUM: V[] = [[0.46, 0.66, 0.34], [0.56, 0.7, 0.32], [0.62, 0.48, 0.32], [0.7, 0.72, 0.36], [0.4, 0.58, 0.36], [0.66, 0.4, 0.36]];
+
+/** a flat disc facing down (the underside of a parasol) */
+function underDisc(d: RoofCtx, x: number, z: number, r: number, y: number, c: V, n = 8) {
+  for (let k = 0; k < n; k++) {
+    const a0 = (k / n) * Math.PI * 2, a1 = ((k + 1) / n) * Math.PI * 2;
+    face(d.ra, [[x, y, z], [x + Math.cos(a1) * r, y, z + Math.sin(a1) * r], [x + Math.cos(a0) * r, y, z + Math.sin(a0) * r]], [0, -1, 0], c);
+  }
+}
+
+/** a thin bar between two points (a cable, a beam): two crossed ribbons */
+function strut(d: RoofCtx, a: V, b: V, t: number, c: V) {
+  const dx = b[0] - a[0], dz = b[2] - a[2], l = Math.hypot(dx, dz) || 1;
+  const sx = (-dz / l) * t, sz = (dx / l) * t;
+  face(d.ra, [[a[0], a[1] - t, a[2]], [b[0], b[1] - t, b[2]], [b[0], b[1] + t, b[2]], [a[0], a[1] + t, a[2]]], [-dz / l, 0, dx / l], c);
+  face(d.ra, [[a[0] - sx, a[1], a[2] - sz], [b[0] - sx, b[1], b[2] - sz], [b[0] + sx, b[1], b[2] + sz], [a[0] + sx, a[1], a[2] + sz]], [0, 1, 0], c);
+}
+
+function parasol(d: RoofCtx, x: number, z: number, c: V, r = 1.3) {
+  const y = d.top;
+  shaft(d.ra, x, z, 0.04, 0.04, y, y + 2.2, 4, WHITE, false);
+  shaft(d.ra, x, z, r, 0, y + 2.05, y + 2.55, 8, c, false);
+  underDisc(d, x, z, r, y + 2.05, mul(c, 0.75));
+}
+
+function tableSet(d: RoofCtx, x: number, z: number, ang: number, chairs: number, c: V) {
+  const y = d.top;
+  shaft(d.ra, x, z, 0.45, 0.45, y + 0.7, y + 0.75, 8, WHITE);
+  shaft(d.ra, x, z, 0.05, 0.05, y, y + 0.7, 4, DARK, false);
+  for (let k = 0; k < chairs; k++) {
+    const a = ang + (k / chairs) * Math.PI * 2, cx = x + Math.cos(a) * 0.8, cz = z + Math.sin(a) * 0.8;
+    obox(d.ra, cx, cz, a, 0.22, 0.22, y, y + 0.45, c);
+    obox(d.ra, cx + Math.cos(a) * 0.2, cz + Math.sin(a) * 0.2, a, 0.03, 0.22, y + 0.45, y + 0.9, c);
+  }
+}
+
+/** string lights: poles at the corners of a rectangle and sagging cables of bulbs between them */
+function stringLights(d: RoofCtx, cx: number, cz: number, ang: number, hu: number, hv: number) {
+  const co = Math.cos(ang), si = Math.sin(ang), H = 2.7;
+  const W = (u: number, v: number): [number, number] => [cx + u * co - v * si, cz + u * si + v * co];
+  const corners = [W(-hu, -hv), W(hu, -hv), W(hu, hv), W(-hu, hv)];
+  for (const [x, z] of corners) shaft(d.ra, x, z, 0.05, 0.05, d.top, d.top + H, 4, DARK, false);
+  const runs: [number, number][] = [[0, 2], [1, 3], [0, 1], [2, 3]];
+  for (const [i, j] of runs) {
+    const [ax, az] = corners[i], [bx, bz] = corners[j], len = Math.hypot(bx - ax, bz - az), n = Math.max(4, Math.round(len / 0.9));
+    let prev: V = [ax, d.top + H, az];
+    for (let k = 1; k <= n; k++) {
+      const t = k / n, sag = Math.sin(t * Math.PI) * Math.min(0.7, len * 0.06);
+      const p: V = [ax + (bx - ax) * t, d.top + H - sag, az + (bz - az) * t];
+      strut(d, prev, p, 0.015, DARK);
+      if (k < n) obox(d.ra, p[0], p[2], 0, 0.06, 0.06, p[1] - 0.16, p[1] - 0.04, BULB);
+      prev = p;
+    }
+  }
+}
+
+/** a terrace: a timber deck with tables under parasols and string lights; a bar has a counter, more seats */
+function terrace(d: RoofCtx, taken: number[], bar: boolean) {
+  const o = d.o!, r = d.rnd;
+  const hu = Math.min(o.hl - 1.2, bar ? 5.5 : 4), hv = Math.min(o.hw - 1.2, bar ? 4 : 3);
+  if (hu < 2.2 || hv < 1.8) { garden(d, taken); return; }
+  const p = spot(d, Math.max(hu, hv), taken, 10) ?? spot(d, Math.min(hu, hv), taken, 10);
+  if (!p) { garden(d, taken); return; }
+  const ang = o.ang, co = Math.cos(ang), si = Math.sin(ang);
+  const W = (u: number, v: number): [number, number] => [p[0] + u * co - v * si, p[1] + u * si + v * co];
+  // only as big as the roof is under it
+  let fu = hu, fv = hv;
+  while (fu > 2 && ![W(fu, fv), W(-fu, fv), W(fu, -fv), W(-fu, -fv)].every(([x, z]) => pointInRing(x, z, d.b.outer))) { fu *= 0.85; fv *= 0.85; }
+  obox(d.ra, p[0], p[1], ang, fu, fv, d.top, d.top + 0.12, DECK);
+  for (let u = -fu + 0.15; u < fu; u += 0.3) { const [ax, az] = W(u, -fv), [bx, bz] = W(u, fv); face(d.ra, [[ax - 0.01, d.top + 0.125, az], [bx - 0.01, d.top + 0.125, bz], [bx + 0.01, d.top + 0.125, bz], [ax + 0.01, d.top + 0.125, az]], [0, 1, 0], mul(DECK, 0.8)); }
+  d.world.add(new Oriented(p[0], p[1], ang, d.top, -fu, fu, -fv, fv, () => 0.12, 'roof terrace'));
+  const theme = CANVAS[Math.floor(r() * CANVAS.length)], seat = r() < 0.5 ? WHITE : [0.3, 0.3, 0.36] as V;
+  const sets = Math.max(1, Math.floor((fu * fv) / (bar ? 3.5 : 5)));
+  for (let k = 0; k < sets; k++) {
+    const u = (r() * 2 - 1) * (fu - 1.1), v = (r() * 2 - 1) * (fv - 1.1), [x, z] = W(u, v);
+    tableSet(d, x, z, r() * 6.28, bar ? 2 : 2 + Math.floor(r() * 3), seat);
+    if (r() < 0.7) parasol(d, x, z, r() < 0.5 ? theme : CANVAS[Math.floor(r() * CANVAS.length)]);
+  }
+  if (bar) {
+    // the counter along one side, and stools at it
+    const [bx, bz] = W(0, fv - 0.5);
+    obox(d.ra, bx, bz, ang, Math.min(2.6, fu - 0.4), 0.35, d.top, d.top + 1.1, mul(WOOD, 0.9));
+    obox(d.ra, bx, bz, ang, Math.min(2.7, fu - 0.3), 0.42, d.top + 1.1, d.top + 1.16, DARK);
+    d.world.add(new Oriented(bx, bz, ang, d.top, -Math.min(2.6, fu - 0.4), Math.min(2.6, fu - 0.4), -0.35, 0.35, () => 1.16, 'bar counter'));
+    for (let u = -Math.min(2.2, fu - 0.8); u <= Math.min(2.2, fu - 0.8); u += 1.1) { const [x, z] = W(u, fv - 1.2); shaft(d.ra, x, z, 0.2, 0.2, d.top + 0.7, d.top + 0.76, 6, seat); shaft(d.ra, x, z, 0.03, 0.03, d.top, d.top + 0.7, 4, DARK, false); }
+    stringLights(d, p[0], p[1], ang, fu - 0.1, fv - 0.1);
+  } else if (r() < 0.6) stringLights(d, p[0], p[1], ang, fu - 0.1, fv - 0.1);
+  // pots of greenery round the edge
+  for (let k = 0; k < 4; k++) {
+    const [x, z] = W((k % 2 ? 1 : -1) * (fu - 0.35), (k < 2 ? 1 : -1) * (fv - 0.35));
+    shaft(d.ra, x, z, 0.3, 0.25, d.top + 0.12, d.top + 0.6, 6, [0.78, 0.5, 0.36]);
+    shaft(d.ra, x, z, 0.45, 0, d.top + 0.6, d.top + 1.5 + r() * 0.6, 6, LEAF, false);
+  }
+}
+
+/** a green roof: sedum in patches of green, rust and straw over most of the roof, gravel paths */
+function sedum(d: RoofCtx, taken: number[]) {
+  const o = d.o!, r = d.rnd, co = Math.cos(o.ang), si = Math.sin(o.ang), S = 2;
+  const y = d.top + 0.05;
+  for (let u = -o.hl + 0.8; u < o.hl - 0.8; u += S) for (let v = -o.hw + 0.8; v < o.hw - 0.8; v += S) {
+    const u1 = Math.min(u + S, o.hl - 0.8), v1 = Math.min(v + S, o.hw - 0.8);
+    const P = [[u, v], [u1, v], [u1, v1], [u, v1]].map(([a, b]) => [o.cx + a * co - b * si, y, o.cz + a * si + b * co]);
+    if (!P.every((q) => pointInRing(q[0], q[2], d.b.outer))) continue;
+    // a gravel path down the middle
+    if (Math.abs(v + S / 2) < S / 2 && r() < 0.8) { face(d.ra, P, [0, 1, 0], [0.74, 0.72, 0.7]); continue; }
+    face(d.ra, P, [0, 1, 0], SEDUM[Math.floor(r() * SEDUM.length)]);
+    // a few tufts of grass and flowers
+    if (r() < 0.25) shaft(d.ra, (P[0][0] + P[2][0]) / 2, (P[0][2] + P[2][2]) / 2, 0.35, 0, y, y + 0.5 + r() * 0.4, 5, r() < 0.3 ? [0.86, 0.66, 0.8] : mul(LEAF, 0.9), false);
+  }
+  stairBox(d, taken);
+}
+
+/** an allotment: rows of raised beds with vegetables, a shed, a water butt */
+function allotment(d: RoofCtx, taken: number[]) {
+  const o = d.o!, r = d.rnd, ang = o.ang;
+  const rows = Math.min(6, Math.floor((o.hw * 2 - 2) / 1.8));
+  const L = Math.min(o.hl - 1.5, 4);
+  if (rows < 1 || L < 1.2) { garden(d, taken); return; }
+  const co = Math.cos(ang), si = Math.sin(ang);
+  for (let k = 0; k < rows; k++) {
+    const v = -o.hw + 1.4 + k * 1.8, x = o.cx - v * si, z = o.cz + v * co;
+    if (![[L, 0.5], [-L, 0.5], [L, -0.5], [-L, -0.5]].every(([a, b]) => pointInRing(x + a * co - b * si, z + a * si + b * co, d.b.outer))) continue;
+    obox(d.ra, x, z, ang, L, 0.5, d.top, d.top + 0.45, WOOD);
+    face(d.ra, [[x - L * co + 0.45 * si, d.top + 0.46, z - L * si - 0.45 * co], [x + L * co + 0.45 * si, d.top + 0.46, z + L * si - 0.45 * co], [x + L * co - 0.45 * si, d.top + 0.46, z + L * si + 0.45 * co], [x - L * co - 0.45 * si, d.top + 0.46, z - L * si + 0.45 * co]], [0, 1, 0], SOIL);
+    const crop: V = r() < 0.3 ? [0.36, 0.62, 0.3] : r() < 0.5 ? [0.5, 0.74, 0.34] : [0.3, 0.52, 0.32];
+    for (let u = -L + 0.4; u < L - 0.2; u += 0.6) shaft(d.ra, x + u * co, z + u * si, 0.26, 0, d.top + 0.45, d.top + 0.75 + r() * 0.35, 5, crop, false);
+    // canes for beans on some
+    if (r() < 0.3) for (let u = -L + 0.5; u < L - 0.3; u += 0.9) shaft(d.ra, x + u * co, z + u * si, 0.03, 0.01, d.top + 0.45, d.top + 2, 3, WOOD, false);
+    taken.push(x, z, Math.max(L, 0.6));
+    d.world.add(new Oriented(x, z, ang, d.top, -L, L, -0.5, 0.5, () => 0.45, 'raised bed'));
+  }
+  // the shed and a water butt
+  const p = spot(d, 1.3, taken, 8);
+  if (p) {
+    obox(d.ra, p[0], p[1], ang, 1.0, 0.8, d.top, d.top + 2, mul(WOOD, 1.1));
+    face(d.ra, [[p[0] - 1.1 * co + 0.95 * si, d.top + 2.3, p[1] - 1.1 * si - 0.95 * co], [p[0] + 1.1 * co + 0.95 * si, d.top + 2.3, p[1] + 1.1 * si - 0.95 * co], [p[0] + 1.1 * co - 0.95 * si, d.top + 1.95, p[1] + 1.1 * si + 0.95 * co], [p[0] - 1.1 * co - 0.95 * si, d.top + 1.95, p[1] - 1.1 * si + 0.95 * co]], [0, 1, 0], DARK);
+    solid(d, p[0], p[1], ang, 1.0, 0.8, 2.1, 'garden shed');
+  }
+  const q = spot(d, 0.5, taken, 6);
+  if (q) shaft(d.ra, q[0], q[1], 0.38, 0.4, d.top, d.top + 1, 8, [0.24, 0.42, 0.3]);
+}
+
+/** a glasshouse on the roof (a rooftop farm), with beds beside it */
+function glasshouse(d: RoofCtx, taken: number[]) {
+  const o = d.o!, ang = o.ang;
+  const hu = Math.min(o.hl - 1.5, 4.5), hv = Math.min(o.hw - 1.5, 2.2);
+  const p = hu > 1.6 && hv > 1.2 ? spot(d, Math.max(hu, hv), taken, 10) : null;
+  if (!p) { allotment(d, taken); return; }
+  const co = Math.cos(ang), si = Math.sin(ang), eave = 2.1, ridge = 2.1 + hv * 0.6;
+  const W = (u: number, v: number, y: number): V => [p[0] + u * co - v * si, y, p[1] + u * si + v * co];
+  const GL: V = [0.66, 0.8, 0.86];
+  obox(d.ra, p[0], p[1], ang, hu, hv, d.top, d.top + 0.4, WHITE);
+  obox(d.ra, p[0], p[1], ang, hu, hv, d.top + 0.4, d.top + eave, GL, false);
+  face(d.ra, [W(-hu, -hv, d.top + eave), W(hu, -hv, d.top + eave), W(hu, 0, d.top + ridge), W(-hu, 0, d.top + ridge)], [-si * 0.6, 1, co * 0.6].map((x, i) => (i === 1 ? 1 : -x)) as V, GL);
+  face(d.ra, [W(-hu, hv, d.top + eave), W(hu, hv, d.top + eave), W(hu, 0, d.top + ridge), W(-hu, 0, d.top + ridge)], [-si * 0.6, 1, co * 0.6], GL);
+  for (const s of [-1, 1]) face(d.ra, [W(s * hu, -hv, d.top + eave), W(s * hu, hv, d.top + eave), W(s * hu, 0, d.top + ridge)], [s * co, 0, s * si], GL);
+  // white glazing bars
+  for (let u = -hu; u <= hu + 0.01; u += Math.max(0.9, (hu * 2) / Math.round(hu * 2 / 1.1))) {
+    for (const v of [-hv, hv]) strut(d, W(u, v, d.top + 0.4), W(u, v, d.top + eave), 0.03, WHITE);
+    strut(d, W(u, -hv, d.top + eave), W(u, 0, d.top + ridge), 0.03, WHITE);
+    strut(d, W(u, hv, d.top + eave), W(u, 0, d.top + ridge), 0.03, WHITE);
+  }
+  strut(d, W(-hu, 0, d.top + ridge), W(hu, 0, d.top + ridge), 0.04, WHITE);
+  // greenery inside
+  for (let u = -hu + 0.6; u < hu - 0.4; u += 0.8) shaft(d.ra, ...(W(u, 0, 0).filter((_, i) => i !== 1) as [number, number]), 0.35, 0, d.top + 0.4, d.top + 1.3, 5, LEAF, false);
+  d.world.add(new Oriented(p[0], p[1], ang, d.top, -hu, hu, -hv, hv, (u: number, v: number) => eave + (ridge - eave) * (1 - Math.abs(v) / hv), 'glasshouse'));
+  if (d.rnd() < 0.7) garden(d, taken);
+}
+
+/** a pergola: posts and slatted beams under a vine, with a table in its shade */
+function pergola(d: RoofCtx, taken: number[]) {
+  const o = d.o!, ang = o.ang, r = d.rnd;
+  const hu = Math.min(o.hl - 1.2, 3), hv = Math.min(o.hw - 1.2, 2);
+  const p = hu > 1.5 && hv > 1.2 ? spot(d, Math.max(hu, hv), taken, 10) : null;
+  if (!p) { garden(d, taken); return; }
+  const co = Math.cos(ang), si = Math.sin(ang), H = 2.5;
+  const W = (u: number, v: number, y: number): V => [p[0] + u * co - v * si, y, p[1] + u * si + v * co];
+  const timber: V = r() < 0.5 ? WOOD : WHITE;
+  obox(d.ra, p[0], p[1], ang, hu, hv, d.top, d.top + 0.06, r() < 0.5 ? [0.82, 0.56, 0.42] : [0.86, 0.84, 0.78]);
+  for (const a of [-1, 1]) for (const b of [-1, 1]) { const q = W(a * (hu - 0.1), b * (hv - 0.1), 0); obox(d.ra, q[0], q[2], ang, 0.08, 0.08, d.top, d.top + H, timber); }
+  for (const b of [-1, 1]) strut(d, W(-hu, b * (hv - 0.1), d.top + H), W(hu, b * (hv - 0.1), d.top + H), 0.07, timber);
+  for (let u = -hu + 0.2; u <= hu; u += 0.45) strut(d, W(u, -hv - 0.2, d.top + H + 0.1), W(u, hv + 0.2, d.top + H + 0.1), 0.05, timber);
+  // the vine: leafy patches over the beams and trailing down a post
+  for (let k = 0; k < 10; k++) { const q = W((r() * 2 - 1) * hu, (r() * 2 - 1) * hv, d.top + H + 0.18); face(d.ra, [[q[0] - 0.6, q[1], q[2] - 0.5], [q[0] + 0.6, q[1], q[2] - 0.5], [q[0] + 0.6, q[1], q[2] + 0.5], [q[0] - 0.6, q[1], q[2] + 0.5]], [0, 1, 0], r() < 0.3 ? [0.78, 0.36, 0.6] : mul(LEAF, 0.8 + r() * 0.3)); }
+  tableSet(d, p[0], p[1], r() * 6.28, 4, timber === WHITE ? [0.3, 0.42, 0.62] : WHITE);
+  for (const a of [-1, 1]) { const q = W(a * (hu + 0.4), hv * 0.4, 0); shaft(d.ra, q[0], q[2], 0.32, 0.26, d.top, d.top + 0.55, 6, [0.8, 0.48, 0.34]); shaft(d.ra, q[0], q[2], 0.5, 0, d.top + 0.55, d.top + 1.6, 6, LEAF, false); }
+  stairBox(d, taken);
+}
+
+/** which kind of roof garden, by the region's habits */
+function gardenKind(d: RoofCtx): string {
+  const g = d.region;
+  const w: Record<string, number> = /^(med|mena|latam|south_asia|africa)$/.test(g) ? { pergola: 3, terrace: 2.5, bar: 1, garden: 1, allotment: 0.5 }
+    : /^(japan|east_asia|se_asia)$/.test(g) ? { allotment: 2.5, glasshouse: 1.5, garden: 2, terrace: 1, bar: 1, sedum: 0.8 }
+    : /^(na|oceania)$/.test(g) ? { bar: 2.5, terrace: 2, sedum: 1.5, glasshouse: 1, allotment: 0.8, garden: 1 }
+    : { sedum: 3, terrace: 2, allotment: 1.5, glasshouse: 1, garden: 1, bar: 0.8 };
+  let tot = 0; for (const k in w) tot += w[k];
+  let x = d.rnd() * tot;
+  for (const k in w) { x -= w[k]; if (x <= 0) return k; }
+  return 'garden';
+}
+/** a roof garden of the region's kind; returns its name */
+function roofGarden(d: RoofCtx, taken: number[], kind = gardenKind(d)): string {
+  if (kind === 'terrace' || kind === 'bar') terrace(d, taken, kind === 'bar');
+  else if (kind === 'sedum') sedum(d, taken);
+  else if (kind === 'allotment') allotment(d, taken);
+  else if (kind === 'glasshouse') glasshouse(d, taken);
+  else if (kind === 'pergola') pergola(d, taken);
+  else { garden(d, taken); stairBox(d, taken); }
+  return kind;
+}
+
 /** a cornice: a projecting band round the top of the wall */
 function cornice(d: RoofCtx, depth: number, h: number) {
   const ring = d.b.outer, n = ring.length / 2;
@@ -312,7 +528,9 @@ export function rooftop(d: RoofCtx): RoofResult {
     if (rect && o.hw > 7 && x < 0.32) { pick('tiers', true); const y = tiers(d, 1 + Math.floor(r() * 2)); res.ridge = r() < 0.5 ? spire(d, o.cx, o.cz, y, Math.min(2, o.hw * 0.15)) : y; }
     else if (rect && x < 0.52) { pick('crown', true); res.ridge = crownFins(d); }
     else if (x < 0.78) { pick('masts'); stairBox(d, taken); acUnits(d, taken, 3); res.ridge = masts(d, taken, d.top); }
-    else { pick('plant'); stairBox(d, taken); acUnits(d, taken, 2 + Math.floor(r() * 3)); vents(d, taken, 1); }
+    else if (x < 0.88 || height > 120) { pick('plant'); stairBox(d, taken); acUnits(d, taken, 2 + Math.floor(r() * 3)); vents(d, taken, 1); }
+    // a rooftop bar on a hotel or office tower
+    else { pick(roofGarden(d, taken, r() < 0.6 ? 'bar' : 'terrace')); acUnits(d, taken, 2); }
     return res;
   }
   if (d.facade === 'flats') {
@@ -325,7 +543,8 @@ export function rooftop(d: RoofCtx): RoofResult {
     }
     if (ds === 'walkup') {
       cornice(d, 0.55, 0.7);
-      pick('walkup'); if (r() < (d.region === 'na' ? 0.6 : 0.25)) waterTower(d, taken); stairBox(d, taken); vents(d, taken, 1);
+      pick('walkup'); if (r() < (d.region === 'na' ? 0.6 : 0.25)) waterTower(d, taken);
+      if (r() < 0.25) pick(roofGarden(d, taken, d.region === 'na' && r() < 0.6 ? 'bar' : undefined)); else { stairBox(d, taken); vents(d, taken, 1); }
       return res;
     }
     if (ds === 'deco') {
@@ -335,23 +554,26 @@ export function rooftop(d: RoofCtx): RoofResult {
     }
     if (ds === 'stucco') {
       pick(hot ? 'heaters' : 'stucco'); if (r() < 0.5) cornice(d, 0.25, 0.3);
-      stairBox(d, taken); if (hot) heaters(d, taken, 1 + Math.floor(r() * 4)); else garden(d, taken);
+      if (r() < 0.45) { pick(roofGarden(d, taken)); if (hot) heaters(d, taken, 1 + Math.floor(r() * 3)); }
+      else { stairBox(d, taken); if (hot) heaters(d, taken, 1 + Math.floor(r() * 4)); else garden(d, taken); }
       return res;
     }
     if (ds === 'block') {
       pick('tanks'); stairBox(d, taken); tanks(d, taken, 2 + Math.floor(r() * 3)); acUnits(d, taken, 1 + Math.floor(r() * 3));
+      if (r() < 0.2) pick(roofGarden(d, taken, r() < 0.6 ? 'allotment' : undefined));
       if (r() < 0.3) res.ridge = masts(d, taken, d.top);
       return res;
     }
     // modern
-    if (x < 0.25) { pick('garden'); garden(d, taken); stairBox(d, taken); }
+    if (x < 0.32) pick(roofGarden(d, taken));
     else if (x < 0.5) { pick('solar'); solar(d, taken, 3); stairBox(d, taken); }
     else if (x < 0.75 && rect && o.hw > 5 && height > 15) { pick('penthouse', true); res.ridge = tiers(d, 1); }
     else if (x < 0.9) { pick('ac'); stairBox(d, taken); acUnits(d, taken, 2 + Math.floor(r() * 3)); }
     return res;
   }
   if (d.facade === 'house') {
-    if (hot && x < 0.6) { pick('tanks'); tanks(d, taken, 1 + Math.floor(r() * 2)); if (r() < 0.5) stairBox(d, taken); }
+    if (hot && x < 0.22 && b.area > 70) { pick(roofGarden(d, taken, r() < 0.6 ? 'pergola' : 'terrace')); tanks(d, taken, 1); }
+    else if (hot && x < 0.6) { pick('tanks'); tanks(d, taken, 1 + Math.floor(r() * 2)); if (r() < 0.5) stairBox(d, taken); }
     else if (x < 0.3) { pick('solar'); solar(d, taken, 2); }
   }
   return res;
