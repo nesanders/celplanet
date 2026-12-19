@@ -241,11 +241,15 @@ somewhere else in the square.
 
 ### Graffiti
 
-Every square mile has about 40 tag spots on its real walls and flat roofs, the same for everyone,
-marked with pins and chalk outlines (and on the minimap and the pause-menu street map):
+Every square mile has about 70 spots on its real walls and flat roofs (twice that downtown), the
+same for everyone, marked with pins and chalk outlines (and on the minimap and the pause-menu
+street map):
 
 - **Pink pins: tags.** One can. Press spray as you roll past and your tag goes up in half a
-  second, mid-combo.
+  second, mid-combo. They're the most common: besides the blank walls by the street,
+  house fronts, short stretches of wall and the far end of a long wall take one, about every
+  20 m downtown. (They're picked after the original spots, from dice of their own, so the walls
+  you painted before they came along are still the same walls.)
 - **Yellow pins: pieces**, and **cyan pins: rooftop pieces.** Three cans. You stop and spray to the
   beat of whatever's playing on the Walkman (a metronome counts it in when the music's off): four
   notes slide into the ring, press on each. All four fresh is a *burner*; miss them all and it gets
@@ -257,7 +261,8 @@ As you get near a can or a spot, a tip at the top of the screen says what it is,
 far, and how to get it (grind the rail, get on the roof, stop by the pin). **HELP TIPS** in the
 pause menu › Settings sets them to ON, LESS (each kind of tip a few times, then quiet) or OFF.
 
-What you've tagged is saved in your browser per square mile; the globe screen lists your walls.
+What you've tagged is saved in your browser per square mile, by where each spot is (older saves,
+by number, are read against the spots as they were); the globe screen lists your walls.
 Tag every spot for *ALL CITY*.
 
 **Tag maker** (pause menu or globe screen): start from twelve ready-made tags or build your own:

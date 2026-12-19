@@ -121,6 +121,8 @@ export class Graffiti implements Actor {
   private sprayT = 0;
   private time = 0;
   private storeKey: string;
+  /** the spots as they were before the extra tags (for saves made then) */
+  private legacy: Spot[] = [];
 
   constructor(private city: City, design: TagDesign, private place: { lat: number; lon: number; name: string; seed: number }, private richness = 1) {
     this.design = design;
@@ -148,7 +150,10 @@ export class Graffiti implements Actor {
   private pickSpots() {
     const { world, roads, buildings } = this.city;
     const r = mulberry32(this.place.seed ^ 0x7a6);
-    type Cand = { kind: SpotKind; score: number; make: () => Omit<Spot, 'id' | 'tagged' | 'art' | 'reveal' | 'buff' | 'marker'> };
+    type Cand = { kind: SpotKind; score: number; extra?: boolean; make: () => Omit<Spot, 'id' | 'tagged' | 'art' | 'reveal' | 'buff' | 'marker'> };
+    // the extra single-can walls draw from their own dice, so the original walls (and the progress
+    // saved against them) come out exactly as before
+    const r2 = mulberry32(this.place.seed ^ 0x51a7);
     const cands: Cand[] = [];
     const solid = (x: number, z: number) => { const t = world.terrainAt(x, z); return world.groundAt(x, z, t + 1) - t > 0.5; };
     for (const info of buildings.infos) {
@@ -156,20 +161,23 @@ export class Graffiti implements Actor {
       if (info.facade === 'glass' || MONUMENT.has(info.facade) || b.minHeight > 1) continue;
       const height = info.top - info.base;
       // walls: blank stretches facing open, reachable ground near a street
-      if (info.facade !== 'house' && height >= 3.2) {
+      if (height >= 3.2) {
+        const house = info.facade === 'house';
         const ring = b.outer, n = ring.length / 2;
         for (let e = 0; e < n; e++) {
           const f = (e + 1) % n;
           const ax = ring[e * 2], az = ring[e * 2 + 1], bx = ring[f * 2], bz = ring[f * 2 + 1];
           const len = Math.hypot(bx - ax, bz - az);
-          if (len < 4.5) continue;
+          // (house walls and short stretches: only ever a one-can tag, one of the extras)
+          const extra = house || len < 4.5;
+          if (len < (extra ? 2.8 : 4.5)) continue;
           const dx = (bx - ax) / len, dz = (bz - az) / len;
           const mx = (ax + bx) / 2, mz = (az + bz) / 2;
           const out = pointInRing(mx - dz * 0.05, mz + dx * 0.05, ring) ? -1 : 1;
           const nx = -dz * out, nz = dx * out;
           const sx = mx + nx * 2.2, sz = mz + nz * 2.2;
           const ts = world.terrainAt(sx, sz), tw = world.terrainAt(mx + nx * 0.3, mz + nz * 0.3);
-          if (Math.abs(ts - tw) > 1.2 || !isNaN(world.waterAt(sx, sz)) || solid(sx, sz) || solid(mx + nx * 5, mz + nz * 5)) continue;
+          if (Math.abs(ts - tw) > 1.2 || !isNaN(world.waterAt(sx, sz)) || solid(sx, sz) || solid(mx + nx * (extra ? 3.5 : 5), mz + nz * (extra ? 3.5 : 5))) continue;
           if (Math.abs(sx) > world.half - 10 || Math.abs(sz) > world.half - 10) continue;
           const clear = roads.clearance(sx, sz);
           if (clear > 16) continue;
@@ -179,10 +187,12 @@ export class Graffiti implements Actor {
           const arty = murals.some((m) => Math.hypot(m.x - mx, m.z - mz) < 40);
           const room = info.top - tw - 0.3;
           const bigOk = len >= 9 && room >= 4.4;
-          const kind: SpotKind = bigOk && r() < (arty ? 0.8 : 0.45) ? 'piece' : 'tag';
-          const score = r() + (roads.clearance(sx, sz, true) < 10 ? 0.5 : 0) + (kind === 'piece' ? 0.3 : 0) + (arty ? 0.8 : 0);
+          if (extra && room < 2.4) continue;
+          const kind: SpotKind = !extra && bigOk && r() < (arty ? 0.8 : 0.45) ? 'piece' : 'tag';
+          const score = (extra ? r2() : r()) + (roads.clearance(sx, sz, true) < 10 ? 0.5 : 0) + (kind === 'piece' ? 0.3 : 0) + (arty ? 0.8 : 0);
+          // a long wall that went to the original picks can still get a second tag at one end
           cands.push({
-            kind, score, make: () => {
+            kind, score, extra, make: () => {
               let w = kind === 'piece' ? Math.min(len * 0.85, 8) : Math.min(len * 0.8, 3.4), hh = w / 2;
               const bottom = kind === 'piece' ? 0.5 : 1.3;
               if (bottom + hh > room) { hh = Math.max(1, room - bottom); w = hh * 2; }
@@ -195,6 +205,20 @@ export class Graffiti implements Actor {
               };
             },
           });
+          if (!extra && len >= 11) {
+            const k = r2() < 0.5 ? -1 : 1, off = (len / 2 - 2.4) * k;
+            const ex = mx + dx * off, ez = mz + dz * off, esx = ex + nx * 2.2, esz = ez + nz * 2.2;
+            if (!solid(esx, esz) && isNaN(world.waterAt(esx, esz)) && Math.abs(world.terrainAt(esx, esz) - tw) < 1.2) {
+              const ets = world.terrainAt(esx, esz);
+              cands.push({
+                kind: 'tag', extra: true, score: r2() + (roads.clearance(esx, esz, true) < 10 ? 0.5 : 0), make: () => {
+                  let w = 3.0, hh = 1.5;
+                  if (1.3 + hh > room) { hh = Math.max(1, room - 1.3); w = hh * 2; }
+                  return { kind: 'tag', w, h: hh, c: new THREE.Vector3(ex + nx * 0.06, tw + 1.3 + hh / 2, ez + nz * 0.06), n: new THREE.Vector3(nx, 0, nz), u: new THREE.Vector3(nz, 0, -nx), stand: new THREE.Vector3(esx, ets, esz) };
+                },
+              });
+            }
+          }
         }
       }
       // flat roofs big enough for a piece seen from above
@@ -229,14 +253,28 @@ export class Graffiti implements Actor {
     const gap: Record<SpotKind, number> = { piece: 70 / Math.sqrt(m), roof: 90 / Math.sqrt(m), tag: 38 / Math.sqrt(m) };
     const taken: Record<SpotKind, number> = { piece: 0, roof: 0, tag: 0 };
     const chosen: Spot[] = [];
+    const add = (s: ReturnType<Cand['make']>) => chosen.push({ ...s, id: 0, tagged: false, art: null, reveal: { value: 0 }, buff: null as unknown as THREE.Mesh, marker: null as unknown as THREE.Sprite });
     for (const kind of ['piece', 'roof', 'tag'] as SpotKind[]) {
       for (const cd of cands) {
-        if (cd.kind !== kind || taken[kind] >= want[kind]) continue;
+        if (cd.extra || cd.kind !== kind || taken[kind] >= want[kind]) continue;
         const s = cd.make();
         if (chosen.some((o) => o.c.distanceTo(s.c) < Math.min(gap[kind], gap[o.kind]))) continue;
         taken[kind]++;
-        chosen.push({ ...s, id: 0, tagged: false, art: null, reveal: { value: 0 }, buff: null as unknown as THREE.Mesh, marker: null as unknown as THREE.Sprite });
+        add(s);
       }
+    }
+    // the original walls' numbering (by position), which saves from before the extras refer to
+    this.legacy = chosen.slice().sort((a, b) => a.c.x - b.c.x || a.c.z - b.c.z);
+    // then the extra one-can walls, closer together: about twice as many tags in all (any wall,
+    // house fronts and short stretches included, but never right beside another spot)
+    const wantExtra = Math.round(30 * m), gapExtra = 20 / Math.sqrt(m);
+    let extras = 0;
+    for (const cd of cands) {
+      if (extras >= wantExtra || cd.kind !== 'tag') continue;
+      const s = cd.make();
+      if (chosen.some((o) => o.c.distanceTo(s.c) < (o.kind === 'tag' ? gapExtra : 12))) continue;
+      extras++;
+      add(s);
     }
     // stable ids: by position, so the same square gives the same numbering
     chosen.sort((a, b) => a.c.x - b.c.x || a.c.z - b.c.z);
@@ -390,15 +428,28 @@ export class Graffiti implements Actor {
   private load() {
     try {
       const s = JSON.parse(localStorage.getItem(this.storeKey) ?? 'null');
-      if (!s || s.layout !== this.layout || !Array.isArray(s.tagged)) return;
-      for (const id of s.tagged) { const sp = this.spots[id]; if (sp) { sp.tagged = true; this.paint(sp, 1); } }
+      if (!s || !Array.isArray(s.tagged)) return;
+      const at = (sp: Spot) => `${Math.round(sp.c.x)},${Math.round(sp.c.z)}`;
+      let done: Spot[] = [];
+      if (Array.isArray(s.at)) {
+        // saved by where they are: still right however many spots the square gets
+        const by = new Map(this.spots.map((sp) => [at(sp), sp]));
+        done = (s.at as string[]).map((k) => by.get(k)).filter((sp): sp is Spot => !!sp);
+      } else {
+        // an older save, numbered against the spots as they were
+        const legacyLayout = this.legacy.map(at).join(';').length + ':' + this.legacy.length;
+        const list = s.layout === legacyLayout ? this.legacy : s.layout === this.layout ? this.spots : null;
+        if (!list) return;
+        done = (s.tagged as number[]).map((id) => list[id]).filter((sp): sp is Spot => !!sp);
+      }
+      for (const sp of done) { sp.tagged = true; this.paint(sp, 1); }
       if (typeof s.held === 'number') this.held = Math.max(0, Math.min(CAN_MAX, s.held));
     } catch { /* fresh */ }
   }
 
   private save() {
     try {
-      localStorage.setItem(this.storeKey, JSON.stringify({ layout: this.layout, tagged: this.spots.filter((s) => s.tagged).map((s) => s.id), held: this.held }));
+      localStorage.setItem(this.storeKey, JSON.stringify({ layout: this.layout, tagged: this.spots.filter((s) => s.tagged).map((s) => s.id), at: this.spots.filter((s) => s.tagged).map((s) => `${Math.round(s.c.x)},${Math.round(s.c.z)}`), held: this.held }));
       const all = JSON.parse(localStorage.getItem('celplanet.walls') ?? '{}');
       all[this.storeKey] = { name: this.place.name, lat: this.place.lat, lon: this.place.lon, done: this.done, total: this.spots.length, t: Date.now() };
       localStorage.setItem('celplanet.walls', JSON.stringify(all));
