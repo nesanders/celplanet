@@ -21,6 +21,7 @@ import { disposeTree } from './render/dispose';
 import { Session } from './game/session';
 import { beatClock } from './game/anim';
 import { CREW } from './game/crew';
+import { FLAIR, FLAIR_SLOTS, FLAIR_BY_ID, loadFlair, saveFlair, nextFlair, type FlairState, type FlairSlot } from './game/flair';
 import { DensityMap } from './sim/density';
 import { Traffic } from './sim/traffic';
 import { Crowd } from './sim/crowd';
@@ -1012,7 +1013,9 @@ async function startSkate(p0: Pick, bare = false) {
     // who's out and what they're wearing: the hour the sky shows, and a guess at the weather
     const hour = settings.time === 'live' ? localHour(p.lon) : settings.time === 'night' ? 22.5 : settings.time === 'sunset' ? 18.6 : 13;
     crowd = new Crowd(md, c.world, c.el, dens, settings.quality ? 220 : 120, seedFor(p.lat, p.lon) ^ 0x9e3779b9, { region: region.id, roads: c.roads, near: c.spawn, climate: (() => { const cl = climateAt(p.lat, p.lon, q.get('hour') ? Number(q.get('hour')) : hour); if (q.get('temp')) cl.temp = Number(q.get('temp')); return cl; })() });
-    session = new Session(c, CREW[settings.who], innerWidth / innerHeight, audio, {
+    // costume flair earned in this square (by spraying pieces), kept between visits
+    flairSeed = seedFor(p.lat, p.lon); flair = loadFlair(flairSeed);
+    session = new Session(c, crewDef(), innerWidth / innerHeight, audio, {
       trick: (t, pts) => hud.trick(t, pts),
       combo: (names, pts) => hud.combo(names, pts),
       splash: () => hud.announce('SPLASH!', '#22e4ff', 'back to dry land'),
@@ -1027,6 +1030,9 @@ async function startSkate(p0: Pick, bare = false) {
     fauna = new Fauna(md, c.world, region, settings.quality ? 130 : 70, seedFor(p.lat, p.lon) ^ 0x51ed27);
     prof.mark('fauna');
     graffiti = new Graffiti(c, design, { lat: p.lat, lon: p.lon, name: here.name, seed: seedFor(p.lat, p.lon) }, dens.richness);
+    // pieces earn flair; any painted before flair existed earn theirs now
+    graffiti.onPiece = () => earnFlair(true);
+    { const pieces = graffiti.spots.filter((s) => s.tagged && s.kind !== 'tag').length; let n = 0; while (flair.have.length < pieces && earnFlair(false)) n++; if (n) { saveFlair(flairSeed, flair); session.player.setLook(crewDef().look); } }
     // pieces are sprayed to the Walkman's beat (or a metronome of our own when it's off)
     graffiti.beat = () => (walkman?.playing && walkman.seq ? { beats: walkman.seq.beats, bpm: walkman.track.bpm } : null);
     graffiti.announce = (t, col, sub) => hud.announce(t, col, sub);
@@ -1170,7 +1176,63 @@ function backToGlobe() {
 interface Item { label: string; value?: () => string; act?: () => void; change?: (d: number) => void; head?: boolean; note?: string }
 let items: Item[] = [];
 let sel = 0;
-let menuPage: 'main' | 'settings' = 'main';
+let menuPage: 'main' | 'settings' | 'flair' = 'main';
+
+// ---------------------------------------------------------------------------
+// costume flair: each piece sprayed in a square earns an item (that square's own order), kept for
+// the square across visits; worn one per slot, picked in the pause menu
+// ---------------------------------------------------------------------------
+let flair: FlairState = { have: [], wear: [] }, flairSeed = 0;
+const SLOT_NAMES: Record<FlairSlot, string> = { head: 'HEAD', face: 'FACE', neck: 'NECK', back: 'BACK', arms: 'ARMS', feet: 'FEET' };
+/** the chosen crew member, wearing this square's flair */
+function crewDef() { const c = CREW[settings.who]; return { ...c, look: { ...c.look, flair: flair.wear.slice() } }; }
+/** hand out the next item; worn at once (replacing that slot) when it's earned in play */
+function earnFlair(live: boolean) {
+  const f = nextFlair(flairSeed, flair);
+  if (!f) return false;
+  flair.have.push(f.id);
+  if (live) {
+    flair.wear = [...flair.wear.filter((id) => FLAIR_BY_ID.get(id)?.slot !== f.slot), f.id];
+    saveFlair(flairSeed, flair);
+    session?.player.setLook(crewDef().look);
+    hud.announce(`NEW FLAIR: ${f.name}`, '#ffd400', `${flair.have.length}/${FLAIR.length} here · swap it in the pause menu › FLAIR`, 3);
+    audio?.fx('blipHi', 0.5, 1.2);
+  } else flair.wear = [...flair.wear.filter((id) => FLAIR_BY_ID.get(id)?.slot !== f.slot), f.id];
+  return true;
+}
+function wearSlot(slot: FlairSlot, d: number) {
+  const owned = FLAIR.filter((f) => f.slot === slot && flair.have.includes(f.id)).map((f) => f.id);
+  if (!owned.length) return;
+  const cur = flair.wear.find((id) => FLAIR_BY_ID.get(id)?.slot === slot);
+  const opts = [null, ...owned];
+  const next = opts[cycle(opts.length, Math.max(0, opts.indexOf(cur ?? null)), d)];
+  flair.wear = [...flair.wear.filter((id) => FLAIR_BY_ID.get(id)?.slot !== slot), ...(next ? [next] : [])];
+  saveFlair(flairSeed, flair);
+  session?.player.setLook(crewDef().look);
+}
+/** while the flair page is up the camera looks the skater in the face */
+let flairCam: { pos: THREE.Vector3; quat: THREE.Quaternion } | null = null;
+function flairView(on: boolean) {
+  const cam = session?.camera.cam;
+  if (!cam || !session) return;
+  if (on && !flairCam) {
+    flairCam = { pos: cam.position.clone(), quat: cam.quaternion.clone() };
+    const p = session.player.pos, f = session.player.facing;
+    // in front and a little to one side, so the menu doesn't cover the skater
+    const fx = Math.sin(f), fz = Math.cos(f), sx = fz, sz = -fx;
+    // (the skater stands right of centre: the menu takes the left and middle)
+    if (innerWidth > innerHeight) {
+      cam.position.set(p.x + fx * 3.3 - sx * 0.6, p.y + 1.45, p.z + fz * 3.3 - sz * 0.6);
+      cam.lookAt(p.x - sx * 1.35, p.y + 1.0, p.z - sz * 1.35);
+    } else {
+      // portrait: the list fills the top; the skater stands in the space under it
+      cam.position.set(p.x + fx * 7.5, p.y + 1.2, p.z + fz * 7.5);
+      cam.lookAt(p.x, p.y + 4.4, p.z);
+    }
+  } else if (!on && flairCam) {
+    cam.position.copy(flairCam.pos); cam.quaternion.copy(flairCam.quat); flairCam = null;
+  }
+}
 const selectable = (i: number) => !!items[i] && !items[i].head;
 /** move the selection by d, skipping section headings */
 function stepSel(d: number) {
@@ -1192,8 +1254,9 @@ function drawMenu() {
     });
     list.appendChild(d);
   });
-  menu.querySelector<HTMLElement>('.mtitle')!.textContent = menuPage === 'settings' ? 'SETTINGS' : 'PAUSED';
-  menu.classList.toggle('settings', menuPage === 'settings');
+  menu.querySelector<HTMLElement>('.mtitle')!.textContent = menuPage === 'settings' ? 'SETTINGS' : menuPage === 'flair' ? 'FLAIR' : 'PAUSED';
+  menu.classList.toggle('settings', menuPage !== 'main');
+  menu.classList.toggle('flairpage', menuPage === 'flair');
   menu.querySelector<HTMLElement>('.msub')!.textContent = here.name;
   const s = session;
   menu.querySelector<HTMLElement>('.mfoot')!.innerHTML = menuPage === 'settings'
@@ -1208,7 +1271,7 @@ function stillFrame() {
   post.render(scene, session.camera.cam, session.time);
 }
 function cycle(n: number, i: number, d: number) { return (i + d + n) % n; }
-function buildMenu(page: 'main' | 'settings') {
+function buildMenu(page: 'main' | 'settings' | 'flair') {
   menuPage = page;
   const vol = (k: 'music' | 'sfx') => (d: number) => { settings[k] = Math.max(0, Math.min(10, settings[k] + d)); save(); applyVolumes(); };
   const bar = (v: number) => '█'.repeat(v) + '░'.repeat(10 - v);
@@ -1224,9 +1287,26 @@ function buildMenu(page: 'main' | 'settings') {
       { label: 'THIS SQUARE', head: true },
       { label: 'FAVORITE THIS SQUARE', note: 'saved for offline play, up to 10', value: () => (favorites.has(here.lat, here.lon) ? '★ YES' : '☆ NO'), change: () => { void toggleFavorite(here.lat, here.lon, here.name, (t) => hud.announce(t, '#ffd400')).then(() => drawMenu()); } },
       { label: 'COPY LINK TO THIS SQUARE', act: () => { void copyLink(); setPaused(false); } },
+      { label: 'FLAIR ▸', note: 'what your pieces here have earned', value: () => `${flair.have.length}/${FLAIR.length}`, act: () => { buildMenu('flair'); sel = 0; drawMenu(); flairView(true); stillFrame(); } },
       { label: 'NEW SQUARE MILE', act: backToGlobe },
       { label: ' ', head: true },
       { label: 'SETTINGS ▸', act: () => { buildMenu('settings'); sel = 0; drawMenu(); } },
+    ];
+  } else if (page === 'flair') {
+    const left = FLAIR.length - flair.have.length;
+    items = [
+      { label: flair.have.length ? `EARNED HERE: ${flair.have.length} OF ${FLAIR.length}` : 'NOTHING YET: SPRAY A PIECE (3 CANS) TO EARN FLAIR', head: true },
+      ...FLAIR_SLOTS.map((slot) => {
+        const owned = FLAIR.filter((f) => f.slot === slot && flair.have.includes(f.id)).length, all = FLAIR.filter((f) => f.slot === slot).length;
+        return {
+          label: SLOT_NAMES[slot], note: `${owned}/${all} earned`,
+          value: () => { const id = flair.wear.find((w) => FLAIR_BY_ID.get(w)?.slot === slot); return id ? FLAIR_BY_ID.get(id)!.name : owned ? 'NONE' : '—'; },
+          change: (d: number) => wearSlot(slot, d),
+        };
+      }),
+      { label: 'TAKE IT ALL OFF', act: () => { flair.wear = []; saveFlair(flairSeed, flair); session?.player.setLook(crewDef().look); drawMenu(); stillFrame(); } },
+      { label: left ? `${left} MORE TO FIND IN THIS SQUARE: ONE PER PIECE` : 'ALL OF IT FOUND IN THIS SQUARE', head: true },
+      { label: '◂ BACK', act: () => menuBack() },
     ];
   } else {
     items = [
@@ -1260,11 +1340,16 @@ function buildMenu(page: 'main' | 'settings') {
 }
 /** back out of a sub-page, or resume from the main page */
 function menuBack() {
-  if (menuPage === 'settings') { buildMenu('main'); sel = items.findIndex((it) => it.label.startsWith('SETTINGS')); drawMenu(); }
+  if (menuPage === 'settings' || menuPage === 'flair') {
+    const was = menuPage;
+    if (was === 'flair') { flairView(false); stillFrame(); }
+    buildMenu('main'); sel = items.findIndex((it) => it.label.startsWith(was === 'flair' ? 'FLAIR' : 'SETTINGS')); drawMenu();
+  }
   else setPaused(false);
 }
 function setPaused(on: boolean) {
   if (on) showPeek(false);
+  if (!on && menuPage === 'flair') { flairView(false); buildMenu('main'); }
   if (!on && mapOpen) showMap(false);
   if (mode !== 'play') { paused = false; menu.classList.add('hidden'); app.classList.remove('app-paused'); return; }
   paused = on;
@@ -1432,7 +1517,7 @@ function frame(now: number) {
     }
   } else if (viewPick) {
     if (f.pressed.pause || f.pressed.back) endViewPick();
-  } else if (f.pressed.pause) { if (paused && menuPage === 'settings') menuBack(); else setPaused(!paused); }
+  } else if (f.pressed.pause) { if (paused && menuPage !== 'main') menuBack(); else setPaused(!paused); }
   if (paused && (wasMap || viewPick || whatsThis.isOpen)) { /* the map is up (or just closed): nothing else moves */ } else if (paused) {
     // keyboard / pad menu navigation
     if (menuCd <= 0 && Math.abs(f.moveY) > 0.5) { stepSel(f.moveY > 0 ? -1 : 1); menuCd = 0.18; drawMenu(); }
@@ -1509,4 +1594,4 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, hud, input, globe, startSkate, backToGlobe };
+(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };

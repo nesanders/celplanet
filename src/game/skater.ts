@@ -8,6 +8,7 @@ import { SkateCtx, Intent, emptyIntent } from './types';
 import { DEFAULT_STYLE, chooseTrick, trickById, type TrickStyle, type AirPose } from './tricks';
 import { blobShadowMaterial } from '../render/fx';
 import { toon } from '../render/toon';
+import { disposeTree } from '../render/dispose';
 import { SURFACE_FEEL } from '../world/surfaces';
 import type { SurfaceClass } from '../geo/mapdata';
 
@@ -140,6 +141,30 @@ export class Skater {
     this.shadow.renderOrder = 1;
     this.glider.visible = false;
     this.model.root.add(this.glider);
+  }
+
+  /**
+   * Dress the skater differently (flair put on or taken off): a new model in the old one's place,
+   * keeping its pose, animation style and whatever rides on it (the glider, a ladder, the MAG aura).
+   */
+  setLook(look: Look) {
+    const old = this.model;
+    const m = new CharacterModel(look);
+    m.animator.style = old.animator.style;
+    m.animator.dances = old.animator.dances;
+    m.root.position.copy(old.root.position);
+    m.root.quaternion.copy(old.root.quaternion);
+    m.root.visible = old.root.visible;
+    for (const c of old.root.children.slice()) if (c !== old.body) m.root.add(c);
+    // the pose it was in (a paused swap shows at once, before the animator runs again)
+    for (const k of ['body', 'torso', 'head', 'armL', 'armR', 'foreL', 'foreR', 'handL', 'handR', 'legL', 'legR', 'shinL', 'shinR', 'footL', 'footR'] as const) {
+      m[k].position.copy(old[k].position); m[k].quaternion.copy(old[k].quaternion); m[k].scale.copy(old[k].scale);
+    }
+    old.root.parent?.add(m.root);
+    old.root.removeFromParent();
+    disposeTree(old.root);
+    this.def = { ...this.def, look };
+    this.model = m;
   }
 
   /** how high above whatever is below (for the glider: it needs room to open) */

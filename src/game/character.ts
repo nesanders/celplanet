@@ -1,5 +1,6 @@
 import type { Dance } from './anim';
 import * as THREE from 'three';
+import { wearFlair, hairTop, FLAIR_BY_ID } from './flair';
 import { toon, addOutline } from '../render/toon';
 import { COLORS } from '../config';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -22,6 +23,8 @@ export interface Look {
   outfit?: Outfit;
   /** overall size (1 = standard) and torso bulk */
   build?: number; bulk?: number;
+  /** costume flair worn on top (ids from flair.ts, one per slot) */
+  flair?: string[];
 }
 
 export type Outfit = 'bboy' | 'drysuit' | 'happi' | 'shopkeep' | 'flight' | 'track';
@@ -331,6 +334,14 @@ export class CharacterModel {
       for (let i = 0; i < 4; i++) P(foot, wheel, L.wheel, 0, -0.2, -0.105 + i * 0.1, 0, 0, 0, true);
     }
     if (L.outfit) this.addOutfit(L);
+    if (L.flair?.length) {
+      wearFlair({
+        look: L, head: this.head, torso: this.torso, body: this.body, armL: this.armL, armR: this.armR, foreL: this.foreL, foreR: this.foreR,
+        shinL: this.shinL, shinR: this.shinR, footL: this.footL, footR: this.footR, top: hairTop(L),
+        P: (j, geo, color, x, y, z, rx, ry, rz, glow) => this.p(j, geo, color, x, y, z, rx, ry, rz, glow),
+        swing: (parent, at, o) => { const d = this.dangle(parent, at, o); return (geo, color, x, y, z, rx, ry, rz) => { this.dp(d, geo, color, x, y, z, rx, ry, rz); }; },
+      }, L.flair);
+    }
     this.optimize();
     this.root.scale.setScalar(L.build ?? 1);
     this.torso.scale.x = L.bulk ?? 1;
@@ -390,17 +401,19 @@ export class CharacterModel {
     const P = this.p.bind(this);
     const T = this.torso, B = this.body;
     const A = L.jacketAlt, J = L.jacket;
+    // flair on the back takes the place of whatever the uniform carries there
+    const backFree = !L.flair?.some((id) => FLAIR_BY_ID.get(id)?.slot === 'back');
     switch (L.outfit) {
       case 'bboy': // oversized hoodie with the hood down, gold rope chain, boombox on the back
         P(T, new THREE.SphereGeometry(0.17, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.6), A, 0, 0.5, -0.17, -1.1);
         P(T, new THREE.TorusGeometry(0.12, 0.016, 4, 14), 0xffc84a, 0, 0.47, 0.06, Math.PI / 2 - 0.6);
         P(T, rbox(0.07, 0.07, 0.02, 0.01), 0xffc84a, 0, 0.36, 0.15, -0.2);
-        P(T, rbox(0.36, 0.2, 0.12, 0.03), DARK, 0, 0.3, -0.24);
+        if (backFree) P(T, rbox(0.36, 0.2, 0.12, 0.03), DARK, 0, 0.3, -0.24);
         for (const sx of [-1, 1]) {
-          P(T, new THREE.CylinderGeometry(0.06, 0.06, 0.02, 10), J, sx * 0.1, 0.3, -0.31, Math.PI / 2, 0, 0, true);
+          if (backFree) P(T, new THREE.CylinderGeometry(0.06, 0.06, 0.02, 10), J, sx * 0.1, 0.3, -0.31, Math.PI / 2, 0, 0, true);
           P(T, rbox(0.17, 0.27, 0.3, 0.08), J, sx * 0.1, 0.24, 0.0);
         }
-        P(T, rbox(0.2, 0.02, 0.02, 0.01), 0xd8f6ff, 0, 0.42, -0.24);
+        if (backFree) P(T, rbox(0.2, 0.02, 0.02, 0.01), 0xd8f6ff, 0, 0.42, -0.24);
         break;
       case 'drysuit': // sleek storm-drain suit: dorsal fin, side fins, a glowing visor
         P(T, new THREE.ConeGeometry(0.16, 0.5, 4).scale(0.22, 1, 1), A, 0, 0.42, -0.24, -0.55);
@@ -430,20 +443,22 @@ export class CharacterModel {
           this.dp(ap, rbox(0.32, 0.36, 0.03, 0.02), A, 0, -0.18, 0.14, 0.05); }
         P(T, rbox(0.06, 0.06, 0.02, 0.01), J, 0, 0.3, 0.16);
         for (const fore of [this.foreL, this.foreR]) P(fore, new THREE.TorusGeometry(0.06, 0.03, 4, 10), J, 0, -0.06, 0, Math.PI / 2);
-        P(T, new THREE.BoxGeometry(0.32, 0.28, 0.2), 0xc8843a, 0, 0.3, -0.27);
-        P(T, new THREE.BoxGeometry(0.34, 0.04, 0.22), 0x8a5a2a, 0, 0.45, -0.27);
-        P(T, new THREE.BoxGeometry(0.2, 0.08, 0.02), J, 0, 0.3, -0.38);
+        if (backFree) {
+          P(T, new THREE.BoxGeometry(0.32, 0.28, 0.2), 0xc8843a, 0, 0.3, -0.27);
+          P(T, new THREE.BoxGeometry(0.34, 0.04, 0.22), 0x8a5a2a, 0, 0.45, -0.27);
+          P(T, new THREE.BoxGeometry(0.2, 0.08, 0.02), J, 0, 0.3, -0.38);
+        }
         break;
       case 'flight': // flight jacket with a fleece collar and a folding kite on the back
         P(T, new THREE.TorusGeometry(0.15, 0.06, 4, 12), 0xfff2d8, 0, 0.57, 0, Math.PI / 2 + 0.2);
         // two diamond kites folded on the back like wings
-        for (const sx of [-1, 1]) {
+        if (backFree) for (const sx of [-1, 1]) {
           // kites ride the wind: stiff, but they flutter at speed
           const kt = this.dangle(T, [sx * 0.08, 0.48, -0.25], { drag: 0.35, grav: 0, stiff: 14, maxX: [-0.2, 0.45], maxZ: 0.2, flutter: 2.2 });
           this.dp(kt, new THREE.OctahedronGeometry(0.2, 0).scale(1.15, 1.7, 0.12), sx > 0 ? A : J, sx * 0.24, 0.38, -0.24, 0, sx * 0.25, sx * -0.5);
           this.dp(kt, rbox(0.02, 0.5, 0.02, 0.008), DARK, sx * 0.24, 0.38, -0.27, 0, 0, sx * -0.5);
         }
-        P(T, new THREE.CylinderGeometry(0.012, 0.012, 0.7, 4), DARK, 0, 0.36, -0.22);
+        if (backFree) P(T, new THREE.CylinderGeometry(0.012, 0.012, 0.7, 4), DARK, 0, 0.36, -0.22);
         break;
       case 'track': // school track suit: side stripes, rising-sun badge, knee socks
         for (const arm of [this.armL, this.armR]) P(arm, rbox(0.03, 0.28, 0.03, 0.01), 0xffffff, arm === this.armL ? 0.065 : -0.065, -0.15, 0);

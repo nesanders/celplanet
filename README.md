@@ -265,6 +265,29 @@ What you've tagged is saved in your browser per square mile, by where each spot 
 by number, are read against the spots as they were); the globe screen lists your walls.
 Tag every spot for *ALL CITY*.
 
+### Flair
+
+Every piece you spray (a wall piece or a rooftop piece, three cans) earns an item of costume
+flair, and the square keeps it: come back to the same square mile and it's still yours. There are
+31 items in six slots, and each square hands them out in its own order (a shuffle seeded by the
+square, the same for everyone), so different squares dress you differently:
+
+- **Head**: gold crown, halo, party hat, bucket hat, propeller cap, cat ears, traffic cone, beret
+- **Face**: round shades, star shades, heart shades, a writer's respirator, bandana mask
+- **Neck**: spray-can chain, flower lei, bow tie, gold medal, spiked collar
+- **Back**: hero cape, angel wings, bat wings, can backpack, jetpack, a deck on the back
+- **Arms**: sweatbands, spiked cuffs, glow bangles, foam finger
+- **Feet**: flame decals, ankle wings, leg warmers
+
+A new item goes on as soon as it's earned. Pause › **FLAIR** turns the camera round to face you
+and lists the six slots: ◀ ▶ steps through what you've earned for each (or none), so any mix
+goes; *Take it all off* strips back to the crew's own look. Capes, wings and the jetpack take the
+place of whatever the crew's uniform carries on its back (the boombox, the crate, the kites).
+Pieces sprayed before flair existed are paid out the first time you come back. Items are built
+from a few primitives each and merged into the skater's joints like the rest of the model
+(`src/game/flair.ts`), so wearing them adds no draw calls; capes and wings swing on the same
+springs as hair and scarves.
+
 **Tag maker** (pause menu or globe screen): start from twelve ready-made tags or build your own:
 the word, ten graffiti letterings, four styles (throw-up, 3D block, wild style, hand style), fill,
 fade, outline, shine and 3D colours, depth, lean and tilt, drips, sparkles, spray haze, a swoosh and

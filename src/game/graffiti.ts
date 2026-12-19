@@ -112,6 +112,8 @@ export class Graffiti implements Actor {
   /** beat clock from the Walkman: beats since it started, and the tempo (null when it's off) */
   beat: () => { beats: number; bpm: number } | null = () => null;
   announce: (text: string, color: string, sub?: string) => void = () => {};
+  /** a piece (wall or roof) just went up: `burner` when every note was fresh */
+  onPiece: (s: Spot, burner: boolean) => void = () => {};
 
   private texTag: THREE.CanvasTexture;
   private texPiece: THREE.CanvasTexture;
@@ -638,6 +640,7 @@ export class Graffiti implements Actor {
       ses.camera.punch(0.4);
       ses.puffs.ring(s.c, 14, 3, 0.9, 0.7);
       this.afterTag(ses);
+      this.onPiece(s, fresh === NOTES);
     }
   }
 
