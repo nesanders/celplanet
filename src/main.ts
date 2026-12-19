@@ -888,6 +888,8 @@ function teardown() {
   document.body.classList.remove('has-mag', 'has-ladder');
   audio?.loop('roll', 0);
   scene = null; city = null; session = null; traffic = null; crowd = null; locals = null; fauna = null; clutter = null; graffiti = null; hud.graffiti = null; sky = null;
+  // (the lights know their scene: holding them kept the whole old square alive on the globe)
+  hemi = null; sun = null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1507,4 +1509,4 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, hud, input, globe, startSkate };
+(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, hud, input, globe, startSkate, backToGlobe };

@@ -398,6 +398,8 @@ totalEmissiveRadiance *= emTexel.rgb;
 
 /** add the rooms to a facade material whose texture carries a glass mask */
 export function addRooms(m: THREE.MeshToonMaterial, glass: THREE.Texture, depth = 3.6, atlasN = 1) {
+  // (only the shader sees the glass mask: listed here so disposing the material frees it too)
+  ((m.userData.textures ??= []) as THREE.Texture[]).push(glass);
   const prev = m.onBeforeCompile;
   m.onBeforeCompile = (shader, r) => {
     prev?.call(m, shader, r);

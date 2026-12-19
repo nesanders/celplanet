@@ -12,6 +12,8 @@ function disposeMaterial(m: THREE.Material) {
   for (const v of Object.values(m)) {
     if (v && (v as THREE.Texture).isTexture && !keep.has(v)) (v as THREE.Texture).dispose();
   }
+  // textures only a shader patch knows about (onBeforeCompile uniforms)
+  for (const t of (m.userData.textures as THREE.Texture[] | undefined) ?? []) if (!keep.has(t)) t.dispose();
   const u = (m as THREE.ShaderMaterial).uniforms;
   if (u) for (const k of Object.keys(u)) { const v = u[k]?.value; if (v && v.isTexture && !keep.has(v)) v.dispose(); }
   m.dispose();

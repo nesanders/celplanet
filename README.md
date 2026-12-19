@@ -839,6 +839,14 @@ triangles a frame) and memory (a 462 MB heap after garbage collection).
 - **A leak fixed**: the buildings' JS vertex arrays (plain number arrays, twice the size of the
   typed copies) were kept alive by closures over the build's scope. They're emptied once each mesh
   is made: the heap after a load went from 462 to 239 MB for everyone.
+- **Leaving a square let go of nothing**: the sun and sky lights were kept between squares, and a
+  light knows its scene, which three.js's render lists tie to every material, mesh and shader
+  closure in it: the whole old city stayed alive on the globe and through the next load (two
+  cities in memory at the peak). They're dropped on teardown now; a heap snapshot on the globe went
+  from 190 to 51 MB. The buildings' window-glass masks, which only the shader patch knew about,
+  weren't freed with their materials either (9 GPU textures a square in Paris); a material now
+  lists such textures for disposal. Checked by loading, leaving and reloading a square four times
+  (GPU textures on the globe stay at 12, geometries at 7) and with two minutes of play (flat).
 - **MEMORY SAVER** (phones default ON): once the city is built it's drawn once, whole, into a 1×1
   target, so every mesh is on the GPU and three.js lets go of its JS copy of the vertex arrays
   (135 MB down to 12 MB); this also compiles every shader before the curtain goes up, rather than
