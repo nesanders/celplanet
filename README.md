@@ -493,7 +493,7 @@ an icon. Every wall you've hit shows your current tag.
   on stairs, guard rails along sidewalks, ledges and rails on pedestrian streets, funboxes and
   kickers in plazas and car parks, mini bowls in parks, quarter pipes against long blank walls,
   bank ramps to low roofs, spring pads to taller ones, rooftop kickers and wires across streets, and
-  every train line as one very long rail. Facade edges are wall-rideable; roof edges are grindable.
+  every train line as two very long rails (one grind line on each steel rail), laid on the ground between the map's points so they never dip into a rise. Facade edges are wall-rideable; roof edges are grindable.
   A flood fill over the square then finds ground you can drop into but not climb out of (stadium
   bowls, walled courtyards) and puts green escape pads there, each aimed to throw you over the
   lowest way out. That fill runs on a 2.5 m grid, so a riad patio or a pocket between two blocks
@@ -591,7 +591,10 @@ an icon. Every wall you've hit shows your current tag.
   busiest clusters, sized to the wall and stacked on the biggest. The ads are original: made-up
   brands, cans, bottles, phones, sneakers and faces with slogans in the local script. About half are
   video screens that cycle ads every five seconds and glow at night. Not in mainland Europe, whose
-  old centres don't carry them.
+  old centres don't carry them. Each one keeps clear of whatever already stands out from the wall
+  (balconies, bays, oriels, turrets, fins, canopies: every piece records its footprint with
+  `world.addFacade`). It goes narrower, to one side or higher up if it has to, and otherwise skips
+  that wall. Museum banners keep clear of all of them the same way.
 - **Scaffolding** (`src/world/scaffold.ts`): about one in 45 ordinary mid-rise buildings in
   built-up areas (flats, terraces and stone blocks; never landmarks, glass towers or houses in
   the suburbs), up to 14 per map and 90 m apart, has a tube-and-plank scaffold up one street wall

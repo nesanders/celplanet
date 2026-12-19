@@ -17,7 +17,7 @@ import { buildLines, type Lines } from './lines';
 // The skate layer: real places get the street furniture a Jet Set crew would want. Stairs get
 // handrails, sidewalks get guard rails, plazas and car parks become skate spots, long blank walls
 // get quarter pipes, low roofs get bank ramps and spring pads, rooftops get kickers and wires
-// strung across the street, and train tracks become very long rails.
+// strung across the street, and train tracks become pairs of very long rails.
 
 export interface SpringPad {
   x: number; z: number; y: number; yaw: number; vy: number; r: number; mesh: THREE.Object3D; cd: number;

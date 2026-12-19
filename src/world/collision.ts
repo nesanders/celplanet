@@ -145,7 +145,39 @@ export class Grid<T> {
   }
 }
 
+/** something standing out from a building's wall (a balcony stack, a bay, a billboard, a banner):
+ * a footprint centred at (x, z) running along (ux, uz) for hu either side and out from the wall
+ * for hv either side of the centre, from y0 to y1 */
+export interface FacadePiece { x: number; z: number; ux: number; uz: number; hu: number; hv: number; y0: number; y1: number; what: string }
+
 export class World {
+  /** what stands out from the walls, so later pieces keep off earlier ones */
+  readonly facade: Grid<FacadePiece>;
+  /** record a piece on a wall: from the wall point (wx, wz) along (ux, uz), w wide, standing out
+   * `out` along the outward normal (nx, nz) */
+  addFacade(wx: number, wz: number, ux: number, uz: number, nx: number, nz: number, w: number, out: number, y0: number, y1: number, what: string) {
+    const p: FacadePiece = { x: wx + nx * out / 2, z: wz + nz * out / 2, ux, uz, hu: w / 2, hv: Math.max(0.05, out / 2), y0, y1, what };
+    const r = Math.hypot(p.hu, p.hv);
+    this.facade.add(p, p.x - r, p.z - r, p.x + r, p.z + r);
+  }
+  /** the first piece already on the walls that a new one (as addFacade) would touch, with `pad` m to spare */
+  facadeClash(wx: number, wz: number, ux: number, uz: number, nx: number, nz: number, w: number, out: number, y0: number, y1: number, pad = 0.4): FacadePiece | null {
+    const x = wx + nx * out / 2, z = wz + nz * out / 2, hu = w / 2 + pad, hv = Math.max(0.05, out / 2) + pad, r = Math.hypot(hu, hv);
+    for (const q of this.facade.query(x - r, z - r, x + r, z + r)) {
+      if (q.y1 <= y0 - pad || q.y0 >= y1 + pad) continue;
+      // two rectangles in plan: apart if any of their four axes separates them
+      const dx = q.x - x, dz = q.z - z;
+      const axes = [[ux, uz], [-uz, ux], [q.ux, q.uz], [-q.uz, q.ux]];
+      let apart = false;
+      for (const [ax, az] of axes) {
+        const ra = hu * Math.abs(ux * ax + uz * az) + hv * Math.abs(-uz * ax + ux * az);
+        const rb = q.hu * Math.abs(q.ux * ax + q.uz * az) + q.hv * Math.abs(-q.uz * ax + q.ux * az);
+        if (Math.abs(dx * ax + dz * az) > ra + rb) { apart = true; break; }
+      }
+      if (!apart) return q;
+    }
+    return null;
+  }
   readonly surfaces: Grid<Surface>;
   readonly railGrid: Grid<Rail>;
   readonly wallGrid: Grid<WallSeg>;
@@ -171,6 +203,7 @@ export class World {
   constructor(public half: number, public terrain: Heightfield) {
     const size = half * 2 + 2;
     this.surfaces = new Grid<Surface>(-half - 1, size, 12);
+    this.facade = new Grid<FacadePiece>(-half - 1, size, 24);
     this.railGrid = new Grid<Rail>(-half - 1, size, 24);
     this.wallGrid = new Grid<WallSeg>(-half - 1, size, 24);
     this.waterY = new Float32Array(terrain.n * terrain.n).fill(NaN);

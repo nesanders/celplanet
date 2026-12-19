@@ -133,6 +133,11 @@ export function buildBanners(md: MapData, world: World, infos: BuildingInfo[], r
     const yTop = Math.min(info.top - 0.8, info.base + 16), y0 = yTop - H;
     if (y0 < info.base + 2.6) continue;
     const k = Math.max(1, Math.min(4, Math.floor(best.len / (W + 2.2))));
+    // not across a balcony, a bay or a billboard already on the wall
+    {
+      const sp = (k - 1) * (W + 2.2), b0 = best.len / 2 - sp / 2, bb = best;
+      if (Array.from({ length: k }, (_, j) => b0 + j * (W + 2.2)).some((s) => world.facadeClash(bb.ax + bb.ux * s, bb.az + bb.uz * s, bb.ux, bb.uz, bb.nx, bb.nz, W, 0.7, y0 - 0.1, yTop + 0.1, 0.2))) continue;
+    }
     // its design: painted into the atlas on first use
     paint(g, slot * CW, slot, seed, loc, theatre);
     const u0 = slot / SLOTS, u1 = (slot + 1) / SLOTS;
@@ -147,6 +152,7 @@ export function buildBanners(md: MapData, world: World, infos: BuildingInfo[], r
     for (let j = 0; j < k; j++) {
       const s = s0 + j * (W + 2.2);
       const x = best.ax + best.ux * s + best.nx * out, z = best.az + best.uz * s + best.nz * out;
+      world.addFacade(best.ax + best.ux * s, best.az + best.uz * s, best.ux, best.uz, best.nx, best.nz, W, 0.7, y0 - 0.1, yTop + 0.1, 'banner');
       const geo = new THREE.PlaneGeometry(W, H);
       const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
       for (let q = 0; q < uv.count; q++) uv.setX(q, uv.getX(q) < 0.5 ? u0 : u1);

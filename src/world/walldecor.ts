@@ -74,6 +74,7 @@ function balconies(d: DecorCtx, e: Edge, t: number, w: number, deep: number, gla
     d.world.add(new Oriented(mx + ox / 2, mz + oz / 2, Math.atan2(e.dz, e.dx), y, -w / 2, w / 2, -deep / 2, deep / 2, () => 0, 'balcony', false, true));
     k++;
   }
+  if (k) d.world.addFacade(mx, mz, e.dx, e.dz, e.nx, e.nz, w, deep, d.firstFloor - 0.2, d.firstFloor + (k - 1) * FLOOR + 1.0, 'balcony');
   return k;
 }
 
@@ -94,10 +95,12 @@ function bay(d: DecorCtx, e: Edge, t: number, w: number, deep: number, y0: numbe
   const P = [L, R, [R[0] + ox, R[1] + oz], [L[0] + ox, L[1] + oz]];
   face(d.ra, P.map((p) => [p[0], y1, p[1]]), [0, 1, 0], cap);
   if (y0 > d.base + 0.6) face(d.ra, P.map((p) => [p[0], y0, p[1]]), [0, -1, 0], mul(d.wall, 0.7));
+  d.world.addFacade(mx, mz, e.dx, e.dz, e.nx, e.nz, w, deep, y0, y1, 'bay');
 }
 
 /** a round turret on a corner, rising past the roof to a slate cone or a copper dome */
 function turret(d: DecorCtx, x: number, z: number, r: number, y0: number, y1: number) {
+  d.world.addFacade(x, z - r, 1, 0, 0, 1, r * 2, r * 2, y0 - 0.8, y1 + r * 1.8, 'turret');
   const n = 10;
   for (let k = 0; k < n; k++) {
     const a0 = (k / n) * Math.PI * 2, a1 = ((k + 1) / n) * Math.PI * 2, am = (a0 + a1) / 2;
@@ -130,6 +133,7 @@ function fins(d: DecorCtx, es: Edge[], deep: number, c: V) {
   let count = 0;
   for (const e of es) {
     if (e.len < 6) continue;
+    d.world.addFacade((e.ax + e.bx) / 2, (e.az + e.bz) / 2, e.dx, e.dz, e.nx, e.nz, e.len, deep, d.firstFloor, d.top, 'fins');
     for (let s = 3; s < e.len - 1 && count < 70; s += 3, count++) {
       const x = e.ax + e.dx * s, z = e.az + e.dz * s, X = x + e.nx * deep, Z = z + e.nz * deep;
       face(d.ra, [[x, d.firstFloor, z], [X, d.firstFloor, Z], [X, d.top, Z], [x, d.top, z]], [e.dx, 0, e.dz], c);
@@ -147,6 +151,7 @@ function canopy(d: DecorCtx, e: Edge, t: number, w: number, deep: number, y: num
   face(d.ra, [[A[0], y - 0.3, A[1]], [B[0], y - 0.3, B[1]], [C[0], y - 0.45, C[1]], [D[0], y - 0.45, D[1]]], [0, -1, 0], mul(c, 0.6));
   face(d.ra, [[D[0], y - 0.45, D[1]], [C[0], y - 0.45, C[1]], [C[0], y - 0.15, C[1]], [D[0], y - 0.15, D[1]]], [e.nx, 0, e.nz], DARK);
   d.world.add(new Oriented(mx + ox / 2, mz + oz / 2, Math.atan2(e.dz, e.dx), y - 0.08, -w / 2, w / 2, -deep / 2, deep / 2, () => 0, 'canopy', false, true));
+  d.world.addFacade(mx, mz, e.dx, e.dz, e.nx, e.nz, w, deep, y - 0.45, y, 'canopy');
 }
 
 // ---- choosing ------------------------------------------------------------------------------

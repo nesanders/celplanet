@@ -170,21 +170,38 @@ export function buildBillboards(md: MapData, world: World, infos: BuildingInfo[]
     if ((perBuilding.get(c.bi) ?? 0) >= 2) continue;
     if (rects.some((r) => Math.hypot(r.x - c.x, r.z - c.z) < 14)) continue;
     // big: most of the wall's width, a third of its height; a tall wall gets a second one above
-    const w = Math.min(c.len * 0.88, 28), h = Math.min(w * 0.55, c.room * (c.room < 24 ? 0.45 : 0.33));
-    if (w < 7 || h < 3.5) continue;
-    let y0 = c.tw + Math.min(8, Math.max(4.6, c.room * 0.2));
-    perBuilding.set(c.bi, (perBuilding.get(c.bi) ?? 0) + 1);
+    // (kept off the balconies, bays, fins and canopies already on the wall: narrower, to one side
+    // or higher up if it has to, else not on this wall at all)
+    const lx = c.nz, lz = -c.nx;
+    const W0 = Math.min(c.len * 0.88, 28);
+    const fits = (sx: number, w: number, y0: number, y1: number) =>
+      !world.facadeClash(c.x + lx * sx, c.z + lz * sx, lx, lz, c.nx, c.nz, w, 0.6, y0, y1, 0.3);
+    let placedHere = 0;
+    let ylow = c.tw + Math.min(8, Math.max(4.6, c.room * 0.2));
     for (let level = 0; level < 2 && rects.length < MAX; level++) {
-      const y1 = y0 + h;
-      if (y1 > c.tw + c.room - 1.5) break;
-      rects.push({ x: c.x, z: c.z, ux: c.ux, uz: c.uz, w, y0, y1 });
+      let pick: { sx: number; w: number; h: number; y0: number } | null = null;
+      for (const k of [1, 0.7, 0.5]) {
+        const w = W0 * k, h = Math.min(w * 0.55, c.room * (c.room < 24 ? 0.45 : 0.33));
+        if (w < 7 || h < 3.5) break;
+        const slack = (c.len * 0.94 - w) / 2;
+        for (const sx of slack > 1 ? [0, -slack, slack] : [0]) {
+          for (let y0 = ylow; y0 + h <= c.tw + c.room - 1.5 && !pick; y0 += 1.5) if (fits(sx, w, y0, y0 + h)) pick = { sx, w, h, y0 };
+          if (pick) break;
+        }
+        if (pick) break;
+      }
+      if (!pick) break;
+      const { sx, w, h, y0 } = pick, y1 = y0 + h;
+      const cx = c.x + lx * sx, cz = c.z + lz * sx;
+      rects.push({ x: cx, z: cz, ux: c.ux, uz: c.uz, w, y0, y1 });
+      world.addFacade(cx, cz, lx, lz, c.nx, c.nz, w, 0.6, y0 - 0.1, y1 + 0.1, 'billboard');
+      placedHere++;
       const screen = rnd() < 0.45;
       if (screen) screens++;
       const G = geos[screen ? 1 : 0], design = Math.floor(rnd() * DESIGNS);
       // left to right as seen from outside (the normal turned a quarter)
-      const lx = c.nz, lz = -c.nx;
       const off = 0.35, depth = 0.3;
-      const P = (a: number, y: number, o: number) => [c.x + lx * a * w / 2 + c.nx * o, y, c.z + lz * a * w / 2 + c.nz * o];
+      const P = (a: number, y: number, o: number) => [cx + lx * a * w / 2 + c.nx * o, y, cz + lz * a * w / 2 + c.nz * o];
       quad(G, [P(-1, y0, off), P(1, y0, off), P(1, y1, off), P(-1, y1, off)], [[0, 1], [1, 1], [1, 0], [0, 0]], design);
       // the frame's sides, top and bottom, in the dark cell
       const f = [[0, 0], [1, 0], [1, 1], [0, 1]];
@@ -193,8 +210,9 @@ export function buildBillboards(md: MapData, world: World, infos: BuildingInfo[]
       quad(geos[0], [P(-1, y1, off), P(1, y1, off), P(1, y1, off - depth), P(-1, y1, off - depth)], f, FRAME_CELL);
       quad(geos[0], [P(-1, y0, off - depth), P(1, y0, off - depth), P(1, y0, off), P(-1, y0, off)], f, FRAME_CELL);
       if (c.room < 40) break;
-      y0 = y1 + Math.max(3, h * 0.35);
+      ylow = y1 + Math.max(3, h * 0.35);
     }
+    if (placedHere) perBuilding.set(c.bi, (perBuilding.get(c.bi) ?? 0) + 1);
   }
   if (!rects.length) return empty;
 
