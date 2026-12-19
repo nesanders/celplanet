@@ -23,7 +23,7 @@ export class TagMaker {
     this.root.className = 'tagmaker hidden';
     this.root.innerHTML = `
       <div class="tm-panel">
-        <div class="tm-head"><b>TAG MAKER</b><span>every wall you hit shows this</span><button class="tm-x" aria-label="close">✕</button></div>
+        <div class="tm-head"><b>TAG MAKER</b><button class="tm-x" aria-label="close">✕</button></div>
         <div class="tm-body">
           <div class="tm-left">
             <div class="tm-wall"><canvas class="tm-piece" width="1024" height="512"></canvas>

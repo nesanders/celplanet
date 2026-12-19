@@ -151,7 +151,7 @@ export class LadderPower implements Actor {
       p.beam.geometry.dispose();
       this.pickups.splice(i, 1);
       this.held = true;
-      this.announce('LADDER', '#f2b632', `got one: face a wall up to 3 storeys and press ${this.keyLabel} to lean it there`);
+      this.announce('LADDER', '#f2b632', this.keyLabel);
       ses.audio?.fx('clank', 0.45, 1.2);
       ses.audio?.fx('ding', 0.4, 1.2);
       ses.particles.burst(p.pos, 22, [GOLD, WHITE, ORANGE], 5, 0.8, 4);
@@ -201,8 +201,8 @@ export class LadderPower implements Actor {
       if (across < bestAcross) { bestAcross = across; best = w; bestG = g; }
     }
     if (!best) {
-      if (tooTall) this.announce('TOO TALL', '#f2b632', 'a ladder only reaches 3 storeys');
-      else this.announce('NOWHERE TO LEAN IT', '#f2b632', 'face a wall 2 or 3 storeys high, up close');
+      if (tooTall) this.announce('TOO TALL', '#f2b632');
+      else this.announce('NO WALL', '#f2b632');
       ses.audio?.fx('blipLo', 0.3, 0.8);
       return;
     }
@@ -222,6 +222,6 @@ export class LadderPower implements Actor {
     ses.audio?.fx('clank', 0.55, 0.9);
     ses.audio?.fx('swish', 0.35, 0.8);
     ses.particles.burst(tmp.set(cx + w.nx * 0.3, bestG + 0.2, cz + w.nz * 0.3), 14, [GOLD, WHITE], 3, 0.5, 5);
-    this.announce('LADDER UP', '#f2b632', `skate into it to climb · gone in ${LADDER_SECS / 60} min`);
+    this.announce('LADDER UP', '#f2b632', '');
   }
 }

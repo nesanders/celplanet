@@ -69,7 +69,7 @@ prof.onMark = pumpMusic;
 type TimeOfDay = 'live' | 'day' | 'sunset' | 'night';
 interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; view: number; detailDist: number; lean: boolean }
 const mobile = matchMedia('(pointer: coarse)').matches;
-const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 0, full: true, sights: true, sound: true, menuMusic: true, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile };
+const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile };
 const settings: Settings = (() => {
   try { return { ...defaults, ...JSON.parse(localStorage.getItem('celplanet-settings') ?? '{}') }; } catch { return { ...defaults }; }
 })();
@@ -153,17 +153,17 @@ app.appendChild(labels);
 const gscreen = h(`<div class="gscreen hidden">
   <div class="gtitle"><div class="l1">${GAME_TITLE}</div><div class="l2">pick your square mile</div></div>
   <div class="gside">
-    <form class="gsearch"><input type="search" placeholder="search a city, street, park…" aria-label="search places" /><button type="submit">GO</button><button type="button" class="gloc" title="skate where you are (asks for your location)" aria-label="use my location">⌖ ME</button></form>
+    <form class="gsearch"><input type="search" placeholder="search…" aria-label="search places" /><button type="submit">GO</button><button type="button" class="gloc" title="skate where you are (asks for your location)" aria-label="use my location">⌖ ME</button></form>
     <div class="gresults hidden"></div>
     <div class="gpresets"></div>
     <div class="goffline hidden"></div>
-    <div class="ghelp">DRAG to spin · SCROLL / PINCH to zoom<br/>CLICK the globe to drop a pin</div>
+    <div class="ghelp"></div>
   </div>
   <div class="gpick hidden">
     <button class="gpclose" title="Back to the globe" aria-label="Back to the globe">✕</button>
     <div class="gprow"><h2 class="pname">Somewhere</h2><button class="gfav" aria-label="Favorite this place">☆</button></div><div class="ll"></div><div class="gfavmsg"></div>
     <div class="dslot"></div>
-    <div class="attrib">drag the map to slide your square · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</div>
+    <div class="attrib">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</div>
     <div class="ctitle">CHOOSE CHARACTER</div>
     <div class="crew"></div>
     <div class="crewrow"><div class="cslot"></div><div class="crewblurb"></div></div>
@@ -197,15 +197,15 @@ const bigMap = h(`<div class="bigmap hidden"><div class="bmwrap">
   <div class="bmlegend">
     <div class="lgsec"><div class="lgtitle">ON THE MAP</div>
       ${legendRow(markIcon((g, s) => drawYou(g, 15 * s, 15 * s, s * 0.95, 0.5, false)), 'YOU')}
-      ${legendRow(markIcon((g, s) => drawCan(g, 15 * s, 16 * s, s * 1.3)), 'PAINT CAN', 'skate through to grab', 'cans')}
-      ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'tag')), 'TAG SPOT', 'costs 1 can', 'tag')}
-      ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'piece')), 'PIECE', 'costs 3 cans', 'piece')}
-      ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'roof')), 'ROOFTOP PIECE', '3 cans · on a roof', 'roof')}
-      ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'tag', true)), 'PAINTED', 'your walls', 'done')}
-      ${legendRow(markIcon((g, s) => drawSkater(g, 15 * s, 15 * s, s * 1.3, MARK.skater)), 'SKATERS', 'crews out cruising · wave hi', 'skaters')}
-      ${legendRow(markIcon((g, s) => drawFlag(g, 11 * s, 26 * s, s * 1.05)), 'WAYPOINT', 'tap the map to set · arrow on the minimap')}
-      ${legendRow(markIcon((g, s) => { g.lineCap = 'round'; for (const [w, c, d] of [[7, '#14082b', []], [3.6, '#22e4ff', [6, 5]]] as [number, string, number[]][]) { g.strokeStyle = c; g.lineWidth = w * s * 0.8; g.setLineDash(d.map((v) => v * s)); g.beginPath(); g.moveTo(7 * s, 22 * s); g.lineTo(16 * s, 12 * s); g.lineTo(27 * s, 9 * s); g.stroke(); } g.setLineDash([]); g.fillStyle = '#22e4ff'; g.strokeStyle = '#14082b'; g.lineWidth = 2 * s; g.beginPath(); g.arc(7 * s, 22 * s, 4.5 * s, 0, 7); g.fill(); g.stroke(); }), 'SKATE LINE', 'over the roofs · link its gaps')}
-      ${legendRow(markIcon((g, s) => strokeRoute(g, [[3 * s, 22 * s], [12 * s, 8 * s], [19 * s, 20 * s], [28 * s, 7 * s]], s * 0.7)), 'YOUR ROUTE', 'while the GPS track records', 'route')}
+      ${legendRow(markIcon((g, s) => drawCan(g, 15 * s, 16 * s, s * 1.3)), 'PAINT CAN', '', 'cans')}
+      ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'tag')), 'TAG SPOT', '', 'tag')}
+      ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'piece')), 'PIECE', '', 'piece')}
+      ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'roof')), 'ROOFTOP PIECE', '', 'roof')}
+      ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'tag', true)), 'PAINTED', '', 'done')}
+      ${legendRow(markIcon((g, s) => drawSkater(g, 15 * s, 15 * s, s * 1.3, MARK.skater)), 'SKATERS', '', 'skaters')}
+      ${legendRow(markIcon((g, s) => drawFlag(g, 11 * s, 26 * s, s * 1.05)), 'WAYPOINT')}
+      ${legendRow(markIcon((g, s) => { g.lineCap = 'round'; for (const [w, c, d] of [[7, '#14082b', []], [3.6, '#22e4ff', [6, 5]]] as [number, string, number[]][]) { g.strokeStyle = c; g.lineWidth = w * s * 0.8; g.setLineDash(d.map((v) => v * s)); g.beginPath(); g.moveTo(7 * s, 22 * s); g.lineTo(16 * s, 12 * s); g.lineTo(27 * s, 9 * s); g.stroke(); } g.setLineDash([]); g.fillStyle = '#22e4ff'; g.strokeStyle = '#14082b'; g.lineWidth = 2 * s; g.beginPath(); g.arc(7 * s, 22 * s, 4.5 * s, 0, 7); g.fill(); g.stroke(); }), 'SKATE LINE')}
+      ${legendRow(markIcon((g, s) => strokeRoute(g, [[3 * s, 22 * s], [12 * s, 8 * s], [19 * s, 20 * s], [28 * s, 7 * s]], s * 0.7)), 'YOUR ROUTE', '', 'route')}
     </div>
     <div class="lgsec"><div class="lgtitle">STREETS</div><div class="lggrid">
       ${legendRow(swatch(MAP_COLS.major, 'lgline'), 'MAJOR ROAD')}${legendRow(swatch(MAP_COLS.building), 'BUILDING')}
@@ -215,12 +215,11 @@ const bigMap = h(`<div class="bigmap hidden"><div class="bmwrap">
     </div></div>
     <div class="lgsec lgtrack"><div class="lgtitle">GPS TRACK</div>
       <div class="trk"><button class="trec" title="Record your route">● REC</button><span class="tstat"></span></div>
-      <button class="tgpx" title="Download this route as a GPX file">⬇ DOWNLOAD GPX</button>
-      <div class="tnote">your last ${ROUTES_KEPT} routes stay in this browser · find them on the globe screen</div>
+      <button class="tgpx" title="Download this route as a GPX file">⬇ GPX</button>
     </div>
   </div></div>
   <button class="bmclose" title="Close">✕</button>
-  <div class="bmhint">TAP TO SET A WAYPOINT · DRAG TO PAN · SCROLL OR PINCH TO ZOOM · ? THEN TAP TO LOOK SOMETHING UP · ESC TO CLOSE</div></div>`);
+</div>`);
 app.appendChild(bigMap);
 const bmCanvas = bigMap.querySelector('canvas')!;
 let mapOpen = false;
@@ -395,7 +394,7 @@ function pickAt(cx: number, cy: number) {
   // the collision world too: with MEMORY SAVER on the meshes have let go of their vertices
   const w = pickWorld(pickRay.ray, hit ? hit.point.distanceTo(pickRay.ray.origin) : 1500);
   if (w) hit = { point: w };
-  if (!hit) { hud.announce('NOTHING THERE', '#9af3ff', 'tap the ground or a building'); return; }
+  if (!hit) { hud.announce('NOTHING THERE', '#9af3ff'); return; }
   pickPin.style.left = `${cx - r.left}px`; pickPin.style.top = `${cy - r.top}px`;
   pickPin.classList.remove('hidden');
   lookUp(hit.point.x, hit.point.z);
@@ -462,7 +461,7 @@ function holdLookUp(x: number, y: number) {
   bigMap.querySelector('.trec')!.addEventListener('click', () => {
     if (!route) return;
     route.setRecording(!route.recording);
-    hud.announce(route.recording ? 'GPS TRACK ON' : 'GPS TRACK PAUSED', '#ff2e88', route.recording ? 'recording your route' : 'switch it back on any time', 1.6);
+    hud.announce(route.recording ? 'GPS TRACK ON' : 'GPS TRACK PAUSED', '#ff2e88', '', 1.6);
     mapDirty = true; redrawMap();
   });
   bigMap.querySelector('.tgpx')!.addEventListener('click', () => { if (route && route.points > 1) { route.save(); route.download(); } });
@@ -479,7 +478,7 @@ function openMaker() {
     saveDesign(d);
     void graffiti?.setDesign(d);
     if (paused) { menu.classList.remove('hidden'); drawMenu(); }
-    hud.announce(d.text, d.fill, 'your new tag');
+    hud.announce(d.text, d.fill);
   });
 }
 
@@ -598,7 +597,6 @@ function renderWalls() {
   const list = Graffiti.progress().slice(0, 6);
   gwalls.innerHTML = `<div class="gw-h"><span>YOUR WALLS</span></div>`;
   gwalls.querySelector('.gw-h')!.appendChild(tmChip);
-  if (!list.length) gwalls.insertAdjacentHTML('beforeend', '<div class="gw"><span>tag a wall and it shows up here</span></div>');
   for (const w of list) {
     const row = h(`<div class="gw"><span></span><b>${w.done}/${w.total}</b></div>`);
     row.querySelector('span')!.textContent = (w.done === w.total ? '★ ' : '') + w.name;
@@ -626,8 +624,8 @@ function routeThumb(r: SavedRoute) {
 }
 function renderRoutes() {
   const list = RouteRecorder.saved();
-  groutes.innerHTML = `<div class="gw-h"><span>YOUR ROUTES</span><small>GPS · GPX</small></div>`;
-  if (!list.length) { groutes.insertAdjacentHTML('beforeend', '<div class="gw"><span>skate somewhere and your route shows up here</span></div>'); return; }
+  groutes.innerHTML = list.length ? `<div class="gw-h"><span>YOUR ROUTES</span></div>` : '';
+  if (!list.length) return;
   for (const r of list) {
     const d = new Date(r.t0);
     const row = h(`<div class="gw groute"><span class="rtxt"><span class="rname"></span><small></small></span><button class="rdl" title="Download GPX">⬇</button><button class="rdel" title="Forget this route">✕</button></div>`);
@@ -694,12 +692,11 @@ function renderPresets() {
     b.addEventListener('click', () => { groupBy = b.dataset.g as typeof groupBy; localStorage.setItem('celplanet.presetGroups', groupBy); renderPresets(); });
   }
   presets.appendChild(bar);
-  {
+  if (favorites.list().length) {
     const favs = favorites.list();
     const g = h(`<div class="gp-group"><div class="gp-h"></div><div class="gp-chips"></div></div>`);
-    g.querySelector('.gp-h')!.textContent = `★ YOUR FAVORITES ${favs.length}/${MAX_FAVS}`;
+    g.querySelector('.gp-h')!.textContent = `★ FAVORITES`;
     const chips = g.querySelector('.gp-chips')!;
-    if (!favs.length) chips.appendChild(h('<div class="gp-empty">pick a place, then tap ☆ to keep it here (saved for offline play)</div>'));
     for (const f of favs) {
       const c = h('<div class="chip fav"></div>');
       c.textContent = f.name;
@@ -793,7 +790,7 @@ const drawCrew = () => {
     d.addEventListener('click', () => { settings.who = i; save(); drawCrew(); audio?.fx('blipLo', 0.4); });
     crewEl.appendChild(d);
   });
-  blurb.innerHTML = `<b style="color:${CREW[settings.who].css}">${CREW[settings.who].name}</b><br/>${CREW[settings.who].blurb}`;
+  blurb.innerHTML = `<b style="color:${CREW[settings.who].css}">${CREW[settings.who].name}</b>`;
   crewView.set(CREW[settings.who].look, CREW[settings.who].tricks);
 };
 drawCrew();
@@ -914,7 +911,7 @@ function setLink(lat: number | null, lon = 0, name = '') {
   history.replaceState(null, '', u.toString().replace(/%2C/g, ','));
 }
 async function copyLink() {
-  try { await navigator.clipboard.writeText(location.href); hud.announce('LINK COPIED', '#22e4ff', 'send it to a friend: same square, same city'); }
+  try { await navigator.clipboard.writeText(location.href); hud.announce('LINK COPIED', '#22e4ff'); }
   catch { prompt('Copy this link:', location.href); }
 }
 
@@ -1018,7 +1015,7 @@ async function startSkate(p0: Pick, bare = false) {
     session = new Session(c, crewDef(), innerWidth / innerHeight, audio, {
       trick: (t, pts) => hud.trick(t, pts),
       combo: (names, pts) => hud.combo(names, pts),
-      splash: () => hud.announce('SPLASH!', '#22e4ff', 'back to dry land'),
+      splash: () => hud.announce('SPLASH!', '#22e4ff'),
     });
     prof.mark('crowd+session');
     session.camera.zoom = [0.8, 1, 1.3][settings.cam] ?? 1;
@@ -1068,7 +1065,7 @@ async function startSkate(p0: Pick, bare = false) {
     route = new RouteRecorder(md.proj, terrain.ok ? terrain.base : 0, here.name, p.lat, p.lon);
     // other skaters: none on bare land, a pair in quiet streets, a few crews downtown
     gangs = new Gangs(md, c.world, c.el, dens, seedFor(p.lat, p.lon) ^ 0x5a7e, c.spawn, settings.quality ? 1 : 0.6,
-      (crew) => hud.announce(crew.name.toUpperCase(), crew.css, `${crew.motto} · say hi!`, 2.4));
+      (crew) => hud.announce(crew.name.toUpperCase(), crew.css, crew.motto, 2.4));
     prof.mark('gangs');
     // named gaps and lines over the roofs (lines.ts builds them with the skate kit)
     const gapScorer = new GapScorer(c.kit.lines, c.world, (name, col, n, of) => hud.announce(name, col, `${n}/${of} gaps linked`, 2.6));
@@ -1115,8 +1112,8 @@ async function startSkate(p0: Pick, bare = false) {
     touch.show(input.lastDevice === 'touch');
     walkman?.show(true);
     if (walkman) { const was = walkman.playing; walkman.shuffleFor(region.id); if (!was) walkman.play(); }
-    if (empty) hud.announce(here.name.split(',')[0].toUpperCase(), '#ffd400', 'no streets, no rails · just the lie of the land');
-    else hud.announce(here.name.split(',')[0].toUpperCase(), '#ffd400', `${md.buildings.length.toLocaleString()} buildings · ${c.stats.rails.toLocaleString()} rails · ${traffic.left ? 'traffic keeps left' : 'traffic keeps right'}`);
+    if (empty) hud.announce(here.name.split(',')[0].toUpperCase(), '#ffd400');
+    else hud.announce(here.name.split(',')[0].toUpperCase(), '#ffd400');
   } catch (e) {
     if (signal.aborted) return;
     console.error(e);
@@ -1195,7 +1192,7 @@ function earnFlair(live: boolean) {
     flair.wear = [...flair.wear.filter((id) => FLAIR_BY_ID.get(id)?.slot !== f.slot), f.id];
     saveFlair(flairSeed, flair);
     session?.player.setLook(crewDef().look);
-    hud.announce(`NEW FLAIR: ${f.name}`, '#ffd400', `${flair.have.length}/${FLAIR.length} here · swap it in the pause menu › FLAIR`, 3);
+    hud.announce(`NEW FLAIR: ${f.name}`, '#ffd400', `${flair.have.length}/${FLAIR.length}`, 3);
     audio?.fx('blipHi', 0.5, 1.2);
   } else flair.wear = [...flair.wear.filter((id) => FLAIR_BY_ID.get(id)?.slot !== f.slot), f.id];
   return true;
@@ -1260,7 +1257,7 @@ function drawMenu() {
   menu.querySelector<HTMLElement>('.msub')!.textContent = here.name;
   const s = session;
   menu.querySelector<HTMLElement>('.mfoot')!.innerHTML = menuPage === 'settings'
-    ? `◀ ▶ to change (click the arrows) · settings save as you go<br/>${input.layout.blurb}`
+    ? ''
     : `${s ? `STYLE <b>${s.styleTotal.toLocaleString()}</b> · BEST COMBO <b>${s.bestCombo.toLocaleString()}</b>${graffiti ? ` · WALLS <b>${graffiti.done}/${graffiti.spots.length}</b>` : ''}` : ''}`;
 }
 /** while parked, draw a single frame so a settings change (time of day, quality, resize) shows */
@@ -1280,32 +1277,30 @@ function buildMenu(page: 'main' | 'settings' | 'flair') {
       { label: 'RESUME', act: () => { autoFull(); setPaused(false); } },
       { label: 'SKATE', head: true },
       { label: 'STREET MAP', act: () => showMap(true) },
-      { label: "WHAT'S THIS?", value: () => 'TAP TO LOOK UP', act: () => startViewPick() },
+      { label: "WHAT'S THIS?", act: () => startViewPick() },
       { label: 'TAG MAKER', value: () => design.text, act: () => openMaker() },
       { label: 'NEXT TUNE', value: () => walkman?.track.title ?? '—', act: () => { walkman?.next(); if (paused) { walkman?.seq?.hold(true); audio?.suspend(); } } },
       { label: 'BACK TO START', act: () => { if (session && city) { session.player.spawn(city.spawn, startFacing ?? session.player.facing); session.camera.snapBehind(session.player); } setPaused(false); } },
       { label: 'THIS SQUARE', head: true },
-      { label: 'FAVORITE THIS SQUARE', note: 'saved for offline play, up to 10', value: () => (favorites.has(here.lat, here.lon) ? '★ YES' : '☆ NO'), change: () => { void toggleFavorite(here.lat, here.lon, here.name, (t) => hud.announce(t, '#ffd400')).then(() => drawMenu()); } },
-      { label: 'COPY LINK TO THIS SQUARE', act: () => { void copyLink(); setPaused(false); } },
-      { label: 'FLAIR ▸', note: 'what your pieces here have earned', value: () => `${flair.have.length}/${FLAIR.length}`, act: () => { buildMenu('flair'); sel = 0; drawMenu(); flairView(true); stillFrame(); } },
+      { label: 'FAVORITE', value: () => (favorites.has(here.lat, here.lon) ? '★ YES' : '☆ NO'), change: () => { void toggleFavorite(here.lat, here.lon, here.name, (t) => hud.announce(t, '#ffd400')).then(() => drawMenu()); } },
+      { label: 'COPY LINK', act: () => { void copyLink(); setPaused(false); } },
+      { label: 'FLAIR ▸', value: () => `${flair.have.length}/${FLAIR.length}`, act: () => { buildMenu('flair'); sel = 0; drawMenu(); flairView(true); stillFrame(); } },
       { label: 'NEW SQUARE MILE', act: backToGlobe },
       { label: ' ', head: true },
       { label: 'SETTINGS ▸', act: () => { buildMenu('settings'); sel = 0; drawMenu(); } },
     ];
   } else if (page === 'flair') {
-    const left = FLAIR.length - flair.have.length;
     items = [
-      { label: flair.have.length ? `EARNED HERE: ${flair.have.length} OF ${FLAIR.length}` : 'NOTHING YET: SPRAY A PIECE (3 CANS) TO EARN FLAIR', head: true },
+      { label: `${flair.have.length}/${FLAIR.length}`, head: true },
       ...FLAIR_SLOTS.map((slot) => {
         const owned = FLAIR.filter((f) => f.slot === slot && flair.have.includes(f.id)).length, all = FLAIR.filter((f) => f.slot === slot).length;
         return {
-          label: SLOT_NAMES[slot], note: `${owned}/${all} earned`,
+          label: SLOT_NAMES[slot], note: `${owned}/${all}`,
           value: () => { const id = flair.wear.find((w) => FLAIR_BY_ID.get(w)?.slot === slot); return id ? FLAIR_BY_ID.get(id)!.name : owned ? 'NONE' : '—'; },
           change: (d: number) => wearSlot(slot, d),
         };
       }),
       { label: 'TAKE IT ALL OFF', act: () => { flair.wear = []; saveFlair(flairSeed, flair); session?.player.setLook(crewDef().look); drawMenu(); stillFrame(); } },
-      { label: left ? `${left} MORE TO FIND IN THIS SQUARE: ONE PER PIECE` : 'ALL OF IT FOUND IN THIS SQUARE', head: true },
       { label: '◂ BACK', act: () => menuBack() },
     ];
   } else {
@@ -1315,22 +1310,22 @@ function buildMenu(page: 'main' | 'settings' | 'flair') {
       { label: 'HELP TIPS', value: () => HELP_NAMES[settings.helpers] ?? 'ON', change: (d) => { settings.helpers = cycle(HELP_NAMES.length, settings.helpers, d); hud.helpers = settings.helpers; save(); } },
       { label: 'VIEW', head: true },
       { label: 'TIME OF DAY', value: () => (settings.time === 'live' ? 'LOCAL' : settings.time.toUpperCase()), change: (d) => { settings.time = TIMES[cycle(TIMES.length, TIMES.indexOf(settings.time), d)]; save(); applyTime(); setLink(here.lat, here.lon, here.name); } },
-      ...(canFull() ? [{ label: 'FULLSCREEN', note: touchy() ? 'on: skating fills the screen' : undefined, value: () => (isFull() ? 'ON' : 'OFF'), change: () => {
+      ...(canFull() ? [{ label: 'FULLSCREEN', value: () => (isFull() ? 'ON' : 'OFF'), change: () => {
         const on = !isFull(); settings.full = on; save();
         if (on) enterFull(); else exitFull();
         setTimeout(drawMenu, 300);
       } }] : []),
-      { label: 'NAME TAGS', note: 'names what you look at; cards for landmarks', value: () => (settings.sights ? 'ON' : 'OFF'), change: () => { settings.sights = !settings.sights; if (sights) sights.enabled = settings.sights; save(); } },
+      { label: 'NAME TAGS', value: () => (settings.sights ? 'ON' : 'OFF'), change: () => { settings.sights = !settings.sights; if (sights) sights.enabled = settings.sights; save(); } },
       { label: 'CAMERA', value: () => ['CLOSE', 'NORMAL', 'WIDE'][settings.cam], change: (d) => { settings.cam = cycle(3, settings.cam, d); save(); if (session) session.camera.zoom = [0.8, 1, 1.3][settings.cam]; } },
-      { label: 'VIEW DISTANCE', note: 'nearer is faster', value: () => VIEW_NAMES[settings.view] ?? 'FAR', change: (d) => { settings.view = cycle(VIEW_NAMES.length, settings.view, d); save(); applyTime(); applyCull(); } },
-      { label: 'DETAIL DISTANCE', note: 'balconies, roof clutter, skate spots', value: () => DETAIL_NAMES[settings.detailDist] ?? 'ALL', change: (d) => { settings.detailDist = cycle(DETAIL_NAMES.length, settings.detailDist, d); save(); applyCull(); } },
-      { label: 'MEMORY SAVER', note: 'fewer phone crashes (next square)', value: () => (settings.lean ? 'ON' : 'OFF'), change: () => { settings.lean = !settings.lean; save(); } },
-      { label: 'QUALITY', note: 'crowds and detail apply to the next square', value: () => (settings.quality ? 'HIGH' : 'LOW'), change: () => { settings.quality = settings.quality ? 0 : 1; save(); resetPR(); postFor(); post.setSize(); } },
+      { label: 'VIEW DISTANCE', value: () => VIEW_NAMES[settings.view] ?? 'FAR', change: (d) => { settings.view = cycle(VIEW_NAMES.length, settings.view, d); save(); applyTime(); applyCull(); } },
+      { label: 'DETAIL DISTANCE', value: () => DETAIL_NAMES[settings.detailDist] ?? 'ALL', change: (d) => { settings.detailDist = cycle(DETAIL_NAMES.length, settings.detailDist, d); save(); applyCull(); } },
+      { label: 'MEMORY SAVER', note: 'next square', value: () => (settings.lean ? 'ON' : 'OFF'), change: () => { settings.lean = !settings.lean; save(); } },
+      { label: 'QUALITY', value: () => (settings.quality ? 'HIGH' : 'LOW'), change: () => { settings.quality = settings.quality ? 0 : 1; save(); resetPR(); postFor(); post.setSize(); } },
       { label: 'CONTROLS', head: true },
       { label: 'LAYOUT', value: () => input.layout.name, change: (d) => { settings.keys = cycle(LAYOUTS.length, settings.keys, d); input.layout = LAYOUTS[settings.keys]; save(); } },
       { label: 'INVERT CAMERA Y', value: () => (settings.invertY ? 'ON' : 'OFF'), change: () => { settings.invertY = !settings.invertY; input.invertY = settings.invertY; save(); } },
       { label: 'AUDIO', head: true },
-      { label: 'SOUND', note: 'off silences everything and stops the audio engine', value: () => (settings.sound ? 'ON' : 'OFF'), change: () => { settings.sound = !settings.sound; save(); applyVolumes(); } },
+      { label: 'SOUND', value: () => (settings.sound ? 'ON' : 'OFF'), change: () => { settings.sound = !settings.sound; save(); applyVolumes(); } },
       { label: 'MUSIC', value: () => bar(settings.music), change: vol('music') },
       { label: 'SFX', value: () => bar(settings.sfx), change: vol('sfx') },
       { label: ' ', head: true },
@@ -1574,7 +1569,7 @@ function frame(now: number) {
   const wp = hud.waypoint;
   if (wp && Math.hypot(wp.x - session.player.pos.x, wp.z - session.player.pos.z) < 10) {
     setWaypoint(null);
-    hud.announce('YOU MADE IT', MARK.flag, 'waypoint reached', 1.8);
+    hud.announce('WAYPOINT', MARK.flag, '', 1.8);
   }
   {
     const pl = session.player, hs = Math.hypot(pl.vel.x, pl.vel.z);

@@ -558,7 +558,7 @@ export class Graffiti implements Actor {
       const s = this.near;
       if (!s) { this.hiss(ses, 0.25, 0.15); return; }
       const cost = COST[s.kind];
-      if (this.held < cost) { this.announce('NO PAINT', '#ff4d2e', `${s.kind === 'tag' ? 'a tag takes 1 can' : 'a piece takes 3 cans'}: grab some off the rails and rooftops`); return; }
+      if (this.held < cost) { this.announce('NO PAINT', '#ff4d2e', `${this.held}/${cost}`); return; }
       this.held -= cost;
       ses.audio?.fx('rattle', 0.6, 1);
       if (s.kind === 'tag') {
@@ -628,7 +628,7 @@ export class Graffiti implements Actor {
         // a mess: it gets buffed
         s.art!.removeFromParent(); s.art = null; s.marker.visible = true; s.buff.visible = true;
         this.held = Math.min(CAN_MAX, this.held + COST[s.kind] - 1);
-        this.announce('BUFFED', '#ff4d2e', 'spray on the beat: watch the notes hit the line');
+        this.announce('BUFFED', '#ff4d2e');
         return;
       }
       s.tagged = true;
@@ -649,8 +649,8 @@ export class Graffiti implements Actor {
     this.save();
     if (done === total) {
       ses.comboBanked(5000, ['ALL CITY']);
-      this.announce('ALL CITY!', '#ffd400', `every wall in ${this.place.name.split(',')[0]} has your name on it`);
+      this.announce('ALL CITY!', '#ffd400');
       ses.audio?.fx('ahh', 0.8, 1);
-    } else if (done % 5 === 0) this.announce(`${done} / ${total}`, '#ff2e88', `walls tagged in ${this.place.name.split(',')[0]}`);
+    } else if (done % 5 === 0) this.announce(`${done} / ${total}`, '#ff2e88');
   }
 }

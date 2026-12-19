@@ -197,7 +197,7 @@ export class MagPower implements Actor {
       if (d < 1.8 && Math.abs(dy) < 1.8) {
         p.away = RESPAWN;
         this.held = true;
-        this.announce('MAG TRACTION', '#5ff6ff', `got it: press ${this.keyLabel} to grip walls and slopes for ${MAG_SECS} s`);
+        this.announce('MAG TRACTION', '#5ff6ff', this.keyLabel);
         ses.audio?.fx('ding', 0.5, 1.5);
         ses.audio?.fx('blipHi', 0.4, 0.8);
         ses.particles.burst(p.pos, 30, [CYAN, WHITE, VIOLET], 6, 0.9, 4);
@@ -222,7 +222,7 @@ export class MagPower implements Actor {
     ses.camera.punch(0.6);
     this.shock.position.copy(P.pos).y += 0.1;
     this.shockT = 0;
-    this.announce('MAG ON', '#5ff6ff', 'skate up walls · steep roofs hold · jump to kick off');
+    this.announce('MAG ON', '#5ff6ff');
   }
 
   /** the skater's wheels (their own glowing meshes on the feet), to light up while it runs */
