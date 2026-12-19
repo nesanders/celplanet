@@ -452,52 +452,94 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
   for (const rw of md.railways) {
     const ys = el.railY.get(rw)!;
     const p = rw.pts, n = p.length / 2;
-    let prev: THREE.Vector3 | null = null;
-    for (let i = 0; i < n - 1; i++) {
-      const ax = p[i * 2], az = p[i * 2 + 1], bx = p[i * 2 + 2], bz = p[i * 2 + 3];
+    // the map only gives the track's height at its vertices: split a stretch wherever the ground
+    // between them rises above it (or, at ground level, falls away under it), so the track lies on
+    // the ground instead of cutting through a rise
+    const P: number[] = []; // x, z, y
+    // the ground under the track: its highest point under either rail as well as the middle
+    const tg = (x: number, z: number) => Math.max(world.terrainAt(x, z), world.terrainAt(x + 0.75, z), world.terrainAt(x - 0.75, z), world.terrainAt(x, z + 0.75), world.terrainAt(x, z - 0.75));
+    const split = (ax: number, az: number, ay: number, bx: number, bz: number, by: number, d: number) => {
+      if (d > 6 || Math.hypot(bx - ax, bz - az) < 2.5) return;
+      const elev = rw.bridge && (ay + by) / 2 - world.terrainAt((ax + bx) / 2, (az + bz) / 2) > 1.2;
+      let bad = false;
+      for (const t of [0.25, 0.5, 0.75]) {
+        const dev = tg(ax + (bx - ax) * t, az + (bz - az) * t) - (ay + (by - ay) * t);
+        if (dev > 0.02 || (!elev && dev < -0.2)) { bad = true; break; }
+      }
+      if (!bad) return;
+      const mx = (ax + bx) / 2, mz = (az + bz) / 2, g = tg(mx, mz);
+      const my = elev ? Math.max((ay + by) / 2, g) : g;
+      split(ax, az, ay, mx, mz, my, d + 1);
+      P.push(mx, mz, my);
+      split(mx, mz, my, bx, bz, by, d + 1);
+    };
+    for (let i = 0; i < n; i++) {
+      const x = p[i * 2], z = p[i * 2 + 1], y = Math.max(ys[i], tg(x, z));
+      if (i > 0) split(P[P.length - 3], P[P.length - 2], P[P.length - 1], x, z, y, 0);
+      P.push(x, z, y);
+    }
+    const m = P.length / 3;
+    // each steel rail is its own grind line, offset either side of the centre line (mitred at bends)
+    const side: [number, number][] = [];
+    for (let i = 0; i < m; i++) {
+      const i0 = Math.max(0, i - 1), i1 = Math.min(m - 1, i + 1);
+      const d0x = P[i * 3] - P[i0 * 3], d0z = P[i * 3 + 1] - P[i0 * 3 + 1], d1x = P[i1 * 3] - P[i * 3], d1z = P[i1 * 3 + 1] - P[i * 3 + 1];
+      const l0 = Math.hypot(d0x, d0z) || 1, l1 = Math.hypot(d1x, d1z) || 1;
+      let tx = (i > 0 ? d0x / l0 : 0) + (i < m - 1 ? d1x / l1 : 0), tz = (i > 0 ? d0z / l0 : 0) + (i < m - 1 ? d1z / l1 : 0);
+      const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+      const ux = i < m - 1 ? d1x / l1 : d0x / l0, uz = i < m - 1 ? d1z / l1 : d0z / l0;
+      const k = 1 / Math.max(0.5, tx * ux + tz * uz);
+      side.push([-tz * k, tx * k]);
+    }
+    const GAUGE = 0.72;
+    const prev: (THREE.Vector3 | null)[] = [null, null];
+    let pierAt = 12, sleeperAt = 0.7, run = 0;
+    for (let i = 0; i < m - 1; i++) {
+      const ax = P[i * 3], az = P[i * 3 + 1], ya = P[i * 3 + 2], bx = P[i * 3 + 3], bz = P[i * 3 + 4], yb = P[i * 3 + 5];
       const len = Math.hypot(bx - ax, bz - az);
       if (len < 0.2) continue;
       const ang = Math.atan2(bz - az, bx - ax);
-      const ya = ys[i], yb = ys[i + 1];
+      const s0 = run; run += len;
       // into a building (a station the map draws the tracks through): the track stops at its wall
-      if (world.railHitsWall(new THREE.Vector3(ax, ya + 0.3, az), new THREE.Vector3(bx, yb + 0.3, bz))) { prev = null; continue; }
+      if (world.railHitsWall(new THREE.Vector3(ax, ya + 0.3, az), new THREE.Vector3(bx, yb + 0.3, bz))) { prev[0] = prev[1] = null; continue; }
       const elevated = rw.bridge && Math.max(ya - world.terrainAt(ax, az), yb - world.terrainAt(bx, bz)) > 1.2;
+      const dy = yb - ya;
       if (elevated) {
-        const dy = yb - ya;
         world.add(new Oriented(ax, az, ang, ya, -0.3, len + 0.3, -3, 3, (u) => dy * Math.max(0, Math.min(1, u / len)), 'rail bridge', false, true));
         const g = new THREE.BoxGeometry(len + 0.6, 1.4, 6);
         g.translate((len) / 2, -0.7, 0);
-        const m = new THREE.Matrix4().makeRotationY(-ang).multiply(new THREE.Matrix4().makeRotationZ(Math.atan2(dy, len)));
-        m.setPosition(ax, ya, az);
-        B.add(g, toon(0xc8bedc, { bands: 3 }), m, 0.03);
-        const mid = Math.max(1, Math.floor(len / 24));
-        for (let k = 0; k < mid; k++) {
-          const t = (k + 0.5) / mid, px = ax + (bx - ax) * t, pz = az + (bz - az) * t, py = ya + dy * t - 1.4, g0 = world.terrainAt(px, pz);
+        const mm = new THREE.Matrix4().makeRotationY(-ang).multiply(new THREE.Matrix4().makeRotationZ(Math.atan2(dy, len)));
+        mm.setPosition(ax, ya, az);
+        B.add(g, toon(0xc8bedc, { bands: 3 }), mm, 0.03);
+        // piers every 24 m along the viaduct
+        for (; pierAt < run; pierAt += 24) {
+          const t = (pierAt - s0) / len, px = ax + (bx - ax) * t, pz = az + (bz - az) * t, py = ya + dy * t - 1.4, g0 = world.terrainAt(px, pz);
           if (py - g0 < 2) continue;
           B.add(new THREE.BoxGeometry(1.6, py - g0, 1.6), toon(0xb8aed0), new THREE.Matrix4().makeRotationY(-ang).setPosition(px, (py + g0) / 2, pz));
           world.add(new Oriented(px, pz, ang, g0, -0.8, 0.8, -0.8, 0.8, () => py - g0, 'pier'));
         }
       } else {
+        pierAt = run + 12;
         // ballast bed + sleepers (visual only, the painted map has the gravel)
         const g = new THREE.BoxGeometry(len, 0.18, 3.0);
         g.translate(len / 2, 0.05, 0);
-        const m = new THREE.Matrix4().makeRotationY(-ang).multiply(new THREE.Matrix4().makeRotationZ(Math.atan2(yb - ya, len))).setPosition(ax, ya, az);
-        B.add(g, ballast, m);
-        const sl = Math.floor(len / 1.4);
-        for (let k = 0; k < sl; k += 2) {
-          const t = (k + 0.5) / sl;
-          B.add(new THREE.BoxGeometry(0.3, 0.12, 2.5), sleeper, new THREE.Matrix4().makeRotationY(-ang).setPosition(ax + (bx - ax) * t, ya + (yb - ya) * t + 0.16, az + (bz - az) * t));
+        const mm = new THREE.Matrix4().makeRotationY(-ang).multiply(new THREE.Matrix4().makeRotationZ(Math.atan2(dy, len))).setPosition(ax, ya, az);
+        B.add(g, ballast, mm);
+        for (; sleeperAt < run; sleeperAt += 2.8) {
+          const t = (sleeperAt - s0) / len;
+          B.add(new THREE.BoxGeometry(0.3, 0.12, 2.5), sleeper, new THREE.Matrix4().makeRotationY(-ang).setPosition(ax + (bx - ax) * t, ya + dy * t + 0.16, az + (bz - az) * t));
         }
       }
-      for (const off of [-0.72, 0.72]) {
-        const ox = -Math.sin(ang) * off, oz = Math.cos(ang) * off;
-        B.add(cylinderBetween(new THREE.Vector3(ax + ox, ya + 0.22, az + oz), new THREE.Vector3(bx + ox, yb + 0.22, bz + oz), 0.06, 4), steel);
+      const inside = Math.abs(ax) < md.half && Math.abs(az) < md.half && Math.abs(bx) < md.half && Math.abs(bz) < md.half;
+      for (let k = 0; k < 2; k++) {
+        const off = k ? GAUGE : -GAUGE, [sa, ta] = side[i], [sb, tb] = side[i + 1];
+        const A = new THREE.Vector3(ax + sa * off, ya + 0.22, az + ta * off), Bv = new THREE.Vector3(bx + sb * off, yb + 0.22, bz + tb * off);
+        B.add(cylinderBetween(A, Bv, 0.06, 4), steel);
+        const a = prev[k] ?? new THREE.Vector3(A.x, ya + 0.28, A.z);
+        const b = new THREE.Vector3(Bv.x, yb + 0.28, Bv.z);
+        if (inside) world.addRail(new Rail(a, b, 'train track', 'coping'));
+        prev[k] = b;
       }
-      // one grindable line down the middle of the track
-      const a = prev ?? new THREE.Vector3(ax, ya + 0.3, az);
-      const b = new THREE.Vector3(bx, yb + 0.3, bz);
-      if (Math.abs(ax) < md.half && Math.abs(az) < md.half && Math.abs(bx) < md.half && Math.abs(bz) < md.half) world.addRail(new Rail(a, b, 'train track', 'coping'));
-      prev = b;
     }
     count('train tracks');
   }
