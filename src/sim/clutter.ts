@@ -95,6 +95,8 @@ interface KindDef {
   solidH?: number;
   /** fixed: solid footprint override [u0, u1, v0, v1] */
   foot?: [number, number, number, number];
+  /** fixed: more solid blocks, [u0, u1, v0, v1, height] (a shelter's glass back and end) */
+  walls?: [number, number, number, number, number][];
 }
 
 const WOOD = '#b98252', DARK = '#3a3644', STEEL = '#9aa2b0', WHITE = '#ffffff';
@@ -243,7 +245,7 @@ const KINDS: KindDef[] = [
     const fr = ['#ff8a2a', '#ffd23f', '#3ab04a', '#e0302a', '#7a3a8a'];
     for (let i = 0; i < 18; i++) s.ball(0.07, -0.65 + (i % 9) * 0.16, 0.98 + Math.floor(i / 9) * 0.06, (Math.floor(i / 9) - 0.5) * 0.3, fr[(i * 7) % 5]);
   } },
-  { id: 'shelter', behave: 'fixed', mat: 'metal', mass: 0, solidH: 0, deck: [2.45, -1.7, 1.7, -0.75, 0.75],
+  { id: 'shelter', behave: 'fixed', mat: 'metal', mass: 0, solidH: 0, deck: [2.45, -1.7, 1.7, -0.75, 0.75], walls: [[-1.65, 1.65, -0.76, -0.54, 2.1], [-1.72, -1.48, -0.7, 0.55, 2.1]],
     rails: [{ a: [-1.7, 2.47, 0.75], b: [1.7, 2.47, 0.75], kind: 'coping' }, { a: [-1.7, 2.47, -0.75], b: [1.7, 2.47, -0.75], kind: 'coping' }], shape: (s) => {
       for (const x of [-1.6, 1.6]) for (const z of [-0.65, 0.55]) s.cyl(0.04, 0.04, 2.4, x, 0, z, STEEL, 6);
       s.box(3.4, 0.08, 1.5, 0, 2.4, 0, '#59606e'); s.box(3.2, 1.6, 0.03, 0, 0.5, -0.65, '#cfe6f4'); s.box(1.2, 1.6, 0.03, -1.6, 0.5, -0.05, '#cfe6f4', 0, Math.PI / 2);
@@ -629,6 +631,7 @@ export class Clutter implements Actor {
       const [u0, u1, v0, v1] = def.foot ?? box;
       this.world.add(new Oriented(x, z, ang, y, u0, u1, v0, v1, () => solid, def.id));
     }
+    for (const [u0, u1, v0, v1, wh] of def.walls ?? []) this.world.add(new Oriented(x, z, ang, y, u0, u1, v0, v1, () => wh, def.id));
     if (def.deck) {
       const [dy, u0, u1, v0, v1] = def.deck;
       this.world.add(new Oriented(x, z, ang, y, u0, u1, v0, v1, () => dy, def.id, false, true));

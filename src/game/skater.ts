@@ -31,6 +31,9 @@ const climbQ = new THREE.Quaternion();
 /** half the narrowest gap a skater fits through (m) */
 const TIGHT = 0.6;
 
+/** where the head is, above the feet: decks overhead stop it (crouched, on the ground) */
+const HEAD = 1.6, HEAD_LOW = 1.25;
+
 export class Skater {
   readonly pos = new THREE.Vector3();
   readonly vel = new THREE.Vector3();
@@ -49,6 +52,8 @@ export class Skater {
   jumpBuffer = 0;
   lastLand = 0;
   wallBonk = 0;
+  /** where the body was at the start of the physics step (rails test which side it came from) */
+  private prevX = 0; private prevZ = 0;
   /** last place with solid footing (for respawning out of water) */
   readonly safe = new THREE.Vector3();
   private safeT = 0;
@@ -508,6 +513,7 @@ export class Skater {
   private step(h: number, ctx: SkateCtx) {
     const w = ctx.world;
     const p = this.pos, v = this.vel;
+    this.prevX = p.x; this.prevZ = p.z;
     if (this.grounded && this.parked && this.normal.y >= 0.82) {
       // standing still: the slope doesn't drag a planted skater along
       v.set(0, 0, 0);
@@ -537,6 +543,11 @@ export class Skater {
         this.bonk(ctx, hLen(v) * 0.5);
         v.x *= -0.25; v.z *= -0.25; nx = p.x; nz = p.z; gNew = w.groundAt(nx, nz, p.y);
       }
+      // the edge of a slab overhead lower than your head (a canopy, a deck coming down): a wall
+      if ((nx !== p.x || nz !== p.z) && gNew + HEAD_LOW > w.ceilingAt(nx, nz, gNew) && p.y + HEAD_LOW <= w.ceilingAt(p.x, p.z, p.y) + 0.02) {
+        this.bonk(ctx, hLen(v) * 0.5);
+        v.x *= -0.25; v.z *= -0.25; nx = p.x; nz = p.z; gNew = w.groundAt(nx, nz, p.y);
+      }
       const disp = Math.hypot(nx - p.x, nz - p.z);
       const predY = p.y + v.y * h;
       if (predY > gNew + 0.02 + disp * (this.mag > 0 ? 2.5 : 0.6)) {
@@ -553,7 +564,7 @@ export class Skater {
     } else {
       v.y -= PHYS.gravity * h;
       let nx = p.x + v.x * h, nz = p.z + v.z * h;
-      const ny = p.y + v.y * h;
+      let ny = p.y + v.y * h;
       let gNew = w.groundAt(nx, nz, Math.max(ny, p.y));
       if (gNew - Math.max(ny, p.y) > PHYS.stepHeight && (this.mag > 0 || w.ladders > 0) && this.tryClimb(ctx)) return;
       if (gNew - Math.max(ny, p.y) > PHYS.stepHeight) {
@@ -568,6 +579,21 @@ export class Skater {
       }
       if (ny <= gNew + PHYS.stepHeight && (nx !== p.x || nz !== p.z) && this.tight(w, nx, nz, Math.max(ny, gNew)) && !this.tight(w, p.x, p.z, p.y)) {
         v.x *= -0.3; v.z *= -0.3; nx = p.x; nz = p.z; gNew = w.groundAt(nx, nz, Math.max(ny, p.y));
+      }
+      // decks overhead (canopies, bridges, raised parts) are passed under, never through: flying
+      // sideways into a slab's edge bounces off it, and a head coming up stops under it
+      let ceil = w.ceilingAt(nx, nz, Math.max(ny, p.y));
+      if (ny + HEAD > ceil && (nx !== p.x || nz !== p.z)) {
+        const was = w.ceilingAt(p.x, p.z, p.y);
+        if (p.y + HEAD <= was + 0.02 && ceil < p.y + HEAD - 0.02) {
+          this.bonk(ctx, hLen(v) * 0.5);
+          v.x *= -0.3; v.z *= -0.3; nx = p.x; nz = p.z; gNew = w.groundAt(nx, nz, Math.max(ny, p.y)); ceil = was;
+        }
+      }
+      if (ny + HEAD > ceil && v.y > 0 && ceil - HEAD >= gNew) {
+        ny = Math.max(p.y, ceil - HEAD);
+        this.bonk(ctx, v.y);
+        v.y = 0;
       }
       if (ny <= gNew) {
         p.set(nx, gNew, nz);
@@ -625,11 +651,17 @@ export class Skater {
       const cx = ax + bx * t, cz = az + bz * t;
       let nx = p.x - cx, nz = p.z - cz;
       const d = Math.hypot(nx, nz);
-      if (d >= R) continue;
+      // which side of the rail the body was on before this step: a step that crossed the line
+      // (or ended a hair past it) is pushed back to that side, never on through
+      const ll = Math.sqrt(l2), lx = -bz / ll, lz = bx / ll;
+      const sPrev = (this.prevX - ax) * lx + (this.prevZ - az) * lz, sNow = (p.x - ax) * lx + (p.z - az) * lz;
+      const crossed = sPrev * sNow < 0 && t > 0 && t < 1;
+      if (d >= R && !crossed) continue;
       const ry = r.a.y + (r.b.y - r.a.y) * t;
       const above = ry - p.y;
       if (above < 0.1 || above > 1.7) continue;
-      if (d > 1e-4) { nx /= d; nz /= d; } else { nx = -bz; nz = bx; const ln = Math.hypot(nx, nz); nx /= ln; nz /= ln; }
+      if (crossed || (Math.abs(sPrev) > 1e-3 && t > 0 && t < 1)) { const sg = sPrev >= 0 ? 1 : -1; nx = lx * sg; nz = lz * sg; }
+      else if (d > 1e-4) { nx /= d; nz /= d; } else { nx = lx; nz = lz; }
       const vn = v.x * nx + v.z * nz;
       const hs = hLen(v);
       const along = Math.abs(v.x * r.dir.x + v.z * r.dir.z);

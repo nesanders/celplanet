@@ -147,6 +147,12 @@ export class Thicket implements Surface {
 
 export interface Props { group: THREE.Group; update(dt: number, t: number): void; setNight(k: number): void; trees: number }
 
+/** the map's barrier=* values that stand up as something (anything else fence-like is a fence) */
+const BARRIER_AS: Record<string, string> = {
+  wall: 'wall', city_wall: 'wall', retaining_wall: 'retaining_wall', hedge: 'hedge', fence: 'fence', railing: 'fence', handrail: 'fence',
+  guard_rail: 'guard_rail', jersey_barrier: 'jersey', block: 'jersey',
+};
+
 export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRoads: Road[], B: Batcher, detail: number, treeOk: (x: number, z: number) => boolean = () => true): Props {
   const group = new THREE.Group();
   group.name = 'props';
@@ -544,16 +550,19 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
   pools.visible = false; pools.renderOrder = 2;
   if (lamps.length) { pools.computeBoundingSphere(); group.add(pools); nearOnly(pools, 160); }
 
-  // ---- walls (ledges you can grind), hedges and fences
+  // ---- walls (ledges you can grind), hedges, fences and crash barriers
   const wallMat = toon(0xe6dccd, { bands: 3 });
   const capMat = toon(0xb8acc8);
   const hedgeMat = toon(0x4fa556, { bands: 3 });
   const fenceMat = toon(0x9a8fb8);
   for (const bar of md.barriers) {
     const p = bar.pts;
-    const kind = bar.kind;
-    const h = kind === 'wall' ? 0.9 + rnd() * 0.5 : kind === 'retaining_wall' ? 0.7 : kind === 'hedge' ? 1.1 : 1.4;
-    const th = kind === 'hedge' ? 0.8 : kind === 'fence' ? 0.06 : 0.35;
+    // what the map's barrier=* lines become: kerbs, gates, ditches, chains and the like are no
+    // obstacle at all (a kerb drawn as a 1.4 m wall blocked streets); crash barriers are low and solid
+    const kind = BARRIER_AS[bar.kind] ?? (/fence|railing|wire|mesh|pale|chain_link|handrail/.test(bar.kind) ? 'fence' : null);
+    if (!kind) continue;
+    const h = kind === 'wall' ? 0.9 + rnd() * 0.5 : kind === 'retaining_wall' ? 0.7 : kind === 'hedge' ? 1.1 : kind === 'jersey' ? 0.85 : kind === 'guard_rail' ? 0.75 : 1.4;
+    const th = kind === 'hedge' ? 0.8 : kind === 'fence' ? 0.06 : kind === 'jersey' ? 0.55 : kind === 'guard_rail' ? 0.12 : 0.35;
     let prev: THREE.Vector3 | null = null;
     for (let i = 0; i < p.length / 2 - 1; i++) {
       const ax = p[i * 2], az = p[i * 2 + 1], bx = p[i * 2 + 2], bz = p[i * 2 + 3];
@@ -563,17 +572,20 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
       const ya = world.terrainAt(ax, az), yb = world.terrainAt(bx, bz);
       const y0 = Math.min(ya, yb);
       // skip barriers that run across a road (gates, bollards mapped as lines)
-      if (roads.clearance((ax + bx) / 2, (az + bz) / 2, true) < 0 && kind !== 'fence') continue;
-      const mat = kind === 'hedge' ? hedgeMat : kind === 'fence' ? fenceMat : wallMat;
+      // (fences too: one drawn across a carriageway is a gate or a mapping slip, and it stood there
+      // as a see-through panel nothing collided with)
+      if (roads.clearance((ax + bx) / 2, (az + bz) / 2, true) < 0) { prev = null; continue; }
+      const mat = kind === 'hedge' ? hedgeMat : kind === 'fence' || kind === 'guard_rail' ? fenceMat : wallMat;
       const top = Math.max(ya, yb) + h;
       // a garden wall the map runs into a building stops at the building
       if (world.railHitsWall(new THREE.Vector3(ax, top, az), new THREE.Vector3(bx, top, bz))) { prev = null; continue; }
       const g = new THREE.BoxGeometry(len, top - y0 + 0.3, th);
       g.applyMatrix4(new THREE.Matrix4().makeRotationY(-ang).setPosition((ax + bx) / 2, (top + y0 - 0.3) / 2, (az + bz) / 2));
       B.add(g, mat);
-      if (kind === 'fence') continue;
-      world.add(new Oriented(ax, az, ang, y0, 0, len, -th / 2, th / 2, () => top - y0, kind));
-      if (kind === 'wall' || kind === 'retaining_wall') {
+      // solid, thin ones included (a sampled height field needs some thickness to find them)
+      const ct = Math.max(th, 0.24) / 2;
+      world.add(new Oriented(ax, az, ang, y0, 0, len, -ct, ct, () => top - y0, kind));
+      if (kind === 'wall' || kind === 'retaining_wall' || kind === 'jersey' || kind === 'guard_rail') {
         const a = new THREE.Vector3(ax, top + 0.04, az), b = new THREE.Vector3(bx, top + 0.04, bz);
         B.add(new THREE.BoxGeometry(len, 0.08, th + 0.1).applyMatrix4(new THREE.Matrix4().makeRotationY(-ang).setPosition((ax + bx) / 2, top + 0.02, (az + bz) / 2)), capMat);
         world.addRail(new Rail(prev && prev.distanceTo(a) < 0.3 ? prev : a, b, 'ledge', 'coping'));

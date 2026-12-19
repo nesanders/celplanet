@@ -371,6 +371,12 @@ an icon. Every wall you've hit shows your current tag.
   as each build stage runs, drawn from the real map and elevation data, then the sheets fall together
   into one before the game starts. It's drawn a few items a frame inside a small time budget, so it
   barely slows the build; skipped in `?bot` test runs.
+- **Collision details**: bridge and walkway railings leave gaps where a path or stair meets them,
+  and never bridge across a deck to the railing on the other side. Raised decks (filling-station
+  canopies, footbridges, overpasses) are solid from below: you bump your head on the underside and
+  can't step through their edges. Mapped fences, walls, hedges, crash barriers and jersey barriers
+  are all solid (kerbs and gates aren't drawn as walls); bus shelters have solid back and side
+  panels; and fast skaters can't tunnel through grind rails between physics steps.
 - **Street-level walls** (`src/render/streetart.ts`, `src/render/wallart.ts`): shop fronts come from
   a texture of two strips of twelve 6 m bays, seeded by the square, so each city's posters and tags
   differ and every building starts at a random bay of either strip. Between the shops are roll-down

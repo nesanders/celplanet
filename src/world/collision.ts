@@ -17,6 +17,8 @@ export interface Surface {
   climb?: THREE.Vector2;
   /** only solid for things at or above (top - DECK_REACH) */
   deck?: boolean;
+  /** a deck's thickness: from (top - under) up it's solid to a head coming from below */
+  under?: number;
   /** fills the space for placing things (no lamp, can or crowd inside), but anything moving through
    * at a known height (the skater, the camera) passes through it: the inside of a wood */
   soft?: boolean;
@@ -29,7 +31,7 @@ export const DECK_REACH = 1.25;
 /** Flat-topped prism over a polygon (building roofs, platforms). */
 export class PolySurface implements Surface {
   minX: number; maxX: number; minZ: number; maxZ: number;
-  constructor(public outer: Pts, public holes: Pts[], public top: number, public name = 'roof', public deck = false) {
+  constructor(public outer: Pts, public holes: Pts[], public top: number, public name = 'roof', public deck = false, public under?: number) {
     const b = bounds(outer);
     this.minX = b.minX; this.maxX = b.maxX; this.minZ = b.minZ; this.maxZ = b.maxZ;
   }
@@ -49,6 +51,7 @@ export class Oriented implements Surface {
   minX = Infinity; maxX = -Infinity; minZ = Infinity; maxZ = -Infinity;
   readonly c: number; readonly s: number;
   climb?: THREE.Vector2;
+  under?: number;
   constructor(
     public cx: number, public cz: number, public angle: number, public base: number,
     public u0: number, public u1: number, public v0: number, public v1: number,
@@ -302,6 +305,25 @@ export class World {
       if (v > h && (!dyn[i].deck || y >= v - DECK_REACH)) h = v;
     }
     return h;
+  }
+
+  /**
+   * The underside of the lowest deck overhead for something whose feet are at `y` (a canopy, a
+   * bridge, a raised part): decks are passed under, not through, so a head coming up stops here.
+   */
+  ceilingAt(x: number, z: number, y: number): number {
+    let c = Infinity;
+    if (x < -this.half || x > this.half || z < -this.half || z > this.half) return c;
+    const cell = this.surfaces.at(x, z);
+    for (let i = 0; i < cell.length; i++) {
+      const s = cell[i];
+      if (!s.deck || s.soft) continue;
+      const v = s.height(x, z);
+      if (v === -Infinity || y >= v - DECK_REACH) continue;
+      const u = v - (s.under ?? 0.3);
+      if (u < c) c = u;
+    }
+    return c;
   }
 
   /** the topmost surface at a point (null = terrain) */

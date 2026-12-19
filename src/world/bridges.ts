@@ -358,7 +358,9 @@ export function buildDecks(md: MapData, world: World, el: Elevation, B: Batcher,
   const postMat = toon(0x6a5a90);
   const up = new THREE.Vector3(0, 1, 0);
   const made: Rail[] = [];
+  const deckOf = new Map<Rail, Road>();
   void up;
+  const crosses = wayCrossing(md, el);
   for (const r of el.decks) {
     const p = r.pts, ys = el.roadY.get(r)!, n = p.length / 2;
     const w = r.width + (r.sidewalk ? 3 : 0) + (r.car ? 1 : 0.6);
@@ -372,7 +374,9 @@ export function buildDecks(md: MapData, world: World, el: Elevation, B: Batcher,
       const ang = Math.atan2(bz - az, bx - ax);
       // collision: a sloped one-way slab
       const dy = by - ay;
-      world.add(new Oriented(ax, az, ang, ay, -0.3, len + 0.3, -w / 2, w / 2, (u) => dy * Math.max(0, Math.min(1, u / len)), r.car ? 'bridge' : 'walkway', false, true));
+      const slab = new Oriented(ax, az, ang, ay, -0.3, len + 0.3, -w / 2, w / 2, (u) => dy * Math.max(0, Math.min(1, u / len)), r.car ? 'bridge' : 'walkway', false, true);
+      slab.under = thick;
+      world.add(slab);
       // visual: top, sides, underside (overlap a little at joints)
       const cx = Math.cos(ang), sz = Math.sin(ang);
       const nx = -sz, nz = cx; // across
@@ -444,9 +448,11 @@ export function buildDecks(md: MapData, world: World, el: Elevation, B: Batcher,
           const raised = r.cls === 'steps' || ys[i] - world.terrainAt(p[i * 2], p[i * 2 + 1]) > 0.9 || (i > 0 && ys[i - 1] - world.terrainAt(p[i * 2 - 2], p[i * 2 - 1]) > 0.9);
           if (!raised) { prev = q; continue; }
           if (prev && prev.distanceTo(q) > 0.3 && world.railHitsWall(prev, q)) { prev = q; continue; } // into a building: leave a gap
+          // where another path or street joins the deck, an opening in the railing, not a bar across it
+          if (prev && crosses(prev, q, H, r)) { prev = q; continue; }
           if (prev && prev.distanceTo(q) > 0.3) {
             const rail = new Rail(prev, q, r.cls === 'steps' ? 'stair rail' : 'bridge rail');
-            world.addRail(rail); made.push(rail);
+            world.addRail(rail); made.push(rail); deckOf.set(rail, r);
             B.add(cylinderBetween(prev, q, 0.055, 6), railMat);
             const segs = Math.max(1, Math.round(prev.distanceTo(q) / 2.2));
             for (let k = 0; k <= segs; k++) {
@@ -459,7 +465,48 @@ export function buildDecks(md: MapData, world: World, el: Elevation, B: Batcher,
       }
     }
   }
-  joinRails(made, world, B, railMat);
+  joinRails(made, world, B, railMat, crosses, deckOf);
+}
+
+/**
+ * Whether a railing from a to b (at H over the deck) would run across a way at the deck's level:
+ * a path or street that joins the deck there, which needs an opening rather than a bar.
+ */
+function wayCrossing(md: MapData, el: Elevation) {
+  const CELL = 16, grid = new Map<string, [number, number, number, number, number, number, Road][]>();
+  for (const r of md.roads) {
+    const ys = el.roadY.get(r);
+    if (!ys) continue;
+    const p = r.pts;
+    for (let i = 0; i < p.length / 2 - 1; i++) {
+      const s: [number, number, number, number, number, number, Road] = [p[i * 2], p[i * 2 + 1], ys[i], p[i * 2 + 2], p[i * 2 + 3], ys[i + 1], r];
+      const x0 = Math.floor(Math.min(s[0], s[3]) / CELL), x1 = Math.floor(Math.max(s[0], s[3]) / CELL);
+      const z0 = Math.floor(Math.min(s[1], s[4]) / CELL), z1 = Math.floor(Math.max(s[1], s[4]) / CELL);
+      for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) { const k = `${gx},${gz}`; let l = grid.get(k); if (!l) grid.set(k, l = []); l.push(s); }
+    }
+  }
+  return (a: THREE.Vector3, b: THREE.Vector3, H: number, self: Road | null, only?: Set<Road>) => {
+    const seen = new Set<unknown>();
+    const x0 = Math.floor(Math.min(a.x, b.x) / CELL), x1 = Math.floor(Math.max(a.x, b.x) / CELL);
+    const z0 = Math.floor(Math.min(a.z, b.z) / CELL), z1 = Math.floor(Math.max(a.z, b.z) / CELL);
+    const dx = b.x - a.x, dz = b.z - a.z;
+    for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) for (const s of grid.get(`${gx},${gz}`) ?? []) {
+      if (s[6] === self || seen.has(s) || (only && !only.has(s[6]))) continue;
+      seen.add(s);
+      const ex = s[3] - s[0], ez = s[4] - s[1];
+      const den = dx * ez - dz * ex;
+      if (Math.abs(den) < 1e-9) continue;
+      const t = ((s[0] - a.x) * ez - (s[1] - a.z) * ex) / den, u = ((s[0] - a.x) * dz - (s[1] - a.z) * dx) / den;
+      // (a way's ends count a little past themselves: a bar across a deck's very end crosses it there)
+      const el2 = Math.hypot(ex, ez), ue = 0.6 / Math.max(el2, 1e-6);
+      if (t < 0 || t > 1 || u < -ue || u > 1 + ue) continue;
+      // at a real angle: a sidewalk mapped alongside the deck grazes the railing's line, it doesn't join
+      if (Math.abs(den) / (Math.hypot(dx, dz) * Math.hypot(ex, ez)) < 0.6) continue;
+      const wayY = s[2] + (s[5] - s[2]) * u, deckY = a.y + (b.y - a.y) * t - H;
+      if (Math.abs(wayY - deckY) < 1.5) return true;
+    }
+    return false;
+  };
 }
 
 /**
@@ -467,7 +514,7 @@ export function buildDecks(md: MapData, world: World, el: Elevation, B: Batcher,
  * railings end a metre or three apart, since the decks differ in width and angle: close the gap, so
  * a grind carries on across the join.
  */
-function joinRails(rails: Rail[], world: World, B: Batcher, mat: THREE.Material) {
+function joinRails(rails: Rail[], world: World, B: Batcher, mat: THREE.Material, crosses: (a: THREE.Vector3, b: THREE.Vector3, H: number, self: Road | null, only?: Set<Road>) => boolean, deckOf: Map<Rail, Road>) {
   type End = { r: Rail; p: THREE.Vector3; out: THREE.Vector3 };
   const ends: End[] = [];
   for (const r of rails) ends.push({ r, p: r.a, out: r.dir.clone().negate() }, { r, p: r.b, out: r.dir.clone() });
@@ -478,21 +525,27 @@ function joinRails(rails: Rail[], world: World, B: Batcher, mat: THREE.Material)
   for (const e of ends) {
     if (done.has(e)) continue;
     const cx = Math.floor(e.p.x / CELL), cz = Math.floor(e.p.z / CELL);
-    let best: End | null = null, bd = 3.6;
+    let best: End | null = null, bd = 3.6, touching = false;
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (const o of grid.get(`${cx + dx},${cz + dz}`) ?? []) {
-      if (o.r === e.r || done.has(o)) continue;
+      if (o.r === e.r) continue;
       const d = Math.hypot(o.p.x - e.p.x, o.p.z - e.p.z);
-      if (d < 0.3 || d >= bd || Math.abs(o.p.y - e.p.y) > 1) continue;
+      if (d < 0.3 && Math.abs(o.p.y - e.p.y) < 1) touching = true;
+      if (done.has(o) || d < 0.3 || d >= bd || Math.abs(o.p.y - e.p.y) > 1) continue;
       // each leaves its own way: the gap runs on from this end and back along the other's
       const gx = (o.p.x - e.p.x) / d, gz = (o.p.z - e.p.z) / d;
       if (e.out.x * gx + e.out.z * gz < -0.3 || o.out.x * -gx + o.out.z * -gz < -0.3) continue;
       best = o; bd = d;
     }
-    // already touching another rail's end: nothing to close
+    // already touching another rail's end: nothing to close (the next nearest end would be the
+    // railing across the walkway, and closing that gap barred the way)
+    if (touching) { done.add(e); continue; }
     if (!best) continue;
     done.add(e); done.add(best);
     const a = e.p.clone(), b = best.p.clone();
-    if (world.railHitsWall(a, b)) continue;
+    // two rail ends either side of one of their own decks (both sides of a deck's end, of a
+    // footbridge meeting its stairs side on) are the sides of a way through, not a gap to bar
+    const own = new Set([deckOf.get(e.r), deckOf.get(best.r)].filter((d): d is Road => !!d));
+    if (world.railHitsWall(a, b) || crosses(a, b, 1.0, null, own)) continue;
     world.addRail(new Rail(a, b, 'bridge rail'));
     B.add(cylinderBetween(a, b, 0.055, 6), mat);
   }

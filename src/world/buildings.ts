@@ -663,7 +663,10 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     const info: BuildingInfo = { b, base, top, height, cx, cz, facade, density, pitched: !!pitch, ridge: top + rise };
     infos.push(info);
     const bottom = raised ? base + b.minHeight : base - 1.5;
-    world.add(new PolySurface(b.outer, b.holes, top, 'roof', raised));
+    // (raised: passed under, never through; how deep it is from below is what's drawn there: a
+    // filling station's canopy hangs its branded fascia a metre down, a cloth one its valance)
+    const thinCanopy = raised && b.kind === 'roof' && b.minHeight < 8;
+    world.add(new PolySurface(b.outer, b.holes, top, 'roof', raised, raised ? Math.max(thinCanopy ? (b.use === 'fuel' ? 1.05 : 0.6) : 0.15, top - (base + b.minHeight)) : undefined));
 
     const ci = Math.min(C - 1, Math.max(0, Math.floor((cx + half) / cs))) + Math.min(C - 1, Math.max(0, Math.floor((cz + half) / cs))) * C;
     // masses with no floors in them (pyramids, tombs, canopy fascias) get plain walls: the roof material, no windows
