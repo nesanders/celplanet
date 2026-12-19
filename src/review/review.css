@@ -127,3 +127,36 @@ body.ready .pl-load { display: none; }
 .player:not(.on) .pl-ab { opacity: 0.4; pointer-events: none; }
 .toast { position: fixed; top: 14px; right: 14px; background: var(--ok); color: #120b2e; font-weight: 800; padding: 4px 12px; border-radius: 999px; opacity: 0; transition: opacity 0.2s; z-index: 11; pointer-events: none; }
 .toast.show { opacity: 1; }
+
+/* ---- round 2 ---- */
+.lede { font-size: 16px; }
+ol.principles { padding-left: 22px; }
+ol.principles li { margin: 6px 0; }
+details.r1 { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 10px; }
+details.r1 > summary { cursor: pointer; color: var(--dim); font-weight: 700; }
+.hint { color: var(--dim); font-size: 13px; margin-top: -6px; }
+.rp { font-size: 12px; font-weight: 700; color: var(--ok); white-space: nowrap; }
+.rp.keep { color: var(--t); }
+.rd { display: inline-block; font-size: 10px; font-weight: 800; padding: 0 5px; border-radius: 5px; margin-right: 3px; vertical-align: 1px; }
+.rd1 { background: #ffffff22; color: var(--dim); }
+.rd2 { background: var(--ok); color: #120b2e; }
+ul.chg.gone li { color: var(--dim); }
+ul.chg.gone s { text-decoration-color: #ffffff66; }
+ul.chg .why { font-size: 12.5px; color: var(--dim); font-style: italic; }
+.keepnote { color: var(--t); font-size: 14px; margin: 4px 0 8px; }
+.card.v-replacement { border-left: 6px solid var(--p); }
+.pb.new { background: linear-gradient(90deg, #ffc93c55, #5ef08a55); }
+.badge.new { background: var(--ok); color: #120b2e; }
+.pl-ab [hidden] { display: none; }
+.repl { margin: 10px 0 4px; padding: 10px 12px; border-radius: 10px; background: linear-gradient(90deg, #ffc93c1c, #5ef08a14); border: 1px solid #ffc93c55; font-size: 14px; }
+.repl h4 { margin: 0 0 4px; }
+.repl p { margin: 4px 0; }
+section.fb { margin: 12px 0 6px; }
+.fb-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+@media (max-width: 760px) { .fb-grid { grid-template-columns: 1fr; } }
+.fb-you { background: #ffffff10; border-radius: 8px; padding: 8px 12px; border: 1px solid #ffffff22; display: flex; flex-direction: column; gap: 6px; }
+.fb-you small { color: var(--dim); font-weight: 400; }
+.fb-you textarea { width: 100%; background: #0005; color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 8px; font: inherit; resize: vertical; flex: 1; }
+.fb-grid .ex { margin: 0; }
+.ex-t { max-height: 260px; overflow: auto; }
+.card .changes { margin-top: 8px; }

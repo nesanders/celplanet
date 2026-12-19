@@ -6,10 +6,19 @@
 // hip-hop fan. Tape-wide changes run after a tune's own changes.
 import type { PatternDef, Section, Track } from '../audio/sequencer';
 import { FIGURES, PLAN } from '../audio/chops';
+import { SIDES } from '../audio/tracks';
 
 export type Critic = 'N' | 'T' | 'P';
-export interface Change { id: string; text: string; by: Critic[]; apply: (r: Rev, env: Env) => void; /** a few words, for the per-tune list */ short?: string; }
-export interface Env { /** length of one slice of a sliced loop, in 16ths at the song's tempo */ sliceSteps(sample: string, slices: number, srcBpm: number): number; }
+export interface Change {
+  id: string; text: string; by: Critic[]; apply: (r: Rev, env: Env) => void;
+  /** a few words, for the per-tune list */ short?: string;
+  /** which pass proposed it (1 = answering the critics, 2 = the second pass) */ round: 1 | 2;
+  /** a wrong note or a clash fixed: kept even on a tune that otherwise stays as it was */ fix?: boolean;
+}
+export interface Env {
+  /** length of one slice of a sliced loop, in 16ths at the song's tempo */ sliceSteps(sample: string, slices: number, srcBpm: number): number;
+  /** a sample's length in seconds, when the bank is loaded */ dur?(sample: string): number | undefined;
+}
 
 // --- grid helpers (same notation as the tracker) -----------------------------------------------
 const rest = (n: number) => Array(n * 16).fill('.').join(' ');
@@ -82,14 +91,19 @@ export class Rev {
   octave(name: string, n: number) { this.p(name).grid = shift(this.p(name).grid, 12 * n); }
 }
 
-const c = (id: string, by: string, text: string, apply: (r: Rev, env: Env) => void): Change => ({ id, text, by: by.split('') as Critic[], apply });
+const c = (id: string, by: string, text: string, apply: (r: Rev, env: Env) => void): Change => ({ id, text, by: by.split('') as Critic[], apply, round: 1 });
+/** a second-pass change */
+const c2 = (id: string, by: string, text: string, apply: (r: Rev, env: Env) => void): Change => ({ id, text, by: by.split('').filter(Boolean) as Critic[], apply, round: 2 });
+/** mark a change as a fix (it stays even where a tune is otherwise kept as it was) */
+const fix = (ch: Change): Change => ({ ...ch, fix: true });
 
 // --- tape-wide changes -------------------------------------------------------------------------
 /** tunes in a major key (chop figures climb a major scale here, a natural minor one everywhere else) */
 const MAJOR = new Set(['latebus', 'harbour', 'sundown']);
 /** the key changes kept: the ones that land before the loop, or lift a tune that never moves */
 const KEEP_KEY_CHANGE = new Set(['globe', 'ubahn', 'turnstile', 'lasttrain']);
-const SUSTAINED: Record<string, string> = { lead: 'leadS', sub: 'subS', talk: 'talkS', organ: 'organS' };
+// (the organ keeps its own decay: a held organ chord with no decay turns into a test tone)
+const SUSTAINED: Record<string, string> = { lead: 'leadS', sub: 'subS', talk: 'talkS' };
 
 // Fifteen two-bar chop figures (the original five plus ten new ones), each used by two tunes on
 // different sides. `%n` is the n-th step of the tune's own scale.
@@ -115,17 +129,44 @@ const FIG_OF: Record<string, number> = {
   sneaker: 5, rooftop: 6, patrol: 7, jungle: 8, toll: 9, turnstile: 10, blockparty: 11, talkbox: 12, crossfader: 13, lasttrain: 14,
 };
 
+// which shouts are shared, and who used each first (tape order); and each tune's own voices
+const SHARED_SHOUTS = new Map<string, string>();
+const OWN_VOICES = new Map<string, string[]>();
+{
+  const users = new Map<string, string[]>();
+  for (const s of SIDES) for (const t of s.tracks) for (const d of Object.values(t.patterns)) {
+    if (d.ch !== 'vox') continue;
+    for (const tok of d.grid.split(/\s+/)) {
+      const m = /^([a-zA-Z][a-zA-Z0-9]*)/.exec(tok);
+      if (!m || /^scat\d$/.test(m[1]) || NOTE.test(m[1])) continue;
+      const u = users.get(m[1]) ?? [];
+      if (!u.includes(t.id)) u.push(t.id);
+      users.set(m[1], u);
+    }
+  }
+  for (const [n, u] of users) if (u.length >= 3) SHARED_SHOUTS.set(n, u[0]);
+  for (const s of SIDES) for (const t of s.tracks) {
+    const mine = [...users].filter(([, u]) => u.length === 1 && u[0] === t.id).map(([n]) => n);
+    const p = PLAN[t.id];
+    OWN_VOICES.set(t.id, [...new Set([...mine, ...(p ? [p.a, p.b] : [])])]);
+  }
+}
+/** Side C: kick, snare and hat tuning (semitones) and the scat singer's register, per tune */
+const SIDE_C_KITS: Record<string, [number, number, number, number]> = {
+  rooftop: [-3, 2, 2, 3], patrol: [2, -3, -2, -4], jungle: [-5, -1, 4, 5], toll: [-1, 4, -3, -2],
+};
+
 export const TAPE_WIDE: Change[] = [
-  c('tape-wah', 'T', 'The funk wah sample plays a power chord instead of a minor triad, which removes the major-against-minor clashes in seven tunes.', (r) => {
+  fix(c('tape-wah', 'T', 'The funk wah sample plays a power chord instead of a minor triad, which removes the major-against-minor clashes in seven tunes.', (r) => {
     for (const d of Object.values(r.t.patterns)) if (d.sample === 'wah') d.sample = 'wahP';
-  }),
-  c('tape-sustain', 'T', 'Held notes on the lead, sub, talk box and organ now last as long as they are written, using sustained versions of those sounds. This only applies to parts that hold a note for half a bar or more; short notes keep their punchy one-shot. It turns the vocoder chords into a real pad.', (r) => {
+  })),
+  c('tape-sustain', 'T', 'Held notes on the lead, sub and talk box now last as long as they are written, using sustained versions of those sounds. This only applies to parts that hold a note for half a bar or more; short notes keep their punchy one-shot. It turns the vocoder chords into a real pad. (Round 2: the organ is left out and keeps its own decay.)', (r) => {
     // only parts that really hold a note for half a bar or more: short notes keep their punchy one-shot
     const longest = (g: string) => { let run = 0, best = 0; for (const x of toks(g)) { if (x === '-') best = Math.max(best, ++run + 1); else run = 0; } return best; };
     for (const d of Object.values(r.t.patterns)) if (d.legato && d.sample && SUSTAINED[d.sample] && longest(d.grid) >= 8) d.sample = SUSTAINED[d.sample];
   }),
-  c('tape-lead', 'P', 'The lead channel is mixed 1.4 times louder so melodies sit above the drums and keys.', (r) => {
-    for (const d of Object.values(r.t.patterns)) if (d.ch === 'lead') d.gain = Math.min(1.5, (d.gain ?? 1) * 1.4);
+  c('tape-lead', 'P', 'The lead channel is mixed 1.2 times louder so melodies sit above the drums and keys. (Round 2: down from 1.4, which pushed the square-wave lead too far forward.)', (r) => {
+    for (const d of Object.values(r.t.patterns)) if (d.ch === 'lead') d.gain = Math.min(1.5, (d.gain ?? 1) * 1.2);
   }),
   c('tape-gate', 'N', 'Eighth-note loop slices play their full length instead of being cut to a 16th, so the straight guitar and wah loops groove again. Deliberately chopped bars keep their gaps.', (r, env) => {
     for (const d of Object.values(r.t.patterns)) {
@@ -156,12 +197,100 @@ export const TAPE_WIDE: Change[] = [
     if (KEEP_KEY_CHANGE.has(r.t.id)) return;
     for (const s of r.t.song) delete s.transpose;
   }),
+  // ----- round 2 -----
+  c2('tape-breaks', 'T', 'Percussion breaks keep the band: a bateria, taiko, darbuka, percussion or descarga section brings the tune\'s bass and chords along instead of dropping to a drum solo with a stray flute on top. A lead heard only in that section gives way to the tune\'s own lead.', (r) => {
+    const solo = /bateria|drums|darbuka|percussion|descarga/i;
+    const A = r.t.song.find((q) => q.name === 'A'), B = r.t.song.find((q) => q.name === 'B');
+    if (!A) return;
+    const chOf = (p: string) => r.t.patterns[p]?.ch;
+    const chordy = (p: string) => /^(keys|pad|guitar)$/.test(chOf(p) ?? '');
+    r.t.song.forEach((q, i) => {
+      if (i === 0 || !solo.test(q.name)) return;
+      if (!q.play.some((p) => chOf(p) === 'bass')) { const b = A.play.find((p) => chOf(p) === 'bass'); if (b) q.play.push(b); }
+      if (!q.play.some(chordy)) { const k = A.play.find(chordy); if (k) q.play.push(k); }
+      for (const p of [...q.play]) {
+        if (chOf(p) !== 'lead') continue;
+        const elsewhere = r.t.song.some((o) => o !== q && o.play.includes(p));
+        const main = B?.play.find((x) => chOf(x) === 'lead');
+        if (!elsewhere && main) q.play = q.play.map((x) => (x === p ? main : x));
+      }
+    });
+  }),
+  c2('tape-tempo', 'NP', 'Tunes under 100 BPM speed up by about 7% (Late Bus Home 88 to 94, About to Go Down 94 to 101, Right On, Sundown 90 to 96, Concrete Jungle Jive 96 to 103), so nothing on the tape drags.', (r) => {
+    if (r.t.bpm < 100) r.t.bpm = Math.round(r.t.bpm * 1.07);
+  }),
+  c2('tape-own', 'N', 'Each tune shouts its own words. A shout heard on three or more tunes (heyF, heyF2, whoo, alright, woohoo, heyYo, letsgo…) stays only on the first tune to use it. Later tunes swap it for one of their own voices, so nothing sounds borrowed from another track.', (r, env) => {
+    const own = OWN_VOICES.get(r.t.id) ?? [];
+    const short = own.filter((x) => (env.dur?.(x) ?? 1) <= 1.6);
+    if (!short.length) return;
+    let k = 0;
+    for (const d of Object.values(r.t.patterns)) {
+      if (d.ch !== 'vox' && d.ch !== 'chop') continue;
+      d.grid = d.grid.split(' ').map((tok) => {
+        const m = /^([a-zA-Z][a-zA-Z0-9]*)(.*)$/.exec(tok);
+        if (!m || !SHARED_SHOUTS.has(m[1]) || SHARED_SHOUTS.get(m[1]) === r.t.id) return tok;
+        const to = short[k++ % short.length];
+        // no stutter on a borrowed word's stand-in, and no longer than the word it stands in for
+        let mods = m[2].replace(/~\d+/, '');
+        const was = env.dur?.(m[1]), now = env.dur?.(to);
+        if (was && now && now > was + 0.15 && !/@\d/.test(mods)) {
+          const n32 = Math.max(2, Math.round(was / (7.5 / r.t.bpm)));
+          mods = mods.replace(/([!?]?)$/, `@${n32}$1`);
+        }
+        return to + mods;
+      }).join(' ');
+    }
+  }),
+  c2('tape-kits', 'NP', 'Side C\'s five tunes no longer share one drum sound: after Sneaker Scramble, each tune tunes the kick, snare and hats its own way, and its scat singer sits in its own register.', (r) => {
+    const k = SIDE_C_KITS[r.t.id];
+    if (!k) return;
+    const by: Record<string, number> = { bbKick: k[0], bbSnare: k[1], rimS: k[1], hatC: k[2], hatO: k[2] };
+    for (const d of Object.values(r.t.patterns)) {
+      const sh = d.sample ? by[d.sample] : undefined;
+      if (sh !== undefined && !d.slices) {
+        const smp = d.sample!;
+        d.grid = d.grid.split(' ').map((t) => (t === 'X' ? `${smp}^${sh}!` : t === 'x' ? `${smp}^${sh}` : t === 'o' ? `${smp}^${sh}?` : t === 'r' ? `${smp}^${sh}~2` : t)).join(' ');
+      }
+      if (d.ch === 'vox') d.grid = d.grid.split(' ').map((t) => {
+        const m = /^(scat\d)(\^(-?\d+))?(.*)$/.exec(t);
+        return m ? `${m[1]}^${(m[3] ? parseInt(m[3], 10) : 0) + k[3]}${m[4]}` : t;
+      }).join(' ');
+    }
+  }),
+  c2('tape-length', 'P', 'A tune that loops in under a minute plays another verse and chorus first (Side C and Side D ran 45 to 64 seconds, against about 80 on Side A).', (r) => {
+    const t = r.t, secs = () => t.song.slice(t.loopTo).reduce((a, q) => a + q.bars, 0) * 240 / t.bpm;
+    const A = t.song.find((q) => q.name === 'A'), B = t.song.find((q) => q.name === 'B');
+    if (!A) return;
+    // alternate verse and chorus, starting with whichever didn't end the tune
+    const first = t.song[t.song.length - 1].name.startsWith('A') && B ? 1 : 0;
+    let n = 0;
+    while (secs() < 60 && n < 4) {
+      const tpl = (n + first) % 2 === 0 ? A : (B ?? A);
+      const base = tpl.name;
+      let name = `${base}2`;
+      while (t.song.some((q) => q.name === name)) name = `${base}${parseInt(name.slice(base.length), 10) + 1}`;
+      // (in a tune that keeps its key change, the new sections stay in the new key)
+      const tr = t.song[t.song.length - 1].transpose;
+      t.song.push({ name, bars: tpl.bars, play: [...tpl.play], ...(tr ? { transpose: tr } : {}) });
+      n++;
+    }
+  }),
+  c2('tape-calm', 'TP', 'Fewer stutters. The game\'s chopped-vocal layer plays at most once per loop, in a break that has no vocal part of its own, instead of in every break and again on top of the last chorus. Round 1\'s fifteen-figure chop rewrite is withdrawn, and so are the vocal stutters it added to single tunes.', (r) => {
+    if (!r.t.patterns.chops) return;
+    const BREAKY = /break|cut|scratch|bridge|drop|descarga|bateria|drums|darbuka|percussion|mambo|roda/i;
+    const otherVox = (q: Section) => q.play.some((p) => p !== 'chops' && p !== 'shouts' && r.t.patterns[p]?.ch === 'vox');
+    const keep = r.t.song.find((q, i) => i > 0 && q.play.includes('chops') && BREAKY.test(q.name) && !otherVox(q));
+    for (const q of r.t.song) if (q !== keep) q.play = q.play.filter((p) => p !== 'chops');
+  }),
 ];
 
 const SHORT: Record<string, string> = {
   'tape-wah': 'The wah plays power chords, not minor triads', 'tape-sustain': 'Long held notes sustain as written',
-  'tape-lead': 'The lead channel is 1.4× louder', 'tape-gate': 'Loop slices play their full eighth note',
+  'tape-lead': 'The lead channel is 1.2× louder', 'tape-gate': 'Loop slices play their full eighth note',
   'tape-chops': 'Its own chop figure, in key, on a dry channel', 'tape-keys': 'The key change is removed',
+  'tape-breaks': 'The break keeps the bass and chords', 'tape-tempo': 'A little faster (it was under 100 BPM)',
+  'tape-own': 'Its own shouts instead of borrowed ones', 'tape-kits': 'Its own drum tuning and scat register',
+  'tape-length': 'Another verse and chorus before it loops', 'tape-calm': 'Chopped vocals at most once per loop',
 };
 for (const ch of TAPE_WIDE) ch.short = SHORT[ch.id];
 
@@ -169,11 +298,11 @@ for (const ch of TAPE_WIDE) ch.short = SHORT[ch.id];
 export const PER_TRACK: Record<string, Change[]> = {
   // ===== SIDE A =====
   globe: [
-    c('globe-1', 'T', 'A2 gets its own lead: leadB bar 2\'s D5 becomes C#5, so it no longer forms a minor 9th over A13\'s C#4.', (r) => {
+    fix(c('globe-1', 'T', 'A2 gets its own lead: leadB bar 2\'s D5 becomes C#5, so it no longer forms a minor 9th over A13\'s C#4.', (r) => {
       r.def('leadA2', { ...r.p('leadB') });
       r.bar('leadA2', 1, 'A4 - . B4 - . C#5 - - . F#5 . E5 - C#5 .');
       r.play('A2', ['leadA2'], ['leadB']);
-    }),
+    })),
     c('globe-2', 'P', 'The hook is teased in the intro: bar 1 of leadB plays over the Cmaj7 bar at half level.', (r) => {
       r.def('tease', { ch: 'lead', sample: 'lead', legato: true, gain: 0.5, grid: bars(rest(1), rest(1), 'B4 - . D5 - . E5 - - . D5 . B4 - . .', rest(1)) });
       r.play('intro', ['tease']);
@@ -194,9 +323,12 @@ export const PER_TRACK: Record<string, Change[]> = {
         'G2 . G3? G2 . . Bb2 . . G2 . G3? . F2 . .', 'A2 . A3? A2 . . E3 . . A2 . A3? . E3 . .') });
     }),
     c('skyline-4', 'N', 'The intro is cut to 2 bars.', (r) => { r.sec('intro').bars = 2; }),
-    c('skyline-5', 'N', 'A2 and B2 get a quiet chopped funk break underneath, so the second half builds.', (r) => {
-      r.def('brk', { ch: 'drums', sample: 'brkFunk', slices: 16, srcBpm: 120, gain: 0.45, grid: bars('0 1 2 3 4 5 6 7 0 1 2 3 12 13 14 15', '0 1 2 3 4 5 6 7 8 9 4 5 12~2 13 14~4 .') });
+    c('skyline-5', 'N', 'A2 and B2 get a quiet funk break underneath, so the second half builds. (Round 2: it plays straight, with no stutters.)', (r) => {
+      r.def('brk', { ch: 'drums', sample: 'brkFunk', slices: 16, srcBpm: 120, gain: 0.45, grid: bars('0 1 2 3 4 5 6 7 0 1 2 3 12 13 14 15', '0 1 2 3 4 5 6 7 8 9 4 5 12 13 14 15') });
       r.play(['A2', 'B2'], ['brk']);
+    }),
+    c2('skyline-6', 'T', 'The break drops the lone wah (sixteen D3s over a pad, with a stutter at the end of every bar). The slap bass and the stabs carry the break instead, so it stays in the tune\'s own sound.', (r) => {
+      r.play('break', ['bass', 'stab'], ['wah']);
     }),
   ],
   carnival: [
@@ -240,8 +372,8 @@ export const PER_TRACK: Record<string, Change[]> = {
       r.play(['A', 'B', 'B2'], ['lead', 'leadKoto']);
     }),
     c('latebus-2', 'T', 'F13 is spelled A3+D4+Eb4, so the voicing reads cleanly.', (r) => r.voicing('A3+Eb4+D4', 'A3+D4+Eb4')),
-    c('latebus-3', 'NP', 'The break is filled in: bar 1 plays the break straight with a stutter, and bar 2 adds ghost slices. C now has the break too, so the 4-bar section no longer sags.', (r) => {
-      r.set('brk', { gain: 0.45, grid: bars('0 1 2 . 4 . 6 7 8 . 10 . 12 13 14~2 .', '0 . 2 . 4 . 6 . 8 . 10 11 12 . 14 15') });
+    c('latebus-3', 'NP', 'The break is filled in: bar 1 plays the break straight, and bar 2 adds ghost slices. C now has the break too, so the 4-bar section no longer sags.', (r) => {
+      r.set('brk', { gain: 0.45, grid: bars('0 1 2 . 4 . 6 7 8 . 10 . 12 13 14 .', '0 . 2 . 4 . 6 . 8 . 10 11 12 . 14 15') });
       r.play('C', ['brk']);
     }),
   ],
@@ -256,6 +388,14 @@ export const PER_TRACK: Record<string, Change[]> = {
     }),
     c('riot-5', 'N', 'The vocals now play in B as well.', (r) => r.play('B', ['vox'])),
     c('riot-6', 'P', 'The scratch section gets the slap bass back, so it keeps its bounce.', (r) => r.play('scratch', ['bass'])),
+    c2('riot-7', 'P', 'The intro is cut from 4 bars of half-speed break to 2, with the kick and snare in from its second bar, so the tune is up to speed in under 2 seconds. The drop\'s run of eight stuttered "hey"s becomes four plain ones.', (r) => {
+      r.sec('intro').bars = 2;
+      r.def('kickIn', { ch: 'drums', sample: 'kick', gain: 0.8, grid: bars(rest(1), 'X . . . . . . . X . X . . . . .') });
+      r.def('snareIn', { ch: 'drums', sample: 'snareReal', gain: 0.6, grid: bars(rest(1), '. . . . X . . . . . . . X . X X') });
+      r.def('riserIn', { ch: 'fx', gain: 0.8, grid: bars(line('riser'), rest(1)) });
+      r.play('intro', ['kickIn', 'snareIn', 'riserIn'], ['riser']);
+      r.bar('voxDrop', 2, 'heyF . . . heyF . . . heyF2 . . . heyF2 . . .');
+    }),
   ],
   souk: [
     c('souk-1', 'N', 'The tempo rises from 104 to 112 BPM.', (r) => { r.t.bpm = 112; }),
@@ -266,9 +406,8 @@ export const PER_TRACK: Record<string, Change[]> = {
         'G1 - . G1 . . . D2 G1 - Bb1 . . A1 . G1', 'C2 - . C2 . . . G1 D2 - - . A1 . D2 .') });
     }),
     c('souk-3', 'T', 'pad bar 4 holds G4 for half the bar, then F#4, so it no longer sustains F# under the C minor stab.', (r) => r.bar('pad', 3, 'G4 - - - - - - - F#4 - - - - - - -')),
-    c('souk-4', 'N', 'The break is mixed up to 0.7, and vox bar 3 gets a rhythmic chant chop.', (r) => {
+    c('souk-4', 'N', 'The break is mixed up to 0.7. (Round 2: the chant chop that came with it is withdrawn.)', (r) => {
       r.set('brk', { gain: 0.7 });
-      r.bar('vox', 2, 'chant@2 . chant@2 . chant~4 . . . . . . . . . . .');
     }),
     c('souk-5', 'P', 'The first two bars of the ney hook come back in A2.', (r) => {
       const n = toks(r.p('ney').grid).slice(0, 32);
@@ -371,6 +510,13 @@ export const PER_TRACK: Record<string, Change[]> = {
     }),
     c('volar-2', 'N', 'The montuno moves from the Rhodes to the clavinet for bite.', (r) => r.set('montuno', { sample: 'clav', gain: 0.7 })),
     c('volar-3', 'P', 'The descarga is cut from 8 bars to 4.', (r) => { r.sec('descarga').bars = 4; }),
+    c2('volar-5', 'NP', 'The tempo rises from 100 to 110 BPM.', (r) => { r.t.bpm = 110; }),
+    c2('volar-6', 'TP', 'The descarga becomes a 4-bar mambo: the band\'s own groove (kick, snare, montuno, tumbao, organ) with the horns\' B riff an octave down and the flute answering, in place of 8 bars of percussion and flute with no chords.', (r) => {
+      const q = r.sec('descarga');
+      q.name = 'mambo'; q.bars = 4;
+      r.def('hornsLow', { ...r.p('horns'), transpose: -12, gain: 0.75 });
+      q.play = ['clave', 'cowbell', 'conga', 'kick', 'snare', 'shaker', 'crash', 'timb', 'montuno', 'bass', 'organ', 'hornsLow', 'flute'];
+    }),
     c('volar-4', 'N', 'voxB bar 2 chops "quiero volar" into a gated hook that steps up a fourth and a fifth.', (r) => r.bar('voxB', 1, 'quieroVolar>30@3 . quieroVolar>30@3 . quieroVolar^5>30@2 quieroVolar^7>30@2 . . . . . . . . . .')),
   ],
   thisway: [
@@ -460,7 +606,7 @@ export const PER_TRACK: Record<string, Change[]> = {
   // ===== SIDE C =====
   sneaker: [
     c('sneaker-1', 'NP', 'A B2 is added: the chopped wah, bass, sax, scratches and a quiet chopped funk break, so the tune is 36 bars long instead of 28. It has no key change, because the sliced loops can\'t follow one.', (r) => {
-      r.def('brk', { ch: 'drums', sample: 'brkFunk', slices: 16, srcBpm: 120, gain: 0.45, grid: bars('0 1 2 3 4 5 4 5 8 9 10 11 12 13 14~2 15', '0 1 0 1 4 5 6 7 8 9 8 9 12~2 . 14~4 .') });
+      r.def('brk', { ch: 'drums', sample: 'brkFunk', slices: 16, srcBpm: 120, gain: 0.45, grid: bars('0 1 2 3 4 5 4 5 8 9 10 11 12 13 14 15', '0 1 0 1 4 5 6 7 8 9 8 9 12 13 14 15') });
       r.t.song.push({ name: 'B2', bars: 8, play: ['kick', 'snare', 'hat', 'ohat', 'wahChop', 'bass', 'sax', 'cut', 'brk'] });
     }),
     c('sneaker-2', 'P', 'The sax hook\'s first bar is teased in the intro.', (r) => {
@@ -549,10 +695,9 @@ export const PER_TRACK: Record<string, Change[]> = {
     c('turnstile-4', 'P', 'Kick bar 1 is thinned so it stops fighting the break\'s own kick.', (r) => r.bar('kick', 0, 'X . . . . . X . . . X . . . . .')),
   ],
   blockparty: [
-    c('blockparty-1', 'N', 'The break comes up to 0.8 and the kick down to 0.8, so the break isn\'t buried. brk bar 4 ends on a 60~4 61~4 stutter.', (r) => {
+    c('blockparty-1', 'N', 'The break comes up to 0.8 and the kick down to 0.8, so the break isn\'t buried. (Round 2: without the stutter at the end of bar 4.)', (r) => {
       r.set('brk', { gain: 0.8 });
       r.set('kick', { gain: 0.8 });
-      r.bar('brk', 3, '48 49 50 51 52 53 54 55 40 41 42 43 60~4 61~4 62~2 63');
     }),
     c('blockparty-2', 'P', 'The low bongo\'s straight quarters leave the groove (A, B and B2), and the intro is cut to 2 bars.', (r) => {
       r.play(['A', 'B', 'B2'], [], ['bongoLo']);
@@ -609,8 +754,41 @@ export const PER_TRACK: Record<string, Change[]> = {
   ],
 };
 
-/** the tape-wide and per-tune changes that apply to a tune */
-export function changesFor(t: Track): Change[] { return [...(PER_TRACK[t.id] ?? []), ...TAPE_WIDE]; }
+// --- round 2: what was withdrawn, and the tunes kept as they were ------------------------------
+/** round-1 changes withdrawn in round 2, with the reason */
+export const DROPPED: Record<string, string> = {
+  'tape-chops': 'Replaced by "fewer stutters": fifteen figures of 32nd-note gates on every break was more chopping, not better chopping.',
+  'globe-2': 'Globe Trottin\' stays as it was (only the wrong-note fix is kept).',
+  'globe-3': 'Globe Trottin\' stays as it was (only the wrong-note fix is kept).',
+  'globe-4': 'Globe Trottin\' stays as it was (only the wrong-note fix is kept).',
+  'carnival-5': 'A stutter added on top of the tune: withdrawn with the other added stutters.',
+  'tidepool-3': 'A chopped break where a straight one grooves: withdrawn with the other added stutters.',
+  'tidepool-5': 'Gated vocal chops: withdrawn with the other added stutters.',
+  'riot-3': 'More stutters on a tune that already had plenty: withdrawn.',
+  'ubahn-3': 'A chopped count-in: withdrawn with the other added stutters.',
+  'harbour-3': 'Stop-time stutters in the bridge: withdrawn with the other added stutters.',
+  'shakeit-2': 'Chopped vocals: withdrawn with the other added stutters.',
+  'handsup-3': 'Stuttered vocals in the fill: withdrawn with the other added stutters.',
+  'godown-4': 'A chopped break ending: withdrawn with the other added stutters.',
+  'volar-2': 'The montuno goes back to the Rhodes, which sits better with the horns than the clavinet\'s narrow pulse wave.',
+  'volar-4': 'A gated chop in the chorus: withdrawn with the other added stutters.',
+  'thisway-3': 'Stuttered vocals: withdrawn with the other added stutters.',
+  'getdown-5': 'A chopped vocal ending: withdrawn with the other added stutters.',
+  'feelbass-4': 'Chopped vocals in the drop: withdrawn with the other added stutters.',
+  'dancefloor-3': 'Chopped vocals: withdrawn with the other added stutters.',
+  'turnstile-2': 'A chopped break where the straight one grooves: withdrawn with the other added stutters.',
+  'turnstile-3': 'A chopped vocal hook: withdrawn with the other added stutters.',
+  'talkbox-3': 'Climbing vocal chops: withdrawn with the other added stutters.',
+  'sneaker-4': 'Gated scat chops: withdrawn with the other added stutters.',
+  'toll-3': 'Stutters in the wah loop: withdrawn with the other added stutters.',
+};
+/** tunes kept as they were: only fixes for wrong notes apply */
+export const KEEP_ORIGINAL = new Set(['globe']);
+
+/** the tape-wide and per-tune changes that apply to a tune (round 1's withdrawn ones left out) */
+export function changesFor(t: Track): Change[] {
+  return [...(PER_TRACK[t.id] ?? []), ...TAPE_WIDE].filter((ch) => !DROPPED[ch.id] && (!KEEP_ORIGINAL.has(t.id) || ch.fix));
+}
 
 /** a revised copy of a tune, with only the enabled changes applied */
 export function revise(orig: Track, enabled: (id: string) => boolean, env: Env): { track: Track; errors: string[] } {

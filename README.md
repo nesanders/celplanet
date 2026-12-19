@@ -914,9 +914,15 @@ triangles a frame) and memory (a 462 MB heap after garbage collection).
 proposed revision, with the verbatim reports from three critic agents (a
 Naganuma fan, a music theorist, a pop-funk and hip-hop fan) and a summary of
 the changes. Every change has a checkbox, and you can write notes on each tune.
-Notes export as JSON (`celplanet-music-review/1`). The revisions live only in
-`src/review/` (`revise.ts`, plus `extra.ts` for review-only voices); the game's
-tape is unchanged until a review is approved.
+Notes export as JSON (`celplanet-music-review/2`; `/1` files still import) and
+stay in the browser's localStorage; they are never part of the repo. Each tune's
+card gathers the reviewer's notes, each critic's comments and the changes in one
+place. Changes are tagged by round: round 2 adds tape-wide rules (fewer stutters,
+breaks that keep the band, tempo, each tune's own voices and drum kit, loop
+length) and withdraws round-1 changes listed in `DROPPED`. `replacements.ts`
+holds three proposed replacement tunes, playable as "NEW". The revisions live only in
+`src/review/` (`revise.ts`, `replacements.ts`, plus `extra.ts` for review-only
+voices); the game's tape is unchanged until a review is approved.
 
 ## Data sources and attribution
 

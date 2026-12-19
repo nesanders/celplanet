@@ -6,7 +6,8 @@ import { AudioEngine } from '../audio/engine';
 import { Sequencer, type Track } from '../audio/sequencer';
 import { SIDES } from '../audio/tracks';
 import { addExtraSamples } from './extra';
-import { PER_TRACK, revise, TAPE_WIDE, touches, type Change, type Critic, type Env } from './revise';
+import { DROPPED, KEEP_ORIGINAL, PER_TRACK, revise, TAPE_WIDE, touches, type Change, type Critic, type Env } from './revise';
+import { REPLACEMENTS } from './replacements';
 import naganuma from './reports/naganuma.md?raw';
 import theory from './reports/theory.md?raw';
 import pop from './reports/pop.md?raw';
@@ -73,11 +74,22 @@ function md(src: string): string {
 }
 
 // --- notes, saved in the browser and exported as JSON ------------------------------------------
-type Verdict = '' | 'revised' | 'original' | 'more';
+type Verdict = '' | 'revised' | 'original' | 'replacement' | 'more';
+type Ver = 'orig' | 'rev' | 'new';
+const VER_LABEL: Record<Ver, string> = { orig: 'ORIGINAL', rev: 'REVISED', new: 'REPLACEMENT' };
 interface Notes { general: string; off: string[]; tracks: Record<string, { verdict: Verdict; notes: string }>; }
 const KEY = 'celplanet-music-review-v1';
 let notes: Notes = { general: '', off: [], tracks: {} };
 try { const s = localStorage.getItem(KEY); if (s) notes = { ...notes, ...JSON.parse(s) }; } catch { /* fresh sheet */ }
+// tolerate hand-edited or older sheets: every field the page reads must exist
+if (typeof notes.general !== 'string') notes.general = '';
+if (!Array.isArray(notes.off)) notes.off = [];
+if (!notes.tracks || typeof notes.tracks !== 'object') notes.tracks = {};
+for (const [k, v] of Object.entries(notes.tracks)) {
+  if (!v || typeof v !== 'object') { delete notes.tracks[k]; continue; }
+  if (typeof v.notes !== 'string') v.notes = '';
+  if (typeof v.verdict !== 'string') v.verdict = '';
+}
 const tn = (id: string) => (notes.tracks[id] ??= { verdict: '', notes: '' });
 let saveT = 0;
 const save = () => { clearTimeout(saveT); saveT = window.setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(notes)); } catch { /* private mode */ } flash('saved'); }, 300); };
@@ -95,8 +107,9 @@ const env: Env = {
     const b = eng?.bank[s];
     return b ? (b.duration / n) * (bpm / 15) : stubEnv.sliceSteps(s, n, bpm);
   },
+  dur: (s) => eng?.bank[s]?.duration,
 };
-const now = { id: '', ver: 'orig' as 'orig' | 'rev' };
+const now = { id: '', ver: 'orig' as Ver };
 
 async function boot() {
   const bar = document.querySelector<HTMLElement>('.pl-load i')!;
@@ -113,21 +126,22 @@ async function boot() {
   }
 }
 
-function build(id: string, ver: 'orig' | 'rev'): Track {
+function build(id: string, ver: Ver): Track {
   const t = byId.get(id)!.t;
   if (ver === 'orig') return t;
+  if (ver === 'new' && REPLACEMENTS[id]) return REPLACEMENTS[id].track;
   const { track, errors } = revise(t, isOn, env);
   if (errors.length) console.warn(id, errors);
   return track;
 }
 
-function play(id: string, ver: 'orig' | 'rev', section?: string) {
+function play(id: string, ver: Ver, section?: string) {
   if (!ready || !seq || !eng) return;
   eng.resume();
   const t = build(id, ver);
   seq.stop();
   seq.load(t);
-  if (section) seq.jumpTo(section);
+  if (section && t.song.some((q) => q.name === section)) seq.jumpTo(section);
   seq.start();
   now.id = id; now.ver = ver;
   drawPlayer(t);
@@ -174,28 +188,55 @@ const SYNTHESIS = `
   <li>The "acid" lines are still the slap bass with no filter sweep. A real acid voice would be a new synth.</li>
 </ul>`;
 
+/** round 2: the principles taken from the second listen, and what they changed */
+const SYNTHESIS2 = `
+<p class="lede">Round 2 takes <b>Side A as the model</b> for the whole tape and pulls back from round 1 where it chopped too much. Four principles came out of the second listen, and they apply tape-wide (each can be switched off below). Then there are per-tune fixes, and <b>three proposed replacements</b> for the weakest tunes after Side A.</p>
+<ol class="principles">
+  <li><b>Fewer stutters.</b> Chopping is a spice, not the meal. The game's chopped-vocal layer now plays at most once per loop, in a break with no vocal part of its own. Round 1's fifteen-figure chop rewrite and the stutters it added to single tunes are withdrawn (listed on each tune, struck through). Hand-written stutters in the originals stay.</li>
+  <li><b>Breaks stay in the tune.</b> A break that drops to a percussion solo with a flute nobody heard before sounds like a different record. Bateria, taiko, darbuka, percussion and descarga breaks now keep the tune's bass and chords, and use the tune's own lead. Skyline Sprint's break keeps its bass and stab under the drop instead of a lone wah, and Quiero Volar's descarga becomes a 4-bar mambo on the band's own groove.</li>
+  <li><b>Energy.</b> Nothing drags: tunes under 100 BPM come up about 7%, Quiero Volar goes from 100 to 110, and Mile High Riot's half-speed intro is cut to 2 bars.</li>
+  <li><b>Each tune sounds like itself.</b> Shouts heard on three or more tunes stay only on the first tune to use them, and later tunes use their own voices. Side C's five tunes stop sharing one drum sound. Tunes that loop in under a minute (all of Side C and D) play another verse and chorus first.</li>
+</ol>
+<h3>Replacements I'd recommend</h3>
+<p>Three tunes after Side A score lowest and are also the least distinct: two are near-copies of other tunes, and one is the slowest of five tunes that share a kit. Each has a replacement written in Side A's mould, playable on its card: <b>Rickshaw Rush</b> for Right On, Sundown, <b>Capoeira Corner</b> for Dance Floor Dateline, and <b>Pigeon Post</b> for Concrete Jungle Jive. Two more I'd watch: <b>Right Now Rampage</b> (still built on Mile High Riot's bones, even with new scratches and a hook) and <b>U-Bahn Union</b> (the lowest-scoring Side A tune, 5.3). If either still doesn't land after this pass, they're next.</p>
+<h3>Also changed</h3>
+<ul>
+  <li>The lead is boosted 1.2× instead of 1.4×. A sustained square-wave lead sits better a little further back in the mix.</li>
+  <li>Quiero Volar's montuno goes back to the Rhodes (the clavinet's thin pulse wave was the other chip-tune sound), and the organ no longer gets the sustained voice.</li>
+  <li>Globe Trottin' is left as it was, apart from the wrong-note fix in A2 and the wah fix.</li>
+</ul>`;
+
 function render() {
   const rows = tracks.map(({ t, n }) => {
-    const s = scoresOf(t.id), a = avg(s);
-    return `<tr data-go="${t.id}"><td>${String(n).padStart(2, '0')}</td><td class="tt">${esc(t.title)}</td>${s.map((x) => `<td class="sc" style="--v:${isNaN(x) ? 0 : x}">${isNaN(x) ? '–' : fmt(x)}</td>`).join('')}<td class="sc avg" style="--v:${a}">${a.toFixed(1)}</td><td>${(PER_TRACK[t.id] ?? []).length}</td></tr>`;
+    const s = scoresOf(t.id), a = avg(s), rp = REPLACEMENTS[t.id];
+    const live = changesFor2(t).length;
+    return `<tr data-go="${t.id}"><td>${String(n).padStart(2, '0')}</td><td class="tt">${esc(t.title)}${rp ? ` <span class="rp">→ ${esc(rp.track.title)}</span>` : ''}${KEEP_ORIGINAL.has(t.id) ? ' <span class="rp keep">kept as is</span>' : ''}</td>${s.map((x) => `<td class="sc" style="--v:${isNaN(x) ? 0 : x}">${isNaN(x) ? '–' : fmt(x)}</td>`).join('')}<td class="sc avg" style="--v:${a}">${a.toFixed(1)}</td><td>${live}</td></tr>`;
   }).join('');
 
   const cards = SIDES.map((s) => `
     <h2 class="side">SIDE ${s.side} <small>${esc(s.blurb)}</small></h2>
     ${s.tracks.map((t) => card(t)).join('')}`).join('');
+  const wide2 = TAPE_WIDE.filter((ch) => ch.round === 2), wide1 = TAPE_WIDE.filter((ch) => ch.round === 1 && !DROPPED[ch.id]);
+  const wideGone = TAPE_WIDE.filter((ch) => DROPPED[ch.id]);
 
   app.innerHTML = `
   <header class="hero">
-    <div class="tape"><span>CEL PLANET</span><b>WALKMAN REVIEW</b><span>30 tunes · 3 critics · 1 remix pass</span></div>
-    <p>Three critics reviewed every tune on the Walkman: ${ORDER.map((k) => `<b class="cr-${k}t">${CRITICS[k].name}</b>`).join(', ')}. Below, each tune plays as the <b>original</b> or with my <b>proposed revision</b>, in the game's own engine. Each change can be switched off to hear what it does. Leave your verdict and notes on each tune, then <b>export the JSON</b> and hand it back to me for the next pass. The game's tape doesn't change until you approve.</p>
-    <div class="hero-btns"><a href="#summary">Summary</a><a href="#scores">Scores</a><a href="#tracks">Tunes</a><a href="#reports">Full reports</a><a href="#notes">Your notes &amp; export</a></div>
+    <div class="tape"><span>CEL PLANET</span><b>WALKMAN REVIEW</b><span>30 tunes · 3 critics · round 2 · 3 replacements</span></div>
+    <p>Every tune on the Walkman plays here as the <b>original</b>, as the <b>revision</b> (round 2), and for three tunes as a proposed <b>replacement</b>, all in the game's own engine. Each change can be switched off to hear what it does. Each tune's card holds everything about it: your notes, what each critic said, and what round 2 changed and why. Leave a verdict and notes, then <b>export the JSON</b> for the next pass. The game's tape doesn't change until you approve.</p>
+    <div class="hero-btns"><a href="#summary">Round 2</a><a href="#scores">Scores</a><a href="#tracks">Tunes</a><a href="#reports">Full reports</a><a href="#notes">Your notes &amp; export</a></div>
   </header>
 
-  <section id="summary" class="panel"><h2>What the critics said, and what I changed</h2>
-    <div class="who">${ORDER.map((k) => `<div class="whoc cr-${k}b"><b>${k} · ${CRITICS[k].name}</b><span>${esc(CRITICS[k].who)}</span></div>`).join('')}</div>
-    ${SYNTHESIS}
-    <h3>Tape-wide changes (each one can be switched off)</h3>
-    <ul class="chg">${TAPE_WIDE.map((ch) => chItem(ch)).join('')}</ul>
+  <section id="summary" class="panel"><h2>Round 2: what changed</h2>
+    ${SYNTHESIS2}
+    <h3>Tape-wide changes, round 2 <small>(each can be switched off)</small></h3>
+    <ul class="chg">${wide2.map((ch) => chItem(ch)).join('')}</ul>
+    <h3>Tape-wide changes kept from round 1</h3>
+    <ul class="chg">${wide1.map((ch) => chItem(ch)).join('')}</ul>
+    ${wideGone.length ? `<h3>Withdrawn</h3><ul class="chg gone">${wideGone.map((ch) => goneItem(ch)).join('')}</ul>` : ''}
+    <details class="r1"><summary>Round 1: what the critics agreed on, and what I changed then</summary>
+      <div class="who">${ORDER.map((k) => `<div class="whoc cr-${k}b"><b>${k} · ${CRITICS[k].name}</b><span>${esc(CRITICS[k].who)}</span></div>`).join('')}</div>
+      ${SYNTHESIS}
+    </details>
   </section>
 
   <section id="scores" class="panel"><h2>Scores</h2>
@@ -205,12 +246,13 @@ function render() {
   <section id="tracks">${cards}</section>
 
   <section id="reports" class="panel"><h2>The full reports, verbatim</h2>
+    <p class="hint">Each tune's part of every report is also on its card above.</p>
     <div class="tabs">${ORDER.map((k, i) => `<button class="tab${i ? '' : ' on'}" data-tab="${k}"><span class="cr cr-${k}">${k}</span> ${CRITICS[k].name}</button>`).join('')}</div>
     ${ORDER.map((k, i) => `<article class="report${i ? ' hidden' : ''}" data-rep="${k}">${md(CRITICS[k].src)}</article>`).join('')}
   </section>
 
   <section id="notes" class="panel"><h2>Your notes &amp; export</h2>
-    <p>Your verdicts, notes and switched-off changes are saved in this browser as you go. When you're done, export them and send me the file (or paste the JSON) to act on.</p>
+    <p>Your verdicts, notes and switched-off changes are saved in this browser as you go, and nowhere else. When you're done, export them and send me the file (or paste the JSON) to act on. A round-1 export can be imported too.</p>
     <label class="gen">Overall notes on the tape<textarea id="general" rows="6" placeholder="Anything across the whole tape: mix, tempo, which critic you agree with, what to try next…">${esc(notes.general)}</textarea></label>
     <div class="tally" id="tally"></div>
     <div class="export">
@@ -221,7 +263,7 @@ function render() {
     </div>
     <pre id="preview"></pre>
   </section>
-  <footer>Cel Planet · Walkman review · the critics are AI reviewers given a persona each; they read the tracker notation and the engine code, and couldn't hear the tape.</footer>
+  <footer>Cel Planet · Walkman review · the critics are AI reviewers given a persona each; they read the tracker notation and the engine code, and couldn't hear the tape. They reviewed round 0 (the originals); round 2 and the replacements haven't been back to them.</footer>
 
   <div class="player" id="player">
     <div class="pl-load"><i></i></div>
@@ -231,49 +273,70 @@ function render() {
       <div class="pl-secs"></div>
       <div class="pl-prog"><i></i></div>
     </div>
-    <div class="pl-ab"><button data-v="orig">ORIGINAL</button><button data-v="rev">REVISED</button></div>
+    <div class="pl-ab"><button data-v="orig">ORIGINAL</button><button data-v="rev">REVISED</button><button data-v="new">NEW</button></div>
   </div>
   <div class="toast" id="toast"></div>`;
   wire();
   drawTally();
 }
 
+/** a tune's live changes: its own and the tape-wide ones that do something to it */
+function changesFor2(t: Track): Change[] {
+  if (KEEP_ORIGINAL.has(t.id)) return [...(PER_TRACK[t.id] ?? []), ...TAPE_WIDE].filter((ch) => ch.fix && !DROPPED[ch.id]);
+  return (PER_TRACK[t.id] ?? []).filter((ch) => !DROPPED[ch.id]);
+}
+
+const roundTag = (ch: Change) => `<span class="rd rd${ch.round}">R${ch.round}</span>`;
 function chItem(ch: Change, trackId?: string): string {
-  return `<li class="${isOn(ch.id) ? '' : 'off'}"><label><input type="checkbox" data-ch="${ch.id}"${trackId ? ` data-t="${trackId}"` : ''}${isOn(ch.id) ? ' checked' : ''}> <span>${esc(ch.text)}</span></label> ${tag(ch.by)}</li>`;
+  return `<li class="${isOn(ch.id) ? '' : 'off'}"><label><input type="checkbox" data-ch="${ch.id}"${trackId ? ` data-t="${trackId}"` : ''}${isOn(ch.id) ? ' checked' : ''}> <span>${esc(ch.text)}</span></label> ${roundTag(ch)}${tag(ch.by)}</li>`;
+}
+function goneItem(ch: Change): string {
+  return `<li><s>${esc(ch.text)}</s> ${tag(ch.by)}<br><span class="why">${esc(DROPPED[ch.id])}</span></li>`;
 }
 
 function card(t: Track): string {
-  const x = byId.get(t.id)!, own = PER_TRACK[t.id] ?? [];
-  const wide = TAPE_WIDE.filter((ch) => touches(t, ch, stubEnv));
-  const n = tn(t.id), s = scoresOf(t.id);
+  const x = byId.get(t.id)!, all = PER_TRACK[t.id] ?? [];
+  const keep = KEEP_ORIGINAL.has(t.id);
+  const live = all.filter((ch) => !DROPPED[ch.id] && (!keep || ch.fix));
+  const own2 = live.filter((ch) => ch.round === 2), own1 = live.filter((ch) => ch.round === 1);
+  const gone = all.filter((ch) => DROPPED[ch.id] || (keep && !ch.fix));
+  const wide = TAPE_WIDE.filter((ch) => !DROPPED[ch.id] && (!keep || ch.fix) && touches(t, ch, stubEnv));
+  const n = tn(t.id), s = scoresOf(t.id), rp = REPLACEMENTS[t.id];
+  const rev = revise(t, () => true, stubEnv).track;
   const bars = t.song.reduce((a, q) => a + q.bars, 0);
+  const verdicts: [Verdict, string][] = [['revised', 'Ship the revision'], ['original', 'Keep the original'], ...(rp ? [['replacement', `Use ${rp.track.title}`] as [Verdict, string]] : []), ['more', 'Needs more work']];
   return `
   <article class="card${n.verdict ? ` v-${n.verdict}` : ''}" id="t-${t.id}" data-id="${t.id}">
     <header>
       <span class="num">${String(x.n).padStart(2, '0')}</span>
-      <div class="ttl"><h3>${esc(t.title)}</h3><span>${esc(t.artist)} · ${t.bpm} BPM · ${bars} bars</span></div>
+      <div class="ttl"><h3>${esc(t.title)}</h3><span>${esc(t.artist)} · ${t.bpm}${rev.bpm !== t.bpm ? ` → ${rev.bpm}` : ''} BPM · ${bars} bars</span></div>
       <div class="sc3">${ORDER.map((k, i) => `<span class="cr cr-${k}" title="${CRITICS[k].name}">${k} ${isNaN(s[i]) ? '–' : fmt(s[i])}</span>`).join('')}</div>
     </header>
     <div class="ab">
       <button class="pb" data-play="orig">▶ Original</button>
-      <button class="pb rev" data-play="rev">▶ Revised</button>
-      <span class="secs">${revise(t, () => true, stubEnv).track.song.map((q) => `<button class="sec" data-sec="${esc(q.name)}">${esc(q.name)}</button>`).join('')}</span>
+      <button class="pb rev" data-play="rev">▶ Revised${keep ? ' (fixes only)' : ''}</button>
+      ${rp ? `<button class="pb new" data-play="new">▶ Replacement: ${esc(rp.track.title)}</button>` : ''}
+      <span class="secs">${rev.song.map((q) => `<button class="sec" data-sec="${esc(q.name)}">${esc(q.name)}</button>`).join('')}</span>
     </div>
-    <div class="cols">
-      <div class="changes">
-        <h4>Proposed changes <small>(untick to hear without)</small></h4>
-        <ul class="chg">${own.map((ch) => chItem(ch, t.id)).join('')}</ul>
-        ${wide.length ? `<h5>Also, from the tape-wide changes</h5><ul class="chg tw">${wide.map((ch) => `<li class="${isOn(ch.id) ? '' : 'off'}">${esc(ch.short ?? ch.text)} ${tag(ch.by)}</li>`).join('')}</ul>` : ''}
+    ${rp ? `<div class="repl"><h4>Proposed replacement: ${esc(rp.track.title)} <small>${esc(rp.track.artist)} · ${rp.track.bpm} BPM</small></h4><p><b>Why:</b> ${esc(rp.why)}</p><p><b>What it is:</b> ${esc(rp.pitch)}</p></div>` : ''}
+    <section class="fb">
+      <h4>Feedback on this tune</h4>
+      <div class="fb-grid">
+        <div class="fb-you">
+          <b>You</b> <small>(saved in this browser only)</small>
+          <div class="verdict">${verdicts.map(([v, l]) => `<label><input type="radio" name="v-${t.id}" value="${v}"${n.verdict === v ? ' checked' : ''}> ${esc(l)}</label>`).join('')}</div>
+          <textarea data-notes="${t.id}" rows="5" placeholder="What you hear, what to change next…">${esc(n.notes)}</textarea>
+        </div>
+        ${ORDER.map((k) => { const e = EX[k].get(t.id); return `<div class="ex cr-${k}b"><b>${CRITICS[k].name}</b><div class="ex-t">${e ? md(e.text) : '<p>–</p>'}</div></div>`; }).join('')}
       </div>
-      <div class="mine">
-        <h4>Your call</h4>
-        <div class="verdict">${([['revised', 'Ship the revision'], ['original', 'Keep the original'], ['more', 'Needs more work']] as const).map(([v, l]) => `<label><input type="radio" name="v-${t.id}" value="${v}"${n.verdict === v ? ' checked' : ''}> ${l}</label>`).join('')}</div>
-        <textarea data-notes="${t.id}" rows="4" placeholder="What you hear, what to change next…">${esc(n.notes)}</textarea>
-      </div>
+    </section>
+    <div class="changes">
+      ${keep ? '<p class="keepnote">Kept as it was: only the wrong-note and wah fixes apply.</p>' : ''}
+      ${own2.length ? `<h4>New in round 2 <small>(untick to hear without)</small></h4><ul class="chg">${own2.map((ch) => chItem(ch, t.id)).join('')}</ul>` : ''}
+      ${own1.length ? `<h4>Kept from round 1</h4><ul class="chg">${own1.map((ch) => chItem(ch, t.id)).join('')}</ul>` : ''}
+      ${wide.length ? `<h5>Tape-wide changes that touch this tune</h5><ul class="chg tw">${wide.map((ch) => `<li class="${isOn(ch.id) ? '' : 'off'}">${esc(ch.short ?? ch.text)} ${roundTag(ch)}${tag(ch.by)}</li>`).join('')}</ul>` : ''}
+      ${gone.length ? `<h5>Withdrawn from round 1</h5><ul class="chg gone">${gone.map((ch) => goneItem(ch)).join('')}</ul>` : ''}
     </div>
-    <details class="said"><summary>What each critic said about this tune</summary>
-      ${ORDER.map((k) => { const e = EX[k].get(t.id); return `<div class="ex cr-${k}b"><b>${CRITICS[k].name}</b>${e ? md(e.text) : '<p>–</p>'}</div>`; }).join('')}
-    </details>
   </article>`;
 }
 
@@ -284,7 +347,8 @@ function drawPlayer(t: Track | null) {
   const p = $('#player');
   p.classList.toggle('on', !!t);
   $('#plPlay').textContent = t ? '■' : '▶';
-  $('.pl-now', p).innerHTML = t ? `<b>${esc(t.title)}</b> <span class="badge ${now.ver}">${now.ver === 'orig' ? 'ORIGINAL' : 'REVISED'}</span>` : (ready ? 'Pick a tune and press play' : 'Loading the sound bank…');
+  $('.pl-now', p).innerHTML = t ? `<b>${esc(t.title)}</b> <span class="badge ${now.ver}">${VER_LABEL[now.ver]}</span>` : (ready ? 'Pick a tune and press play' : 'Loading the sound bank…');
+  p.querySelector<HTMLElement>('.pl-ab [data-v="new"]')!.hidden = !REPLACEMENTS[now.id];
   $('.pl-secs', p).innerHTML = t ? t.song.map((q) => `<button data-psec="${esc(q.name)}">${esc(q.name)}</button>`).join('') : '';
   p.querySelectorAll<HTMLButtonElement>('.pl-ab button').forEach((b) => b.classList.toggle('on', !!t && b.dataset.v === now.ver));
   document.querySelectorAll('.card').forEach((c) => {
@@ -305,8 +369,8 @@ function tick() {
 }
 
 /** switch between original and revised, carrying on from the same section */
-function switchTo(ver: 'orig' | 'rev') {
-  if (!now.id || !seq) return;
+function switchTo(ver: Ver) {
+  if (!now.id || !seq || (ver === 'new' && !REPLACEMENTS[now.id])) return;
   play(now.id, ver, seq.position.section);
 }
 
@@ -322,7 +386,7 @@ function wire() {
   document.querySelectorAll<HTMLElement>('.card').forEach((c) => {
     const id = c.dataset.id!;
     c.querySelectorAll<HTMLButtonElement>('[data-play]').forEach((b) => b.addEventListener('click', () => {
-      const v = b.dataset.play as 'orig' | 'rev';
+      const v = b.dataset.play as Ver;
       if (now.id === id && now.ver === v) stop(); else play(id, v, now.id === id ? seq?.position.section : undefined);
     }));
     c.querySelectorAll<HTMLButtonElement>('[data-sec]').forEach((b) => b.addEventListener('click', () => {
@@ -348,7 +412,7 @@ function wire() {
     document.querySelectorAll<HTMLElement>('.report').forEach((r) => r.classList.toggle('hidden', r.dataset.rep !== b.dataset.tab));
   }));
   $('#plPlay').addEventListener('click', () => { if (now.id) stop(); else if (ready) play(tracks[0].t.id, 'rev'); });
-  document.querySelectorAll<HTMLButtonElement>('.pl-ab button').forEach((b) => b.addEventListener('click', () => switchTo(b.dataset.v as 'orig' | 'rev')));
+  document.querySelectorAll<HTMLButtonElement>('.pl-ab button').forEach((b) => b.addEventListener('click', () => switchTo(b.dataset.v as Ver)));
   $('.pl-secs').addEventListener('click', (e) => { const s = (e.target as HTMLElement).dataset.psec; if (s) seq?.jumpTo(s); });
   $<HTMLTextAreaElement>('#general').addEventListener('input', (e) => { notes.general = (e.target as HTMLTextAreaElement).value; save(); drawTally(); });
   $('#dl').addEventListener('click', () => {
@@ -374,44 +438,47 @@ function wire() {
     if ((e.target as HTMLElement).closest('textarea, input')) return;
     if (e.key === ' ') { e.preventDefault(); $('#plPlay').click(); }
     else if (e.key === 'a' || e.key === 'b') switchTo(now.ver === 'orig' ? 'rev' : 'orig');
+    else if (e.key === 'n') switchTo('new');
   });
   drawPlayer(shown);
   if (ready) ($('#plPlay') as HTMLButtonElement).disabled = false;
 }
 
 function drawTally() {
-  const v = { revised: 0, original: 0, more: 0 } as Record<string, number>;
+  const v = { revised: 0, original: 0, replacement: 0, more: 0 } as Record<string, number>;
   let noted = 0;
   for (const { t } of tracks) { const n = notes.tracks[t.id]; if (n?.verdict) v[n.verdict]++; if (n?.notes.trim()) noted++; }
-  $('#tally').innerHTML = `<span>✔ ship revision <b>${v.revised}</b></span><span>↺ keep original <b>${v.original}</b></span><span>✎ needs work <b>${v.more}</b></span><span>notes on <b>${noted}</b>/30</span><span>changes switched off <b>${notes.off.length}</b></span>`;
+  $('#tally').innerHTML = `<span>✔ ship revision <b>${v.revised}</b></span><span>↺ keep original <b>${v.original}</b></span><span>★ replacement <b>${v.replacement}</b></span><span>✎ needs work <b>${v.more}</b></span><span>notes on <b>${noted}</b>/30</span><span>changes switched off <b>${notes.off.length}</b></span>`;
   $('#preview').textContent = JSON.stringify(exportJson(), null, 2).slice(0, 1600) + '\n…';
 }
 
 function exportJson() {
+  const ch = (c: Change) => ({ id: c.id, round: c.round, text: c.text, by: c.by, keep: isOn(c.id) });
   return {
-    schema: 'celplanet-music-review/1',
+    schema: 'celplanet-music-review/2',
     exported: new Date().toISOString(),
-    howToRead: 'verdict: revised = apply the proposed revision to the game; original = leave the tune as it is; more = revise again using the notes. changes[].keep = false means the reviewer wants that change dropped.',
+    howToRead: 'verdict: revised = apply the round-2 revision to the game; original = leave the tune as it is; replacement = swap the tune for the proposed replacement; more = revise again using the notes. changes[].keep = false means the reviewer wants that change dropped. Withdrawn round-1 changes are not listed.',
     general: notes.general,
-    tapeWide: TAPE_WIDE.map((ch) => ({ id: ch.id, text: ch.text, by: ch.by, keep: isOn(ch.id) })),
+    tapeWide: TAPE_WIDE.filter((c) => !DROPPED[c.id]).map(ch),
     tracks: tracks.map(({ side, t, n }) => ({
       n, side, id: t.id, title: t.title,
       scores: Object.fromEntries(ORDER.map((k) => [CRITICS[k].short, EX[k].get(t.id)?.score ?? null])),
+      replacement: REPLACEMENTS[t.id] ? { id: REPLACEMENTS[t.id].track.id, title: REPLACEMENTS[t.id].track.title } : null,
       verdict: notes.tracks[t.id]?.verdict || null,
       notes: notes.tracks[t.id]?.notes ?? '',
-      changes: (PER_TRACK[t.id] ?? []).map((ch) => ({ id: ch.id, text: ch.text, by: ch.by, keep: isOn(ch.id) })),
+      changes: changesFor2(t).map(ch),
     })),
   };
 }
 
-function importJson(j: ReturnType<typeof exportJson>) {
-  if (j?.schema !== 'celplanet-music-review/1') throw new Error('schema');
+function importJson(j: ReturnType<typeof exportJson> | { schema: string; general?: string; tapeWide?: { id: string; keep: boolean }[]; tracks?: { id: string; verdict?: string | null; notes?: string; changes?: { id: string; keep: boolean }[] }[] }) {
+  if (j?.schema !== 'celplanet-music-review/2' && j?.schema !== 'celplanet-music-review/1') throw new Error('schema');
   const off: string[] = [];
-  for (const ch of j.tapeWide ?? []) if (ch.keep === false) off.push(ch.id);
+  for (const c of j.tapeWide ?? []) if (c.keep === false) off.push(c.id);
   const tr: Notes['tracks'] = {};
   for (const t of j.tracks ?? []) {
     tr[t.id] = { verdict: (t.verdict ?? '') as Verdict, notes: t.notes ?? '' };
-    for (const ch of t.changes ?? []) if (ch.keep === false) off.push(ch.id);
+    for (const c of t.changes ?? []) if (c.keep === false) off.push(c.id);
   }
   notes = { general: j.general ?? '', off, tracks: tr };
   save(); stop(); render();
