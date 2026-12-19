@@ -50,6 +50,7 @@ import { startView } from './game/startview';
 import { Overlay } from './render/fx';
 import { CrewPreview } from './ui/crewpreview';
 import { HUD, MAP_COLS, HELP_NAMES } from './ui/hud';
+import { BuildViz } from './ui/buildviz';
 import { MARK, markIcon, drawYou, drawCan, drawPin, drawSkater, strokeRoute, drawFlag } from './ui/mapmarks';
 import { Gangs } from './sim/gangs';
 import { climateAt } from './sim/outfits';
@@ -173,6 +174,9 @@ const gscreen = h(`<div class="gscreen hidden">
   <div class="gload hidden"><div class="bar"><div class="fill"></div></div><div class="bmsg"></div><div class="gerr"></div><button class="chip cancel">✕ CANCEL</button></div>
 </div>`);
 app.appendChild(gscreen);
+// the exploded diagram of the square while it's built (under the rest of the select screen)
+const viz = new BuildViz(gscreen);
+gscreen.insertBefore(viz.canvas, gscreen.firstChild);
 const hud = new HUD(app);
 // manga speed lines over the 3D view when you're flying
 hud.helpers = settings.helpers;
@@ -945,6 +949,7 @@ async function startSkate(p0: Pick, bare = false) {
   loadBox.classList.remove('hidden');
   loadErr.innerHTML = '';
   loadCancel.classList.remove('hidden');
+  viz.begin();
   globe.select(p.lat, p.lon, here.name, true);
   globe.zoomTo(1.25);
   abort = new AbortController();
@@ -977,6 +982,7 @@ async function startSkate(p0: Pick, bare = false) {
     status('reading the topography…', 0.3);
     // (rooftops taken back out of the topography, where the tiles carry them)
     const terrain = bareEarth(await terrainP, md);
+    viz.setData(md, terrain);
     prof.mark('terrain');
     if (signal.aborted) return;
     // nothing mapped: no go, unless there are hills, and then only if the skater wants bare hills
@@ -986,7 +992,9 @@ async function startSkate(p0: Pick, bare = false) {
     }
     // which country (and so which regional character): the grid is a chunk of its own, fetched once
     await loadCountries();
-    const c = await buildCity(md, terrain, { detail: settings.quality ? 1 : 0.6, texSize: settings.quality ? 4096 : 2048, sunDir: DAYSKY.sunDir, split: detailDist() < Infinity, lean: settings.lean }, (pp, m) => status(m, 0.35 + pp * 0.55));
+    const c = await buildCity(md, terrain, { detail: settings.quality ? 1 : 0.6, texSize: settings.quality ? 4096 : 2048, sunDir: DAYSKY.sunDir, split: detailDist() < Infinity, lean: settings.lean }, (pp, m) => { status(m, 0.35 + pp * 0.55); viz.activate(pp < 0.1 ? 'water' : pp < 0.4 ? 'buildings' : pp < 0.65 ? 'streets' : pp < 0.75 ? 'trees' : 'skate'); });
+    viz.setSkate(c.world.allRails.filter((r) => r.name !== 'roof edge' && r.name !== 'train track'), c.kit.spots);
+    if (!q.has('bot')) await viz.finish();
     if (signal.aborted) return;
     // presets start you looking at their landmark (before anything settles round the spawn)
     const view = startView(c, presetAt(p.lat, p.lon));
@@ -1107,6 +1115,7 @@ async function startSkate(p0: Pick, bare = false) {
     mode = 'play';
     setLink(p.lat, p.lon, here.name);
     gscreen.classList.add('hidden');
+    viz.stop();
     globe.show(false);
     hud.show(true);
     touch.show(input.lastDevice === 'touch');
@@ -1117,6 +1126,7 @@ async function startSkate(p0: Pick, bare = false) {
   } catch (e) {
     if (signal.aborted) return;
     console.error(e);
+    viz.stop();
     mode = 'globe';
     loadCancel.classList.add('hidden');
     loadMsg.textContent = 'COULD NOT BUILD THIS SQUARE';
@@ -1157,6 +1167,7 @@ function backToGlobe() {
   touch.show(false);
   walkman?.show(false);
   gscreen.classList.remove('hidden');
+  viz.stop();
   loadBox.classList.add('hidden');
   gscreen.querySelector('.gside')!.classList.remove('hidden');
   if (globe.pick) showPick(true);

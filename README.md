@@ -366,6 +366,11 @@ an icon. Every wall you've hit shows your current tag.
   of its own on the map (the Burj Khalifa, say) stays a glass tower. The
   mark spreads through the stacked parts of the same structure, so a monument mapped as a hundred
   pieces is dressed as one.
+- **Build diagram** (`src/ui/buildviz.ts`): while a square loads, an exploded isometric stack of its
+  layers (terrain, water and green, streets, buildings, trees, skate spots) fills in sheet by sheet
+  as each build stage runs, drawn from the real map and elevation data, then the sheets fall together
+  into one before the game starts. It's drawn a few items a frame inside a small time budget, so it
+  barely slows the build; skipped in `?bot` test runs.
 - **Street-level walls** (`src/render/streetart.ts`, `src/render/wallart.ts`): shop fronts come from
   a texture of two strips of twelve 6 m bays, seeded by the square, so each city's posters and tags
   differ and every building starts at a random bay of either strip. Between the shops are roll-down
