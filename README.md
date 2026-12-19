@@ -820,6 +820,31 @@ Square, software GL):
 Together the software-GL frame went from about 182 to 164 ms and the script time per frame from
 6.9 to 5.9 ms; on a real phone most of the gain is in fill rate, which software GL doesn't model.
 
+**Distance and memory settings** (pause menu › Settings; measured as a Pixel 7, Times Square). A
+profile showed the simulation at 1–2 ms a frame: the cost was drawing (401 draw calls and 708 k
+triangles a frame) and memory (a 462 MB heap after garbage collection).
+
+- **VIEW DISTANCE** (NEAR 450 m / MEDIUM 750 m / FAR, the whole square; phones default to MEDIUM):
+  the fog closes in to match, and building, terrain, deck and tower chunks wholly past it aren't
+  drawn (`src/render/cull.ts`, by layer, so it never fights code that shows and hides its own
+  things). It applies at once.
+- **DETAIL DISTANCE** (NEAR 150 m / MEDIUM 280 m / FAR 500 m / ALL; phones MEDIUM, desktops ALL):
+  balconies, bays and rooftop clutter go into meshes of their own per building chunk (a mansard,
+  tiers or a crown stay with the walls, since they're the building's outline), and the skate kit,
+  props, scaffolds and street works merge per material per chunk-sized square instead of across
+  the whole map. Past the distance they aren't drawn. With ALL they merge as before (fewer draw
+  calls when everything is drawn anyway), so switching away from ALL takes effect from the next
+  square. Phone defaults: 317 draw calls and 498 k triangles a frame (from 401 and 708 k); NEAR
+  and NEAR: 233 and 432 k.
+- **A leak fixed**: the buildings' JS vertex arrays (plain number arrays, twice the size of the
+  typed copies) were kept alive by closures over the build's scope. They're emptied once each mesh
+  is made: the heap after a load went from 462 to 239 MB for everyone.
+- **MEMORY SAVER** (phones default ON): once the city is built it's drawn once, whole, into a 1×1
+  target, so every mesh is on the GPU and three.js lets go of its JS copy of the vertex arrays
+  (135 MB down to 12 MB); this also compiles every shader before the curtain goes up, rather than
+  hitching when something first comes into view. Meshes let go of can't be raycast, so the
+  "what's this?" pick also marches the collision world (ground, roofs, decks).
+
 ## Data sources and attribution
 
 - Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL), via the

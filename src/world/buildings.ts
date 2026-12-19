@@ -308,7 +308,12 @@ export function liftOverRoads(md: MapData) {
   return lifted;
 }
 
-export function buildBuildings(md: MapData, world: World, chunks = 8, region: Region = localRegion(md)): BuildingSet {
+/**
+ * `split`: balconies, bays and rooftop clutter go into meshes of their own per chunk (marked
+ * userData.detail), so they can be hidden past a detail distance; otherwise they're merged into
+ * the walls and roofs (fewer draw calls when everything is drawn anyway).
+ */
+export function buildBuildings(md: MapData, world: World, chunks = 8, region: Region = localRegion(md), split = false): BuildingSet {
   const half = md.half, rnd = mulberry32(99);
   // gates through courtyard blocks and bowls in stadiums: cut into the footprints before anything is built
   const courts = carveCourts(md);
@@ -350,6 +355,9 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
   const C = chunks, cs = (half * 2) / C;
   const walls: Acc[][] = Array.from({ length: C * C }, () => kinds.map(() => acc()));
   const roofs: Acc[] = Array.from({ length: C * C }, () => acc());
+  // the small stuff, when it's kept apart (see `split`)
+  const dWalls: Acc[][] = split ? Array.from({ length: C * C }, () => kinds.map(() => acc())) : walls;
+  const dRoofs: Acc[] = split ? Array.from({ length: C * C }, () => acc()) : roofs;
   const infos: BuildingInfo[] = [];
   const col = new THREE.Color();
 
@@ -737,7 +745,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     // what stands out from the walls (balconies, bays, turrets, fins, canopies): after every
     // building is placed, so each piece can see whether the next building is in its way
     if (!b.solid && !b.landmark && !b.use && !raised && !canopy && b.minHeight < 1) {
-      const ctx = { ra: roofs[ci], wa, world, rnd: mulberry32((cx * 73856093) ^ (cz * 19349663)), b, base, top, bottom, firstFloor: hasShops ? base + STORE.height : base + 3.2, vo, wall: [wr, wg, wb], facade, design: designsOf(kinds[ki])[design] ?? '', region: region.id, pitched: !!pitch };
+      const ctx = { ra: dRoofs[ci], wa: wa === walls[ci][ki] ? dWalls[ci][ki] : wa, world, rnd: mulberry32((cx * 73856093) ^ (cz * 19349663)), b, base, top, bottom, firstFloor: hasShops ? base + STORE.height : base + 3.2, vo, wall: [wr, wg, wb], facade, design: designsOf(kinds[ki])[design] ?? '', region: region.id, pitched: !!pitch };
       decorQ.push(() => { const k = wallDecor(ctx); if (k) info.sig += '|' + k; });
     }
     // what it's for: a bell tower, a dome and minaret, pumps under a branded canopy…
@@ -905,7 +913,11 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     }
     // what stands on the roof, and the shape of the top
     if (!b.solid && !b.landmark && !b.use && !b.part && !apexOk && !raised) {
-      const rt = rooftop({ ra, wa, world, rnd, b, o: obb(b.outer), base, top, vo, wall: [wr, wg, wb], facade, design: designsOf(kinds[ki])[design] ?? '', region: region.id });
+      // drawn into scratch, then kept with the walls if it changes the building's outline (a
+      // mansard, tiers, a crown) or with the detail if it's only things standing on the roof
+      const tr = split ? acc() : ra, tw = split ? acc() : wa;
+      const rt = rooftop({ ra: tr, wa: tw, world, rnd, b, o: obb(b.outer), base, top, vo, wall: [wr, wg, wb], facade, design: designsOf(kinds[ki])[design] ?? '', region: region.id });
+      if (split) { appendAcc(rt.big ? ra : dRoofs[ci], tr); appendAcc(rt.big || wa !== walls[ci][ki] ? wa : dWalls[ci][ki], tw); }
       if (rt.kind !== 'plain') { info.sig += '|' + rt.kind; info.roofItems = rt.items; info.ridge = Math.max(info.ridge ?? top, rt.ridge); if (rt.big) info.crowned = true; }
     }
   }
@@ -913,7 +925,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
   for (const f of decorQ) f();
   const group = new THREE.Group();
   group.name = 'buildings';
-  const mk = (a: Acc, mat: THREE.Material) => {
+  const mk = (a: Acc, mat: THREE.Material, detail = false) => {
     if (!a.pos.length) return;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(a.pos, 3));
@@ -921,7 +933,12 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     g.setAttribute('uv', new THREE.Float32BufferAttribute(a.uv, 2));
     g.setAttribute('color', new THREE.Float32BufferAttribute(a.col, 3));
     g.computeBoundingSphere();
-    group.add(new THREE.Mesh(g, mat));
+    const m = new THREE.Mesh(g, mat);
+    if (detail) { m.userData.detail = true; m.name = 'detail'; }
+    group.add(m);
+    // the JS arrays are twice the size of the typed copies and would otherwise live as long as
+    // the closures below (V8 keeps a function's whole scope for them): well over 100 MB in a big city
+    a.pos = []; a.nor = []; a.uv = []; a.col = [];
   };
   for (const c of CLOTH.values()) { mk(c.acc, c.mat); c.acc = { pos: [], nor: [], uv: [], col: [] }; }
   CLOTH.clear();
@@ -931,11 +948,17 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     mk(stores[i], storeMat);
     mk(tiles[i], tileMat);
     mk(tins[i], tinMat);
+    if (split) { dWalls[i].forEach((a, k) => mk(a, wallMats[k], true)); mk(dRoofs[i], roofMat, true); }
   }
   return {
     infos, group, materials: [...wallMats, storeMat],
     setNight(k: number) { ROOMS.uRoomNight.value = k; for (const m of wallMats) m.emissiveIntensity = k * 0.6; storeMat.emissiveIntensity = k * 0.9; },
   };
+}
+
+function appendAcc(to: Acc, from: Acc) {
+  for (const k of ['pos', 'nor', 'uv', 'col'] as const) { const t = to[k], f = from[k]; for (let i = 0; i < f.length; i++) t.push(f[i]); from[k] = []; }
+  // (emptied: the collision profiles of what was drawn can keep the drawing context alive)
 }
 
 /** awnings and canopies: white, teal, red, orange, sky, sunflower */

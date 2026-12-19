@@ -22,6 +22,7 @@ import { buildSkateKit, SkateKit } from './skatekit';
 import { buildRoughness } from './surfaces';
 import { toon } from '../render/toon';
 import { prof } from '../core/prof';
+import { DistanceCull, releaseAfterUpload } from '../render/cull';
 
 export interface City {
   md: MapData;
@@ -42,6 +43,8 @@ export interface City {
   stats: Record<string, number>;
   /** where the street works, trucks and docks went (for tests and the map) */
   extras: { kind: string; x: number; z: number; ang: number }[];
+  /** hides what's past the view and detail distances */
+  cull: DistanceCull;
 }
 
 const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
@@ -57,7 +60,13 @@ function stripeTex(draw: (g: CanvasRenderingContext2D) => void, w = 64, h = 64) 
   return t;
 }
 
-export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: number; texSize: number; sunDir: THREE.Vector3 }, progress: (p: number, msg: string) => void): Promise<City> {
+export async function buildCity(md: MapData, terrain: Terrain, opts: {
+  detail: number; texSize: number; sunDir: THREE.Vector3;
+  /** keep small things apart, in squares, so they can be hidden past a detail distance (more draw calls up close, far fewer in all) */
+  split?: boolean;
+  /** let go of the JS copies of vertex arrays once they're on the GPU */
+  lean?: boolean;
+}, progress: (p: number, msg: string) => void): Promise<City> {
   const world = new World(md.half, terrain.hf);
   const group = new THREE.Group();
   group.name = 'city';
@@ -72,7 +81,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   progress(0.15, 'raising the buildings…');
   prof.mark('fonts');
   const overRoads = liftOverRoads(md);
-  const buildings = buildBuildings(md, world);
+  const buildings = buildBuildings(md, world, 8, undefined, !!opts.split);
   prof.mark('buildings');
   group.add(buildings.group);
   // quay walls along city canals (after the buildings, so they stop where a house stands on the water)
@@ -88,11 +97,14 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   prof.mark('elevate');
   const groundRoads = md.roads.filter((r) => !el.decks.has(r));
   world.rough = buildRoughness(md, groundRoads);
-  const B = new Batcher();
+  // small things (the skate kit, props, scaffolds, street works) and big ones (decks, towers, cranes)
+  // merge apart, in squares of a chunk when they're to be culled
+  const cell = opts.split ? (md.half * 2) / 8 : 0;
+  const B = new Batcher(cell, true), BF = new Batcher(cell);
   const asphalt = toon(0xffffff, { map: stripeTex((g) => { g.fillStyle = PAINT.asphalt; g.fillRect(0, 0, 64, 64); g.fillStyle = PAINT.marking; g.fillRect(31, 0, 2, 32); g.fillRect(0, 0, 3, 64); g.fillRect(61, 0, 3, 64); }), bands: 3 });
   const walk = toon(0xffffff, { map: stripeTex((g) => { g.fillStyle = PAINT.footway; g.fillRect(0, 0, 64, 64); g.strokeStyle = 'rgba(120,100,80,0.3)'; g.strokeRect(0, 0, 32, 32); g.strokeRect(32, 32, 32, 32); }), bands: 3 });
   const stairs = toon(0xffffff, { map: stripeTex((g) => { g.fillStyle = PAINT.steps; g.fillRect(0, 0, 64, 64); g.fillStyle = 'rgba(90,70,120,0.45)'; g.fillRect(0, 0, 64, 10); }), bands: 3 });
-  buildDecks(md, world, el, B, { asphalt, walk, stairs });
+  buildDecks(md, world, el, BF, { asphalt, walk, stairs });
   prof.mark('decks');
   await frame();
   progress(0.45, 'painting the streets…');
@@ -123,7 +135,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   const kit = buildSkateKit(md, world, buildings.infos, el, roads, B, opts.detail);
   group.add(kit.group);
   prof.mark('skate kit');
-  const features = buildFeatures(md, world, buildings.infos, roads, B, kit.pads, Math.round(md.proj.lat0 * 1e4) ^ Math.round(md.proj.lon0 * 1e4) * 31);
+  const features = buildFeatures(md, world, buildings.infos, roads, BF, kit.pads, Math.round(md.proj.lat0 * 1e4) ^ Math.round(md.proj.lon0 * 1e4) * 31);
   group.add(features.group);
   prof.mark('map features');
   // buildings' own grind edges stop where they meet a taller neighbour
@@ -141,7 +153,10 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   prof.mark('street works');
   const banners = buildBanners(md, world, buildings.infos, roads, B, Math.round(md.proj.lat0 * 1e4) ^ 0x51);
   prof.mark('banners');
-  B.build(group);
+  const smalls = new THREE.Group(), bigs = new THREE.Group();
+  smalls.name = 'small'; bigs.name = 'big';
+  B.build(smalls); BF.build(bigs);
+  group.add(smalls, bigs);
   prof.mark('batch merge');
   await frame();
 
@@ -166,9 +181,16 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: { detail: n
   };
   // the pads' arrows bob and the beacons turn; everything else stays put
   freezeStatic(group, [...kit.pads.map((p) => p.mesh.children[2]), ...features.movers]);
+  const cull = new DistanceCull();
+  for (const g of [buildings.group, quays.group, bigs, features.group, boards.group, signs.group, props.group]) cull.add(g, false);
+  for (const g of group.children) if (g.name === 'terrain') cull.add(g, false);
+  for (const g of [smalls, kit.group]) cull.add(g, true);
+  stats.culled = cull.count;
+  if (opts.lean) stats.released = releaseAfterUpload(group);
+  prof.mark('cull setup');
   progress(0.9, 'ready');
   return {
-    md, world, group, el, buildings, props, kit, features, roads, spawn, stats, near: nearGround, extras: [...street.where, ...banners.where],
+    md, world, group, el, buildings, props, kit, features, roads, spawn, stats, near: nearGround, extras: [...street.where, ...banners.where], cull,
     update(dt, t) { props.update(dt, t); kit.update(dt, t); features.update(dt, t); boards.update(t); },
     setNight(k) { buildings.setNight(k); props.setNight(k); features.setNight(k); signs.setNight(k); boards.setNight(k); },
   };

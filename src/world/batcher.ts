@@ -8,13 +8,29 @@ import { addOutline } from '../render/toon';
  */
 export class Batcher {
   private groups = new Map<string, { mat: THREE.Material; geos: THREE.BufferGeometry[]; outline: number }>();
+  private bb = new THREE.Box3();
+  private c = new THREE.Vector3();
+  /**
+   * `cell` (metres, 0 = one batch per material for the whole map): merge per material per square
+   * of the ground instead, so far squares can be culled. `detail`: the meshes are small things,
+   * hidden past the detail distance (userData.detail).
+   */
+  constructor(private cell = 0, private detail = false) {}
   private ids = new WeakMap<THREE.Material, number>();
   private nextId = 1;
 
   add(geo: THREE.BufferGeometry, mat: THREE.Material, matrix?: THREE.Matrix4, outline = 0) {
     let id = this.ids.get(mat);
     if (!id) { id = this.nextId++; this.ids.set(mat, id); }
-    const key = `${id}|${outline}`;
+    let key = `${id}|${outline}`;
+    if (this.cell > 0) {
+      // which square: by where its middle ends up
+      geo.computeBoundingBox();
+      this.bb.copy(geo.boundingBox!);
+      if (matrix) this.bb.applyMatrix4(matrix);
+      this.bb.getCenter(this.c);
+      key += `|${Math.floor(this.c.x / this.cell)},${Math.floor(this.c.z / this.cell)}`;
+    }
     let g = this.groups.get(key);
     if (!g) { g = { mat, geos: [], outline }; this.groups.set(key, g); }
     let gg = geo.index ? geo.toNonIndexed() : geo.clone();
@@ -43,6 +59,7 @@ export class Batcher {
       if (!merged) continue;
       merged.computeBoundingSphere();
       const mesh = new THREE.Mesh(merged, g.mat);
+      if (this.detail) mesh.userData.detail = true;
       if (g.outline > 0) addOutline(mesh, g.outline);
       parent.add(mesh);
     }

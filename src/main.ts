@@ -36,6 +36,7 @@ import { MagPower } from './game/magnet';
 import { LadderPower } from './game/ladder';
 import { Sights } from './game/sights';
 import { cullNear, clearNear } from './render/nearinst';
+import { uploadAll } from './render/cull';
 import { fontReady, loadDesign, saveDesign, type TagDesign } from './game/tagdesign';
 import { TagMaker } from './ui/tagmaker';
 import { regionOf } from './geo/region';
@@ -65,9 +66,9 @@ prof.onMark = pumpMusic;
 // settings
 // ---------------------------------------------------------------------------
 type TimeOfDay = 'live' | 'day' | 'sunset' | 'night';
-interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean }
+interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; view: number; detailDist: number; lean: boolean }
 const mobile = matchMedia('(pointer: coarse)').matches;
-const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 0, full: true, sights: true, sound: true, menuMusic: true };
+const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 0, full: true, sights: true, sound: true, menuMusic: true, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile };
 const settings: Settings = (() => {
   try { return { ...defaults, ...JSON.parse(localStorage.getItem('celplanet-settings') ?? '{}') }; } catch { return { ...defaults }; }
 })();
@@ -91,6 +92,13 @@ function exitFull() {
   try { const p = document.exitFullscreen ? document.exitFullscreen() : fsDoc.webkitExitFullscreen?.(); if (p) p.catch(() => {}); } catch { /* ignore */ }
 }
 /** go fullscreen if this is a touch device and the setting is on */
+// how far the city is drawn (the fog closes in to match), and how far small things are drawn
+// (balconies, roof clutter, the skate kit, street works), in metres; the last is 'all of it'
+const VIEW_DISTS = [450, 750, Infinity], VIEW_NAMES = ['NEAR', 'MEDIUM', 'FAR'];
+const DETAIL_DISTS = [150, 280, 500, Infinity], DETAIL_NAMES = ['NEAR', 'MEDIUM', 'FAR', 'ALL'];
+const viewDist = () => VIEW_DISTS[settings.view] ?? Infinity;
+const detailDist = () => DETAIL_DISTS[settings.detailDist] ?? Infinity;
+const applyCull = () => { city?.cull.set(viewDist(), detailDist()); };
 const autoFull = () => { if (settings.full && touchy()) enterFull(); };
 const save = () => { try { localStorage.setItem('celplanet-settings', JSON.stringify(settings)); } catch { /* private mode */ } };
 TUNE.boost = BOOST_LEVELS[settings.boost] ?? 3;
@@ -102,6 +110,10 @@ if (q.get('rooms') === '0') ROOMS.uRoomsOn.value = 0;
   const sc = q.get('scenes');
   if (sc) { ROOMS.uSceneRate.value = 1; ROOMS.uSceneForce.value = SCENES.findIndex((s) => s.id === sc); }
 }
+// (for tests: ?view=0..2 &ddist=0..3 &lean=0|1, not saved)
+if (q.has('view')) settings.view = Number(q.get('view'));
+if (q.has('ddist')) settings.detailDist = Number(q.get('ddist'));
+if (q.has('lean')) settings.lean = q.get('lean') === '1';
 if (['live', 'day', 'sunset', 'night'].includes(q.get('time') ?? '')) settings.time = q.get('time') as TimeOfDay;
 
 // ---------------------------------------------------------------------------
@@ -359,13 +371,30 @@ function lookUp(x: number, z: number) {
   void whatsThis.open(md.proj.lat(z), md.proj.lon(x), { building: b?.name, poi: poi !== b?.name ? poi : undefined });
 }
 const pickRay = new THREE.Raycaster(), pickNdc = new THREE.Vector2();
+/** march a ray through the collision world (ground, roofs, decks): the first point under a surface */
+function pickWorld(ray: THREE.Ray, max: number): THREE.Vector3 | null {
+  if (!city) return null;
+  const p = new THREE.Vector3();
+  for (let t = 0.5, step = 0.5; t < max; t += step, step = Math.min(4, step * 1.08)) {
+    ray.at(t, p);
+    if (p.y > city.world.groundAt(p.x, p.z)) continue;
+    // back off and close in, so the point sits on the wall or roof and not inside it
+    let a = t - step, b = t;
+    for (let i = 0; i < 8; i++) { const m = (a + b) / 2; ray.at(m, p); if (p.y > city.world.groundAt(p.x, p.z)) a = m; else b = m; }
+    return ray.at(b, p);
+  }
+  return null;
+}
 /** look up whatever is under a screen point (a tap in look-up mode, or a long press while skating) */
 function pickAt(cx: number, cy: number) {
   if (!session || !city) return;
   const r = renderer.domElement.getBoundingClientRect();
   pickNdc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
   pickRay.setFromCamera(pickNdc, session.camera.cam);
-  const hit = pickRay.intersectObject(city.group, true).find((h) => (h.object as THREE.Mesh).isMesh && h.object.visible);
+  let hit: { point: THREE.Vector3 } | undefined = pickRay.intersectObject(city.group, true).find((h) => (h.object as THREE.Mesh).isMesh && h.object.visible);
+  // the collision world too: with MEMORY SAVER on the meshes have let go of their vertices
+  const w = pickWorld(pickRay.ray, hit ? hit.point.distanceTo(pickRay.ray.origin) : 1500);
+  if (w) hit = { point: w };
   if (!hit) { hud.announce('NOTHING THERE', '#9af3ff', 'tap the ground or a building'); return; }
   pickPin.style.left = `${cx - r.left}px`; pickPin.style.top = `${cy - r.top}px`;
   pickPin.classList.remove('hidden');
@@ -834,7 +863,9 @@ function applyTime() {
   sky.scale.setScalar(2.4);
   scene.add(sky);
   const near = th.name === 'night' ? 160 : 260;
-  scene.fog = new THREE.Fog(th.sky.fog, near, th.name === 'night' ? 1100 : 1500);
+  // (a shorter view distance brings the fog in, so what's culled past it never pops)
+  const far = Math.min(th.name === 'night' ? 1100 : 1500, viewDist());
+  scene.fog = new THREE.Fog(th.sky.fog, Math.min(near, far * 0.35), far);
   // warm sun, cool sky fill: shaded sides read blue-violet like painted cels
   hemi!.color.set(th.name === 'night' ? 0x8f96ff : th.name === 'sunset' ? 0xe0c8ff : 0xdce2ff);
   hemi!.groundColor.set(th.name === 'night' ? 0x2a2050 : 0x7a68b0);
@@ -956,7 +987,7 @@ async function startSkate(p0: Pick, bare = false) {
     }
     // which country (and so which regional character): the grid is a chunk of its own, fetched once
     await loadCountries();
-    const c = await buildCity(md, terrain, { detail: settings.quality ? 1 : 0.6, texSize: settings.quality ? 4096 : 2048, sunDir: DAYSKY.sunDir }, (pp, m) => status(m, 0.35 + pp * 0.55));
+    const c = await buildCity(md, terrain, { detail: settings.quality ? 1 : 0.6, texSize: settings.quality ? 4096 : 2048, sunDir: DAYSKY.sunDir, split: detailDist() < Infinity, lean: settings.lean }, (pp, m) => status(m, 0.35 + pp * 0.55));
     if (signal.aborted) return;
     // presets start you looking at their landmark (before anything settles round the spawn)
     const view = startView(c, presetAt(p.lat, p.lon));
@@ -1040,6 +1071,9 @@ async function startSkate(p0: Pick, bare = false) {
     await fontReady(design); await graffiti.setDesign(design);
     prof.mark('tag design');
     applyTime();
+    applyCull();
+    // MEMORY SAVER: everything to the GPU now, so the city's vertex arrays are let go at once
+    if (settings.lean) { uploadAll(renderer, scene, session.camera.cam, c.group); prof.mark('upload city'); }
     // warm up shaders and the first few frames of street life
     for (let i = 0; i < 20; i++) session.update(1 / 60, null);
     prof.mark('warm-up sim');
@@ -1169,6 +1203,7 @@ function drawMenu() {
 function stillFrame() {
   if (!paused || !scene || !session) return;
   if (sky) sky.position.copy(session.camera.cam.position);
+  city?.cull.update(session.camera.cam.position);
   post.render(scene, session.camera.cam, session.time);
 }
 function cycle(n: number, i: number, d: number) { return (i + d + n) % n; }
@@ -1206,6 +1241,9 @@ function buildMenu(page: 'main' | 'settings') {
       } }] : []),
       { label: 'NAME TAGS', note: 'names what you look at; cards for landmarks', value: () => (settings.sights ? 'ON' : 'OFF'), change: () => { settings.sights = !settings.sights; if (sights) sights.enabled = settings.sights; save(); } },
       { label: 'CAMERA', value: () => ['CLOSE', 'NORMAL', 'WIDE'][settings.cam], change: (d) => { settings.cam = cycle(3, settings.cam, d); save(); if (session) session.camera.zoom = [0.8, 1, 1.3][settings.cam]; } },
+      { label: 'VIEW DISTANCE', note: 'how far the city is drawn: nearer is faster on phones', value: () => VIEW_NAMES[settings.view] ?? 'FAR', change: (d) => { settings.view = cycle(VIEW_NAMES.length, settings.view, d); save(); applyTime(); applyCull(); } },
+      { label: 'DETAIL DISTANCE', note: 'how far balconies, roof clutter and skate spots are drawn (from ALL: applies to the next square)', value: () => DETAIL_NAMES[settings.detailDist] ?? 'ALL', change: (d) => { settings.detailDist = cycle(DETAIL_NAMES.length, settings.detailDist, d); save(); applyCull(); } },
+      { label: 'MEMORY SAVER', note: 'frees copies of the city kept in memory once they are drawn (next square): fewer crashes on phones', value: () => (settings.lean ? 'ON' : 'OFF'), change: () => { settings.lean = !settings.lean; save(); } },
       { label: 'QUALITY', note: 'crowds and detail apply to the next square', value: () => (settings.quality ? 'HIGH' : 'LOW'), change: () => { settings.quality = settings.quality ? 0 : 1; save(); resetPR(); postFor(); post.setSize(); } },
       { label: 'CONTROLS', head: true },
       { label: 'LAYOUT', value: () => input.layout.name, change: (d) => { settings.keys = cycle(LAYOUTS.length, settings.keys, d); input.layout = LAYOUTS[settings.keys]; save(); } },
@@ -1462,6 +1500,7 @@ function frame(now: number) {
   if (dynOn && dyn.update(raw)) renderer.setPixelRatio(dyn.pr);
   city?.near.update(renderer, session.player.pos.x, session.player.pos.z);
   cullNear(session.player.pos.x, session.player.pos.z, session.time);
+  city?.cull.update(session.camera.cam.position);
   post.render(scene, session.camera.cam, session.time);
   if (q.has('bot')) {
     const w = window as unknown as Record<string, unknown>;
