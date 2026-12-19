@@ -366,6 +366,19 @@ an icon. Every wall you've hit shows your current tag.
   of its own on the map (the Burj Khalifa, say) stays a glass tower. The
   mark spreads through the stacked parts of the same structure, so a monument mapped as a hundred
   pieces is dressed as one.
+- **Street-level walls** (`src/render/streetart.ts`, `src/render/wallart.ts`): shop fronts come from
+  a texture of two strips of twelve 6 m bays, seeded by the square, so each city's posters and tags
+  differ and every building starts at a random bay of either strip. Between the shops are roll-down
+  shutters, vending machines, painted-out walls with a piece (sometimes with a character beside it),
+  pasted-up poster walls over the torn remains of older ones, wheat-paste grids of one campaign
+  poster, and brick walls that everybody has tagged. Posters come in twelve layouts (sunbursts,
+  stacked type, halftone suns, band lineups, record sleeves, stripes, photocopied flyers with tear-off
+  numbers, big dates, icons, duotones, targets, lost cats and dogs) over about fifty headlines and
+  twenty colourways. Background graffiti has eight styles: marker tags, bubble throw-ups (some
+  chrome), stencils, drippy tags with crowns and stars, HELLO MY NAME IS slaps and vinyl stickers,
+  little painted characters with speech bubbles, spray marks (arrows, X's, scribbles, hearts) and
+  small pieces, over sixty tag names plus the local ones. All of it is in the one shop-front
+  texture: no extra draw calls.
 - **Local language** (`src/geo/locale.ts`): shop signs, gig posters and some graffiti use the local
   language and script (Japanese, Chinese, Korean, Thai, Arabic, Persian, Hebrew, Cyrillic, Greek,
   Hindi and most European languages), mixed with the international words every city has. Most

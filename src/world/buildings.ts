@@ -348,7 +348,8 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
   const roofMat = toon(0xffffff, { vertexColors: true, bands: 3, detail: true, map: roofTexture(77), side: THREE.DoubleSide });
   // street level: shop fronts, shutters and tags under anything that isn't a house
   // the shop fronts speak the local language (a little)
-  const store = storefrontTextures(53, localeAt(md.proj.lat0, md.proj.lon0));
+  // (seeded by the square, so each city's walls carry their own posters and tags)
+  const store = storefrontTextures(53 + ((Math.round(md.proj.lat0 * 100) * 7919 + Math.round(md.proj.lon0 * 100) * 31) & 0xffff), localeAt(md.proj.lat0, md.proj.lon0));
   const storeMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRADIENT_3, map: store.map, emissive: 0xffffff, emissiveMap: store.lit, emissiveIntensity: 0 });
   const decorQ: (() => void)[] = [];
   const stores: Acc[] = Array.from({ length: chunks * chunks }, () => acc());
@@ -693,7 +694,12 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     const wr = col.r, wg = col.g, wb = col.b;
     // shop fronts where the street is busy enough to have shops, on anything but houses
     const hasShops = !b.solid && !scope && !/^(church|mosque|school|hospital|fire|parking|greenhouse|fuel)$/.test(b.use ?? '') && facade !== 'house' && !MONUMENT.has(facade) && height > STORE.height + 2 && (facade === 'shed' || density > 0.2 || /^(commercial|retail)$/.test(b.kind)) && b.minHeight < 1;
-    const shopOff = Math.floor(rnd() * STORE.bays) * STORE.bayW;
+    // (one draw picks both the starting bay and which strip of the texture: see STORE.rows)
+    const shopPick = Math.floor(rnd() * STORE.bays * STORE.rows);
+    const shopOff = (shopPick % STORE.bays) * STORE.bayW, shopRow = Math.floor(shopPick / STORE.bays);
+    // v of a height w (0 at the pavement, 1 at the fascia) within this building's strip, kept a
+    // couple of texels off the neighbouring strip
+    const shopV = (w: number) => (STORE.rows - 1 - shopRow + 0.006 + Math.max(0, Math.min(1, w)) * 0.988) / STORE.rows;
     const decks = b.use === 'parking' && !b.solid && !raised && height > 5;
     // a stadium's outside is bare concrete, piers and its open concourse, not rows of windows
     const arena = !!court?.stand;
@@ -732,10 +738,15 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
         if (shop) {
           // a random starting bay per building, so neighbours don't repeat the same shops
           const s0 = (fu * (u + shopOff)) / STORE.bayW / STORE.bays, s1 = (fu * (u + shopOff + len)) / STORE.bayW / STORE.bays;
-          const w0 = (bottom - base) / STORE.height;
-          const Q = [[ix, bottom, iz, s0, w0], [jx, bottom, jz, s1, w0], [jx, shopTop, jz, s1, 1], [ix, shopTop, iz, s0, 1]];
+          // where the ground falls away below the building's base, a plinth of kerb colour first
+          const lo2 = Math.max(bottom, base), w0 = (lo2 - base) / STORE.height;
+          const Q = [[ix, lo2, iz, s0, shopV(w0)], [jx, lo2, jz, s1, shopV(w0)], [jx, shopTop, jz, s1, shopV(1)], [ix, shopTop, iz, s0, shopV(1)]];
           const sa = stores[ci];
           for (const t of tri) { const q = Q[t]; sa.pos.push(q[0], q[1], q[2]); sa.nor.push(nx, 0, nz); sa.uv.push(q[3], q[4]); sa.col.push(1, 1, 1); }
+          if (bottom < base - 0.01) {
+            const K = [[ix, bottom, iz, s0, shopV(0)], [jx, bottom, jz, s1, shopV(0)], [jx, base, jz, s1, shopV(0)], [ix, base, iz, s0, shopV(0)]];
+            for (const t of tri) { const q = K[t]; sa.pos.push(q[0], q[1], q[2]); sa.nor.push(nx, 0, nz); sa.uv.push(q[3], q[4]); sa.col.push(1, 1, 1); }
+          }
         }
         u += len;
         if (ring === b.outer && len >= 3.5 && top - Math.max(base, bottom) >= 3) world.addWall(new WallSeg(ax, az, bx, bz, Math.max(base, bottom), top, out, 'wall'));

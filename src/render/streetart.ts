@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../core/math';
-import { FONT_BLOCK, FONT_TAG, PALETTES, graffitiTag, graffitiPiece, poster } from './textures';
+import { FONT_BLOCK, FONT_TAG, PALETTES, graffitiPiece } from './textures';
+import { posterArt, wallTag, tagWordOf } from './wallart';
 import { keepAlive } from './dispose';
 import { DESIGNS } from './facades';
 import type { HouseStyle } from '../geo/region';
@@ -648,9 +649,9 @@ function paintFacade(g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, k
 // Street level: one long strip of shop fronts, each bay 6 m wide and 4.2 m tall.
 // ---------------------------------------------------------------------------
 
-export const STORE = { bayW: 6, height: 4.2, bays: 12 };
+/** `rows` strips stacked in the texture: each building's shop front reads one of them */
+export const STORE = { bayW: 6, height: 4.2, bays: 12, rows: 2 };
 const SIGNS = ['RAMEN', 'CAFE', '24H', 'RECORDS', 'BOOKS', 'LAUNDRY', 'DELI', 'ARCADE', 'TATTOO', 'PIZZA', 'GAMES', 'KARAOKE', 'SKATE', 'DONUTS', 'NOODLES', 'TACOS', 'BAR', 'VINYL', 'PHOTO', 'FLOWERS', 'SNEAKERS', 'CURRY', 'DINER', 'KEBAB'];
-const TAGS = ['CEL', 'RIOT', 'GG', 'FUNK', 'ZOOM', 'KAOS', 'DUNE', 'PIXIE', 'ORBIT', 'NOVA', 'HYPE', 'WILD', 'BOOM', 'YO!', 'SKY'];
 const SIGN_COLS = ['#ff2e88', '#ffd400', '#1ee3ff', '#ff6a00', '#5cff6a', '#7a2cff', '#ff3d3d', '#00b3ff'];
 
 function fitText(g: CanvasRenderingContext2D, text: string, font: string, size: number, maxW: number, weight = '') {
@@ -663,7 +664,7 @@ const EN = localeAt(51.5, -0.12);
 /** a sign word: local ones (in their own script) mixed with the international set */
 function signWord(r: () => number, loc: Locale) { return loc.signs.length && r() < loc.mix ? loc.signs[Math.floor(r() * loc.signs.length)] : SIGNS[Math.floor(r() * SIGNS.length)]; }
 /** a tag: mostly the usual Latin handles, sometimes a local word */
-function tagWord(r: () => number, loc: Locale) { return loc.tags.length && r() < 0.35 ? loc.tags[Math.floor(r() * loc.tags.length)] : TAGS[Math.floor(r() * TAGS.length)]; }
+const tagWord = tagWordOf;
 
 function stickers(g: CanvasRenderingContext2D, r: () => number, x: number, y: number, w: number, h: number, n: number) {
   for (let i = 0; i < n; i++) {
@@ -678,19 +679,29 @@ function stickers(g: CanvasRenderingContext2D, r: () => number, x: number, y: nu
 }
 
 function tagOver(g: CanvasRenderingContext2D, r: () => number, x: number, y: number, w: number, h: number, seed: number, loc: Locale = EN) {
-  const word = tagWord(r, loc);
-  g.drawImage(graffitiTag(word, seed, 512, 256), x, y, w, h);
+  wallTag(g, r, x, y, w, h, seed, loc);
+}
+
+/** a brick or block wall behind the paint */
+function brickwork(g: CanvasRenderingContext2D, r: () => number, x: number, y: number, w: number, h: number) {
+  const bh = 16 + Math.floor(r() * 3) * 4, bw = bh * (r() < 0.5 ? 2.2 : 3);
+  g.fillStyle = 'rgba(40,25,80,0.1)';
+  for (let yy = y, row = 0; yy < y + h; yy += bh, row++) for (let xx = x - (row % 2 ? bw / 2 : 0); xx < x + w; xx += bw) g.fillRect(Math.max(x, xx), yy, Math.min(bw - 3, x + w - Math.max(x, xx)), bh - 3);
 }
 
 /** The shop-front strip and its night map (lit windows, signs and vending machines). */
 export function storefrontTextures(seed: number, loc: Locale = EN): { map: THREE.CanvasTexture; lit: THREE.CanvasTexture } {
   const W = 512, H = 360, N = STORE.bays; // 85 px per metre both ways
-  const [c, g] = cv(W * N, H), [e, h] = cv(W * N, H);
+  const [c, g] = cv(W * N, H * STORE.rows), [e, h] = cv(W * N, H * STORE.rows);
   const r = mulberry32(seed);
-  h.fillStyle = '#000'; h.fillRect(0, 0, W * N, H);
-  const kinds = ['shop', 'shutter', 'shop', 'posters', 'vending', 'shop', 'piece', 'shutter', 'cafe', 'shop', 'posters', 'shutter'];
-  for (let i = 0; i < N; i++) {
-    const x = i * W, kind = kinds[i];
+  h.fillStyle = '#000'; h.fillRect(0, 0, W * N, H * STORE.rows);
+  const rows = [
+    ['shop', 'shutter', 'shop', 'posters', 'vending', 'shop', 'piece', 'shutter', 'cafe', 'shop', 'posters', 'shutter'],
+    ['tagwall', 'shop', 'paste', 'shutter', 'cafe', 'posters', 'shop', 'shutter', 'piece', 'shop', 'tagwall', 'vending'],
+  ];
+  for (let j = 0; j < N * STORE.rows; j++) {
+    const i = j % N, row = Math.floor(j / N), x = i * W, kind = rows[row][i];
+    if (i === 0) { if (row) { g.restore(); h.restore(); } g.save(); h.save(); g.translate(0, row * H); h.translate(0, row * H); }
     const wall = ['#efe4d0', '#d9d2e8', '#f2d6c4', '#cfe3e0', '#e8e0c0'][Math.floor(r() * 5)];
     g.fillStyle = wall; g.fillRect(x, 0, W, H);
     // a fascia ledge where the storey above starts
@@ -746,27 +757,38 @@ export function storefrontTextures(seed: number, loc: Locale = EN): { map: THREE
       g.fillStyle = '#c9c6d6'; g.fillRect(x + 24, sy, W - 48, sh);
       for (let k = 0; k < sh; k += 10) { g.fillStyle = 'rgba(255,255,255,0.7)'; g.fillRect(x + 24, sy + k, W - 48, 2); g.fillStyle = 'rgba(40,25,80,0.22)'; g.fillRect(x + 24, sy + k + 6, W - 48, 3); }
       g.strokeStyle = INK; g.lineWidth = 4; g.strokeRect(x + 24, sy, W - 48, sh);
-      tagOver(g, r, x + 20, sy + 30, W - 40, 180, seed * 31 + i, loc);
-      if (r() < 0.7) tagOver(g, r, x + 60 + r() * 140, sy + 150 + r() * 40, 260, 120, seed * 37 + i, loc);
+      tagOver(g, r, x + 20, sy + 30, W - 40, 180, seed * 31 + j, loc);
+      if (r() < 0.7) tagOver(g, r, x + 60 + r() * 140, sy + 150 + r() * 40, 260, 120, seed * 37 + j, loc);
       stickers(g, r, x + 30, sy + 10, W - 60, 40, 5);
       g.fillStyle = INK; g.fillRect(x + W / 2 - 20, H - 26, 40, 8);
     } else if (kind === 'posters') {
       // a stretch of wall pasted up with gig posters and stickers
       g.fillStyle = 'rgba(40,25,80,0.08)';
       for (let y = 30; y < H; y += 24) for (let k = (y / 24) % 2 ? 0 : 24; k < W; k += 48) g.fillRect(x + k, y, 46, 22);
-      const n = 3 + Math.floor(r() * 2);
+      // the older layer underneath: torn strips of paper
+      for (let k = 0; k < 6; k++) {
+        g.save(); g.translate(x + 20 + r() * (W - 60), 40 + r() * 200); g.rotate((r() - 0.5) * 0.2);
+        const fw = 40 + r() * 80, fh = 30 + r() * 90;
+        g.drawImage(posterArt(seed * 13 + j * 31 + k + 500, loc, 128, 192), 0, 0, 128, 192 * (fh / (fw * 1.5)), 0, 0, fw, fh);
+        g.fillStyle = 'rgba(240,232,215,0.45)'; g.fillRect(0, 0, fw, fh);
+        g.restore();
+      }
+      const n = 3 + Math.floor(r() * 3);
       for (let k = 0; k < n; k++) {
-        const pw = 100 + r() * 20, ph = pw * 1.4;
-        const px = x + 20 + k * ((W - 40) / n) + r() * 10, py = 50 + r() * 60;
-        g.save(); g.translate(px + pw / 2, py + ph / 2); g.rotate((r() - 0.5) * 0.12);
-        g.drawImage(poster(['LIVE', 'RIOT', 'DJ NITE', 'FUNK', 'SKATE JAM', 'RADIO'][Math.floor(r() * 6)], loc.tonight, seed + i * 7 + k, 256, 384), -pw / 2, -ph / 2, pw, ph);
+        const pw = (n > 4 ? 78 : 96) + r() * 26, ph = pw * (r() < 0.75 ? 1.42 : 1.0);
+        const px = x + 14 + k * ((W - 30) / n) + r() * 10, py = 36 + r() * 80;
+        g.save(); g.translate(px + pw / 2, py + ph / 2); g.rotate((r() - 0.5) * 0.14);
+        g.drawImage(posterArt(seed + j * 7 + k, loc, 256, Math.round(256 * (ph / pw))), -pw / 2, -ph / 2, pw, ph);
         g.strokeStyle = INK; g.lineWidth = 3; g.strokeRect(-pw / 2, -ph / 2, pw, ph);
-        // a torn corner
-        g.fillStyle = wall; g.beginPath(); g.moveTo(pw / 2, ph / 2); g.lineTo(pw / 2 - 26, ph / 2); g.lineTo(pw / 2, ph / 2 - 30); g.fill();
+        // a torn corner (or a strip ripped off the bottom)
+        g.fillStyle = wall; g.beginPath();
+        if (r() < 0.6) { g.moveTo(pw / 2, ph / 2); g.lineTo(pw / 2 - 26, ph / 2); g.lineTo(pw / 2, ph / 2 - 30); }
+        else { g.moveTo(-pw / 2, ph / 2); for (let t = 0; t <= 6; t++) g.lineTo(-pw / 2 + (pw * t) / 6, ph / 2 - 10 - r() * 24); g.lineTo(pw / 2, ph / 2); }
+        g.fill();
         g.restore();
       }
       stickers(g, r, x + 10, 240, W - 20, 100, 12);
-      if (r() < 0.6) tagOver(g, r, x + r() * 200, 220, 300, 130, seed * 41 + i, loc);
+      if (r() < 0.7) tagOver(g, r, x + r() * 200, 220, 300, 130, seed * 41 + j, loc);
     } else if (kind === 'vending') {
       // a row of vending machines under a plain wall
       drips(g, r, x, 17, W, 90, 0.14);
@@ -784,10 +806,37 @@ export function storefrontTextures(seed: number, loc: Locale = EN): { map: THREE
         inkRect(g, vx + 20, vy + vh - 44, vw - 40, 26, '#1a1030', 2);
         g.fillStyle = '#ffd400'; g.fillRect(vx + vw - 34, vy + 134, 12, 18);
       }
+    } else if (kind === 'paste') {
+      // wheat-pasted: the same poster in a grid, a campaign gone up overnight
+      brickwork(g, r, x, 17, W, H - 17);
+      const cols = 3 + Math.floor(r() * 2), pw = (W - 30) / cols, ph = pw * 1.42, ps = seed * 17 + j;
+      const art = posterArt(ps, loc, 256, 364);
+      for (let rr = 0; rr < 2; rr++) for (let k = 0; k < cols; k++) {
+        const px = x + 15 + k * pw, py = 26 + rr * (ph + 4);
+        if (py + ph > H - 20 && r() < 0.5) continue;
+        g.drawImage(art, px, py, pw - 3, Math.min(ph, H - 14 - py));
+        if (r() < 0.35) { g.fillStyle = wall; g.beginPath(); g.moveTo(px, py + ph * 0.5); for (let t = 0; t <= 5; t++) g.lineTo(px + (pw * t) / 5, py + ph * (0.5 + r() * 0.5)); g.lineTo(px + pw, py + ph); g.lineTo(px, py + ph); g.fill(); }
+      }
+      g.strokeStyle = 'rgba(26,16,48,0.35)'; g.lineWidth = 2; g.strokeRect(x + 15, 26, cols * pw - 3, ph * 2 + 4);
+      tagOver(g, r, x + 20 + r() * 160, 150 + r() * 60, 300, 140, seed * 43 + j, loc);
+    } else if (kind === 'tagwall') {
+      // a stretch of wall everybody has had a go at: throw-ups, tags, stencils, slaps
+      brickwork(g, r, x, 17, W, H - 17);
+      drips(g, r, x, 17, W, 70, 0.12);
+      if (r() < 0.6) { g.fillStyle = PALETTES[Math.floor(r() * PALETTES.length)][0]; g.globalAlpha = 0.5; g.fillRect(x + r() * 200, 17, 120 + r() * 200, H - 40); g.globalAlpha = 1; } // a buffed-over patch
+      wallTag(g, r, x + 10, 40, W - 20, 200, seed * 59 + j, loc, 1);
+      const n = 5 + Math.floor(r() * 4);
+      for (let k = 0; k < n; k++) {
+        const tw = 120 + r() * 160;
+        tagOver(g, r, x - 20 + r() * (W - tw + 40), 30 + r() * (H - 150), tw, tw / 2, seed * 61 + j * 11 + k, loc);
+      }
+      stickers(g, r, x + 10, 200, W - 20, 120, 8);
     } else {
-      // a full graffiti piece over a painted-out wall
+      // a full graffiti piece over a painted-out wall, sometimes with a character beside it
       g.fillStyle = PALETTES[Math.floor(r() * PALETTES.length)][2]; g.fillRect(x, 17, W, H - 17);
-      g.drawImage(graffitiPiece(tagWord(r, loc), seed * 53 + i, 1024, 512, r() < 0.5 ? 'tag' : 'block'), x - 10, 40, W + 20, 300);
+      const withChar = r() < 0.5;
+      g.drawImage(graffitiPiece(tagWord(r, loc), seed * 53 + j, 1024, 512, r() < 0.5 ? 'tag' : 'block'), x - 10, 40, withChar ? W * 0.72 : W + 20, withChar ? 240 : 300);
+      if (withChar) wallTag(g, r, x + W * 0.5, 90, W * 0.56, 240, seed * 67 + j, loc, 5);
     }
     // pavement grime along the foot of the wall, and a kerb band below ground level
     const gr = g.createLinearGradient(0, H - 60, 0, H);
@@ -797,10 +846,11 @@ export function storefrontTextures(seed: number, loc: Locale = EN): { map: THREE
     // party wall between bays
     g.fillStyle = INK; g.fillRect(x, 0, 3, H);
   }
+  g.restore(); h.restore();
   // phones cap textures at 4096 px: scale the strip down to fit
   const fit = (src: HTMLCanvasElement) => {
     if (src.width <= 4096) return src;
-    const [d, dg] = cv(4096, Math.round((H * 4096) / src.width));
+    const [d, dg] = cv(4096, Math.round((src.height * 4096) / src.width));
     dg.imageSmoothingQuality = 'high';
     dg.drawImage(src, 0, 0, d.width, d.height);
     return d;
