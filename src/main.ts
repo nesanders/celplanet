@@ -318,19 +318,18 @@ function drawPeek(dt: number) {
   peekInfo.innerHTML = bits.join(' · ');
 }
 {
-  // press and hold the minimap for the peek; on a touch screen a quick tap opens the street map
+  // press and hold the minimap for the peek; a quick tap or click opens the street map (and it stays up)
   const mm = hud.root.querySelector<HTMLElement>('.minimap')!;
   let holdT = 0, tapAt = 0;
   const on = (e: PointerEvent) => {
     e.preventDefault(); e.stopPropagation();
-    if (e.pointerType !== 'touch') { input.setTouchButton('map', true); return; }
     tapAt = e.timeStamp; // (the event's own time: a busy frame can't make a tap look like a hold)
     clearTimeout(holdT);
     holdT = window.setTimeout(() => input.setTouchButton('map', true), 420);
   };
   const off = (e: PointerEvent) => {
     clearTimeout(holdT);
-    const quick = e.type === 'pointerup' && e.pointerType === 'touch' && e.timeStamp - tapAt < 450;
+    const quick = e.type === 'pointerup' && e.timeStamp - tapAt < 450 && (e.pointerType !== 'mouse' || e.button === 0);
     input.setTouchButton('map', false);
     if (quick && mode === 'play' && session && !paused) { setPaused(true); showMap(true); }
   };

@@ -48,7 +48,7 @@ Needs a WebGL2 browser and network access to the map services below.
 | Camera | mouse (click to lock); tilt right up to take in the skyline | right stick | drag on the right |
 | Recentre camera | R | right stick click | (the camera swings back behind you on its own) |
 | Next Walkman tune | T | RB | ⏭ on the Walkman |
-| Peek at the map (hold) | Tab or M | Back / Select | hold the minimap to peek; tap it to open the full map |
+| Peek at the map (hold) | Tab or M | Back / Select | hold the minimap to peek; tap or click it to open the full map |
 | Pause / menu | Esc or P | Start | II |
 | What's this? | pause menu, then tap | | hold a finger still on the view (away from the buttons) |
 
@@ -220,8 +220,8 @@ Hold **Tab** or **M** (Back/Select on a gamepad; press and hold the minimap on t
 mouse) and the whole square's street map comes up over the live game, with the walls left to paint,
 cans, skaters, ladders and how far you've skated; let go and it's gone. Nothing pauses.
 
-**Waypoints:** tap anywhere on the street map (from the pause menu, or a quick tap on the minimap on
-a phone) to drop a flag there. While you skate, an arrow round the minimap's rim points to it with
+**Waypoints:** tap anywhere on the street map (from the pause menu, or a quick tap or click on the
+minimap) to drop a flag there. While you skate, an arrow round the minimap's rim points to it with
 the distance, and the flag itself shows on the minimap once it's close. Tap the flag (or ⚑✕) to
 remove it; skate up to it and it's done.
 
