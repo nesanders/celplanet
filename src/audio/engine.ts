@@ -26,6 +26,8 @@ const CHANNELS: Record<string, { gain: number; pan: number; delay: number; verb:
   guitar: { gain: 0.38, pan: 0.35, delay: 0.1, verb: 0.1 },
   pad: { gain: 0.3, pan: 0, delay: 0, verb: 0.4 },
   vox: { gain: 0.7, pan: 0, delay: 0.22, verb: 0.2 },
+  /** chopped vocals kept nearly dry, so 32nd-note gates stay crisp instead of smearing into the delay */
+  chop: { gain: 0.7, pan: 0, delay: 0.04, verb: 0.1 },
   fx: { gain: 0.5, pan: 0, delay: 0.2, verb: 0.3 },
 };
 

@@ -24,6 +24,8 @@ export interface PatternDef {
   slices?: number;
   /** original tempo of a sliced loop: slices are re-pitched to lock to the song tempo */
   srcBpm?: number;
+  /** recorded instrument hits (sample tokens) that should follow a section's key change like written notes */
+  tonal?: boolean;
 }
 
 export interface Section { name: string; bars: number; play: string[]; /** semitones applied to pitched notes (key changes) */ transpose?: number; }
@@ -265,7 +267,7 @@ export class Sequencer {
       const when = time + (this.step % 2 === 1 ? swing : 0);
       const keyShift = sec.transpose ? Math.pow(2, sec.transpose / 12) : 1;
       for (const e0 of evs) {
-        const e = e0.pitched && keyShift !== 1 ? { ...e0, rate: e0.rate * keyShift } : e0;
+        const e = (e0.pitched || (c.def.tonal && e0.slice === undefined)) && keyShift !== 1 ? { ...e0, rate: e0.rate * keyShift } : e0;
         const g = e.vel * (c.def.gain ?? 1);
         if (e.slice !== undefined) {
           const buf = this.eng.bank[e.sample];

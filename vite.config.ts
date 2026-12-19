@@ -22,7 +22,7 @@ function precacheManifest(): Plugin {
         for (const f of readdirSync(dir)) {
           const p = join(dir, f), rel = relative(outDir, p).split('\\').join('/');
           if (statSync(p).isDirectory()) { if (rel !== 'dev') walk(p); continue; }
-          if (rel === 'sw.js' || rel === 'precache.json' || rel.endsWith('.md')) continue;
+          if (rel === 'sw.js' || rel === 'precache.json' || rel.endsWith('.md') || rel.startsWith('critics') || rel.startsWith('assets/critics')) continue;
           const buf = readFileSync(p), hash = createHash('sha1').update(buf).digest('hex').slice(0, 12);
           if (rel.endsWith('.wav')) wav[rel] = hash;
           else { files[rel] = hash; bytes += buf.length; }
@@ -34,4 +34,9 @@ function precacheManifest(): Plugin {
   };
 }
 
-export default defineConfig({ base: './', build: { target: 'es2022', chunkSizeWarningLimit: 2000 }, plugins: [precacheManifest()] });
+// critics.html is the Walkman review page (src/review): it isn't part of the game or its offline copy
+export default defineConfig({
+  base: './',
+  build: { target: 'es2022', chunkSizeWarningLimit: 2000, rollupOptions: { input: { main: 'index.html', critics: 'critics.html' } } },
+  plugins: [precacheManifest()],
+});

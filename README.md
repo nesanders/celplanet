@@ -905,6 +905,16 @@ triangles a frame) and memory (a 462 MB heap after garbage collection).
   hitching when something first comes into view. Meshes let go of can't be raycast, so the
   "what's this?" pick also marches the collision world (ground, roofs, decks).
 
+## Music review page
+
+`critics.html` (deployed alongside the game) plays every Walkman tune next to a
+proposed revision, with the verbatim reports from three critic agents (a
+Naganuma fan, a music theorist, a pop-funk and hip-hop fan) and a summary of
+the changes. Every change has a checkbox, and you can write notes on each tune.
+Notes export as JSON (`celplanet-music-review/1`). The revisions live only in
+`src/review/` (`revise.ts`, plus `extra.ts` for review-only voices); the game's
+tape is unchanged until a review is approved.
+
 ## Data sources and attribution
 
 - Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL), via the

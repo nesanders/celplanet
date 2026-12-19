@@ -6,7 +6,7 @@ import type { Track } from './sequencer';
 
 // Two-bar figures; `a` and `b` are replaced by the tune's voices.
 // `@n` clips to n 32nds, `>m` starts m/100 s in, `~n` stutters, `^n` shifts in semitones.
-const FIGURES: string[][] = [
+export const FIGURES: string[][] = [
   // gated stutter, answered, then a machine-gun run up a fourth and fifth
   ['a@1 . a@1 . a@2 . . . a~4 . . . a@2 . a@2 .', 'b . . . . . . . a@1 a@1 a@1 a@1 a^5@2 . a^7@2 .'],
   // stair-step: the same chop climbing a major scale, then a long stutter
@@ -24,9 +24,9 @@ const SHOUTS = (a: string, b: string, c: string) =>
   [`${a} . . . . . . . . . . . . . . .`, `. . . . . . . . ${b} . . . . . . .`,
    `. . . . . . . . . . . . . . . .`, `${c} . . . . . . . . . . . ${a}@2 . ${a}@2 .`].join(' | ');
 
-interface Plan { a: string; b: string; fig: number; /** hundredths of a second of lead-in to skip on a */ lead?: number; shouts?: [string, string, string]; }
+export interface Plan { a: string; b: string; fig: number; /** hundredths of a second of lead-in to skip on a */ lead?: number; shouts?: [string, string, string]; }
 
-const PLAN: Record<string, Plan> = {
+export const PLAN: Record<string, Plan> = {
   // Side A
   globe: { a: 'fresh', b: 'goodMorning', fig: 0 },
   skyline: { a: 'skyYeah', b: 'count4F', fig: 1 },
