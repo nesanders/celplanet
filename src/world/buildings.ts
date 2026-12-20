@@ -6,6 +6,7 @@ import { toon, GRADIENT_3 } from '../render/toon';
 import { mulberry32, clamp } from '../core/math';
 import { localeAt } from '../geo/locale';
 import { addRooms, ROOMS } from '../render/rooms';
+import { bigIndex, roomKindFor, STREET_LEVEL } from '../render/bigrooms';
 import { FLATS_BY_REGION } from '../render/facades';
 import { facadeTextures, storefrontTextures, roofTexture, shingleTexture, tinTexture, STORE, MONUMENT, type Facade } from '../render/streetart';
 import { dress, parkingDecks, USE_TINTS, face, obox } from './civic';
@@ -27,7 +28,7 @@ export interface BuildingInfo {
   base: number; top: number; height: number;
   cx: number; cz: number;
   facade: Facade;
-  /** the big rooms behind its lower windows: 0 none, 1 lobby, 2 school, 3 restaurant, 4 reading room */
+  /** the big rooms behind its lower windows: 0 none, else a kind (1-based, see RECIPE_NAMES in render/bigrooms.ts) */
   rooms?: number;
   /** 0..1 how built-up the neighbourhood is */
   density: number;
@@ -352,7 +353,8 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
   // the shop fronts speak the local language (a little)
   // (seeded by the square, so each city's walls carry their own posters and tags)
   const store = storefrontTextures(53 + ((Math.round(md.proj.lat0 * 100) * 7919 + Math.round(md.proj.lon0 * 100) * 31) & 0xffff), localeAt(md.proj.lat0, md.proj.lon0));
-  const storeMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRADIENT_3, map: store.map, emissive: 0xffffff, emissiveMap: store.lit, emissiveIntensity: 0 });
+  const storeMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRADIENT_3, map: store.map, vertexColors: true, emissive: 0xffffff, emissiveMap: store.lit, emissiveIntensity: 0 });
+  addRooms(storeMat, store.glass, 4, 1, true);
   const decorQ: (() => void)[] = [];
   const stores: Acc[] = Array.from({ length: chunks * chunks }, () => acc());
   const C = chunks, cs = (half * 2) / C;
@@ -586,22 +588,21 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     }
   }
   let bIdx = 0;
-  // what's inside the big rooms behind the lower windows (see render/rooms.ts): a restaurant where
-  // a food place is mapped inside the footprint, a reading room where a library or town hall is,
-  // and a school's cafeteria, gym and classrooms anywhere in a school's grounds
-  const inside = (pts: { x: number; z: number }[]) => {
-    const hit = new Set<Building>();
-    for (const q of pts) for (const b of md.buildings) {
-      if (b.part || b.solid || hit.has(b)) continue;
+  // what's inside the big rooms behind the lower windows (see render/bigrooms.ts): whatever is
+  // mapped inside the footprint (a cinema, a pool, a bakery), else what the building is
+  const bbs = new Map(md.buildings.map((b) => [b, bounds(b.outer)] as const));
+  const tagsIn = new Map<Building, string[]>();
+  for (const q of md.pois) {
+    const tag = q.sub ?? q.tour;
+    if (!tag) continue;
+    for (const b of md.buildings) {
+      if (b.part || b.solid) continue;
       const bb = bbs.get(b)!;
       if (q.x < bb.minX || q.x > bb.maxX || q.z < bb.minZ || q.z > bb.maxZ || !pointInRing(q.x, q.z, b.outer)) continue;
-      hit.add(b); break;
+      const l = tagsIn.get(b); if (l) l.push(tag); else tagsIn.set(b, [tag]);
+      break;
     }
-    return hit;
-  };
-  const bbs = new Map(md.buildings.map((b) => [b, bounds(b.outer)] as const));
-  const dining = inside(md.pois.filter((q) => q.kind === 'food' && /^(restaurant|cafe|pub|bar|food_court|biergarten)$/.test(q.sub ?? '')));
-  const reading = inside(md.pois.filter((q) => (q.kind === 'amenity' || q.kind === 'tourism') && /^(library|townhall|community_centre|arts_centre|museum)$/.test(q.sub ?? '')));
+  }
   const schoolAreas = md.areas.filter((a) => a.kind === 'school').map((a) => ({ a, bb: bounds(a.outer) }));
   const inSchool = (x: number, z: number) => schoolAreas.some(({ a, bb }) => x >= bb.minX && x <= bb.maxX && z >= bb.minZ && z <= bb.maxZ && pointInRing(x, z, a.outer));
   for (const b of md.buildings) {
@@ -723,19 +724,25 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
     // v of a height w (0 at the pavement, 1 at the fascia) within this building's strip, kept a
     // couple of texels off the neighbouring strip
     const shopV = (w: number) => (STORE.rows - 1 - shopRow + 0.006 + Math.max(0, Math.min(1, w)) * 0.988) / STORE.rows;
-    // the interior class (0 ordinary rooms, 1 lobby, 2 school, 3 restaurant, 4 reading room), carried
-    // to the shader as a whole multiple of 1024 on the wall's u (the texture repeats, so it doesn't show)
-    const civic = /^(library|townhall|civic|public|museum)$/.test(b.kind);
-    const roomCls = b.solid || b.part || height < 6 || facade === 'house' ? 0
-      : b.use === 'school' || /^(school|college|university|kindergarten)$/.test(b.kind) || (!b.use && !hasShops && height < 30 && inSchool(cx, cz)) ? 2
-      : dining.has(b) && b.area < 3000 && !b.landmark ? 3
-      : reading.has(b) || civic ? 4
-      // (above shop fronts a lobby's upper half still shows: a mezzanine over the shops)
-      : !b.use && !b.landmark && height > 6.6 && (facade === 'glass' || facade === 'flats' && /^(office|hotel|commercial)$/.test(b.kind) && height > 18) ? 1 : 0;
-    // a reading room has no shop fronts, and half the glass towers open onto a lobby instead of shops
-    if (roomCls === 4 || (roomCls === 1 && facade === 'glass' && ((Math.floor(cx * 0.37) + Math.floor(cz * 0.29)) & 1) === 0)) hasShops = false;
-    const uCls = roomCls * 1024;
-    info.rooms = roomCls;
+    // the big rooms' kind (see render/bigrooms.ts): a coded wall carries a flag of 1024 on its u
+    // (the texture repeats, so it doesn't show) and the kind in its colour's red below the 8-bit
+    // step (and a per-building number in the green, so neighbouring cinemas differ)
+    const kh = (((Math.floor(cx * 0.37) * 73856093) ^ (Math.floor(cz * 0.29) * 19349663)) >>> 0) % 1000 / 1000;
+    let kind = b.solid || b.part || height < 6 || facade === 'house' || MONUMENT.has(facade) && !/^(museum|library|theatre|civic|townhall)$/.test(b.kind)
+      ? '' : roomKindFor(b, tagsIn.get(b) ?? [], kh, facade, height);
+    if ((!kind || kind === 'lobby') && height >= 6 && !b.solid && !b.part && !b.use && !hasShops && height < 30 && facade !== 'house' && inSchool(cx, cz)) kind = 'school';
+    if (kind === 'school' || kind === 'kindergarten') hasShops = false;
+    // (a reading room, a hall or a museum has no shop fronts, and half the glass towers open onto a lobby)
+    if (/^(library|hall|museum|theatre|cinema|pool|station|clinic|hotel)$/.test(kind) || (kind === 'lobby' && facade === 'glass' && kh < 0.5)) hasShops = false;
+    const kIdx = kind ? bigIndex(kind) : 0;
+    // a shop or café with shop fronts shows through those; the storeys above keep their own rooms
+    const onStore = kIdx > 0 && hasShops && STREET_LEVEL.has(kind);
+    const enc = (c: number, k: number) => (Math.round(c * 255) + 0.25 + k / 128) / 255;
+    const kVar = bIdx & 63;
+    const wc = kIdx > 0 && !onStore ? [enc(wr, kIdx), enc(wg, kVar), wb] : [wr, wg, wb];
+    const sc = onStore ? [enc(1, kIdx), enc(1, kVar), 1] : [1, 1, 1];
+    const uCls = kIdx > 0 && !onStore ? 1024 : 0;
+    info.rooms = kIdx;
     const decks = b.use === 'parking' && !b.solid && !raised && height > 5;
     // a stadium's outside is bare concrete, piers and its open concourse, not rows of windows
     const arena = !!court?.stand;
@@ -772,7 +779,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
         // a car park's walls are its open decks
         if (decks) parkingDecks(roofs[ci], ix, iz, jx, jz, nx, nz, Math.max(base, bottom + 1.5), top);
         else if (arena) { if (!onStand) arenaWall(roofs[ci], ix, iz, jx, jz, nx, nz, len, bottom, base, top, [wr, wg, wb]); }
-        else if (!onStand) for (const t of tri) { const q = P[t]; wa.pos.push(q[0], q[1], q[2]); wa.nor.push(nx, 0, nz); wa.uv.push(q[3], q[4]); wa.col.push(wr, wg, wb); }
+        else if (!onStand) for (const t of tri) { const q = P[t]; wa.pos.push(q[0], q[1], q[2]); wa.nor.push(nx, 0, nz); wa.uv.push(q[3], q[4]); wa.col.push(wc[0], wc[1], wc[2]); }
         if (shop) {
           // a random starting bay per building, so neighbours don't repeat the same shops
           const s0 = (fu * (u + shopOff)) / STORE.bayW / STORE.bays, s1 = (fu * (u + shopOff + len)) / STORE.bayW / STORE.bays;
@@ -780,10 +787,10 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
           const lo2 = Math.max(bottom, base), w0 = (lo2 - base) / STORE.height;
           const Q = [[ix, lo2, iz, s0, shopV(w0)], [jx, lo2, jz, s1, shopV(w0)], [jx, shopTop, jz, s1, shopV(1)], [ix, shopTop, iz, s0, shopV(1)]];
           const sa = stores[ci];
-          for (const t of tri) { const q = Q[t]; sa.pos.push(q[0], q[1], q[2]); sa.nor.push(nx, 0, nz); sa.uv.push(q[3], q[4]); sa.col.push(1, 1, 1); }
+          for (const t of tri) { const q = Q[t]; sa.pos.push(q[0], q[1], q[2]); sa.nor.push(nx, 0, nz); sa.uv.push(q[3], q[4]); sa.col.push(sc[0], sc[1], sc[2]); }
           if (bottom < base - 0.01) {
             const K = [[ix, bottom, iz, s0, shopV(0)], [jx, bottom, jz, s1, shopV(0)], [jx, base, jz, s1, shopV(0)], [ix, base, iz, s0, shopV(0)]];
-            for (const t of tri) { const q = K[t]; sa.pos.push(q[0], q[1], q[2]); sa.nor.push(nx, 0, nz); sa.uv.push(q[3], q[4]); sa.col.push(1, 1, 1); }
+            for (const t of tri) { const q = K[t]; sa.pos.push(q[0], q[1], q[2]); sa.nor.push(nx, 0, nz); sa.uv.push(q[3], q[4]); sa.col.push(sc[0], sc[1], sc[2]); }
           }
         }
         u += len;

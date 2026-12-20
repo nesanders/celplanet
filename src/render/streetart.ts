@@ -695,9 +695,11 @@ function brickwork(g: CanvasRenderingContext2D, r: () => number, x: number, y: n
 }
 
 /** The shop-front strip and its night map (lit windows, signs and vending machines). */
-export function storefrontTextures(seed: number, loc: Locale = EN): { map: THREE.CanvasTexture; lit: THREE.CanvasTexture } {
+export function storefrontTextures(seed: number, loc: Locale = EN): { map: THREE.CanvasTexture; lit: THREE.CanvasTexture; glass: THREE.CanvasTexture } {
   const W = 512, H = 360, N = STORE.bays; // 85 px per metre both ways
-  const [c, g] = cv(W * N, H * STORE.rows), [e, h] = cv(W * N, H * STORE.rows);
+  const [c, g] = cv(W * N, H * STORE.rows), [e, h] = cv(W * N, H * STORE.rows), [gm, gmc] = cv(W * N, H * STORE.rows);
+  // (the glass mask: the shop windows show the shop inside, see bigrooms.ts)
+  gmc.fillStyle = '#000'; gmc.fillRect(0, 0, W * N, H * STORE.rows); GLASS = gmc;
   const r = mulberry32(seed);
   h.fillStyle = '#000'; h.fillRect(0, 0, W * N, H * STORE.rows);
   const rows = [
@@ -706,7 +708,7 @@ export function storefrontTextures(seed: number, loc: Locale = EN): { map: THREE
   ];
   for (let j = 0; j < N * STORE.rows; j++) {
     const i = j % N, row = Math.floor(j / N), x = i * W, kind = rows[row][i];
-    if (i === 0) { if (row) { g.restore(); h.restore(); } g.save(); h.save(); g.translate(0, row * H); h.translate(0, row * H); }
+    if (i === 0) { if (row) { g.restore(); h.restore(); gmc.restore(); } for (const x of [g, h, gmc]) { x.save(); x.translate(0, row * H); } }
     const wall = ['#efe4d0', '#d9d2e8', '#f2d6c4', '#cfe3e0', '#e8e0c0'][Math.floor(r() * 5)];
     g.fillStyle = wall; g.fillRect(x, 0, W, H);
     // a fascia ledge where the storey above starts
@@ -742,10 +744,14 @@ export function storefrontTextures(seed: number, loc: Locale = EN): { map: THREE
         const gx = x + 34 + k * ((W - 190) / 7), gh = 18 + r() * 34;
         g.fillRect(gx, wy + wh - 14 - gh, (W - 190) / 7 - 8, gh);
         g.strokeStyle = INK; g.lineWidth = 2; g.strokeRect(gx, wy + wh - 14 - gh, (W - 190) / 7 - 8, gh);
+        unglass((m) => m.fillRect(gx - 1, wy + wh - 15 - gh, (W - 190) / 7 - 6, gh + 2));
       }
+      // (the sill stays painted, the goods stand on it)
+      unglass((m) => m.fillRect(x + 22, wy + wh - 16, W - 154, 14));
       if (kind === 'cafe') {
         // menu board
         inkRect(g, x + 40, wy + 20, 90, 70, '#1f3a2c', 3);
+        unglass((m) => m.fillRect(x + 38, wy + 18, 94, 74));
         g.fillStyle = '#ffffff'; g.font = `14px ${FONT_TAG}`; g.textAlign = 'left';
         ['coffee', 'tea', 'toast', 'cake'].forEach((m, k) => g.fillText(m, x + 50, wy + 36 + k * 15));
       }
@@ -851,7 +857,7 @@ export function storefrontTextures(seed: number, loc: Locale = EN): { map: THREE
     // party wall between bays
     g.fillStyle = INK; g.fillRect(x, 0, 3, H);
   }
-  g.restore(); h.restore();
+  g.restore(); h.restore(); gmc.restore(); GLASS = null;
   // phones cap textures at 4096 px: scale the strip down to fit
   const fit = (src: HTMLCanvasElement) => {
     if (src.width <= 4096) return src;
@@ -860,7 +866,7 @@ export function storefrontTextures(seed: number, loc: Locale = EN): { map: THREE
     dg.drawImage(src, 0, 0, d.width, d.height);
     return d;
   };
-  return { map: tex(fit(c), { clampT: true }), lit: tex(fit(e), { clampT: true }) };
+  return { map: tex(fit(c), { clampT: true }), lit: tex(fit(e), { clampT: true }), glass: tex(fit(gm), { clampT: true, srgb: false }) };
 }
 
 /**

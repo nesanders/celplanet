@@ -7,6 +7,9 @@ import { Pts, assembleRings, clipRing, clipLine, ringArea, orient, simplifyRing,
 
 export interface Building {
   id: number;
+  /** what the building itself is tagged as being for, when the map says (amenity=, shop=,
+   *  tourism=, leisure=, healthcare=, office= on the outline): it picks the big rooms inside */
+  inside?: string;
   outer: Pts; holes: Pts[];
   /** height of the roof above the building's base, and of the underside for raised parts */
   height: number; minHeight: number;
@@ -138,6 +141,8 @@ export interface Railway {
 export type PoiKind = 'shop' | 'food' | 'amenity' | 'tree' | 'lamp' | 'signals' | 'crossing' | 'bus' | 'station' | 'tourism' | 'office';
 export interface Poi {
   x: number; z: number; kind: PoiKind; name?: string;
+  /** tourism=: hotel, museum, gallery… (tourism points keep `sub` for their amenity) */
+  tour?: string;
   /** the specific tag value: bench, post_box, supermarket, fire_hydrant, artwork… */
   sub?: string;
   /** trees: needle- or broad-leaved, and evergreen or not, when mapped */
@@ -464,6 +469,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
           ridge: compass(t['roof:direction']), across: t['roof:orientation'] === 'across' || undefined,
           obelisk: t.man_made === 'obelisk' || undefined,
           use: useOf(t), brand: t.brand ?? t.operator, arch: t['building:architecture']?.toLowerCase(),
+          inside: t.amenity ?? t.shop ?? t.tourism ?? t.leisure ?? t.healthcare ?? (t.office ? 'office' : undefined),
         });
         // a shop or café mapped on the building itself
         const pk = (t.shop || t.amenity) && t.name ? poiKind(t) : null;
@@ -516,7 +522,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
         });
         continue;
       }
-      if (k && Math.abs(x) <= half && Math.abs(z) <= half) md.pois.push({ x, z, kind: k, name: t.name ?? (k === 'shop' || k === 'food' ? t.brand : undefined), brand: t.brand ?? (k === 'shop' || k === 'food' ? t.operator : undefined), sub: t.amenity ?? t.shop ?? (t.emergency === 'fire_hydrant' ? 'fire_hydrant' : t.barrier === 'bollard' ? 'bollard' : t.railway) });
+      if (k && Math.abs(x) <= half && Math.abs(z) <= half) md.pois.push({ x, z, kind: k, name: t.name ?? (k === 'shop' || k === 'food' ? t.brand : undefined), brand: t.brand ?? (k === 'shop' || k === 'food' ? t.operator : undefined), sub: t.amenity ?? t.shop ?? (t.emergency === 'fire_hydrant' ? 'fire_hydrant' : t.barrier === 'bollard' ? 'bollard' : t.railway), tour: t.tourism });
       const nu = useOf(t);
       if (nu && nu !== 'parking' && Math.abs(x) <= half + 40 && Math.abs(z) <= half + 40) useMarks.push({ use: nu, x, z, brand: t.brand ?? t.operator });
       if (isLandmark(t) && Math.abs(x) <= half + 50 && Math.abs(z) <= half + 50) marks.push({ x, z, strong: !/^(attraction)$/.test(t.amenity ?? t.tourism ?? ''), style: lstyleOf(t) });
