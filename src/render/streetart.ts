@@ -6,6 +6,7 @@ import { keepAlive } from './dispose';
 import { DESIGNS } from './facades';
 import type { HouseStyle } from '../geo/region';
 import { type Locale, localeAt, scriptFont, nonLatin } from '../geo/locale';
+import { signKind, bigIndex, KIND_WORD, RECIPE_NAMES, STREET_LEVEL } from './bigrooms';
 
 // Hand-painted street textures in the Jet Set Radio manner: inked window frames, cel highlights,
 // grime drips under every sill, shop fronts with loud signs, roll-down shutters covered in tags,
@@ -695,11 +696,42 @@ function brickwork(g: CanvasRenderingContext2D, r: () => number, x: number, y: n
 }
 
 /** The shop-front strip and its night map (lit windows, signs and vending machines). */
-export function storefrontTextures(seed: number, loc: Locale = EN): { map: THREE.CanvasTexture; lit: THREE.CanvasTexture; glass: THREE.CanvasTexture } {
+const EATERY = new Set(['cafe', 'bakery', 'diner', 'bistro', 'noodle', 'trattoria', 'pub']);
+
+/**
+ * A sign board per street-level room kind, one row each (row k is kind k, see bigrooms.ts), in the
+ * same style as the shop fronts' own: a building whose shop the map knows shows this over its
+ * shop windows instead of the painted strip's words (see rooms.ts). Local words where the locale
+ * has one for the kind.
+ */
+function kindSigns(seed: number, loc: Locale) {
+  const n = RECIPE_NAMES.length + 1, RW = 512, RH = 80;
+  const [c, g] = cv(RW, RH * n);
+  const r = mulberry32(seed ^ 0x51e7);
+  RECIPE_NAMES.forEach((name, i) => {
+    if (!STREET_LEVEL.has(name)) return;
+    const y = (i + 1) * RH;
+    const local = loc.signs.filter((w) => signKind(w) === name);
+    const word = local.length && r() < Math.max(0.5, loc.mix) ? local[Math.floor(r() * local.length)] : KIND_WORD[name] ?? name.toUpperCase();
+    const col = SIGN_COLS[Math.floor(r() * SIGN_COLS.length)];
+    inkRect(g, 2, y + 3, RW - 4, RH - 6, col, 5);
+    if (nonLatin(word)) fitText(g, word, scriptFont(loc, FONT_BLOCK), 60, RW - 66, '900'); else fitText(g, word, FONT_BLOCK, 56, RW - 66);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 8; g.strokeStyle = INK; g.strokeText(word, RW / 2, y + RH / 2);
+    g.fillStyle = '#ffffff'; g.fillText(word, RW / 2, y + RH / 2);
+  });
+  const t = tex(c, { clampT: true });
+  t.wrapS = THREE.ClampToEdgeWrapping;
+  return t;
+}
+
+export function storefrontTextures(seed: number, loc: Locale = EN): { map: THREE.CanvasTexture; lit: THREE.CanvasTexture; glass: THREE.CanvasTexture; kinds: number[]; signs: THREE.CanvasTexture } {
   const W = 512, H = 360, N = STORE.bays; // 85 px per metre both ways
   const [c, g] = cv(W * N, H * STORE.rows), [e, h] = cv(W * N, H * STORE.rows), [gm, gmc] = cv(W * N, H * STORE.rows);
   // (the glass mask: the shop windows show the shop inside, see bigrooms.ts)
   gmc.fillStyle = '#000'; gmc.fillRect(0, 0, W * N, H * STORE.rows); GLASS = gmc;
+  // what's behind each tile's window, from its sign (row-major, as rooms.ts reads uStoreKinds)
+  const kinds: number[] = new Array(N * STORE.rows).fill(0);
   const r = mulberry32(seed);
   h.fillStyle = '#000'; h.fillRect(0, 0, W * N, H * STORE.rows);
   const rows = [
@@ -717,7 +749,11 @@ export function storefrontTextures(seed: number, loc: Locale = EN): { map: THREE
     if (kind === 'shop' || kind === 'cafe') {
       // sign board
       inkRect(g, x + 14, 26, W - 28, 74, signCol, 5);
-      const word = signWord(r, loc);
+      // (a café front has a café's word: coffee, a bakery, a noodle bar…)
+      let word = signWord(r, loc);
+      for (let t = 0; kind === 'cafe' && !EATERY.has(signKind(word)) && t < 20; t++) word = signWord(r, loc);
+      if (kind === 'cafe' && !EATERY.has(signKind(word))) word = 'CAFE';
+      kinds[j] = bigIndex(signKind(word) || (kind === 'cafe' ? 'cafe' : 'supermarket'));
       if (nonLatin(word)) fitText(g, word, scriptFont(loc, FONT_BLOCK), 60, W - 80, '900'); else fitText(g, word, FONT_BLOCK, 56, W - 80);
       g.textAlign = 'center'; g.textBaseline = 'middle';
       g.lineWidth = 8; g.strokeStyle = INK; g.strokeText(word, x + W / 2, 66);
@@ -866,7 +902,7 @@ export function storefrontTextures(seed: number, loc: Locale = EN): { map: THREE
     dg.drawImage(src, 0, 0, d.width, d.height);
     return d;
   };
-  return { map: tex(fit(c), { clampT: true }), lit: tex(fit(e), { clampT: true }), glass: tex(fit(gm), { clampT: true, srgb: false }) };
+  return { map: tex(fit(c), { clampT: true }), lit: tex(fit(e), { clampT: true }), glass: tex(fit(gm), { clampT: true, srgb: false }), kinds, signs: kindSigns(seed, loc) };
 }
 
 /**

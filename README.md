@@ -590,8 +590,11 @@ an icon. Every wall you've hit shows your current tag.
   the furniture. `buildings.ts` picks the kind from what's mapped inside the footprint (a cinema,
   a pool, a bakery), else from the building itself, flags the wall with 1024 on its texture u and
   puts the kind in the wall colour's red below the 8-bit step. A shop or eatery with shop fronts
-  shows through those instead: the shop windows' glass mask opens onto the shop inside (an
-  unmapped one is a café behind a café front, else one of a dozen shops). The glass mask marks
+  shows through those instead: the shop windows' glass mask opens onto the shop inside. The sign
+  says what's inside: every sign word the shop fronts paint (the international set and each
+  locale's) maps to a room kind, so a BOULANGERIE has bread behind it and a ПИВО sign a bar; a
+  building whose shop the map knows wears that kind's board (in the local word where there is one)
+  over all its shop windows instead. The glass mask marks
   curtains and blinds in its green channel, so a big room takes the facade's own (one per window)
   down and dresses its windows alike: café curtains, blinds all at one height, frosted lower
   panes for a clinic or a pool, posters in a diner's or a supermarket's windows, clear glass for the rest.

@@ -354,7 +354,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
   // (seeded by the square, so each city's walls carry their own posters and tags)
   const store = storefrontTextures(53 + ((Math.round(md.proj.lat0 * 100) * 7919 + Math.round(md.proj.lon0 * 100) * 31) & 0xffff), localeAt(md.proj.lat0, md.proj.lon0));
   const storeMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRADIENT_3, map: store.map, vertexColors: true, emissive: 0xffffff, emissiveMap: store.lit, emissiveIntensity: 0 });
-  addRooms(storeMat, store.glass, 4, 1, true);
+  addRooms(storeMat, store.glass, 4, 1, store);
   const decorQ: (() => void)[] = [];
   const stores: Acc[] = Array.from({ length: chunks * chunks }, () => acc());
   const C = chunks, cs = (half * 2) / C;

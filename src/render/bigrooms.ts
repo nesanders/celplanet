@@ -81,6 +81,7 @@ export const RECIPES: Record<string, Recipe> = {
   bakery: r({ wall: W.tiles, floor: F.hex, ceil: C.bulbs, back: B.bread, rows: [R.queue, R.cafe, R.none], bays: [2, 3], depth: 6, night: 0.3, paint: '#f4e4c4', accent: '#b8763a' }),
   salon: r({ wall: W.mirror, floor: F.hex, ceil: C.track, back: B.none, rows: [R.waiting, R.salon, R.none], bays: [2, 4], depth: 7, night: 0.4, dress: D.frosted, accent: '#e86fa8' }),
   laundromat: r({ wall: W.tiles, floor: F.lino, ceil: C.strips, back: B.washers, rows: [R.waiting, R.washers, R.none], bays: [2, 3], depth: 7, night: 0.9, accent: '#3ab8d8', vary: 0.3 }),
+  florist: r({ wall: W.tiles, floor: F.cobble, ceil: C.bulbs, back: B.none, rows: [R.planters, R.queue, R.planters], bays: [2, 3], depth: 6, night: 0.2, paint: '#e4efe0', accent: '#3a9a4a' }),
   museum: r({ wall: W.marble, floor: F.stone, ceil: C.skylight, back: B.paintings, rows: [R.plinths, R.visitors, R.visitors], bays: [4, 6], storeys: [2, 3], depth: 12, night: 0.2, paint: '#efe9dc', mix: ['gallery', 'cafe'], mixP: 0.3 }),
   gallery: r({ wall: W.gallery, floor: F.boards, ceil: C.track, back: B.paintings, rows: [R.visitors, R.plinths, R.visitors], bays: [3, 6], storeys: [1, 2], depth: 10, night: 0.3, vary: 0 }),
   cinema: r({ wall: W.dark, floor: F.carpet, ceil: C.track, back: B.screen, rows: [R.seats, R.seats, R.seats], bays: [4, 6], storeys: [2, 2], depth: 14, night: 1, paint: '#3a1f2c', accent: '#7a1c2c', mix: ['cafe'], mixP: 0.25 }),
@@ -104,6 +105,41 @@ export const RECIPES: Record<string, Recipe> = {
 export const RECIPE_NAMES = Object.keys(RECIPES);
 /** a room kind's index for the shader (1-based: 0 is an ordinary building) */
 export const bigIndex = (name: string) => RECIPE_NAMES.indexOf(name) + 1;
+
+/**
+ * What's behind a shop-front sign: every word the storefront texture paints (the international set
+ * and each locale's, see geo/locale.ts) and the room kind it opens onto, so a bakery's sign has
+ * bread behind it and a bar's sign a bar.
+ */
+const SIGN_WORDS: Record<string, string> = {
+  noodle: 'RAMEN,NOODLES,ラーメン,寿司,うどん,餃子,面馆,饺子,麵家,餃子,粥麵,ก๋วยเตี๋ยว,PHỞ,BÚN CHẢ,BAKSO,MIE AYAM',
+  cafe: 'CAFE,カフェ,喫茶,咖啡,奶茶,涼茶,카페,กาแฟ,ชาไทย,CÀ PHÊ,KOPI,चाय,CHAI,مقهى,عصير,کافه,آبمیوه,קפה,KAHVE,КАФЕ,КАВА,ΚΑΦΕ,CRÊPERIE,CAFETERÍA,CHURROS,PALETERÍA,JUGOS,GELATERIA,AÇAÍ,SORVETERIA,KAWIARNIA,KAVÁRNA,KAFFE,KAHVILA',
+  supermarket: '24H,便利店,超市,편의점,TẠP HÓA,TOKO,किराना,بقالة,מכולת,BAKKAL,ПРОДУКТЫ,ПРОДУКТИ,ΠΕΡΙΠΤΕΡΟ,KIOSK,SPÄTI,TABAC,ÉPICERIE,FRUTERÍA,ABARROTES,MERCADO,TABACCHI,ALIMENTARI,MERCEARIA,MERCADINHO,SKLEP,POTRAVINY,KAUPPA,DUKA,MAMA MBOGA',
+  bookshop: 'RECORDS,BOOKS,VINYL,本屋,书店,書店,서점,КНИГИ,BÜCHER,LIBRAIRIE,LIBRERÍA,LIBRERIA,LIVRARIA,BOEKHANDEL,KSIĘGARNIA,KNIHY,BOKHANDEL,BOGHANDEL,KIRJAKAUPPA',
+  laundromat: 'LAUNDRY',
+  bakery: 'DELI,DONUTS,パン,包子,빵집,BÁNH MÌ,MARTABAK,मिठाई,SWEETS,مخبز,حلويات,نانوایی,شیرینی,מאפייה,BÖREK,SİMİT,ПЕКАРНЯ,ΦΟΥΡΝΟΣ,BÄCKEREI,METZGEREI,BOULANGERIE,FROMAGERIE,PANADERÍA,PANIFICIO,PADARIA,PASTELARIA,BAKKERIJ,KAAS,PIEKARNIA,PEKÁRNA,BAGERI,KONDITORI,BAKERI,LEIPOMO',
+  arcade: 'ARCADE,PC방',
+  salon: 'TATTOO,นวด,BERBER,FRISEUR,KAPPER,FRISÖR,FRISØR,PARTURI,KINYOZI',
+  trattoria: 'PIZZA,פיצה,ΤΑΒΕΡΝΑ,PIZZERIA,TRATTORIA',
+  electronics: 'GAMES,PHOTO,MOBILE',
+  club: 'KARAOKE,カラオケ,노래방',
+  boutique: 'SKATE,SNEAKERS,古着,金舖,TAILOR,FIETSEN',
+  diner: 'TACOS,DINER,KEBAB,たこ焼き,小吃,茶餐廳,燒臘,치킨,분식,떡볶이,ข้าวมันไก่,ส้มตำ,CƠM TẤM,WARUNG,NASI GORENG,SATE,DHABA,شاورما,فلافل,کباب,פלאפל,BÜFE,KEBAP,ШАУРМА,ΣΟΥΒΛΑΚΙ,ΓΥΡΟΣ,IMBISS,TAQUERÍA,TORTAS,ELOTES,LANCHONETE,PASTEL,SNACKBAR,FRIETEN,HOTELI',
+  pub: 'BAR,居酒屋,호프,BIA HƠI,בירה,ПИВО,БАР,KNEIPE,CERVECERÍA,BODEGA,ENOTECA,CERVEJARIA,BOTECO,HOSPODA,PIVO',
+  bistro: 'CURRY,焼肉,火锅,烧烤,火鍋,茶樓,고기,مطعم,LOKANTA,ПЕЛЬМЕНИ,ВАРЕНИКИ,BRASSERIE,TAPAS,TASCA,CHURRASCO,PIEROGI,SMØRREBRØD,NYAMA CHOMA',
+  pharmacy: '薬局,药房,藥房,약국,ร้านยา,NHÀ THUỐC,APOTEK,दवाखाना,CHEMIST,صيدلية,داروخانه,ECZANE,АПТЕКА,ΦΑΡΜΑΚΕΙΟ,APOTHEKE,PHARMACIE,FARMACIA,FARMÁCIA,APOTHEEK,APTEKA,LÉKÁRNA,APTEEKKI,DAWA',
+  florist: 'FLOWERS,פרחים,ЦВЕТЫ,КВІТИ,FLEURISTE,KWIACIARNIA',
+};
+const WORD_KIND = new Map<string, string>();
+for (const [k, ws] of Object.entries(SIGN_WORDS)) for (const w of ws.split(',')) WORD_KIND.set(w, k);
+/** the room kind behind a shop sign's word ('' if it isn't one) */
+export const signKind = (word: string) => WORD_KIND.get(word) ?? '';
+/** the street kinds' fallback sign words, where the locale has none of its own */
+export const KIND_WORD: Record<string, string> = {
+  bistro: 'BISTRO', trattoria: 'TRATTORIA', noodle: 'NOODLES', cafe: 'CAFE', pub: 'BAR', diner: 'DINER', club: 'CLUB', bookshop: 'BOOKS',
+  supermarket: 'MARKET', boutique: 'FASHION', electronics: 'ELECTRONICS', pharmacy: 'PHARMACY', bakery: 'BAKERY', salon: 'SALON',
+  laundromat: 'LAUNDRY', showroom: 'MOTORS', arcade: 'ARCADE', post: 'POST', bank: 'BANK', gallery: 'GALLERY', florist: 'FLOWERS',
+};
 
 /** the shop-front rooms picked when the map doesn't say what the shop is (see the shader's store mode) */
 export const STORE_GENERIC = ['supermarket', 'boutique', 'bookshop', 'electronics', 'pharmacy', 'bakery', 'salon', 'laundromat', 'diner', 'cafe', 'boutique', 'arcade'];
@@ -173,6 +209,7 @@ export function roomKindFor(b: { kind: string; use?: string; inside?: string; he
   if (has(/^(chemist|pharmacy|optician|medical_supply)$/)) return 'pharmacy';
   if (has(/^(bakery|pastry|confectionery|deli|chocolate)$/)) return 'bakery';
   if (has(/^(hairdresser|beauty|massage|tattoo)$/)) return 'salon';
+  if (has(/^(florist|garden_centre)$/)) return 'florist';
   if (has(/^(laundry|dry_cleaning)$/)) return 'laundromat';
   if (has(/^(pub|bar|biergarten)$/)) return 'pub';
   if (has(/^(fast_food|food_court)$/)) return 'diner';
@@ -185,4 +222,4 @@ export function roomKindFor(b: { kind: string; use?: string; inside?: string; he
 }
 
 /** whether a room kind is a shop or eatery (seen through the shop fronts when the building has them) */
-export const STREET_LEVEL = new Set(['bistro', 'trattoria', 'noodle', 'cafe', 'pub', 'diner', 'club', 'bookshop', 'supermarket', 'boutique', 'electronics', 'pharmacy', 'bakery', 'salon', 'laundromat', 'showroom', 'arcade', 'post', 'bank', 'gallery']);
+export const STREET_LEVEL = new Set(['florist', 'bistro', 'trattoria', 'noodle', 'cafe', 'pub', 'diner', 'club', 'bookshop', 'supermarket', 'boutique', 'electronics', 'pharmacy', 'bakery', 'salon', 'laundromat', 'showroom', 'arcade', 'post', 'bank', 'gallery']);
