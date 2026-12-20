@@ -576,14 +576,25 @@ an icon. Every wall you've hit shows your current tag.
   extra geometry). Rooms come in many sizes: a floor splits into rooms one, two, three or (in
   offices, open-plan with a desk in every bay) six bays wide, and now and then a home is a loft two
   storeys high with a gallery and stairs. Some buildings' lower floors open into big rooms
-  instead: a tower's lobby (four or six bays, two or three storeys, planters, reception, lifts),
-  a school's cafeteria, gym and classrooms, a restaurant (dressed tables, candles, diners, a bar)
-  where a café, restaurant or pub is mapped inside the footprint, and a library's reading room
-  (shelves to the ceiling, green lamps). `buildings.ts` picks the class from the map and passes it
-  to the shader as a whole multiple of 1024 added to the wall's texture u. The glass mask marks curtains
-  and blinds in its green channel, so a big room takes the facade's own (one per window) down and
-  dresses its windows alike: café curtains across a restaurant's lower panes, a classroom's blinds
-  all at one height, clear glass for lobbies, halls and reading rooms.
+  instead, about forty kinds of them (`render/bigrooms.ts`): lobbies, hotel lobbies, banking halls,
+  post offices, coworking floors, school cafeterias, gyms and classrooms, kindergartens, bistros,
+  trattorias, noodle bars, cafés, pubs, diners, nightclubs, libraries, bookshops, supermarkets,
+  boutiques, electronics shops, pharmacies, bakeries, salons, launderettes, museums, galleries,
+  cinemas, theatres, assembly halls, gyms, dance studios, swimming pools, clinics and wards,
+  station concourses, factories, warehouses, market halls, car showrooms and arcades. Each kind is
+  a recipe (wall, floor and ceiling finish, a back-wall feature, three rows of cut-outs, paint and
+  accent colours, how many bays wide and storeys high, what's on the floors above, other rooms
+  that turn up in the same building, how many stay lit at night, how the windows are dressed),
+  packed into a small float texture the shader reads; the rooms add soft shade in the corners,
+  pools of light under the lamps, ceilings reflected in polished floors and shadows at the foot of
+  the furniture. `buildings.ts` picks the kind from what's mapped inside the footprint (a cinema,
+  a pool, a bakery), else from the building itself, flags the wall with 1024 on its texture u and
+  puts the kind in the wall colour's red below the 8-bit step. A shop or eatery with shop fronts
+  shows through those instead: the shop windows' glass mask opens onto the shop inside (an
+  unmapped one is a café behind a café front, else one of a dozen shops). The glass mask marks
+  curtains and blinds in its green channel, so a big room takes the facade's own (one per window)
+  down and dresses its windows alike: café curtains, blinds all at one height, frosted lower
+  panes for a clinic or a pool, posters in a diner's or a supermarket's windows, clear glass for the rest.
   The slices of life are a canvas-painted atlas, a back wall and a cut-out layer per scene, the
   cut-out moving a little. `?rooms=0` shows the old flat windows; `?scenes=all` puts a scene in
   every room that can have one, `?scenes=lab` (or `nosy`, `disco`, `dogtv`…) that one everywhere.
