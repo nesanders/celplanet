@@ -1,4 +1,4 @@
-// Proposed replacements for the three weakest tunes after Side A (review page only; the game's
+// Proposed replacements for the five weakest tunes after Side A (review page only; the game's
 // tape is unchanged). Each is written the way the Side A tunes are, since those are the ones
 // that work best: one place's own instrument up front (tabla and bansuri, berimbau and agogo,
 // vibes and sax), a breakbeat or a live kit under it, a real chord progression, a melody in the
@@ -173,6 +173,115 @@ const PIGEON: Track = {
   loopTo: 1,
 };
 
+// ---------------------------------------------------------------------------
+// RUSH HOUR RELAY — 140 BPM, D minor. Turnstile Hop's own break and trumpet, played straight over a
+// live kit: slap bass, Rhodes and organ, the trumpet as the chorus hook, a sung answer and a count-in.
+// For Turnstile Hop, which had no hook beyond its DJ lines and played flat out throughout.
+// ---------------------------------------------------------------------------
+const RR = { dm9: 'F3+A3+C4+E4', bb: 'F3+A3+D4', gm7: 'F3+Bb3+D4', a7: 'G3+C#4+E4' };
+
+const RELAY: Track = {
+  id: 'relay', title: 'RUSH HOUR RELAY', artist: 'THE EXPRESS LANE', bpm: 140, swing: 0.06,
+  patterns: {
+    brk: { ch: 'drums', sample: 'tsBrk', slices: 64, srcBpm: 105, gain: 0.55, grid: bars(
+      '0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15', '16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31',
+      '32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47', '48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63') },
+    kick: { ch: 'drums', sample: 'kickReal', gain: 0.7, grid: bars('X . . . . . . . . . X . . . . .', 'X . . . . . . x . . X . . . . .') },
+    snare: { ch: 'drums', sample: 'snareReal', gain: 0.5, grid: '. . . . X . . . . . . . X . . .' },
+    hat: { ch: 'perc', sample: 'hat', gain: 0.5, grid: 'x o x o x o x o x o x o x o x o' },
+    ohat: { ch: 'perc', sample: 'ohat', gain: 0.4, grid: '. . . . . . . . . . . . . . x .' },
+    tamb: { ch: 'perc', sample: 'shaker', gain: 0.45, pan: 0.3, grid: '. . . . x . . . . . . . x . . .' },
+    crash: { ch: 'perc', sample: 'crash', gain: 0.5, grid: at(0, 8, 'X ' + rest(1).slice(2)) },
+    // verse: Dm9 Bbmaj7 Gm7 A7
+    bassA: { ch: 'bass', sample: 'slap', legato: true, grid: bars(
+      'D2! . . D2? . . A1 . D2 . . F2 . E2 . C2', 'Bb1! . . Bb1? . . F1 . Bb1 . . D2 . F2 . A1',
+      'G1! . . G1? . . D2 . G1 . . Bb1 . D2 . F2', 'A1! . . A1? . . E2 . A1 . C#2 . E2 . G2 .') },
+    epA: { ch: 'keys', sample: 'ep', legato: true, grid: bars(comp(RR.dm9), comp(RR.bb), comp(RR.gm7), comp(RR.a7)) },
+    epIntro: { ch: 'keys', sample: 'ep', legato: true, gain: 0.8, grid: bars(hold(RR.dm9), hold(RR.bb), hold(RR.gm7), hold(RR.a7)) },
+    organ: { ch: 'pad', sample: 'organ', legato: true, gain: 0.45, grid: bars(hold('A4'), hold('A4'), hold('Bb4'), hold('A4')) },
+    sungA: { ch: 'vox', gain: 0.75, grid: bars(rest(1), '. . . . . . . . fNote^9 . . . fNote^7 . . .', rest(1), '. . . . . . . . fNote^4 . . . fNote^1 . . .') },
+    // chorus: Fmaj7 C Dm7 A7, the trumpet's hook
+    bassB: { ch: 'bass', sample: 'slap', legato: true, grid: bars(
+      'F1! . . F1? . . C2 . F1 . . A1 . C2 . E2', 'C2! . . C2? . . G1 . C2 . . E2 . G2 . E2',
+      'D2! . . D2? . . A1 . D2 . . F2 . A2 . C2', 'A1! . . A1? . . E2 . A1 . C#2 . E2 . G2 .') },
+    epB: { ch: 'keys', sample: 'ep', legato: true, gain: 0.8, grid: bars(comp('A3+C4+E4'), comp('G3+C4+E4'), comp('F3+A3+C4'), comp(RR.a7)) },
+    trumpet: { ch: 'lead', sample: 'tsTrumpet', legato: true, gain: 0.7, grid: bars(
+      'A5 - - . G5 . F5 - E5 - - . C5 . E5 -', 'G5 - - - - - . . E5 - C5 - . . . .',
+      'F5 - - . E5 . D5 - A5 - - . F5 . D5 -', 'E5 - - - C#5 - - - A4 - - - . . . .') },
+    trumpetA2: { ch: 'lead', sample: 'tsTrumpet', legato: true, gain: 0.45, grid: bars(rest(1), rest(1), rest(1), '. . . . . . . . A4 - C#5 - E5 - G5 -') },
+    // the break keeps the bass and Rhodes, under a half-speed trumpet
+    trumpetBr: { ch: 'lead', sample: 'tsTrumpet', legato: true, gain: 0.6, grid: bars(
+      'D5 - - - - - - - F5 - - - E5 - D5 -', 'D5 - - - - - - - . . . . . . . .',
+      'Bb4 - - - D5 - - - G5 - - - F5 - - -', 'E5 - - - - - - - C#5 - - - . . . .') },
+    count: { ch: 'vox', gain: 0.9, grid: at(3, 4, 'snOne . . . snTwo . . . snThree . . . snFour . . .') },
+    voxA: { ch: 'vox', grid: bars('hop! . . . . . . . . . . . . . . .', rest(1), rest(1), rest(1)) },
+    voxB: { ch: 'vox', grid: bars(rest(1), rest(1), rest(1), '. . . . . . . . . . . . hop . . .') },
+    voxBr: { ch: 'vox', gain: 0.85, grid: bars('wakey . . . . . . . . . . . . . . .', rest(1), rest(1), rest(1)) },
+  },
+  song: [
+    { name: 'intro', bars: 4, play: ['epIntro', 'hat', 'count'] },
+    { name: 'A', bars: 8, play: ['brk', 'kick', 'snare', 'hat', 'crash', 'bassA', 'epA', 'sungA', 'voxA'] },
+    { name: 'B', bars: 8, play: ['brk', 'kick', 'snare', 'hat', 'ohat', 'tamb', 'crash', 'bassB', 'epB', 'organ', 'trumpet', 'voxB'] },
+    { name: 'break', bars: 4, play: ['hat', 'tamb', 'bassA', 'epIntro', 'trumpetBr', 'voxBr'] },
+    { name: 'A2', bars: 8, play: ['brk', 'kick', 'snare', 'hat', 'ohat', 'crash', 'bassA', 'epA', 'organ', 'sungA', 'trumpetA2', 'voxA'] },
+    { name: 'B2', bars: 8, play: ['brk', 'kick', 'snare', 'hat', 'ohat', 'tamb', 'crash', 'bassB', 'epB', 'organ', 'trumpet', 'voxB'] },
+  ],
+  loopTo: 1,
+};
+
+// ---------------------------------------------------------------------------
+// STOOP BOOGALOO — 132 BPM, A minor. A Nuyorican boogaloo: Block Party Panic's bongos, timbale,
+// güiro and trombone, a Rhodes montuno and upright bass, and its crowd shouting on every chorus.
+// For Block Party Panic, whose steel pan sat above everything and whose voices only came in A.
+// ---------------------------------------------------------------------------
+const montuno = (lo: string, hi: string) => `${lo} . ${hi} . . ${lo} . ${hi} ${lo} . ${hi} . . ${lo} ${hi} .`;
+
+const BOOGALOO: Track = {
+  id: 'boogaloo', title: 'STOOP BOOGALOO', artist: 'THE STOOP SOCIAL CLUB', bpm: 132, swing: 0.1,
+  patterns: {
+    brk: { ch: 'drums', sample: 'bpBrk', slices: 64, srcBpm: 100, gain: 0.55, grid: bars(
+      '0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15', '16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31',
+      '32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47', '48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63') },
+    kick: { ch: 'drums', sample: 'bpKick', gain: 0.85, grid: bars('X . . . . . . . . . X . . . . .', 'X . . . . . . x . . X . . . . .') },
+    clap: { ch: 'drums', sample: 'clap', gain: 0.45, grid: '. . . . X . . . . . . . X . . .' },
+    bongo: { ch: 'perc', sample: 'bpBongoHi', gain: 0.55, pan: -0.4, grid: 'x . o x . . x . x . o x . . x o' },
+    timbale: { ch: 'perc', sample: 'bpTimbale', gain: 0.3, pan: 0.4, grid: bars(rest(1), rest(1), rest(1), '. . . . . . . . . . . . X x X X') },
+    guiro: { ch: 'perc', sample: 'bpGuiro', gain: 0.35, pan: 0.3, grid: 'X . . . x . . . X . . . x . . .' },
+    cowbell: { ch: 'perc', sample: 'cowbell', gain: 0.3, pan: 0.2, grid: 'X . . . X . . . X . X . X . . .' },
+    crash: { ch: 'perc', sample: 'crash', gain: 0.5, grid: at(0, 8, 'X ' + rest(1).slice(2)) },
+    // verse: the boogaloo vamp, Am7 to D7
+    bassA: { ch: 'bass', sample: 'upbass', legato: true, gain: 1.1, grid: bars(
+      'A2! . . . . . E2 . A2 . . . C3 . E3 .', 'D3! . . . . . A2 . D3 . . . F#3 . A2 .') },
+    epA: { ch: 'keys', sample: 'ep', gain: 0.75, grid: bars(montuno('A3+C4', 'E4+G4'), montuno('A3+C4', 'D4+F#4')) },
+    boneA: { ch: 'brass', sample: 'bpBone', legato: true, gain: 0.7, grid: bars(
+      '. . . . . . . . E4 - - . G4 - E4 -', 'D4 - - - C4 - A3 - . . . . . . . .',
+      '. . . . . . . . E4 - - . G4 - A4 -', 'F#4 - - - D4 - - - . . . . . . . .') },
+    crowdA: { ch: 'vox', gain: 0.95, grid: bars('bpBigHey! . . . . . . . . . . . . . . .', '. . . . . . . . bpHeyCrowd . . . bpHeyCrowd . . .', rest(1), '. . . . . . . . bpWoah . . . . . . .') },
+    // chorus: Dm7 G7 Cmaj7 E7, the crowd calls and the trombone answers
+    bassB: { ch: 'bass', sample: 'upbass', legato: true, gain: 1.1, grid: bars(
+      'D3! . . . . . A2 . D3 . . . F3 . A2 .', 'G2! . . . . . D3 . G2 . . . B2 . D3 .',
+      'C3! . . . . . G2 . C3 . . . E3 . G2 .', 'E2! . . . . . B2 . E2 . . . G#2 . B2 .') },
+    epB: { ch: 'keys', sample: 'ep', gain: 0.75, grid: bars(montuno('A3+C4', 'D4+F4'), montuno('B3+D4', 'F4+G4'), montuno('B3+C4', 'E4+G4'), montuno('B3+D4', 'E4+G#4')) },
+    boneB: { ch: 'brass', sample: 'bpBone', legato: true, gain: 0.75, grid: bars(
+      '. . . . . . . . A4 - G4 - F4 - D4 -', '. . . . . . . . B4 - A4 - G4 - F4 -',
+      '. . . . . . . . E4 - G4 - B4 - C5 -', 'B4 - - - G#4 - - - E4 - - - . . . .') },
+    crowdB: { ch: 'vox', gain: 0.95, grid: bars('bpHeyCrowd! . . . bpHeyCrowd . . . . . . . . . . .', 'bpYeah . . . . . . . . . . . . . . .', 'bpHeyCrowd! . . . bpHeyCrowd . . . . . . . . . . .', 'bpOw . . . . . . . . . . . bpAhh . . .') },
+    // descarga: drums and bass, the montuno, the crowd and scratches trading
+    solo: { ch: 'fx', gain: 0.7, grid: bars('. . . . . . . . bpScr2 . bpScr2 . bpScr1 . . .', rest(1), '. . . . . . . . bpScr3 . . . bpScr2 . bpScr1 .', rest(1)) },
+    crowdBr: { ch: 'vox', gain: 0.9, grid: bars('bpWoah . . . . . . . . . . . . . . .', 'bpBigHey . . . . . . . . . . . . . . .', 'bpYeah . . . . . . . . . . . . . . .', 'bpBigHey . . . . . . . bpHeyCrowd . . . bpHeyCrowd . . .') },
+    introVox: { ch: 'vox', gain: 0.9, grid: at(3, 4, 'bpHeyCrowd . . . bpHeyCrowd . . . bpBigHey . . . . . . .') },
+  },
+  song: [
+    { name: 'intro', bars: 4, play: ['bongo', 'guiro', 'epA', 'introVox'] },
+    { name: 'A', bars: 8, play: ['brk', 'kick', 'clap', 'bongo', 'guiro', 'crash', 'bassA', 'epA', 'boneA', 'crowdA'] },
+    { name: 'B', bars: 8, play: ['brk', 'kick', 'clap', 'bongo', 'cowbell', 'timbale', 'crash', 'bassB', 'epB', 'boneB', 'crowdB'] },
+    { name: 'descarga', bars: 4, play: ['brk', 'bongo', 'guiro', 'bassA', 'epA', 'solo', 'crowdBr'] },
+    { name: 'A2', bars: 8, play: ['brk', 'kick', 'clap', 'bongo', 'guiro', 'cowbell', 'crash', 'bassA', 'epA', 'boneA', 'crowdA'] },
+    { name: 'B2', bars: 8, play: ['brk', 'kick', 'clap', 'bongo', 'cowbell', 'timbale', 'crash', 'bassB', 'epB', 'boneB', 'crowdB'] },
+  ],
+  loopTo: 1,
+};
+
 export const REPLACEMENTS: Record<string, Replacement> = {
   sundown: {
     track: RICKSHAW, replaces: 'sundown',
@@ -183,6 +292,16 @@ export const REPLACEMENTS: Record<string, Replacement> = {
     track: CAPOEIRA, replaces: 'dancefloor',
     pitch: 'Salvador street funk at 120 BPM in A minor. The berimbau and agogo ostinato is the groove, with a kalimba figure and a sung hook pitched to the chords in the verse. The chorus has brass stabs and a sax line over Fmaj7, E7, Dm7 and E7#9. The roda break keeps the bass and Rhodes. The berimbau and sung samples have never been used on the tape.',
     why: 'Dance Floor Dateline (5.67) was, in all three critics\' words, a second Hands Up Highway: the same strings-and-four-on-the-floor disco in the same tempo range, with the lead an octave too high.',
+  },
+  turnstile: {
+    track: RELAY, replaces: 'turnstile',
+    pitch: 'Jet set funk at 140 BPM in D minor, built from Turnstile Hop\'s own crate: its break played straight under a live kit, and its trumpet as the chorus hook over Fmaj7, C, Dm7 and A7. Slap bass and Rhodes carry the verse with a sung answer pitched to the chords; the break keeps the band under a half-speed trumpet. The voices (a sung note, "hop!", a count-in and "wakey wakey") have never been used on the tape.',
+    why: 'Turnstile Hop has no hook of its own beyond its DJ lines, and its 160 BPM kit, break and stabs play flat out from start to finish. Its trumpet and break are the strongest things in its crate, so the replacement is built on them.',
+  },
+  blockparty: {
+    track: BOOGALOO, replaces: 'blockparty',
+    pitch: 'Nuyorican boogaloo at 132 BPM in A minor, built from Block Party Panic\'s own crate: its bongos, timbale, güiro, break and trombone, now playing the melody. A Rhodes montuno and upright bass take the place of the steel pan and plucked bass. The crowd\'s shouts lead: the verse opens on them, the chorus is a call and response, and the descarga trades them with scratches.',
+    why: 'Block Party Panic\'s steel-pan hook plays at E6 to F6, above every other part, and its crowd voices are only heard in A. A boogaloo keeps its Latin block-party idea with the voices leading every section.',
   },
   jungle: {
     track: PIGEON, replaces: 'jungle',

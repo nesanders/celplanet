@@ -920,7 +920,8 @@ card gathers the reviewer's notes, each critic's comments and the changes in one
 place. Changes are tagged by round: round 2 adds tape-wide rules (fewer stutters,
 breaks that keep the band, tempo, each tune's own voices and drum kit, loop
 length) and withdraws round-1 changes listed in `DROPPED`. `replacements.ts`
-holds three proposed replacement tunes, playable as "NEW". The revisions live only in
+holds five proposed replacement tunes, playable as "NEW". Every panel, side, tune and
+sub-section folds (all start closed), and a contents list jumps to any tune. The revisions live only in
 `src/review/` (`revise.ts`, `replacements.ts`, plus `extra.ts` for review-only
 voices); the game's tape is unchanged until a review is approved.
 

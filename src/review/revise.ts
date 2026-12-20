@@ -216,7 +216,7 @@ export const TAPE_WIDE: Change[] = [
       }
     });
   }),
-  c2('tape-tempo', 'NP', 'Tunes under 100 BPM speed up by about 7% (Late Bus Home 88 to 94, About to Go Down 94 to 101, Right On, Sundown 90 to 96, Concrete Jungle Jive 96 to 103), so nothing on the tape drags.', (r) => {
+  c2('tape-tempo', 'NP', 'Tunes under 100 BPM speed up by about 7% (Late Bus Home 88 to 94, About to Go Down 94 to 101, Concrete Jungle Jive 96 to 103), so nothing on the tape drags.', (r) => {
     if (r.t.bpm < 100) r.t.bpm = Math.round(r.t.bpm * 1.07);
   }),
   c2('tape-own', 'N', 'Each tune shouts its own words. A shout heard on three or more tunes (heyF, heyF2, whoo, alright, woohoo, heyYo, letsgo…) stays only on the first tune to use it. Later tunes swap it for one of their own voices, so nothing sounds borrowed from another track.', (r, env) => {
@@ -275,8 +275,12 @@ export const TAPE_WIDE: Change[] = [
       n++;
     }
   }),
-  c2('tape-calm', 'TP', 'Fewer stutters. The game\'s chopped-vocal layer plays at most once per loop, in a break that has no vocal part of its own, instead of in every break and again on top of the last chorus. Round 1\'s fifteen-figure chop rewrite is withdrawn, and so are the vocal stutters it added to single tunes.', (r) => {
+  c2('tape-calm', 'TP', 'Fewer stutters. On Side A the game\'s chopped-vocal layer plays at most once per loop, in a break that has no vocal part of its own, instead of in every break and again on top of the last chorus. Sides B, C and D drop the layer altogether and let their shouts play whole. Round 1\'s fifteen-figure chop rewrite is withdrawn, and so are the vocal stutters it added to single tunes.', (r) => {
     if (!r.t.patterns.chops) return;
+    if (!SIDES[0].tracks.some((x) => x.id === r.t.id)) {
+      for (const q of r.t.song) q.play = q.play.filter((p) => p !== 'chops');
+      return;
+    }
     const BREAKY = /break|cut|scratch|bridge|drop|descarga|bateria|drums|darbuka|percussion|mambo|roda/i;
     const otherVox = (q: Section) => q.play.some((p) => p !== 'chops' && p !== 'shouts' && r.t.patterns[p]?.ch === 'vox');
     const keep = r.t.song.find((q, i) => i > 0 && q.play.includes('chops') && BREAKY.test(q.name) && !otherVox(q));
@@ -290,7 +294,7 @@ const SHORT: Record<string, string> = {
   'tape-chops': 'Its own chop figure, in key, on a dry channel', 'tape-keys': 'The key change is removed',
   'tape-breaks': 'The break keeps the bass and chords', 'tape-tempo': 'A little faster (it was under 100 BPM)',
   'tape-own': 'Its own shouts instead of borrowed ones', 'tape-kits': 'Its own drum tuning and scat register',
-  'tape-length': 'Another verse and chorus before it loops', 'tape-calm': 'Chopped vocals at most once per loop',
+  'tape-length': 'Another verse and chorus before it loops', 'tape-calm': 'Fewer chopped vocals (none after Side A)',
 };
 for (const ch of TAPE_WIDE) ch.short = SHORT[ch.id];
 
@@ -602,6 +606,11 @@ export const PER_TRACK: Record<string, Change[]> = {
       r.def('snareH', { ch: 'drums', sample: 'snareReal', gain: 0.5, grid: '. . . . . . . . . . . . X . . .' });
       r.play('bridge', ['snareH']);
     }),
+    c2('sundown-3', 'NP', 'The tempo goes from 90 to 104 BPM and the swing from 0.22 to 0.14, so the groove moves instead of rolling. The erhu lead (the same voice as Harbour Lights) gives way to the flute, and the held organ comes down to 0.7 so it stops droning under the horns.', (r) => {
+      r.t.bpm = 104; r.t.swing = 0.14;
+      r.set('lead', { sample: 'flute', gain: 0.55 });
+      r.set('organ', { gain: 0.7 });
+    }),
   ],
   // ===== SIDE C =====
   sneaker: [
@@ -639,6 +648,18 @@ export const PER_TRACK: Record<string, Change[]> = {
     c('rooftop-3', 'NP', 'A 4-bar break (chopped guitar, scratches, scat) comes between B and A2, and a B2 follows A2, so the tune is 36 bars before it loops instead of 24.', (r) => {
       r.insert('B', { name: 'break', bars: 4, play: ['gtrChop', 'cut', 'scat', 'hat'] });
       r.t.song.push({ name: 'B2', bars: 8, play: [...r.sec('B').play.filter((p) => p !== 'chops')] });
+    }),
+    c2('rooftop-4', 'NP', 'Every section is built on A\'s band (straight guitar loop, 808, vibes, scat and shouts). The intro is 2 bars of that groove instead of 4 bars of Rhodes chords. B swaps the chopped guitar, Rhodes and flute for a new vibes line and its own shouts, A2 loses the flute, and the break plays the guitar straight over the 808.', (r) => {
+      const i = r.sec('intro'); i.bars = 2; i.play = ['gtr', 'hat', 'sub', 'vinyl'];
+      r.def('vibesB', { ch: 'keys', sample: 'vibes', legato: true, gain: 0.8, grid: bars(
+        'Eb5 - - - G5 - Bb5 - C6 - - - Bb5 - G5 -', 'Ab5 - - - C6 - - - Eb6 - - - C6 - Ab5 -',
+        'Gb5 - - - Ab5 - C6 - Eb6 - - - C6 - Bb5 -', 'B4 - - - D5 - F5 - Ab5 - - - G5 - - -') });
+      r.def('shoutsB', { ch: 'vox', gain: 0.9, grid: bars('rfAlright . . . . . . . . . . . rfGo . . .', '. . . . . . . . rfPowerUp . . . . . . .', 'rfWhee . . . . . . . . . . . rfGo . . .', '. . . . . . . . rfHighscore . . . . . . .') });
+      const B = ['kick', 'snare', 'hat', 'ohat', 'gtr', 'sub', 'vibesB', 'shoutsB', 'cut'];
+      r.sec('B').play = [...B];
+      if (r.t.song.some((q) => q.name === 'B2')) r.sec('B2').play = [...B];
+      r.play('A2', [], ['flute']);
+      if (r.t.song.some((q) => q.name === 'break')) r.sec('break').play = ['gtr', 'sub', 'hat', 'cut', 'scat'];
     }),
   ],
   patrol: [
@@ -693,6 +714,12 @@ export const PER_TRACK: Record<string, Change[]> = {
     }),
     c('turnstile-3', 'N', '"Rock the house" becomes a chopped hook.', (r) => r.bar('vox', 0, 'tsRock@2 . tsRock@2 . tsRock~4 . . . tsRock . . . . . . .')),
     c('turnstile-4', 'P', 'Kick bar 1 is thinned so it stops fighting the break\'s own kick.', (r) => r.bar('kick', 0, 'X . . . . . X . . . X . . . . .')),
+    c2('turnstile-5', 'NP', 'Calmer: the tempo drops from 160 to 148 BPM, the DJ\'s "rock the house" leaves the verse, the break\'s last bar plays straight instead of stuttering, and the hits\' closing bar is four hits instead of a machine-gun run.', (r) => {
+      r.t.bpm = 148;
+      r.bar('vox', 0, rest(1));
+      r.bar('brk', 3, '48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63');
+      r.bar('hit', 3, 'A2! . . . A2! . . . A2! . . . A2! . . .');
+    }),
   ],
   blockparty: [
     c('blockparty-1', 'N', 'The break comes up to 0.8 and the kick down to 0.8, so the break isn\'t buried. (Round 2: without the stutter at the end of bar 4.)', (r) => {
@@ -712,6 +739,15 @@ export const PER_TRACK: Record<string, Change[]> = {
       r.def('voxB', { ch: 'vox', gain: 0.9, grid: bars('. . . . . . . . bpHeyCrowd . . . bpOw^5@2 . bpOw^5@2 .', rest(1), '. . . . . . . . bpHeyCrowd . . . bpOw^5@2 . bpOw^7@2 .', rest(1)) });
       r.play('B', ['voxB']);
     }),
+    c2('blockparty-5', 'NT', 'The steel pan drops an octave and comes down to 0.55, out of the top register above everything else, and the timbale fills come down too. The voices come forward: the crowd answers in A, the B vocals return in B2, and the shouts ride over the scratch break.', (r) => {
+      r.octave('steel', -1);
+      r.set('steel', { gain: 0.55 });
+      r.set('timbale', { gain: 0.3 });
+      r.set('vox', { gain: 1.05 });
+      r.play('A', ['crowd']);
+      if (r.t.patterns.voxB) r.play('B2', ['voxB']);
+      r.play('cut', ['vox']);
+    }),
   ],
   talkbox: [
     c('talkbox-1', 'NT', 'The talk box moves up an octave, out of the saw stabs. The acid bass moves up an octave so its squelch can be heard.', (r) => {
@@ -727,6 +763,12 @@ export const PER_TRACK: Record<string, Change[]> = {
     c('talkbox-3', 'N', 'The cut section gets "get up" chops climbing the F minor scale.', (r) => {
       r.def('cutVox', { ch: 'chop', gain: 0.85, grid: bars('tbGetUp@2 . tbGetUp^2@2 . tbGetUp^3@2 . tbGetUp^5@2 . tbGetUp^7@2 . tbGetUp^8@2 . tbGetUp^10@2 . tbGetUp^12@4 .', rest(1), rest(1), 'tbGetUp~4 . . . tbGetUp^12~4 . . . . . . . . . . .') });
       r.play('cut', ['cutVox']);
+    }),
+    c2('talkbox-4', 'NP', 'Slower and clearer: the tempo drops from 168 to 150 BPM. A thins out (the saw stabs come down to 0.42 and the brass hits wait for B), so the acid bass and the shouts are heard. The scratch break gets the shouts too.', (r) => {
+      r.t.bpm = 150;
+      r.set('saw', { gain: 0.42 });
+      r.play('A', [], ['hits']);
+      r.play('cut', ['vox']);
     }),
   ],
   crossfader: [
@@ -750,6 +792,10 @@ export const PER_TRACK: Record<string, Change[]> = {
     c('lasttrain-3', 'NP', 'B gets vocals: "kick it" called and answered by scratches.', (r) => {
       r.def('voxB', { ch: 'vox', gain: 0.9, grid: bars('ltKickIt1 . . . . . . . ltScr2 . ltScr2 . . . . .', rest(1), 'ltKickIt3 . . . . . . . ltScr2 ltScr2 . . ltOk . . .', rest(1)) });
       r.play('B', ['voxB']);
+    }),
+    c2('lasttrain-4', 'N', 'The intro keeps its original steam whistle (G and C, with no bass under it nothing clashes); the corrected whistle starts with A.', (r) => {
+      r.def('whistleIn', { ch: 'brass', sample: 'ltWhistle', legato: true, gain: 0.6, grid: bars('G5! - - - . . . . . . . . . . . .', rest(1), 'C5! - - - . . . . . . . . . . . .', '. . . . . . . . D5! - . . D5 - - .') });
+      r.play('intro', ['whistleIn'], ['whistle']);
     }),
   ],
 };

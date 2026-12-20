@@ -190,19 +190,29 @@ const SYNTHESIS = `
 
 /** round 2: the principles taken from the second listen, and what they changed */
 const SYNTHESIS2 = `
-<p class="lede">Round 2 takes <b>Side A as the model</b> for the whole tape and pulls back from round 1 where it chopped too much. Four principles came out of the second listen, and they apply tape-wide (each can be switched off below). Then there are per-tune fixes, and <b>three proposed replacements</b> for the weakest tunes after Side A.</p>
+<p class="lede">Round 2 takes <b>Side A as the model</b> for the whole tape and pulls back from round 1 where it chopped too much. Five principles came out of the second listen, and they apply tape-wide (each can be switched off below). Then there are per-tune fixes, and <b>five proposed replacements</b> for the weakest tunes after Side A.</p>
 <ol class="principles">
-  <li><b>Fewer stutters.</b> Chopping is a spice, not the meal. The game's chopped-vocal layer now plays at most once per loop, in a break with no vocal part of its own. Round 1's fifteen-figure chop rewrite and the stutters it added to single tunes are withdrawn (listed on each tune, struck through). Hand-written stutters in the originals stay.</li>
+  <li><b>Fewer stutters.</b> Chopping is a spice, not the meal. On Side A the game's chopped-vocal layer now plays at most once per loop, in a break with no vocal part of its own; Sides B, C and D drop it and let their shouts play whole. Round 1's fifteen-figure chop rewrite and the stutters it added to single tunes are withdrawn (listed on each tune, struck through).</li>
   <li><b>Breaks stay in the tune.</b> A break that drops to a percussion solo with a flute nobody heard before sounds like a different record. Bateria, taiko, darbuka, percussion and descarga breaks now keep the tune's bass and chords, and use the tune's own lead. Skyline Sprint's break keeps its bass and stab under the drop instead of a lone wah, and Quiero Volar's descarga becomes a 4-bar mambo on the band's own groove.</li>
-  <li><b>Energy.</b> Nothing drags: tunes under 100 BPM come up about 7%, Quiero Volar goes from 100 to 110, and Mile High Riot's half-speed intro is cut to 2 bars.</li>
-  <li><b>Each tune sounds like itself.</b> Shouts heard on three or more tunes stay only on the first tune to use them, and later tunes use their own voices. Side C's five tunes stop sharing one drum sound. Tunes that loop in under a minute (all of Side C and D) play another verse and chorus first.</li>
+  <li><b>A tune builds on its verse.</b> When a verse works, the chorus should grow out of it, not swap the band. Rooftop Reckoning now keeps its verse band (straight guitar loop, 808, vibes) all the way through, with a new vibes line and shouts for the chorus, and opens on that groove instead of 4 bars of Rhodes.</li>
+  <li><b>Pace for skating.</b> Slow tunes come up: everything under 100 BPM gains about 7%, Right On, Sundown goes from 90 to 104, Quiero Volar from 100 to 110, and Mile High Riot's half-speed intro is cut to 2 bars. The two most crowded Side D tunes come down instead: Turnstile Hop from 160 to 148 and Talkbox Turnpike from 168 to 150, with thinner stabs, so their voices are heard.</li>
+  <li><b>Each tune sounds like itself, voices first.</b> Shouts heard on three or more tunes stay only on the first tune to use them, and later tunes use their own voices. Side C's five tunes stop sharing one drum sound. Tunes that loop in under a minute play another verse and chorus first. Where a tune's voices are its best part (Block Party Panic, Talkbox Turnpike, Rooftop Reckoning) they come forward and move into more sections, and high, bright leads come down an octave.</li>
 </ol>
 <h3>Replacements I'd recommend</h3>
-<p>Three tunes after Side A score lowest and are also the least distinct: two are near-copies of other tunes, and one is the slowest of five tunes that share a kit. Each has a replacement written in Side A's mould, playable on its card: <b>Rickshaw Rush</b> for Right On, Sundown, <b>Capoeira Corner</b> for Dance Floor Dateline, and <b>Pigeon Post</b> for Concrete Jungle Jive. Two more I'd watch: <b>Right Now Rampage</b> (still built on Mile High Riot's bones, even with new scratches and a hook) and <b>U-Bahn Union</b> (the lowest-scoring Side A tune, 5.3). If either still doesn't land after this pass, they're next.</p>
+<p>Five tunes after Side A have a replacement written in Side A's mould, each playable on its card:</p>
+<ul>
+  <li><b>Rickshaw Rush</b> for Right On, Sundown (it borrowed Late Bus Home's changes; the revision now differs a lot more, so this one is a closer call).</li>
+  <li><b>Capoeira Corner</b> for Dance Floor Dateline (a second Hands Up Highway).</li>
+  <li><b>Pigeon Post</b> for Concrete Jungle Jive (the slowest of Side C's shared-kit tunes).</li>
+  <li><b>Rush Hour Relay</b> for Turnstile Hop, built on its own break and trumpet without the DJ lines.</li>
+  <li><b>Stoop Boogaloo</b> for Block Party Panic, built on its own percussion, trombone and crowd, with a Rhodes montuno in place of the steel pan.</li>
+</ul>
+<p>Two more I'd watch: <b>Right Now Rampage</b> (still built on Mile High Riot's bones) and <b>U-Bahn Union</b> (the lowest-scoring Side A tune, 5.3).</p>
 <h3>Also changed</h3>
 <ul>
   <li>The lead is boosted 1.2× instead of 1.4×. A sustained square-wave lead sits better a little further back in the mix.</li>
-  <li>Quiero Volar's montuno goes back to the Rhodes (the clavinet's thin pulse wave was the other chip-tune sound), and the organ no longer gets the sustained voice.</li>
+  <li>Quiero Volar's montuno goes back to the Rhodes, and the organ no longer gets the sustained voice.</li>
+  <li>Last Train Loco's intro keeps its original whistle; Souk Shuffle's intro is the original apart from the tempo.</li>
   <li>Globe Trottin' is left as it was, apart from the wrong-note fix in A2 and the wah fix.</li>
 </ul>`;
 
@@ -214,19 +224,25 @@ function render() {
   }).join('');
 
   const cards = SIDES.map((s) => `
-    <h2 class="side">SIDE ${s.side} <small>${esc(s.blurb)}</small></h2>
-    ${s.tracks.map((t) => card(t)).join('')}`).join('');
+    <details class="fold side-f" id="side-${s.side}"><summary><h2 class="side">SIDE ${s.side} <small>${esc(s.blurb)}</small></h2></summary>
+    ${s.tracks.map((t) => card(t)).join('')}</details>`).join('');
+  const toc = `<nav id="toc" aria-label="Contents">
+    <div class="toc-h"><b>Contents</b><span><button data-fold="open">expand all</button> · <button data-fold="close">collapse all</button></span></div>
+    <a href="#summary">Round 2: what changed</a><a href="#scores">Scores</a>
+    ${SIDES.map((s) => `<a class="toc-side" href="#side-${s.side}">Side ${s.side}</a>${s.tracks.map((t) => { const x = byId.get(t.id)!; return `<a class="toc-t" href="#t-${t.id}" data-tid="${t.id}"><i></i>${String(x.n).padStart(2, '0')} ${esc(t.title)}${REPLACEMENTS[t.id] ? ' <span class="rp">★</span>' : ''}</a>`; }).join('')}`).join('')}
+    <a href="#reports">Full reports</a><a href="#notes">Your notes &amp; export</a>
+  </nav><button id="tocBtn" aria-controls="toc">☰ Contents</button>`;
   const wide2 = TAPE_WIDE.filter((ch) => ch.round === 2), wide1 = TAPE_WIDE.filter((ch) => ch.round === 1 && !DROPPED[ch.id]);
   const wideGone = TAPE_WIDE.filter((ch) => DROPPED[ch.id]);
 
-  app.innerHTML = `
+  app.innerHTML = `${toc}
   <header class="hero">
-    <div class="tape"><span>CEL PLANET</span><b>WALKMAN REVIEW</b><span>30 tunes · 3 critics · round 2 · 3 replacements</span></div>
-    <p>Every tune on the Walkman plays here as the <b>original</b>, as the <b>revision</b> (round 2), and for three tunes as a proposed <b>replacement</b>, all in the game's own engine. Each change can be switched off to hear what it does. Each tune's card holds everything about it: your notes, what each critic said, and what round 2 changed and why. Leave a verdict and notes, then <b>export the JSON</b> for the next pass. The game's tape doesn't change until you approve.</p>
-    <div class="hero-btns"><a href="#summary">Round 2</a><a href="#scores">Scores</a><a href="#tracks">Tunes</a><a href="#reports">Full reports</a><a href="#notes">Your notes &amp; export</a></div>
+    <div class="tape"><span>CEL PLANET</span><b>WALKMAN REVIEW</b><span>30 tunes · 3 critics · round 2 · ${Object.keys(REPLACEMENTS).length} replacements</span></div>
+    <p>Every tune on the Walkman plays here as the <b>original</b>, as the <b>revision</b> (round 2), and for ${Object.keys(REPLACEMENTS).length} tunes as a proposed <b>replacement</b>, all in the game's own engine. Each change can be switched off to hear what it does. Each tune's card holds everything about it: your notes, what each critic said, and what round 2 changed and why. Every heading folds open and shut (all start closed); the contents list jumps straight to any tune. Leave a verdict and notes, then <b>export the JSON</b> for the next pass. The game's tape doesn't change until you approve.</p>
+    <div class="hero-btns"><a href="#summary">Round 2</a><a href="#scores">Scores</a><a href="#side-A">Tunes</a><a href="#reports">Full reports</a><a href="#notes">Your notes &amp; export</a></div>
   </header>
 
-  <section id="summary" class="panel"><h2>Round 2: what changed</h2>
+  <details id="summary" class="panel fold"><summary><h2>Round 2: what changed</h2></summary><div class="fold-body" data-foldh="H3">
     ${SYNTHESIS2}
     <h3>Tape-wide changes, round 2 <small>(each can be switched off)</small></h3>
     <ul class="chg">${wide2.map((ch) => chItem(ch)).join('')}</ul>
@@ -237,21 +253,21 @@ function render() {
       <div class="who">${ORDER.map((k) => `<div class="whoc cr-${k}b"><b>${k} · ${CRITICS[k].name}</b><span>${esc(CRITICS[k].who)}</span></div>`).join('')}</div>
       ${SYNTHESIS}
     </details>
-  </section>
+  </div></details>
 
-  <section id="scores" class="panel"><h2>Scores</h2>
+  <details id="scores" class="panel fold"><summary><h2>Scores</h2></summary>
     <table class="scores"><thead><tr><th>#</th><th>Tune</th>${ORDER.map((k) => `<th title="${CRITICS[k].name}"><span class="cr cr-${k}">${k}</span></th>`).join('')}<th>avg</th><th>edits</th></tr></thead><tbody>${rows}</tbody></table>
-  </section>
+  </details>
 
   <section id="tracks">${cards}</section>
 
-  <section id="reports" class="panel"><h2>The full reports, verbatim</h2>
+  <details id="reports" class="panel fold"><summary><h2>The full reports, verbatim</h2></summary>
     <p class="hint">Each tune's part of every report is also on its card above.</p>
     <div class="tabs">${ORDER.map((k, i) => `<button class="tab${i ? '' : ' on'}" data-tab="${k}"><span class="cr cr-${k}">${k}</span> ${CRITICS[k].name}</button>`).join('')}</div>
-    ${ORDER.map((k, i) => `<article class="report${i ? ' hidden' : ''}" data-rep="${k}">${md(CRITICS[k].src)}</article>`).join('')}
-  </section>
+    ${ORDER.map((k, i) => `<article class="report${i ? ' hidden' : ''}" data-rep="${k}" data-foldh="H2,H3">${md(CRITICS[k].src)}</article>`).join('')}
+  </details>
 
-  <section id="notes" class="panel"><h2>Your notes &amp; export</h2>
+  <details id="notes" class="panel fold"><summary><h2>Your notes &amp; export</h2></summary>
     <p>Your verdicts, notes and switched-off changes are saved in this browser as you go, and nowhere else. When you're done, export them and send me the file (or paste the JSON) to act on. A round-1 export can be imported too.</p>
     <label class="gen">Overall notes on the tape<textarea id="general" rows="6" placeholder="Anything across the whole tape: mix, tempo, which critic you agree with, what to try next…">${esc(notes.general)}</textarea></label>
     <div class="tally" id="tally"></div>
@@ -262,7 +278,7 @@ function render() {
       <button id="reset" class="ghost">Clear my notes</button>
     </div>
     <pre id="preview"></pre>
-  </section>
+  </details>
   <footer>Cel Planet · Walkman review · the critics are AI reviewers given a persona each; they read the tracker notation and the engine code, and couldn't hear the tape. They reviewed round 0 (the originals); round 2 and the replacements haven't been back to them.</footer>
 
   <div class="player" id="player">
@@ -276,8 +292,41 @@ function render() {
     <div class="pl-ab"><button data-v="orig">ORIGINAL</button><button data-v="rev">REVISED</button><button data-v="new">NEW</button></div>
   </div>
   <div class="toast" id="toast"></div>`;
+  document.querySelectorAll<HTMLElement>('[data-foldh]').forEach((el) => { for (const h of el.dataset.foldh!.split(',')) foldHeadings(el, h); });
   wire();
   drawTally();
+  drawToc();
+}
+
+/** wrap each heading of this level, with what follows it up to the next such heading, in a closed <details> */
+function foldHeadings(el: HTMLElement, tag: string) {
+  const kids = [...el.children];
+  for (let i = 0; i < kids.length; i++) {
+    if (kids[i].tagName !== tag) continue;
+    const d = document.createElement('details'); d.className = 'fold sub';
+    const sm = document.createElement('summary');
+    kids[i].replaceWith(d); sm.appendChild(kids[i]); d.appendChild(sm);
+    while (i + 1 < kids.length && kids[i + 1].tagName !== tag && kids[i + 1].tagName !== 'DETAILS' && !(tag === 'H3' && kids[i + 1].tagName === 'H2')) d.appendChild(kids[++i]);
+  }
+  // nested levels inside the new groups
+  if (tag === 'H2') el.querySelectorAll<HTMLElement>(':scope > details.sub').forEach((d) => foldHeadings(d, 'H3'));
+}
+
+/** open a section (and every fold around it), then scroll to it */
+function openTo(id: string) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  for (let e: HTMLElement | null = el; e; e = e.parentElement) if (e instanceof HTMLDetailsElement) e.open = true;
+  document.body.classList.remove('toc-on');
+  el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+/** the contents list shows each tune's verdict and which tune is playing */
+function drawToc() {
+  document.querySelectorAll<HTMLElement>('#toc [data-tid]').forEach((a) => {
+    const id = a.dataset.tid!, v = notes.tracks[id]?.verdict;
+    a.className = `toc-t${v ? ` v-${v}` : ''}${now.id === id && shown ? ' playing' : ''}`;
+  });
 }
 
 /** a tune's live changes: its own and the tape-wide ones that do something to it */
@@ -306,21 +355,22 @@ function card(t: Track): string {
   const bars = t.song.reduce((a, q) => a + q.bars, 0);
   const verdicts: [Verdict, string][] = [['revised', 'Ship the revision'], ['original', 'Keep the original'], ...(rp ? [['replacement', `Use ${rp.track.title}`] as [Verdict, string]] : []), ['more', 'Needs more work']];
   return `
-  <article class="card${n.verdict ? ` v-${n.verdict}` : ''}" id="t-${t.id}" data-id="${t.id}">
-    <header>
+  <details class="card fold${n.verdict ? ` v-${n.verdict}` : ''}" id="t-${t.id}" data-id="${t.id}">
+    <summary><header>
       <span class="num">${String(x.n).padStart(2, '0')}</span>
       <div class="ttl"><h3>${esc(t.title)}</h3><span>${esc(t.artist)} · ${t.bpm}${rev.bpm !== t.bpm ? ` → ${rev.bpm}` : ''} BPM · ${bars} bars</span></div>
       <div class="sc3">${ORDER.map((k, i) => `<span class="cr cr-${k}" title="${CRITICS[k].name}">${k} ${isNaN(s[i]) ? '–' : fmt(s[i])}</span>`).join('')}</div>
-    </header>
+      <span class="quick">${rp ? '<span class="rp">★ replacement</span>' : ''}${keep ? '<span class="rp keep">kept as is</span>' : ''}<button class="pb mini" data-play="orig" title="Play the original">▶ orig</button><button class="pb mini rev" data-play="rev" title="Play the revision">▶ rev</button>${rp ? '<button class="pb mini new" data-play="new" title="Play the replacement">▶ new</button>' : ''}</span>
+    </header></summary>
     <div class="ab">
       <button class="pb" data-play="orig">▶ Original</button>
       <button class="pb rev" data-play="rev">▶ Revised${keep ? ' (fixes only)' : ''}</button>
       ${rp ? `<button class="pb new" data-play="new">▶ Replacement: ${esc(rp.track.title)}</button>` : ''}
       <span class="secs">${rev.song.map((q) => `<button class="sec" data-sec="${esc(q.name)}">${esc(q.name)}</button>`).join('')}</span>
     </div>
-    ${rp ? `<div class="repl"><h4>Proposed replacement: ${esc(rp.track.title)} <small>${esc(rp.track.artist)} · ${rp.track.bpm} BPM</small></h4><p><b>Why:</b> ${esc(rp.why)}</p><p><b>What it is:</b> ${esc(rp.pitch)}</p></div>` : ''}
-    <section class="fb">
-      <h4>Feedback on this tune</h4>
+    ${rp ? `<details class="fold sub repl"><summary><h4>Proposed replacement: ${esc(rp.track.title)} <small>${esc(rp.track.artist)} · ${rp.track.bpm} BPM</small></h4></summary><p><b>Why:</b> ${esc(rp.why)}</p><p><b>What it is:</b> ${esc(rp.pitch)}</p></details>` : ''}
+    <details class="fold sub fb">
+      <summary><h4>Feedback on this tune <small>(your notes and all three critics)</small></h4></summary>
       <div class="fb-grid">
         <div class="fb-you">
           <b>You</b> <small>(saved in this browser only)</small>
@@ -329,21 +379,22 @@ function card(t: Track): string {
         </div>
         ${ORDER.map((k) => { const e = EX[k].get(t.id); return `<div class="ex cr-${k}b"><b>${CRITICS[k].name}</b><div class="ex-t">${e ? md(e.text) : '<p>–</p>'}</div></div>`; }).join('')}
       </div>
-    </section>
-    <div class="changes">
+    </details>
+    <details class="fold sub changes"><summary><h4>Changes <small>(${own2.length} new in round 2 · ${own1.length} kept from round 1${wide.length ? ` · ${wide.length} tape-wide` : ''}${gone.length ? ` · ${gone.length} withdrawn` : ''})</small></h4></summary>
       ${keep ? '<p class="keepnote">Kept as it was: only the wrong-note and wah fixes apply.</p>' : ''}
-      ${own2.length ? `<h4>New in round 2 <small>(untick to hear without)</small></h4><ul class="chg">${own2.map((ch) => chItem(ch, t.id)).join('')}</ul>` : ''}
-      ${own1.length ? `<h4>Kept from round 1</h4><ul class="chg">${own1.map((ch) => chItem(ch, t.id)).join('')}</ul>` : ''}
+      ${own2.length ? `<h5>New in round 2 <small>(untick to hear without)</small></h5><ul class="chg">${own2.map((ch) => chItem(ch, t.id)).join('')}</ul>` : ''}
+      ${own1.length ? `<h5>Kept from round 1</h5><ul class="chg">${own1.map((ch) => chItem(ch, t.id)).join('')}</ul>` : ''}
       ${wide.length ? `<h5>Tape-wide changes that touch this tune</h5><ul class="chg tw">${wide.map((ch) => `<li class="${isOn(ch.id) ? '' : 'off'}">${esc(ch.short ?? ch.text)} ${roundTag(ch)}${tag(ch.by)}</li>`).join('')}</ul>` : ''}
       ${gone.length ? `<h5>Withdrawn from round 1</h5><ul class="chg gone">${gone.map((ch) => goneItem(ch)).join('')}</ul>` : ''}
-    </div>
-  </article>`;
+    </details>
+  </details>`;
 }
 
 // --- player ------------------------------------------------------------------------------------
 let shown: Track | null = null;
 function drawPlayer(t: Track | null) {
   shown = t;
+  drawToc();
   const p = $('#player');
   p.classList.toggle('on', !!t);
   $('#plPlay').textContent = t ? '■' : '▶';
@@ -385,7 +436,8 @@ function flash(msg: string) {
 function wire() {
   document.querySelectorAll<HTMLElement>('.card').forEach((c) => {
     const id = c.dataset.id!;
-    c.querySelectorAll<HTMLButtonElement>('[data-play]').forEach((b) => b.addEventListener('click', () => {
+    c.querySelectorAll<HTMLButtonElement>('[data-play]').forEach((b) => b.addEventListener('click', (e) => {
+      e.preventDefault(); e.stopPropagation();
       const v = b.dataset.play as Ver;
       if (now.id === id && now.ver === v) stop(); else play(id, v, now.id === id ? seq?.position.section : undefined);
     }));
@@ -393,7 +445,7 @@ function wire() {
       if (now.id === id) { seq?.jumpTo(b.dataset.sec!); } else play(id, 'rev', b.dataset.sec);
     }));
     c.querySelectorAll<HTMLInputElement>('input[type=radio]').forEach((r) => r.addEventListener('change', () => {
-      tn(id).verdict = r.value as Verdict; c.className = `card v-${r.value}${now.id === id ? ' playing' : ''}`; save(); drawTally();
+      tn(id).verdict = r.value as Verdict; c.className = `card fold v-${r.value}${now.id === id ? ' playing' : ''}`; save(); drawTally(); drawToc();
     }));
     $<HTMLTextAreaElement>('textarea', c).addEventListener('input', (e) => { tn(id).notes = (e.target as HTMLTextAreaElement).value; save(); drawTally(); });
   });
@@ -406,7 +458,19 @@ function wire() {
     // hear it straight away if that tune's revision is playing (tape-wide changes affect any tune)
     if (now.ver === 'rev' && now.id && (!cb.dataset.t || cb.dataset.t === now.id)) switchTo('rev');
   }));
-  document.querySelectorAll<HTMLElement>('[data-go]').forEach((r) => r.addEventListener('click', () => document.getElementById(`t-${r.dataset.go}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })));
+  document.querySelectorAll<HTMLElement>('[data-go]').forEach((r) => r.addEventListener('click', () => openTo(`t-${r.dataset.go}`)));
+  // in-page links open what they point at
+  if (!app.dataset.wired) app.addEventListener('click', (e) => {
+    const a = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[href^="#"]');
+    if (!a) return;
+    e.preventDefault(); openTo(a.hash.slice(1)); history.replaceState(null, '', a.hash);
+  });
+  app.dataset.wired = '1';
+  document.querySelectorAll<HTMLButtonElement>('[data-fold]').forEach((b) => b.addEventListener('click', () => {
+    const open = b.dataset.fold === 'open';
+    document.querySelectorAll<HTMLDetailsElement>('details.fold').forEach((d) => { d.open = open; });
+  }));
+  $('#tocBtn').addEventListener('click', () => document.body.classList.toggle('toc-on'));
   document.querySelectorAll<HTMLButtonElement>('.tab').forEach((b) => b.addEventListener('click', () => {
     document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('on', x === b));
     document.querySelectorAll<HTMLElement>('.report').forEach((r) => r.classList.toggle('hidden', r.dataset.rep !== b.dataset.tab));
@@ -488,6 +552,9 @@ function importJson(j: ReturnType<typeof exportJson> | { schema: string; general
 for (const { t } of tracks) { const { errors } = revise(t, () => true, stubEnv); if (errors.length) console.warn('revision errors', t.id, errors); }
 
 render();
+// tapping the page closes the contents drawer on small screens
+document.addEventListener('pointerdown', (e) => { const el = e.target as HTMLElement; if (document.body.classList.contains('toc-on') && !el.closest('#toc, #tocBtn')) document.body.classList.remove('toc-on'); });
+if (location.hash) openTo(location.hash.slice(1));
 requestAnimationFrame(tick);
 boot().then(() => { ($('#plPlay') as HTMLButtonElement).disabled = !ready; drawPlayer(shown); });
 // a handle for automated checks of the page
