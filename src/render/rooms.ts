@@ -31,6 +31,7 @@ const FRAG_DECL = `
 varying vec3 vRWPos; varying vec3 vRWNrm;
 uniform sampler2D uGlass; uniform float uAtlasN; uniform float uRoomNight; uniform float uRoomsOn; uniform float uRoomDepth; uniform float uRoomTime;
 uniform float uStore;
+uniform int uRoomIter;
 uniform float uStoreKinds[24];
 uniform sampler2D uKindSigns;
 vec3 signCol = vec3(0.0); float signHit = 0.0, menuOpen = 0.0;
@@ -343,45 +344,63 @@ if (uRoomsOn > 0.5) {
       float tz = sz.z / d.z;
       t = min(tx, min(ty, tz));
       vec3 hp = p + d * t;
-      bGlow = 0.0;
-      if (t == tz) {
-        vec4 bk = bigBack(c0.w, hp.xy);
-        col = bk.a > 0.5 ? bk.rgb : bigWall(c0.x, hp.xy);
-        // shade into the corners
-        col *= mix(0.78, 1.0, smoothstep(0.0, 0.5, min(min(hp.x, bW - hp.x), min(hp.y, bHt - hp.y))));
-      } else if (t == tx) {
-        col = bigWall(c0.x, hp.zy) * 0.82 * mix(0.75, 1.0, smoothstep(0.0, 0.6, min(bD - hp.z, min(hp.y, bHt - hp.y))));
-      } else if (d.y < 0.0) {
-        col = bigFloor(c0.y, hp.xz);
-        float fg = bGlow, pol = bPolish;
-        // light pools under the lamps, daylight near the windows, shade along the walls
-        col *= 1.0 + 0.2 * bigPool(c0.z, hp.xz) * (lit ? 1.0 : 0.3) + 0.12 * (1.0 - uRoomNight) * (1.0 - smoothstep(0.0, 2.5, hp.z));
-        col *= mix(0.72, 1.0, smoothstep(0.0, 0.7, min(min(hp.x, bW - hp.x), bD - hp.z)));
-        // polished floors catch the ceiling
-        if (pol > 0.0) {
-          vec2 cp = hp.xz + d.xz * (bHt / max(-d.y, 0.05));
-          if (cp.x > 0.0 && cp.x < bW && cp.y < bD) col = mix(col, bigCeil(c0.z, cp), pol * 0.35);
-        }
-        // whatever stands on the nearest card casts a soft shadow round its foot
-        float zi = clamp(floor((hp.z / bD - 0.3) / 0.25 + 0.5), 0.0, 2.0), dz = abs(hp.z - bD * (0.3 + 0.25 * zi));
-        float kind = zi < 0.5 ? c1.x : zi < 1.5 ? c1.y : c1.z;
-        if (kind > 0.5 && dz < 0.55) {
-          float sh = max(bigRow(kind, zi, vec2(hp.x, 0.08)).a, bigRow(kind, zi, vec2(hp.x, 0.5)).a);
-          col *= 1.0 - 0.38 * sh * (1.0 - dz / 0.55);
-        }
-        bGlow = fg;
-      } else {
-        col = bigCeil(c0.z, hp.xz) * mix(0.82, 1.0, smoothstep(0.0, 0.5, min(min(hp.x, bW - hp.x), bD - hp.z)));
-      }
-      glow = bGlow;
-      for (int i = 0; i < 3; i++) {
-        float kind = i == 0 ? c1.x : i == 1 ? c1.y : c1.z;
-        if (kind < 0.5) continue;
-        float tc = bD * (0.3 + 0.25 * float(i)) / d.z;
-        if (tc >= t) break;
+      // The cards (near to far), then the back wall's feature. Each kit function is called from one
+      // place only and the loop's bound is a uniform, so the compiler can't copy them (see personD
+      // in bigrooms.glsl.ts): a figure's box hit comes back as alpha 2, the figure is drawn once,
+      // and where it misses the same card is tried again without its people.
+      vec4 hitC = vec4(0.0); float hitT = t, hitG = 0.0; int hitI = -1, ci = 0;
+      for (int it = 0; it < uRoomIter; it++) {
+        if (ci > 3) break;
+        float kind = ci == 0 ? c1.x : ci == 1 ? c1.y : ci == 2 ? c1.z : 1.0;
+        float tc = ci < 3 ? bD * (0.3 + 0.25 * float(ci)) / d.z : t;
+        if (ci < 3 && (kind < 0.5 || tc >= t)) { ci++; pSkip = 0.0; continue; }
+        if (ci == 3 && t != tz) break;
         bGlow = 0.0;
-        vec4 c = bigRow(kind, float(i), (p + d * tc).xy);
-        if (c.a > 0.5) { col = c.rgb * (1.0 - 0.06 * float(i)); t = tc; glow = bGlow; break; }
+        vec2 cq = ci < 3 ? (p + d * tc).xy : hp.xy;
+        vec4 c = ci < 3 ? bigRow(kind, float(ci), cq) : bigBack(c0.w, cq);
+        if (c.a > 1.5) {
+          vec4 fc = bigFig();
+          if (fc.a > 0.5) { c = fc; bGlow = 0.0; } else { pSkip = 1.0; continue; }
+        }
+        pSkip = 0.0;
+        if (c.a > 0.5) { hitC = c; hitT = tc; hitG = bGlow; hitI = ci; break; }
+        ci++;
+      }
+      pSkip = 0.0;
+      if (hitI >= 0 && hitI < 3) {
+        col = hitC.rgb * (1.0 - 0.06 * float(hitI)); t = hitT; glow = hitG;
+      } else {
+        bool fBack = t == tz, fSide = !fBack && t == tx, fFloor = !fBack && !fSide && d.y < 0.0, fCeil = !fBack && !fSide && !fFloor;
+        bGlow = 0.0;
+        vec3 wl = vec3(0.0);
+        if ((fBack && hitI < 0) || fSide) wl = bigWall(c0.x, fBack ? hp.xy : hp.zy);
+        float wg = bGlow, fg = 0.0, pol = 0.0;
+        vec3 fl = vec3(0.0);
+        if (fFloor) { bGlow = 0.0; fl = bigFloor(c0.y, hp.xz); fg = bGlow; pol = bPolish; }
+        // (polished floors catch the ceiling)
+        vec2 cp = hp.xz + d.xz * (bHt / max(-d.y, 0.05));
+        bool rf = fFloor && pol > 0.0 && cp.x > 0.0 && cp.x < bW && cp.y < bD;
+        vec3 cc = vec3(0.0); float cg = 0.0;
+        if (fCeil || rf) { bGlow = 0.0; cc = bigCeil(c0.z, fCeil ? hp.xz : cp); cg = bGlow; }
+        if (fBack) {
+          col = hitI == 3 ? hitC.rgb : wl; glow = hitI == 3 ? hitG : wg;
+          // shade into the corners
+          col *= mix(0.78, 1.0, smoothstep(0.0, 0.5, min(min(hp.x, bW - hp.x), min(hp.y, bHt - hp.y))));
+        } else if (fSide) {
+          col = wl * 0.82 * mix(0.75, 1.0, smoothstep(0.0, 0.6, min(bD - hp.z, min(hp.y, bHt - hp.y)))); glow = wg;
+        } else if (fFloor) {
+          col = fl; glow = fg;
+          // light pools under the lamps, daylight near the windows, shade along the walls
+          col *= 1.0 + 0.2 * bigPool(c0.z, hp.xz) * (lit ? 1.0 : 0.3) + 0.12 * (1.0 - uRoomNight) * (1.0 - smoothstep(0.0, 2.5, hp.z));
+          col *= mix(0.72, 1.0, smoothstep(0.0, 0.7, min(min(hp.x, bW - hp.x), bD - hp.z)));
+          if (rf) col = mix(col, cc, pol * 0.35);
+          // a soft shadow along each card's foot, where something stands
+          float zi = clamp(floor((hp.z / bD - 0.3) / 0.25 + 0.5), 0.0, 2.0), dz = abs(hp.z - bD * (0.3 + 0.25 * zi));
+          float kind = zi < 0.5 ? c1.x : zi < 1.5 ? c1.y : c1.z;
+          if (kind >= R_longTables && dz < 0.55) col *= 1.0 - 0.22 * (1.0 - dz / 0.55) * (0.6 + 0.4 * rh(vec2(floor(hp.x / 0.8), zi) + bH));
+        } else {
+          col = cc * mix(0.82, 1.0, smoothstep(0.0, 0.5, min(min(hp.x, bW - hp.x), bD - hp.z))); glow = cg;
+        }
       }
       // the windows dressed alike all along the room, as suits it
       float dr = c3.w, py = mod(p.y, bay.y);
@@ -608,6 +627,7 @@ export function addRooms(m: THREE.MeshToonMaterial, glass: THREE.Texture, depth 
     shader.uniforms.uGlass = { value: glass };
     shader.uniforms.uAtlasN = { value: atlasN };
     shader.uniforms.uStore = { value: store ? 1 : 0 };
+    shader.uniforms.uRoomIter = { value: 8 };
     shader.uniforms.uStoreKinds = { value: store ? store.kinds : NO_KINDS };
     shader.uniforms.uKindSigns = { value: store ? store.signs : noSigns };
     shader.uniforms.uBig = { value: bigRoomTexture() };

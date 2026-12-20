@@ -17,16 +17,56 @@ float scrawl(vec2 q, vec2 lo, vec2 hi, float rows, float salt) {
   float w = rh(vec2(floor(u.x * 9.0), r + salt));
   return step(0.3, fy) * step(fy, 0.7) * step(0.25, w) * step(u.x, 0.35 + 0.6 * rh(vec2(r, salt)));
 }
+// The people in the big rooms are drawn once, not where they're asked for: the figure is big
+// code, and a GPU's compiler copies a function's whole body everywhere it's called, so fifty-odd
+// calls (times every place a row is drawn) made a shader some drivers gave up compiling. Instead
+// personD only checks the figure's box; inside it, it notes who and returns alpha 2, and the
+// caller (rooms.ts) draws that one figure with bigFig(), or, where the figure misses the pixel,
+// draws the row again with pSkip set to see what's behind.
+float pSkip = 0.0, pMan = 0.0, pArmsR = 0.0;
+vec4 pArg0 = vec4(0.0), pArg1 = vec4(0.0); vec2 pQ = vec2(0.0);
+vec4 personD(vec2 q, float x0, float dy, float s, float w, float k, float cut, float back) {
+  if (pSkip > 0.5 || q.y < cut) return vec4(0.0);
+  vec2 l = (q - vec2(x0, dy)) / s;
+  if (abs(l.x) > 0.46 || l.y < -0.06 || l.y > 1.78 + 0.25 * figArms) return vec4(0.0);
+  pQ = q; pArg0 = vec4(x0, dy, s, w); pArg1 = vec4(k, cut, back, 0.0); pArmsR = figArms; pMan = 0.0;
+  return vec4(0.0, 0.0, 0.0, 2.0);
+}
+// a change to the noted figure's colours, applied when it's drawn: 1 darker or lighter by v,
+// 2 light clothes turned white (a chef's or a doctor's) above v, 3 light clothes in the accent
+float pPostV = 0.0;
+vec4 pPost(vec4 p, float mode, float v) { pArg1.w = mode; pPostV = v; return p; }
+vec4 walkerD(vec2 q, float W, float k, float tm) {
+  float ph = tm * (0.12 + 0.1 * k) + k * 40.0;
+  float w = sin(tm * 5.0 + k * 9.0) * clamp(abs(cos(ph)) * 2.0, 0.0, 1.0);
+  return personD(q, W * 0.5 + sin(ph) * (W * 0.5 - 0.5), 0.0, 1.0, w, k, -1.0, 0.0);
+}
+// the figure personD noted (a mannequin if pMan), or nothing where it misses
+vec4 bigFig() {
+  float fa = figArms; figArms = pArmsR;
+  vec4 r = vec4(0.0);
+  if (pMan > 0.5) {
+    float part = figure((pQ - pArg0.xy) / pArg0.z, 0.0), hh = pArg1.x;
+    if (part > 0.5) r = vec4(part < 1.5 || part > 3.5 ? vec3(0.93, 0.92, 0.9) : part < 2.5 ? roomPal(hh) : roomPal(fract(hh * 7.0)) * 0.7, 1.0);
+  } else r = person(pQ, pArg0.x, pArg0.y, pArg0.z, pArg0.w, pArg1.x, pArg1.y, pArg1.z);
+  if (r.a > 0.5) {
+    if (pArg1.w > 0.5 && pArg1.w < 1.5) r.rgb *= pPostV;
+    else if (pArg1.w > 1.5 && pArg1.w < 2.5 && dot(r.rgb, vec3(0.33)) > pPostV) r.rgb = vec3(0.96);
+    else if (pArg1.w > 2.5 && dot(r.rgb, vec3(0.3)) > pPostV) r.rgb = bAcc;
+  }
+  figArms = fa;
+  return r;
+}
 // someone standing in each slot sw wide along a card, present with chance p; back: the chance
 // they face away; sway rocks them a little
 vec4 crowd(vec2 q, float sw, float p, float salt, float sway, float back) {
   float n = floor(q.x / sw), hh = rh(vec2(n, salt) + bH * 7.0);
   if (hh > p) return vec4(0.0);
   float x0 = (n + 0.3 + 0.4 * fract(hh * 13.0)) * sw;
-  return person(q, x0 + sin(bTm * 0.7 + hh * 20.0) * sway, 0.0, mix(0.9, 1.06, fract(hh * 7.0)), 0.0, fract(hh * 31.0), -1.0, step(fract(hh * 17.0), back));
+  return personD(q, x0 + sin(bTm * 0.7 + hh * 20.0) * sway, 0.0, mix(0.9, 1.06, fract(hh * 7.0)), 0.0, fract(hh * 31.0), -1.0, step(fract(hh * 17.0), back));
 }
 // someone sitting at x0 (facing the street unless back), the seat at y = 0.45
-vec4 sitter(vec2 q, float x0, float k, float cut, float back) { return person(q, x0, -0.4, 1.0, 0.0, k, cut, back); }
+vec4 sitter(vec2 q, float x0, float k, float cut, float back) { return personD(q, x0, -0.4, 1.0, 0.0, k, cut, back); }
 // product boxes on shelving: shelves every sp metres up to top
 vec4 goods(vec2 q, float sp, float top, float salt) {
   if (q.y > top || q.y < 0.0) return vec4(0.0);
@@ -204,8 +244,8 @@ vec4 bigBack(float st, vec2 q) {
     if (q.x > 1.0 && q.x < W - 1.0) {
       if (q.y < 0.92) return vec4(fract(q.x / 1.2) < 0.03 ? vec3(0.45, 0.47, 0.52) : vec3(0.68, 0.7, 0.75), 1.0);
       if (q.y < 1.02) return vec4(roomPal(rh(vec2(floor(q.x / 0.5), 3.0))) * 0.9, 1.0);
-      vec4 p = person(q, W * 0.35 + sin(bTm * 0.3 + bH * 9.0) * 1.5, 0.0, 1.0, 0.0, 0.93, 1.02, 0.0);
-      if (p.a > 0.5) return vec4(p.rgb * 0.92, 1.0);
+      vec4 p = personD(q, W * 0.35 + sin(bTm * 0.3 + bH * 9.0) * 1.5, 0.0, 1.0, 0.0, 0.93, 1.02, 0.0);
+      if (p.a > 0.5) return pPost(p, 1.0, 0.92);
       if (q.y < 1.4 && fract(q.x / 1.2) > 0.04) return vec4(0.75, 0.88, 0.95, 1.0);
     }
     if (abs(q.x - cx) < 2.4 && abs(q.y - 2.2) < 0.45) return vec4(scrawl(q, vec2(cx - 2.2, 1.85), vec2(cx + 2.2, 2.55), 5.0, 2.0) > 0.5 ? vec3(0.95, 0.95, 0.85) : vec3(0.15, 0.25, 0.2), 1.0);
@@ -239,7 +279,7 @@ vec4 bigBack(float st, vec2 q) {
     }
     if (q.y < 1.1) return vec4(q.y > 1.04 ? vec3(0.25, 0.15, 0.1) : vec3(0.4, 0.24, 0.15) * (fract(q.x / 0.8) < 0.04 ? 0.7 : 1.0), 1.0);
     if (q.y < 1.35 && abs(fract(q.x / 0.5) - 0.5) < 0.05) return vec4(0.85, 0.85, 0.9, 1.0);
-    vec4 p = person(q, x0 + (W - x0) * (0.5 + 0.4 * sin(bTm * 0.21 + bH * 7.0)), 0.0, 1.0, 0.0, 0.41, 1.1, 0.0);
+    vec4 p = personD(q, x0 + (W - x0) * (0.5 + 0.4 * sin(bTm * 0.21 + bH * 7.0)), 0.0, 1.0, 0.0, 0.41, 1.1, 0.0);
     if (p.a > 0.5) return p;
     if (q.y > 1.4 && q.y < 2.5) {
       float fy = fract((q.y - 1.4) / 0.55), hb = rh(vec2(floor(q.x / 0.16), floor((q.y - 1.4) / 0.55)));
@@ -259,7 +299,7 @@ vec4 bigBack(float st, vec2 q) {
     if (q.x > 0.6 && q.x < W - 0.6) {
       float s = fract((q.x - 0.6) / 1.8), n = floor((q.x - 0.6) / 1.8);
       if (q.y < 1.1) return vec4(q.y > 1.03 ? vec3(0.95, 0.93, 0.9) : vec3(0.5, 0.36, 0.26) * (s < 0.02 ? 0.7 : 1.0), 1.0);
-      if (rh(vec2(n, 4.0) + bH) < 0.7) { vec4 p = sitter(q, 0.6 + (n + 0.5) * 1.8, rh(vec2(n, 9.0) + bH), 1.1, 0.0); if (p.a > 0.5) return vec4(p.rgb * 0.85, 1.0); }
+      if (rh(vec2(n, 4.0) + bH) < 0.7) { vec4 p = sitter(q, 0.6 + (n + 0.5) * 1.8, rh(vec2(n, 9.0) + bH), 1.1, 0.0); if (p.a > 0.5) return pPost(p, 1.0, 0.85); }
       if (q.y < 2.2) return vec4(s < 0.03 ? vec3(0.6, 0.6, 0.62) : vec3(0.78, 0.88, 0.92), 1.0);
       if (abs(q.y - 2.4) < 0.1 && abs(s - 0.5) < 0.1) { bGlow = 1.0; return vec4(bAcc * 1.3, 1.0); }
     }
@@ -282,8 +322,8 @@ vec4 bigBack(float st, vec2 q) {
     if (q.y < 0.9) return vec4(q.y > 0.85 ? vec3(0.2) : vec3(0.35, 0.22, 0.14) * (fract(q.x / 0.3) < 0.05 ? 0.8 : 1.0), 1.0);
     if (q.x < 1.0 || q.x > W - 1.0 || q.y > H - 0.6) return vec4(bAcc * (0.65 + 0.35 * sin(q.x * 22.0)), 1.0);
     float sp = cx + sin(bTm * 0.2 + bH * 8.0) * W * 0.25;
-    vec4 p = person(q, sp, 0.9, 1.0, sin(bTm * 3.0) * 0.4, bH, -1.0, 0.0);
-    if (p.a > 0.5) return vec4(p.rgb * 1.15, 1.0);
+    vec4 p = personD(q, sp, 0.9, 1.0, sin(bTm * 3.0) * 0.4, bH, -1.0, 0.0);
+    if (p.a > 0.5) return pPost(p, 1.0, 1.15);
     if (rh(vec2(bH, 3.0)) < 0.5) { if (abs(q.x - cx + 1.8) < 0.25 && q.y < 2.0 && q.y > 0.9) return vec4(0.4, 0.28, 0.18, 1.0); }
     float spot = 1.0 - smoothstep(0.6, 1.2, length(q - vec2(sp, 1.9)));
     return vec4(mix(bAcc * 0.4, vec3(1.0, 0.92, 0.7), spot * 0.6), 1.0);
@@ -333,8 +373,8 @@ vec4 bigBack(float st, vec2 q) {
       if (q.y > 1.92) { bGlow = 1.0; return vec4(1.0, 0.55, 0.2, 1.0); }
       if (q.y < 1.13 && abs(fract(q.x / 0.6) - 0.5) < 0.3) return vec4(0.96, 0.96, 0.94, 1.0);
       for (int i = 0; i < 2; i++) {
-        vec4 p = person(q, cx + (float(i) - 0.5) * 2.0 + sin(bTm * 0.5 + float(i) * 3.0) * 0.6, 0.0, 1.0, 0.0, 0.93 + float(i) * 0.01, 1.08, 0.0);
-        if (p.a > 0.5) return vec4(dot(p.rgb, vec3(0.33)) > 0.4 ? vec3(0.96) : p.rgb, 1.0);
+        vec4 p = personD(q, cx + (float(i) - 0.5) * 2.0 + sin(bTm * 0.5 + float(i) * 3.0) * 0.6, 0.0, 1.0, 0.0, 0.93 + float(i) * 0.01, 1.08, 0.0);
+        if (p.a > 0.5) return pPost(p, 2.0, 0.4);
         if (box2(q, vec2(cx + (float(i) - 0.5) * 2.0 + sin(bTm * 0.5 + float(i) * 3.0) * 0.6 - 0.1, 1.72), vec2(cx + (float(i) - 0.5) * 2.0 + sin(bTm * 0.5 + float(i) * 3.0) * 0.6 + 0.1, 1.92)) > 0.5) return vec4(0.97, 0.97, 0.97, 1.0);
       }
       return vec4(0.55, 0.57, 0.6, 1.0);
@@ -344,8 +384,8 @@ vec4 bigBack(float st, vec2 q) {
   if (st < B_dj) { // the counter, the lit menu over it, the crew in caps
     if (q.x > 0.8 && q.x < W - 0.8) {
       if (q.y < 1.05) return vec4(q.y > 0.98 ? vec3(0.8) : bAcc * 0.9, 1.0);
-      vec4 p = person(q, W * 0.5 + sin(bTm * 0.4 + bH * 5.0) * W * 0.3, 0.0, 1.0, 0.0, 0.2, 1.05, 0.0);
-      if (p.a > 0.5) return vec4(dot(p.rgb, vec3(0.3)) > 0.5 ? bAcc : p.rgb, 1.0);
+      vec4 p = personD(q, W * 0.5 + sin(bTm * 0.4 + bH * 5.0) * W * 0.3, 0.0, 1.0, 0.0, 0.2, 1.05, 0.0);
+      if (p.a > 0.5) return pPost(p, 3.0, 0.5);
       if (q.y > 2.0 && q.y < 2.75) {
         float n = floor((q.x - 0.8) / 1.6); vec2 u = vec2(fract((q.x - 0.8) / 1.6), (q.y - 2.0) / 0.75);
         if (u.x < 0.05) return vec4(0.15, 0.15, 0.18, 1.0);
@@ -360,7 +400,7 @@ vec4 bigBack(float st, vec2 q) {
   if (st < B_tvWall) { // the DJ behind the decks, speaker stacks, lights behind
     if (abs(q.x - cx) < 1.5 && q.y < 1.15) return vec4(abs(q.y - 1.0) < 0.04 ? bAcc * 1.5 : vec3(0.08, 0.08, 0.1), 1.0);
     figArms = step(0.5, fract(bTm * 0.5));
-    vec4 p = person(q, cx + sin(bTm * 1.3) * 0.2, abs(sin(bTm * 4.0)) * 0.06, 1.0, 0.0, 0.6, 1.15, 0.0);
+    vec4 p = personD(q, cx + sin(bTm * 1.3) * 0.2, abs(sin(bTm * 4.0)) * 0.06, 1.0, 0.0, 0.6, 1.15, 0.0);
     figArms = 0.0;
     if (p.a > 0.5) return p;
     for (int i = 0; i < 2; i++) { float sx = i == 0 ? 1.0 : W - 1.0; if (abs(q.x - sx) < 0.55 && q.y < 2.2) return vec4(length(vec2(q.x - sx, fract(q.y / 0.73) * 0.73 - 0.36)) < 0.22 ? vec3(0.25) : vec3(0.06), 1.0); }
@@ -409,8 +449,8 @@ vec4 bigBack(float st, vec2 q) {
   }
   if (st < B_washers) { // the counter, a green cross lit over it, shelves of packets behind
     if (abs(q.x - cx) < 2.0 && q.y < 1.0) return vec4(q.y > 0.94 ? vec3(0.95) : bAcc * 0.7, 1.0);
-    vec4 p = person(q, cx + 0.5, 0.0, 1.0, 0.0, 0.95, 1.0, 0.0);
-    if (p.a > 0.5) return vec4(dot(p.rgb, vec3(0.33)) > 0.45 ? vec3(0.96) : p.rgb, 1.0);
+    vec4 p = personD(q, cx + 0.5, 0.0, 1.0, 0.0, 0.95, 1.0, 0.0);
+    if (p.a > 0.5) return pPost(p, 2.0, 0.45);
     vec2 cr = abs(q - vec2(cx, 2.45));
     if ((cr.x < 0.32 && cr.y < 0.11) || (cr.x < 0.11 && cr.y < 0.32)) { bGlow = 1.0; return vec4(bAcc * 1.3, 1.0); }
     vec4 g = goods(q - vec2(0.0, 1.0), 0.4, 0.95, 7.0);
@@ -438,8 +478,8 @@ vec4 bigBack(float st, vec2 q) {
       if (q.y > 0.55 && q.y < 0.97) { if (q.y < 0.62) return vec4(0.95, 0.92, 0.86, 1.0); float p = rh(floor(q * vec2(6.0, 8.0))); if (length(fract(q * vec2(6.0, 8.0)) - 0.5) < 0.32) { bGlow = 0.3; return vec4(mix(vec3(0.85, 0.55, 0.3), roomPal(p), step(0.6, p)), 1.0); } return vec4(0.9, 0.95, 1.0, 1.0); }
       return vec4(0.55, 0.38, 0.25, 1.0);
     }
-    vec4 p = person(q, cx + sin(bTm * 0.3) * 1.5, 0.0, 1.0, 0.0, 0.95, 1.0, 0.0);
-    if (p.a > 0.5) return vec4(dot(p.rgb, vec3(0.33)) > 0.4 ? vec3(0.96) : p.rgb, 1.0);
+    vec4 p = personD(q, cx + sin(bTm * 0.3) * 1.5, 0.0, 1.0, 0.0, 0.95, 1.0, 0.0);
+    if (p.a > 0.5) return pPost(p, 2.0, 0.4);
     if (q.y > 1.2 && q.y < 2.5 && q.x > 0.5 && q.x < W - 0.5) {
       float fy = fract((q.y - 1.2) / 0.43);
       if (fy < 0.1) return vec4(0.5, 0.33, 0.2, 1.0);
@@ -456,8 +496,8 @@ vec4 bigBack(float st, vec2 q) {
       if (length(vec2(fract(x / 0.45) - 0.5, (q.y - 1.0) * 3.0)) < 0.3 && rh(vec2(n, 1.0)) < 0.7) return vec4(fract(x / 0.45) < 0.35 || fract(x / 0.45) > 0.65 ? roomPal(rh(vec2(n, 2.0))) : vec3(0.96), 1.0);
       return vec4(0.7, 0.72, 0.76, 1.0);
     }
-    vec4 p = person(q, cx + sin(bTm * 0.25) * 2.0, 0.0, 1.0, 0.0, 0.94, 1.1, 0.0);
-    if (p.a > 0.5) return vec4(dot(p.rgb, vec3(0.33)) > 0.4 ? vec3(0.97) : p.rgb, 1.0);
+    vec4 p = personD(q, cx + sin(bTm * 0.25) * 2.0, 0.0, 1.0, 0.0, 0.94, 1.1, 0.0);
+    if (p.a > 0.5) return pPost(p, 2.0, 0.4);
     if (q.y > 2.2 && q.y < 2.8 && abs(q.x - W * 0.15) < 0.6) return vec4(fract(q.x / 0.3) < 0.08 ? vec3(0.9) : bAcc, 1.0);
     return o;
   }
@@ -481,7 +521,7 @@ vec4 bigBack(float st, vec2 q) {
       }
       if (q.x < 1.6 && q.y < 1.45) return vec4(q.y > 1.4 ? vec3(0.4) : vec3(0.8, 0.82, 0.86) * (abs(q.x - 1.1) < 0.04 ? 0.6 : 1.0), 1.0);
       if (q.x < 1.6 && q.y < 1.6 + 0.2 * fract(bTm) && abs(q.x - 1.1 + 0.05 * sin(q.y * 20.0 + bTm * 4.0)) < 0.03) return vec4(0.95, 0.95, 0.95, 1.0);
-      vec4 p = person(q, W * 0.35 + sin(bTm * 0.35) * 0.8, 0.0, 1.0, 0.0, 0.31, 1.0, 0.0);
+      vec4 p = personD(q, W * 0.35 + sin(bTm * 0.35) * 0.8, 0.0, 1.0, 0.0, 0.31, 1.0, 0.0);
       if (p.a > 0.5) return p;
       if (q.y > 1.8 && q.y < 2.6) return vec4(scrawl(q, vec2(0.8, 1.9), vec2(W * 0.68, 2.5), 4.0, 6.0) > 0.5 ? vec3(0.95) : vec3(0.14, 0.16, 0.15), 1.0);
     }
@@ -518,7 +558,7 @@ vec4 bigRow(float k, float layer, vec2 q) {
   vec3 wood = vec3(0.5, 0.34, 0.24), dark = vec3(0.16, 0.14, 0.2), chrome = vec3(0.72, 0.74, 0.8);
   float kk = rh(vec2(layer * 3.1 + k, h * 17.0));
   if (k < R_walkers) return o;
-  if (k < R_longTables) { o = walker(q, W, kk, tm); if (o.a > 0.5 || W < 7.0) return o; return walker(q, W, fract(kk * 7.3 + 0.5), tm * 0.83); }
+  if (k < R_longTables) { o = walkerD(q, W, kk, tm); if (o.a > 0.5 || W < 7.0) return o; return walkerD(q, W, fract(kk * 7.3 + 0.5), tm * 0.83); }
   if (k < R_desks) { // long tables and benches, children at lunch
     float x = q.x + layer * 1.3, s = mod(x, 4.0), n = floor(x / 0.75), xc = (n + 0.5) * 0.75, sc = mod(xc, 4.0);
     if (s < 0.3 || s > 3.5) return o;
@@ -526,13 +566,13 @@ vec4 bigRow(float k, float layer, vec2 q) {
     if (q.y > 0.76 && q.y < 0.8 && abs(x - xc) < 0.22 && sc > 0.5 && sc < 3.3 && rh(vec2(n, layer + 9.0) + h) < 0.6) return vec4(roomPal(rh(vec2(n, layer))), 1.0);
     if (q.y > 0.4 && q.y < 0.45) return vec4(0.6, 0.62, 0.66, 1.0);
     if (q.y < 0.7 && (abs(s - 0.5) < 0.03 || abs(s - 3.3) < 0.03)) return vec4(0.4, 0.42, 0.46, 1.0);
-    if (sc > 0.5 && sc < 3.3 && rh(vec2(n, layer) + h) < 0.6) return person(q, xc - layer * 1.3, -0.2, 0.78, 0.0, rh(vec2(n, layer) * 1.7 + h), 0.76, 0.0);
+    if (sc > 0.5 && sc < 3.3 && rh(vec2(n, layer) + h) < 0.6) return personD(q, xc - layer * 1.3, -0.2, 0.78, 0.0, rh(vec2(n, layer) * 1.7 + h), 0.76, 0.0);
     return o;
   }
   if (k < R_dining) { // rows of desks, pupils at them facing the board
     float x = q.x + layer * 0.5, n = floor(x / 1.5), s = x - n * 1.5;
     if (s < 0.25 || s > 1.25) return o;
-    if (rh(vec2(n, layer) + h) < 0.75) { o = person(q, n * 1.5 + 0.75 - layer * 0.5, -0.25, 0.8, 0.0, rh(vec2(n, layer * 3.0) + h * 1.3), 0.46, 1.0); if (o.a > 0.5) return o; }
+    if (rh(vec2(n, layer) + h) < 0.75) { o = personD(q, n * 1.5 + 0.75 - layer * 0.5, -0.25, 0.8, 0.0, rh(vec2(n, layer * 3.0) + h * 1.3), 0.46, 1.0); if (o.a > 0.5) return o; }
     if (q.y > 0.68 && q.y < 0.73) return vec4(0.75, 0.6, 0.42, 1.0);
     if (q.y < 0.68 && (abs(s - 0.32) < 0.025 || abs(s - 1.18) < 0.025)) return vec4(0.45, 0.47, 0.5, 1.0);
     if (q.y > 0.42 && q.y < 0.46) return vec4(bAcc * 0.8, 1.0);
@@ -572,8 +612,8 @@ vec4 bigRow(float k, float layer, vec2 q) {
   if (k < R_bookcases) { // the reception desk and someone behind it
     float c = W * (0.5 + (fract(h * 3.0) - 0.5) * 0.3);
     if (box2(q, vec2(c - 2.2, 0.0), vec2(c + 2.2, 1.1)) > 0.5) return vec4(q.y > 1.03 ? vec3(0.95) : abs(q.y - 0.6) < 0.06 ? bAcc : vec3(0.42, 0.3, 0.24) * (fract(q.x / 0.55) < 0.03 ? 0.8 : 1.0), 1.0);
-    o = person(q, c + 0.7, 0.0, 1.0, 0.0, kk, 1.1, 0.0); if (o.a > 0.5) return o;
-    o = person(q, c - 0.9, 0.0, 1.0, 0.0, fract(kk * 3.0), 1.1, 0.0); if (o.a > 0.5 && W > 7.0) return o;
+    o = personD(q, c + 0.7, 0.0, 1.0, 0.0, kk, 1.1, 0.0); if (o.a > 0.5) return o;
+    o = personD(q, c - 0.9, 0.0, 1.0, 0.0, fract(kk * 3.0), 1.1, 0.0); if (o.a > 0.5 && W > 7.0) return o;
     if (abs(q.x - c - 1.6) < 0.25 && q.y > 1.1 && q.y < 1.45) { bGlow = 0.4; return vec4(0.6, 0.85, 1.0, 1.0); }
     return vec4(0.0);
   }
@@ -592,7 +632,7 @@ vec4 bigRow(float k, float layer, vec2 q) {
     }
     if (rh(vec2(n, layer + 2.0) + h) < 0.65) {
       float x0 = n * 5.0 + 4.3 - layer * 1.7;
-      o = person(q, x0, 0.0, 1.0, 0.0, rh(vec2(n, layer) + h * 3.0), -1.0, step(0.5, rh(vec2(n, 3.0))));
+      o = personD(q, x0, 0.0, 1.0, 0.0, rh(vec2(n, layer) + h * 3.0), -1.0, step(0.5, rh(vec2(n, 3.0))));
       if (o.a > 0.5) return o;
       vec2 t = q - vec2(x0 + 0.3, 0.0);
       if (t.x > 0.0 && t.x < 0.6 && t.y > 0.25 && t.y < 0.95 && (fract(t.x * 14.0) < 0.22 || fract(t.y * 14.0) < 0.22 || t.y > 0.9)) return vec4(chrome, 1.0);
@@ -607,7 +647,7 @@ vec4 bigRow(float k, float layer, vec2 q) {
     if (abs(s - 1.7) < 0.2 && q.y > 0.9 && q.y < 1.25) { bGlow = 0.6; return vec4(q.y > 1.05 ? vec3(0.5, 0.9, 0.7) : vec3(0.3), 1.0); }
     if (s > 0.4 && s < 1.5 && q.y > 0.9 && q.y < 1.05 && rh(floor(q * vec2(7.0, 1.0)) + n) < 0.5) return vec4(roomPal(rh(floor(q * 7.0))), 1.0);
     o = sitter(q, n * 3.0 + 1.6, rh(vec2(n, 1.0) + h), 0.9, 0.0); if (o.a > 0.5) return o;
-    if (rh(vec2(n, 2.0) + h) < 0.6) return person(q, n * 3.0 + 2.5, 0.0, 1.0, 0.0, rh(vec2(n, 4.0) + h), -1.0, 0.0);
+    if (rh(vec2(n, 2.0) + h) < 0.6) return personD(q, n * 3.0 + 2.5, 0.0, 1.0, 0.0, rh(vec2(n, 4.0) + h), -1.0, 0.0);
     return o;
   }
   if (k < R_mannequins) { // rails of clothes on stands
@@ -622,8 +662,7 @@ vec4 bigRow(float k, float layer, vec2 q) {
   if (k < R_plinths) { // mannequins on low plinths, dressed
     float x = q.x + layer * 1.1, n = floor(x / 2.4), xc = n * 2.4 + 1.2 - layer * 1.1;
     if (abs(q.x - xc) < 0.35 && q.y < 0.15) return vec4(0.95, 0.95, 0.95, 1.0);
-    float part = figure((q - vec2(xc, 0.15)) / 1.02, 0.0);
-    if (part > 0.5) { float hh = rh(vec2(n, layer) + h); return vec4(part < 1.5 || part > 3.5 ? vec3(0.93, 0.92, 0.9) : part < 2.5 ? roomPal(hh) : roomPal(fract(hh * 7.0)) * 0.7, 1.0); }
+    if (pSkip < 0.5 && abs(q.x - xc) < 0.46 && q.y > 0.1 && q.y < 2.0) { pQ = q; pArg0 = vec4(xc, 0.15, 1.02, 0.0); pArg1 = vec4(rh(vec2(n, layer) + h), -1.0, 0.0, 0.0); pArmsR = 0.0; pMan = 1.0; return vec4(0.0, 0.0, 0.0, 2.0); }
     return o;
   }
   if (k < R_visitors) { // plinths with sculptures, glass cases with something in them
@@ -646,7 +685,7 @@ vec4 bigRow(float k, float layer, vec2 q) {
     vec2 l = q - vec2(0.0, rk);
     if (l.y < 0.0) return vec4(0.1, 0.08, 0.1, 1.0);
     float n = floor((q.x + layer * 0.27) / 0.55), s = fract((q.x + layer * 0.27) / 0.55);
-    if (rh(vec2(n, layer) + h) < 0.75) { o = person(l, (n + 0.5) * 0.55 - layer * 0.27, -0.45, 1.0, 0.0, rh(vec2(n, layer + 4.0) + h), 0.85, 1.0); if (o.a > 0.5) return o; }
+    if (rh(vec2(n, layer) + h) < 0.75) { o = personD(l, (n + 0.5) * 0.55 - layer * 0.27, -0.45, 1.0, 0.0, rh(vec2(n, layer + 4.0) + h), 0.85, 1.0); if (o.a > 0.5) return o; }
     if (l.y < 0.95 && s > 0.06 && s < 0.94) return vec4(bAcc * (l.y > 0.85 ? 1.15 : 1.0), 1.0);
     if (l.y < 0.6) return vec4(dark, 1.0);
     return o;
@@ -655,7 +694,7 @@ vec4 bigRow(float k, float layer, vec2 q) {
     float x = q.x + layer * 1.1, n = floor(x / 2.2), s = x - n * 2.2;
     if (s < 0.3 || s > 1.9) return o;
     float run = rh(vec2(n, layer) + h);
-    if (run < 0.65) { float b = abs(sin(tm * 6.0 + n)) * 0.06; o = person(q, n * 2.2 + 1.1 - layer * 1.1, 0.2 + b, 1.0, sin(tm * 9.0 + n), run, -1.0, 1.0); if (o.a > 0.5) return o; }
+    if (run < 0.65) { float b = abs(sin(tm * 6.0 + n)) * 0.06; o = personD(q, n * 2.2 + 1.1 - layer * 1.1, 0.2 + b, 1.0, sin(tm * 9.0 + n), run, -1.0, 1.0); if (o.a > 0.5) return o; }
     if (q.y < 0.2 && s > 0.4 && s < 1.8) return vec4(q.y > 0.15 ? vec3(0.15) : vec3(0.3, 0.3, 0.34), 1.0);
     if ((abs(s - 0.45) < 0.03 || abs(s - 1.75) < 0.03) && q.y < 1.25) return vec4(0.35, 0.36, 0.4, 1.0);
     if (q.y > 1.18 && q.y < 1.32 && s > 0.45 && s < 1.75) { if (abs(s - 1.1) < 0.18) { bGlow = 0.6; return vec4(0.4, 0.8, 1.0, 1.0); } return vec4(0.25, 0.25, 0.28, 1.0); }
@@ -670,7 +709,7 @@ vec4 bigRow(float k, float layer, vec2 q) {
     if (q.y > 0.95 && q.y < 1.2 && abs(s - 0.8) < 0.08) return vec4(0.3, 0.32, 0.36, 1.0);
     if (abs(s - 1.5) < 0.3 && abs(q.y - 2.1) < 0.1 - abs(s - 1.5) * 0.2) { bGlow = 1.0; return vec4(1.0, 0.9, 0.6, 1.0); }
     if (abs(s - 1.5) < 0.01 && q.y > 2.1) return vec4(dark, 1.0);
-    if (rh(vec2(n, layer) + h) < 0.7) return person(q, n * 3.0 + 1.5 - layer * 1.4 + sin(tm * 0.6 + n) * 0.3, 0.0, 1.0, 0.0, rh(vec2(n, 7.0) + h), 0.95, 0.0);
+    if (rh(vec2(n, layer) + h) < 0.7) return personD(q, n * 3.0 + 1.5 - layer * 1.4 + sin(tm * 0.6 + n) * 0.3, 0.0, 1.0, 0.0, rh(vec2(n, 7.0) + h), 0.95, 0.0);
     return o;
   }
   if (k < R_queue) { // beds, someone in each, a drip stand
@@ -721,13 +760,13 @@ vec4 bigRow(float k, float layer, vec2 q) {
   if (k < R_arcade) { // dancing: arms in the air, bouncing to it
     figArms = 0.5 + 0.5 * sin(tm * 4.0 + layer);
     float n = floor(q.x / 0.8), hh = rh(vec2(n, layer) + h);
-    o = hh < 0.8 ? person(q, (n + 0.5) * 0.8 + 0.1 * sin(tm * 2.0 + hh * 9.0), abs(sin(tm * 6.0 + hh * 6.0)) * 0.12, mix(0.92, 1.05, fract(hh * 7.0)), sin(tm * 6.0 + hh * 9.0) * 0.5, fract(hh * 31.0), -1.0, step(0.6, fract(hh * 5.0))) : o;
+    o = hh < 0.8 ? personD(q, (n + 0.5) * 0.8 + 0.1 * sin(tm * 2.0 + hh * 9.0), abs(sin(tm * 6.0 + hh * 6.0)) * 0.12, mix(0.92, 1.05, fract(hh * 7.0)), sin(tm * 6.0 + hh * 9.0) * 0.5, fract(hh * 31.0), -1.0, step(0.6, fract(hh * 5.0))) : o;
     figArms = 0.0;
     return o;
   }
   if (k < R_booths) { // arcade cabinets, glowing, players at them
     float x = q.x + layer * 0.7, n = floor(x / 1.4), s = x - n * 1.4;
-    if (rh(vec2(n, layer) + h) < 0.5) { o = person(q, n * 1.4 + 0.7 - layer * 0.7, 0.0, 1.0, 0.0, rh(vec2(n, 3.0) + h), -1.0, 1.0); if (o.a > 0.5) return o; }
+    if (rh(vec2(n, layer) + h) < 0.5) { o = personD(q, n * 1.4 + 0.7 - layer * 0.7, 0.0, 1.0, 0.0, rh(vec2(n, 3.0) + h), -1.0, 1.0); if (o.a > 0.5) return o; }
     if (s < 0.25 || s > 1.15 || q.y > 1.9) return o;
     if (q.y > 1.7) { bGlow = 1.0; return vec4(roomPal(rh(vec2(n, 2.0))) * 1.2, 1.0); }
     if (q.y > 1.05 && s > 0.35 && s < 1.05) { bGlow = 1.0; return vec4(0.5 + 0.45 * cos(6.2832 * (rh(vec2(n, 1.0)) + q.y + tm * 0.2 + vec3(0.0, 0.33, 0.67))), 1.0); }
@@ -736,13 +775,13 @@ vec4 bigRow(float k, float layer, vec2 q) {
   if (k < R_barStools) { // booths: high-backed seats, diners' heads over them
     float x = q.x + layer * 1.3, n = floor(x / 2.6), s = x - n * 2.6;
     if (s < 0.15 || s > 2.45) return o;
-    for (int i = 0; i < 2; i++) { float xc = n * 2.6 + 0.75 + float(i) * 1.1 - layer * 1.3; if (rh(vec2(n * 2.0 + float(i), layer) + h) < 0.65) { o = person(q, xc, -0.35, 1.0, 0.0, rh(vec2(n, float(i)) + h), 1.12, 0.0); if (o.a > 0.5) return o; } }
+    for (int i = 0; i < 2; i++) { float xc = n * 2.6 + 0.75 + float(i) * 1.1 - layer * 1.3; if (rh(vec2(n * 2.0 + float(i), layer) + h) < 0.65) { o = personD(q, xc, -0.35, 1.0, 0.0, rh(vec2(n, float(i)) + h), 1.12, 0.0); if (o.a > 0.5) return o; } }
     if (q.y < 1.15) return vec4(bAcc * (fract(s / 0.3) < 0.08 && q.y > 0.5 ? 0.75 : 1.0) * (q.y > 1.1 ? 0.8 : 1.0), 1.0);
     return o;
   }
   if (k < R_stalls) { // stools at the counter, drinkers' backs
     float n = floor(q.x / 0.8), s = fract(q.x / 0.8);
-    if (rh(vec2(n, layer) + h) < 0.7) { o = person(q, (n + 0.5) * 0.8, 0.05, 1.0, 0.0, rh(vec2(n, 2.0) + h), -1.0, 1.0); if (o.a > 0.5) return o; }
+    if (rh(vec2(n, layer) + h) < 0.7) { o = personD(q, (n + 0.5) * 0.8, 0.05, 1.0, 0.0, rh(vec2(n, 2.0) + h), -1.0, 1.0); if (o.a > 0.5) return o; }
     if (abs(s - 0.5) < 0.2 && abs(q.y - 0.75) < 0.04) return vec4(bAcc * 0.8, 1.0);
     if (abs(s - 0.5) < 0.02 && q.y < 0.75) return vec4(chrome, 1.0);
     if (abs(s - 0.5) < 0.15 && q.y < 0.03) return vec4(chrome, 1.0);
@@ -756,7 +795,7 @@ vec4 bigRow(float k, float layer, vec2 q) {
     if ((abs(s - 0.35) < 0.04 || abs(s - 3.65) < 0.04) && q.y < ay) return vec4(0.45, 0.32, 0.22, 1.0);
     if (q.y < 0.9) return vec4(q.y > 0.84 ? vec3(0.55, 0.4, 0.25) : vec3(0.45, 0.32, 0.22) * (fract(s / 0.5) < 0.05 ? 0.7 : 1.0), 1.0);
     if (q.y < 1.15 && length(fract(vec2(s * 6.0, q.y * 7.0)) - 0.5) < 0.45 && q.y < 0.9 + 0.25 * (1.0 - abs(fract(s / 1.2) * 2.0 - 1.0))) return vec4(roomPal(rh(vec2(floor(s / 1.2), n))) * vec3(1.0, 0.95, 0.7), 1.0);
-    return person(q, n * 4.0 + 2.0 - layer * 2.0 + sin(tm * 0.4 + n) * 0.8, 0.0, 1.0, 0.0, rh(vec2(n, 5.0) + h), 0.9, 0.0);
+    return personD(q, n * 4.0 + 2.0 - layer * 2.0 + sin(tm * 0.4 + n) * 0.8, 0.0, 1.0, 0.0, rh(vec2(n, 5.0) + h), 0.9, 0.0);
   }
   if (k < R_salon) { // cars on the showroom floor, polished
     float x = q.x + layer * 2.7, n = floor(x / 5.5), s = x - n * 5.5 - 0.6;
@@ -772,9 +811,9 @@ vec4 bigRow(float k, float layer, vec2 q) {
     float n = floor(q.x / 2.4), s = q.x - n * 2.4;
     float sty = rh(vec2(n, layer) + h);
     if (sty < 0.7) {
-      o = person(q, n * 2.4 + 1.6 + sin(tm * 0.8 + n) * 0.15, 0.0, 1.0, 0.0, rh(vec2(n, 3.0)), -1.0, 0.0);
+      o = personD(q, n * 2.4 + 1.6 + sin(tm * 0.8 + n) * 0.15, 0.0, 1.0, 0.0, rh(vec2(n, 3.0)), -1.0, 0.0);
       if (o.a > 0.5) return o;
-      o = person(q, n * 2.4 + 0.9, -0.3, 1.0, 0.0, rh(vec2(n, 5.0) + h), 0.6, 1.0);
+      o = personD(q, n * 2.4 + 0.9, -0.3, 1.0, 0.0, rh(vec2(n, 5.0) + h), 0.6, 1.0);
       if (o.a > 0.5) return o;
     }
     if (abs(s - 0.9) < 0.3 && q.y < 1.0 && q.y > 0.35) return vec4(dark * (q.y > 0.95 ? 1.5 : 1.0), 1.0);
@@ -795,7 +834,7 @@ vec4 bigRow(float k, float layer, vec2 q) {
   if (k < R_yoga) { // the little ones at play: blocks, small tables, jumping about
     float n = floor(q.x / 1.1), hh = rh(vec2(n, layer) + h);
     figArms = step(0.6, hh) * (0.5 + 0.5 * sin(tm * 3.0 + hh * 9.0));
-    o = hh < 0.7 ? person(q, (n + 0.5) * 1.1 + sin(tm * 0.6 + hh * 12.0) * 0.3, abs(sin(tm * 4.0 + hh * 7.0)) * 0.15 * step(0.6, hh), 0.62, sin(tm * 6.0 + hh) * 0.6, fract(hh * 31.0), -1.0, 0.0) : o;
+    o = hh < 0.7 ? personD(q, (n + 0.5) * 1.1 + sin(tm * 0.6 + hh * 12.0) * 0.3, abs(sin(tm * 4.0 + hh * 7.0)) * 0.15 * step(0.6, hh), 0.62, sin(tm * 6.0 + hh) * 0.6, fract(hh * 31.0), -1.0, 0.0) : o;
     figArms = 0.0;
     if (o.a > 0.5) return o;
     if (q.y < 0.18 && fract(q.x / 0.6) < 0.35 && rh(floor(vec2(q.x / 0.6, layer))) < 0.5) return vec4(roomPal(rh(floor(vec2(q.x / 0.6, 3.0)))), 1.0);
@@ -807,7 +846,7 @@ vec4 bigRow(float k, float layer, vec2 q) {
     if (hh > 0.75) return o;
     float pose = step(0.5, fract(tm / 8.0 + hh));
     figArms = pose;
-    o = person(q, (n + 0.5) * 1.6, pose > 0.5 ? 0.0 : -0.55, 1.0, pose > 0.5 ? 0.0 : 0.8, fract(hh * 31.0), 0.0, 0.0);
+    o = personD(q, (n + 0.5) * 1.6, pose > 0.5 ? 0.0 : -0.55, 1.0, pose > 0.5 ? 0.0 : 0.8, fract(hh * 31.0), 0.0, 0.0);
     figArms = 0.0;
     return o;
   }
@@ -815,7 +854,7 @@ vec4 bigRow(float k, float layer, vec2 q) {
     for (int i = 0; i < 2; i++) {
       float kq = fract(kk * 7.0 + float(i) * 0.43), ph = tm * (0.1 + 0.07 * kq) + kq * 40.0;
       float dir = cos(ph) > 0.0 ? 1.0 : -1.0, px = W * 0.5 + sin(ph) * (W * 0.5 - 0.5);
-      vec4 p = person(q, px, 0.0, 1.0, sin(tm * 5.0 + kq * 9.0) * clamp(abs(cos(ph)) * 2.0, 0.0, 1.0), kq, -1.0, 0.0);
+      vec4 p = personD(q, px, 0.0, 1.0, sin(tm * 5.0 + kq * 9.0) * clamp(abs(cos(ph)) * 2.0, 0.0, 1.0), kq, -1.0, 0.0);
       if (p.a > 0.5) return p;
       vec2 c = q - vec2(px - dir * 0.45, 0.0);
       if (abs(c.x) < 0.2 && c.y > 0.05 && c.y < 0.65) return vec4(roomPal(fract(kq * 5.0)) * 0.8, 1.0);
@@ -862,23 +901,23 @@ vec4 bigRow(float k, float layer, vec2 q) {
   }
   if (k < R_teacher) { // rows of chairs, some taken (facing the stage)
     float n = floor((q.x + layer * 0.3) / 0.6), s = fract((q.x + layer * 0.3) / 0.6);
-    if (rh(vec2(n, layer) + h) < 0.5) { o = person(q, (n + 0.5) * 0.6 - layer * 0.3, -0.42, 1.0, 0.0, rh(vec2(n, 3.0) + h), 0.5, 1.0); if (o.a > 0.5) return o; }
+    if (rh(vec2(n, layer) + h) < 0.5) { o = personD(q, (n + 0.5) * 0.6 - layer * 0.3, -0.42, 1.0, 0.0, rh(vec2(n, 3.0) + h), 0.5, 1.0); if (o.a > 0.5) return o; }
     if (s > 0.12 && s < 0.88 && ((q.y > 0.42 && q.y < 0.47) || (q.y > 0.6 && q.y < 0.85))) return vec4(bAcc * 0.85, 1.0);
     if ((abs(s - 0.15) < 0.025 || abs(s - 0.85) < 0.025) && q.y < 0.85) return vec4(chrome * 0.8, 1.0);
     return o;
   }
   if (k < R_players) { // the teacher in front of the board
     figArms = 0.35 * step(0.5, fract(tm / 5.0));
-    o = person(q, W * 0.5 + sin(tm * 0.15 + h * 20.0) * W * 0.25, 0.0, 1.0, 0.0, kk, -1.0, 0.0);
+    o = personD(q, W * 0.5 + sin(tm * 0.15 + h * 20.0) * W * 0.25, 0.0, 1.0, 0.0, kk, -1.0, 0.0);
     figArms = 0.0;
     return o;
   }
   if (k < R_forklift) { // someone dribbling a ball about
     float px = W * 0.5 + sin(tm * 0.35 + h * 9.0 + layer) * W * 0.35;
     if (length(q - vec2(px + 0.32, 0.15 + abs(sin(tm * 3.5)) * 0.75)) < 0.12) return vec4(0.95, 0.5, 0.15, 1.0);
-    o = person(q, px, 0.0, 1.0, sin(tm * 7.0), kk, -1.0, 0.0);
+    o = personD(q, px, 0.0, 1.0, sin(tm * 7.0), kk, -1.0, 0.0);
     if (o.a > 0.5) return o;
-    return walker(q, W, fract(kk * 3.0), tm * 2.0);
+    return walkerD(q, W, fract(kk * 3.0), tm * 2.0);
   }
   if (k < R_waiting) { // a forklift going back and forth
     float px = W * 0.5 + sin(tm * 0.12 + h * 7.0 + layer) * (W * 0.5 - 1.5), dir = cos(tm * 0.12 + h * 7.0 + layer) > 0.0 ? 1.0 : -1.0;
@@ -889,7 +928,7 @@ vec4 bigRow(float k, float layer, vec2 q) {
     if (l.y > 2.0 && l.y < 2.08 && l.x > -0.75 && l.x < 0.5) return vec4(dark, 1.0);
     if (l.x > 0.6 && l.x < 0.7 && l.y < 2.2) return vec4(0.3, 0.3, 0.34, 1.0);
     if (l.x > 0.7 && l.x < 1.6 && l.y > 0.12 + 0.3 * step(0.5, fract(tm * 0.05 + layer)) && l.y < 0.17 + 0.3 * step(0.5, fract(tm * 0.05 + layer))) return vec4(0.3, 0.3, 0.34, 1.0);
-    vec4 p = person(vec2(l.x + 0.1, q.y), 0.0, 0.35, 1.0, 0.0, kk, 1.0, 0.0);
+    vec4 p = personD(vec2(l.x + 0.1, q.y), 0.0, 0.35, 1.0, 0.0, kk, 1.0, 0.0);
     return p;
   }
   if (k < R_machines) { // a row of chairs, people waiting in them, a table of magazines
