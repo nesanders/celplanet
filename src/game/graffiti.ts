@@ -7,6 +7,8 @@ import type { City } from '../world/city';
 import type { Actor, Session } from './session';
 import { drawTag, fontReady, type TagDesign } from './tagdesign';
 import { MONUMENT } from '../render/streetart';
+import { openGround } from '../world/props';
+import { Oriented } from '../world/collision';
 
 // Paint cans and tag spots. Every square mile gets the same set of spots for everyone, picked
 // from its real walls and roofs: blank walls on busy streets take a quick TAG (one can, sprayed
@@ -30,7 +32,10 @@ export interface Spot {
   marker: THREE.Sprite;
 }
 
-type CanSpot = 'rail' | 'roof' | 'ground';
+/** a tag saved by where it is on Earth (dy: height above the ground in front of it) */
+interface GeoTag { la: number; lo: number; dy: number; nx: number; ny: number; nz: number; ux: number; uz: number; w: number; h: number; k: SpotKind; t: number }
+
+type CanSpot = 'rail' | 'roof' | 'ground' | 'air' | 'park' | 'steps' | 'water' | 'path';
 interface Can { pos: THREE.Vector3; away: number; where: CanSpot }
 /** what's coming up, for the on-screen helper tips (the HUD words it) */
 export interface Ahead { key: string; what: 'can' | SpotKind | 'full'; where?: CanSpot; dist: number; dir: number; need: number }
@@ -137,6 +142,7 @@ export class Graffiti implements Actor {
     // (v2: the numbering of the walls changed when dense squares got more of them)
     this.storeKey = `celplanet.walls2.${(place.seed >>> 0).toString(16)}`;
     this.load();
+    this.loadGeo();
     const can = canGeometry();
     this.canMesh = new THREE.InstancedMesh(can, toon(0xffffff, { vertexColors: true, paintMask: true, detail: false, rim: 0.5 }), this.cans.length);
     this.canMesh.frustumCulled = false;
@@ -407,6 +413,56 @@ export class Graffiti implements Actor {
       const y = world.groundAt(x, z, world.terrainAt(x, z) + 1);
       if (add(new THREE.Vector3(x, y + 0.9, z), 30)) n++;
     }
+    // half as many again, somewhere other than rails, roofs and street corners: up in the air over
+    // ramps and spring pads, in parks and plazas, halfway down steps, along the water, on footpaths
+    const extra = Math.round(out.length * 0.5);
+    const more: [CanSpot, THREE.Vector3][] = [];
+    const surf = new Set<Oriented>();
+    for (const cell of world.surfaces.cells) for (const sf of cell) if (sf instanceof Oriented && (sf.name === 'kicker' || sf.name === 'qp')) surf.add(sf);
+    for (const sf of surf) {
+      // kickers throw you forward off the lip; quarter pipes straight up from it
+      const lipU = sf.name === 'qp' ? sf.u1 - 0.6 : sf.u1, lip = sf.base + sf.prof(Math.min(lipU, sf.u1 - 0.01), 0);
+      if (!isFinite(lip)) continue;
+      const [x, z] = sf.name === 'qp' ? sf.toWorld(lipU, 0) : sf.toWorld(sf.u1 + 3, 0);
+      if (!isNaN(world.waterAt(x, z))) continue;
+      more.push(['air', new THREE.Vector3(x, lip + (sf.name === 'qp' ? 2.6 : 1.9), z)]);
+    }
+    const ground = (x: number, z: number, lift: number) => new THREE.Vector3(x, world.groundAt(x, z, world.terrainAt(x, z) + 1) + lift, z);
+    for (const a of md.areas) {
+      if (a.kind !== 'park' && a.kind !== 'plaza' && a.kind !== 'pitch' && a.kind !== 'school') continue;
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (let i = 0; i < a.outer.length; i += 2) { minX = Math.min(minX, a.outer[i]); maxX = Math.max(maxX, a.outer[i]); minZ = Math.min(minZ, a.outer[i + 1]); maxZ = Math.max(maxZ, a.outer[i + 1]); }
+      for (let k = 0; k < 3; k++) {
+        const x = minX + r() * (maxX - minX), z = minZ + r() * (maxZ - minZ);
+        if (pointInRing(x, z, a.outer) && openGround(world, x, z)) more.push(['park', ground(x, z, 0.9)]);
+      }
+    }
+    for (const road of md.roads) {
+      const n2 = road.pts.length / 2;
+      if (n2 < 2) continue;
+      const k = Math.floor(r() * (n2 - 1)), x = (road.pts[k * 2] + road.pts[k * 2 + 2]) / 2, z = (road.pts[k * 2 + 1] + road.pts[k * 2 + 3]) / 2;
+      if (!isNaN(world.waterAt(x, z))) continue;
+      if (road.cls === 'steps') more.push(['steps', ground(x, z, 1.3)]);
+      else if (road.cls === 'footway' || road.cls === 'path' || road.cls === 'cycleway' || road.cls === 'pedestrian') {
+        // beside the water, if there is some just off the path
+        const wet = [[6, 0], [-6, 0], [0, 6], [0, -6]].some(([dx, dz]) => !isNaN(world.waterAt(x + dx, z + dz)));
+        more.push([wet ? 'water' : 'path', ground(x, z, 0.9)]);
+      }
+    }
+    // take them a kind at a time, round robin, so every kind there is gets its share
+    const byKind = new Map<CanSpot, THREE.Vector3[]>();
+    for (const [k, p] of shuffle(more)) { if (!byKind.has(k)) byKind.set(k, []); byKind.get(k)!.push(p); }
+    const kinds = [...byKind.keys()];
+    let added = 0;
+    for (let round = 0; added < extra && kinds.some((k) => byKind.get(k)!.length); round++) {
+      for (const k of kinds) {
+        const list = byKind.get(k)!;
+        while (list.length && added < extra) {
+          where = k;
+          if (add(list.shift()!, 18)) { added++; break; }
+        }
+      }
+    }
     this.cans = out.map((pos, i) => ({ pos, away: 0, where: wh[i] }));
   }
 
@@ -449,7 +505,70 @@ export class Graffiti implements Actor {
     } catch { /* fresh */ }
   }
 
+  // ---- tags kept by where they are on Earth ---------------------------------------
+  // A square mile is cut round wherever you picked, so two picks a few streets apart overlap. Every
+  // tag also goes into one store by latitude and longitude; a square shows every saved tag inside
+  // it, ticking off its own spot when one is on the same wall, and painting the rest where they were.
+
+  private static GEO_KEY = 'celplanet.tags.geo';
+  private geoArt: THREE.Mesh[] = [];
+
+  private static readGeo(): GeoTag[] {
+    try { const j = JSON.parse(localStorage.getItem(Graffiti.GEO_KEY) ?? 'null'); return Array.isArray(j?.tags) ? j.tags : []; } catch { return []; }
+  }
+
+  private geoOf(sp: Spot): GeoTag {
+    const { proj } = this.city.md, w = this.city.world;
+    const gx = sp.c.x + sp.n.x * 0.6, gz = sp.c.z + sp.n.z * 0.6;
+    return {
+      la: +proj.lat(sp.c.z).toFixed(7), lo: +proj.lon(sp.c.x).toFixed(7), dy: +(sp.c.y - w.terrainAt(gx, gz)).toFixed(2),
+      nx: +sp.n.x.toFixed(3), ny: +sp.n.y.toFixed(3), nz: +sp.n.z.toFixed(3), ux: +sp.u.x.toFixed(3), uz: +sp.u.z.toFixed(3),
+      w: +sp.w.toFixed(2), h: +sp.h.toFixed(2), k: sp.kind, t: Date.now(),
+    };
+  }
+
+  /** this square's spots that are tagged, written into the store (once each) */
+  private saveGeo() {
+    try {
+      const all = Graffiti.readGeo(), { proj } = this.city.md;
+      let changed = false;
+      for (const sp of this.spots) {
+        if (!sp.tagged) continue;
+        const dup = all.some((g) => Math.hypot(proj.x(g.lo) - sp.c.x, proj.z(g.la) - sp.c.z) < 1.5 && g.nx * sp.n.x + g.ny * sp.n.y + g.nz * sp.n.z > 0.8);
+        if (!dup) { all.push(this.geoOf(sp)); changed = true; }
+      }
+      if (changed) localStorage.setItem(Graffiti.GEO_KEY, JSON.stringify({ v: 1, tags: all }));
+    } catch { /* private mode or full */ }
+  }
+
+  private loadGeo() {
+    const all = Graffiti.readGeo(), { proj } = this.city.md, w = this.city.world;
+    let mine = false;
+    for (const g of all) {
+      const x = proj.x(g.lo), z = proj.z(g.la);
+      if (Math.abs(x) > w.half || Math.abs(z) > w.half) continue;
+      // one of this square's own spots on the same wall (or roof): it counts as done here too
+      const sp = this.spots.find((o) => Math.hypot(o.c.x - x, o.c.z - z) < 3 && o.n.x * g.nx + o.n.y * g.ny + o.n.z * g.nz > 0.8);
+      if (sp) {
+        if (!sp.tagged) { sp.tagged = true; this.paint(sp, 1); }
+        mine = true;
+        continue;
+      }
+      // otherwise it's paint from another square's visit: it stays up where it was sprayed
+      const n = new THREE.Vector3(g.nx, g.ny, g.nz), u = new THREE.Vector3(g.ux, 0, g.uz);
+      const y = w.terrainAt(x + g.nx * 0.6, z + g.nz * 0.6) + g.dy;
+      const ghost = { kind: g.k, c: new THREE.Vector3(x, y, z), n, u, w: g.w, h: g.h } as Spot;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(g.w, g.h), new THREE.MeshToonMaterial({ map: g.k === 'tag' ? this.texTag : this.texPiece, gradientMap: GRADIENT_3, alphaTest: 0.35, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+      this.orient(m, ghost, 0.02);
+      this.group.add(m);
+      this.geoArt.push(m);
+    }
+    // saves from before the store: copy this square's tags into it
+    if (!mine && this.spots.some((sp) => sp.tagged)) this.saveGeo();
+  }
+
   private save() {
+    this.saveGeo();
     try {
       localStorage.setItem(this.storeKey, JSON.stringify({ layout: this.layout, tagged: this.spots.filter((s) => s.tagged).map((s) => s.id), at: this.spots.filter((s) => s.tagged).map((s) => `${Math.round(s.c.x)},${Math.round(s.c.z)}`), held: this.held }));
       const all = JSON.parse(localStorage.getItem('celplanet.walls') ?? '{}');

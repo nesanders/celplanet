@@ -52,10 +52,9 @@ export class LadderPower implements Actor {
   private rung = toon(0xf2b632, { bands: 3, rim: 0.4, rimColor: 0xfff0c0 });
   private beamMat: THREE.MeshBasicMaterial;
   private carried: THREE.Group;
-  private el: HTMLElement;
   private cool = 0;
 
-  constructor(private city: City, dens: DensityMap, seed: number, hudRoot: HTMLElement, private announce: (text: string, color: string, sub?: string) => void) {
+  constructor(private city: City, dens: DensityMap, seed: number, _hudRoot: HTMLElement, private announce: (text: string, color: string, sub?: string) => void) {
     this.rand = mulberry32(seed ^ 0x1add3);
     // as many as the place is built up: 0 out in the fields, ~10 downtown
     const count = city.buildings.infos.length < 15 ? 0 : Math.round(clamp(Math.round(dens.urban * 2.5), 0, 10) * dens.richness);
@@ -70,16 +69,11 @@ export class LadderPower implements Actor {
     this.carried.position.set(0.05, 0.55, -0.24);
     this.carried.rotation.set(0.12, 0, 0.5);
     this.carried.visible = false;
-
-    this.el = document.createElement('div');
-    this.el.className = 'ladslot';
-    hudRoot.appendChild(this.el);
   }
 
   get count() { return this.pickups.length + this.placed.length + (this.held ? 1 : 0); }
 
   dispose() {
-    this.el.remove();
     this.carried.removeFromParent();
     for (const l of this.placed) this.city.world.removeWall(l.seg);
     this.placed.length = 0;
@@ -175,8 +169,6 @@ export class LadderPower implements Actor {
 
     if (f?.pressed.ladder && this.held && this.cool <= 0 && ses.canAct()) this.put(ses);
     this.carried.visible = this.held && P.state !== 'climb';
-    this.el.classList.toggle('show', this.held);
-    this.el.textContent = `LADDER · ${this.keyLabel}`;
   }
 
   /** lean it on the wall in front of you, if there is one it reaches the top of */

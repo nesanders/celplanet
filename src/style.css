@@ -363,8 +363,6 @@ body.has-ladder .b-ladder { display: flex; }
 .magslot .mbar { width: 120px; height: 8px; border: 2px solid var(--ink); border-radius: 4px; background: rgba(20,8,43,.45); overflow: hidden; transform: skewX(-8deg); }
 .magslot .mbar i { display: block; height: 100%; background: linear-gradient(90deg, var(--vio), var(--cya), #e8ffff); transition: width .2s linear; }
 .magslot.on .mlabel { color: var(--cya); background: var(--ink); text-shadow: 0 0 6px var(--cya); }
-.ladslot { position: absolute; right: 18px; top: calc(12px + clamp(24px, 3.6vw, 40px) * 1.2 + 120px); display: none; font-family: var(--mono); font-size: 12px; letter-spacing: 1px; color: var(--ink); background: #f2b632; border: 2px solid var(--ink); border-radius: 4px; padding: 1px 6px; box-shadow: 2px 2px 0 var(--ink); transform: skewX(-8deg); }
-.ladslot.show { display: block; }
 .magslot.ending .mlabel { animation: magblink .25s steps(2) infinite; }
 @keyframes magpulse { 0%, 100% { box-shadow: 2px 2px 0 var(--ink), 0 0 0 rgba(34,228,255,0); } 50% { box-shadow: 2px 2px 0 var(--ink), 0 0 14px rgba(34,228,255,.9); } }
 @keyframes magblink { 50% { opacity: .35; } }
@@ -556,3 +554,13 @@ body.has-ladder .b-ladder { display: flex; }
   .gbgm { left: 10px; right: 10px; width: auto; }
   .gb-list { max-height: 44vh; }
 }
+
+/* key hints (desktop, Settings > KEY HINTS) */
+.keyhints { position: absolute; left: 18px; top: 50%; transform: translateY(-50%); display: none; flex-direction: column; gap: 3px; font-family: var(--mono); font-size: 11px; letter-spacing: .5px; color: var(--cream); opacity: .82; pointer-events: none; }
+.keyhints.show { display: flex; }
+.keyhints div { display: flex; align-items: center; gap: 7px; text-shadow: 1px 1px 0 var(--ink); }
+.keyhints kbd { min-width: 22px; text-align: center; font: inherit; font-weight: bold; color: var(--ink); background: var(--cream); border: 2px solid var(--ink); border-radius: 4px; padding: 0 5px; box-shadow: 2px 2px 0 var(--ink); }
+.keyhints div.lit kbd { background: var(--yel); animation: khPulse 1s ease-in-out infinite; }
+.keyhints div.lit span { color: var(--yel); }
+@keyframes khPulse { 50% { transform: translateY(-1px) scale(1.06); } }
+@media (max-height: 560px) { .keyhints { display: none !important; } }

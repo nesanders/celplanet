@@ -356,6 +356,11 @@ export class HUD {
       a.what === 'full' ? ['PAINT FULL', 'you can carry 10 cans: go spray a wall'] :
       a.what === 'can' ? (a.where === 'rail' ? ['PAINT CAN ON A RAIL', `${k(this.jumpKey)} onto the rail and grind through it`] :
         a.where === 'roof' ? ['PAINT CAN ON THE ROOF', 'get up there: ramps, spring pads or a wall ride'] :
+        a.where === 'air' ? ['PAINT CAN IN THE AIR', 'launch off the ramp or pad below it and grab it'] :
+        a.where === 'steps' ? ['PAINT CAN ON THE STEPS', `${k(this.jumpKey)} down the stairs and grab it on the way`] :
+        a.where === 'park' ? ['PAINT CAN IN THE PARK', 'cut across the grass and skate through it'] :
+        a.where === 'water' ? ['PAINT CAN BY THE WATER', 'skate the waterfront path through it'] :
+        a.where === 'path' ? ['PAINT CAN ON THE PATH', 'off the street: follow the footpath through it'] :
         ['PAINT CAN', 'skate straight through it to grab it']) :
       a.need > 0 ? [a.what === 'tag' ? 'TAG SPOT' : 'PIECE SPOT', `you need ${cansWord(a.need)} more: grab cans off rails and roofs`] :
       a.what === 'tag' ? ['TAG SPOT', `stop by the pink pin and hit ${k(this.sprayKey)} · 1 can`] :

@@ -68,9 +68,9 @@ prof.onMark = pumpMusic;
 // settings
 // ---------------------------------------------------------------------------
 type TimeOfDay = 'live' | 'day' | 'sunset' | 'night';
-interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; view: number; detailDist: number; lean: boolean }
+interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; view: number; detailDist: number; lean: boolean; keyHints: boolean }
 const mobile = matchMedia('(pointer: coarse)').matches;
-const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile };
+const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile, keyHints: !mobile };
 const settings: Settings = (() => {
   try { return { ...defaults, ...JSON.parse(localStorage.getItem('celplanet-settings') ?? '{}') }; } catch { return { ...defaults }; }
 })();
@@ -180,6 +180,33 @@ gscreen.insertBefore(viz.canvas, gscreen.firstChild);
 const hud = new HUD(app);
 // manga speed lines over the 3D view when you're flying
 hud.helpers = settings.helpers;
+
+// ---- key hints: the keyboard's controls in a corner (Settings > KEY HINTS), lit up when they apply
+const keyHints = document.createElement('div');
+keyHints.className = 'keyhints';
+hud.root.appendChild(keyHints);
+let keyHintsWas = '';
+function drawKeyHints() {
+  const on = settings.keyHints && !touchy() && input.lastDevice === 'keyboard' && !!session && mode === 'play';
+  const L = input.layout, k = (a: Parameters<typeof keysFor>[1]) => keysFor(L, a).slice(0, 2).join(' / ');
+  const near = !!graffiti && (!!graffiti.near || !!graffiti.rhythm);
+  const rows: [string, string, string?][] = !on ? [] : [
+    [keysFor(L, 'move').join(''), 'skate'],
+    [k('jump'), 'jump'],
+    [k('boost'), 'boost'],
+    [L.mouse ? `${k('trick')} / CLICK` : k('trick'), 'trick in the air'],
+    [k('spray') + (L.mouse ? ' / MID' : ''), 'spray paint', near ? 'lit' : ''],
+    ...(mag?.held ? [[k('power'), 'MAG power-up', 'lit'] as [string, string, string]] : []),
+    ...(ladder?.held ? [[k('ladder'), 'put the ladder up', 'lit'] as [string, string, string]] : []),
+    [L.mouse ? `MOUSE · ${k('camReset')}` : `${k('camLeft')} ${k('camRight')} · ${k('camReset')}`, 'camera'],
+    ['M / TAB', 'map'], [k('track'), 'next tune'], ['ESC', 'pause'],
+  ];
+  const html = rows.map(([key, what, c]) => `<div${c ? ` class="${c}"` : ''}><kbd>${key}</kbd><span>${what}</span></div>`).join('');
+  if (html === keyHintsWas) return;
+  keyHintsWas = html;
+  keyHints.innerHTML = html;
+  keyHints.classList.toggle('show', on);
+}
 hud.extras.route = () => route?.path ?? [];
 hud.extras.skaters = () => gangs?.dots() ?? [];
 hud.extras.lines = () => (city?.kit.lines.lines ?? []).map((l) => ({ path: l.path, col: l.colour, name: l.name }));
@@ -1319,6 +1346,7 @@ function buildMenu(page: 'main' | 'settings' | 'flair') {
       { label: 'GAMEPLAY', head: true },
       { label: 'BOOST', value: () => (TUNE.boost === 1 ? 'CLASSIC' : `${TUNE.boost}× LONGER`), change: (d) => { settings.boost = cycle(BOOST_LEVELS.length, settings.boost, d); TUNE.boost = BOOST_LEVELS[settings.boost]; save(); } },
       { label: 'HELP TIPS', value: () => HELP_NAMES[settings.helpers] ?? 'ON', change: (d) => { settings.helpers = cycle(HELP_NAMES.length, settings.helpers, d); hud.helpers = settings.helpers; save(); } },
+      ...(touchy() ? [] : [{ label: 'KEY HINTS', value: () => (settings.keyHints ? 'ON' : 'OFF'), change: () => { settings.keyHints = !settings.keyHints; save(); drawKeyHints(); } }]),
       { label: 'VIEW', head: true },
       { label: 'TIME OF DAY', value: () => (settings.time === 'live' ? 'LOCAL' : settings.time.toUpperCase()), change: (d) => { settings.time = TIMES[cycle(TIMES.length, TIMES.indexOf(settings.time), d)]; save(); applyTime(); setLink(here.lat, here.lon, here.name); } },
       ...(canFull() ? [{ label: 'FULLSCREEN', value: () => (isFull() ? 'ON' : 'OFF'), change: () => {
@@ -1575,6 +1603,7 @@ function frame(now: number) {
     document.body.classList.toggle('has-ladder', ladder.held);
   }
   touch.setSpray(!!graffiti && (!!graffiti.near || !!graffiti.rhythm));
+  drawKeyHints();
   hud.update(dt, session);
   // made it to the waypoint
   const wp = hud.waypoint;

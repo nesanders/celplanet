@@ -225,7 +225,8 @@ export class GlobeView {
   /** nudge the current pick (from the detail map) without moving the globe much */
   movePick(lat: number, lon: number) {
     if (!this.pick) return;
-    this.pick.lat = lat; this.pick.lon = lon;
+    // a moved pin is somewhere else: it no longer carries the name it was dropped with
+    this.pick.lat = lat; this.pick.lon = lon; this.pick.name = '';
     const p = llToVec(lat, lon, 1);
     this.pin.position.copy(p);
     this.pin.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), p.clone().normalize());
