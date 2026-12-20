@@ -316,8 +316,11 @@ export function liftOverRoads(md: MapData) {
  * userData.detail), so they can be hidden past a detail distance; otherwise they're merged into
  * the walls and roofs (fewer draw calls when everything is drawn anyway).
  */
-export function buildBuildings(md: MapData, world: World, chunks = 8, region: Region = localRegion(md), split = false): BuildingSet {
+export async function buildBuildings(md: MapData, world: World, chunks = 8, region: Region = localRegion(md), split = false, breathe?: () => Promise<unknown>): Promise<BuildingSet> {
   const half = md.half, rnd = mulberry32(99);
+  // (a big square takes a second or more: let the loading screen draw a frame every ~20 ms)
+  let lastBreath = performance.now();
+  const pause = async () => { if (breathe && performance.now() - lastBreath > 20) { await breathe(); lastBreath = performance.now(); } };
   // gates through courtyard blocks and bowls in stadiums: cut into the footprints before anything is built
   const courts = carveCourts(md);
   // neighbourhood density: footprint coverage on a 50 m grid, smoothed
@@ -338,7 +341,11 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
   // material still differ building to building; which design is said by the wall's v (k * 256 + v)
   const designsOf = (k: string) => k.startsWith('house:') ? ['v0', 'v1', 'v2', 'v3'] : k === 'glass' ? ['', 'ribbon', 'fins', 'diagrid']
     : k === 'flats' ? (region.flats ?? FLATS_BY_REGION[region.id] ?? FLATS_BY_REGION.na).map((d) => d === 'modern' ? '' : d) : k === 'shed' ? ['', 'warehouse', 'tiltup', 'blockwork'] : [];
-  const tex = kinds.map((k, i) => k.startsWith('house:') ? facadeTextures('house', 31 + i, k.slice(6) as HouseStyle, designsOf(k)) : facadeTextures(k as Facade, 31 + i, undefined, designsOf(k)));
+  const tex: ReturnType<typeof facadeTextures>[] = [];
+  for (const [i, k] of kinds.entries()) {
+    tex.push(k.startsWith('house:') ? facadeTextures('house', 31 + i, k.slice(6) as HouseStyle, designsOf(k)) : facadeTextures(k as Facade, 31 + i, undefined, designsOf(k)));
+    await pause();
+  }
   const wallMats = kinds.map((_, i) => {
     const m = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRADIENT_3, map: tex[i].map, vertexColors: true, emissive: 0xffffff, emissiveMap: tex[i].lit, emissiveIntensity: 0 });
     // rooms behind the windows (towers get deeper office floors)
@@ -606,6 +613,7 @@ export function buildBuildings(md: MapData, world: World, chunks = 8, region: Re
   const schoolAreas = md.areas.filter((a) => a.kind === 'school').map((a) => ({ a, bb: bounds(a.outer) }));
   const inSchool = (x: number, z: number) => schoolAreas.some(({ a, bb }) => x >= bb.minX && x <= bb.maxX && z >= bb.minZ && z <= bb.maxZ && pointInRing(x, z, a.outer));
   for (const b of md.buildings) {
+    await pause();
     const step = shade[bIdx++];
     const wallInset = 0.03 + step * 0.03;
     const [cx, cz] = ringCentroid(b.outer);

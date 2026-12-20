@@ -959,6 +959,9 @@ function skateableRelief(t: Terrain) {
   return land[Math.floor(land.length * 0.95)] - land[Math.floor(land.length * 0.05)] > 12;
 }
 
+/** a frame for the loading screen to draw, between steps of the build */
+const breathe = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+
 async function startSkate(p0: Pick, bare = false) {
   if (mode === 'loading') return;
   // everything downstream uses the rounded point, exactly what a shared link carries
@@ -1053,6 +1056,7 @@ async function startSkate(p0: Pick, bare = false) {
       splash: () => hud.announce('SPLASH!', '#22e4ff'),
     });
     prof.mark('crowd+session');
+    await breathe(); if (signal.aborted) return;
     session.camera.zoom = [0.8, 1, 1.3][settings.cam] ?? 1;
     if (view) {
       session.player.spawn(c.spawn, view.facing);
@@ -1102,6 +1106,7 @@ async function startSkate(p0: Pick, bare = false) {
     gangs = new Gangs(md, c.world, c.el, dens, seedFor(p.lat, p.lon) ^ 0x5a7e, c.spawn, settings.quality ? 1 : 0.6,
       (crew) => hud.announce(crew.name.toUpperCase(), crew.css, crew.motto, 2.4));
     prof.mark('gangs');
+    await breathe(); if (signal.aborted) return;
     // named gaps and lines over the roofs (lines.ts builds them with the skate kit)
     const gapScorer = new GapScorer(c.kit.lines, c.world, (name, col, n, of) => hud.announce(name, col, `${n}/${of} gaps linked`, 2.6));
     session.actors.push(traffic, crowd, fauna, graffiti, clutter, locals, districts, mag, ladder, route, gangs, sights, gapScorer);
@@ -1116,11 +1121,16 @@ async function startSkate(p0: Pick, bare = false) {
     // warm up shaders and the first few frames of street life
     for (let i = 0; i < 20; i++) session.update(1 / 60, null);
     prof.mark('warm-up sim');
+    await breathe(); if (signal.aborted) return;
     // paint the sharp ground around the start before the curtain goes up
     c.near.fill(renderer, session.player.pos.x, session.player.pos.z);
     cullNear(session.player.pos.x, session.player.pos.z, 0, true);
     prof.mark('near ground');
-    renderer.compile(scene, session.camera.cam);
+    await breathe(); if (signal.aborted) return;
+    // (where the GPU can compile in the background, wait for it here with the loading screen still
+    // drawing, rather than stall the first frame of play)
+    await renderer.compileAsync(scene, session.camera.cam);
+    if (signal.aborted) return;
     prof.mark('compile shaders');
     if (q.has('bot')) {
       // test fingerprint: the generated city and the street life it starts with

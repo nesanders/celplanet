@@ -81,7 +81,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   progress(0.15, 'raising the buildings…');
   prof.mark('fonts');
   const overRoads = liftOverRoads(md);
-  const buildings = buildBuildings(md, world, 8, undefined, !!opts.split);
+  const buildings = await buildBuildings(md, world, 8, undefined, !!opts.split, frame);
   prof.mark('buildings');
   group.add(buildings.group);
   // quay walls along city canals (after the buildings, so they stop where a house stands on the water)
@@ -93,8 +93,10 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   // join up viaducts and skywalks the map leaves in pieces
   const mended = mendNetwork(md);
   prof.mark('mend');
+  await frame();
   const el = elevate(md, world);
   prof.mark('elevate');
+  await frame();
   const groundRoads = md.roads.filter((r) => !el.decks.has(r));
   world.rough = buildRoughness(md, groundRoads);
   // small things (the skate kit, props, scaffolds, street works) and big ones (decks, towers, cranes)
@@ -135,22 +137,27 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   const kit = buildSkateKit(md, world, buildings.infos, el, roads, B, opts.detail);
   group.add(kit.group);
   prof.mark('skate kit');
+  await frame();
   const features = buildFeatures(md, world, buildings.infos, roads, BF, kit.pads, Math.round(md.proj.lat0 * 1e4) ^ Math.round(md.proj.lon0 * 1e4) * 31);
   group.add(features.group);
   prof.mark('map features');
+  await frame();
   // buildings' own grind edges stop where they meet a taller neighbour
   world.trimEdgesAtWalls();
   prof.mark('trim edges');
   const boards = buildBillboards(md, world, buildings.infos, roads, Math.round(md.proj.lat0 * 1e4));
   group.add(boards.group);
   prof.mark('billboards');
+  await frame();
   const signs = buildSigns(md, world, buildings.infos, Math.round(md.proj.lon0 * 1e4), boards.rects);
   group.add(signs.group);
   prof.mark('shop signs');
+  await frame();
   const scaffolds = buildScaffolds(md, world, buildings.infos, roads, B, Math.round(md.proj.lat0 * 1e4) ^ Math.round(md.proj.lon0 * 1e4), boards.rects);
   prof.mark('scaffolding');
   const street = buildStreetWorks(md, world, buildings.infos, roads, B, Math.round(md.proj.lat0 * 1e4) * 7 ^ Math.round(md.proj.lon0 * 1e4));
   prof.mark('street works');
+  await frame();
   const banners = buildBanners(md, world, buildings.infos, roads, B, Math.round(md.proj.lat0 * 1e4) ^ 0x51);
   prof.mark('banners');
   const smalls = new THREE.Group(), bigs = new THREE.Group();
