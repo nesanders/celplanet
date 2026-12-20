@@ -254,15 +254,25 @@ street map):
   beat of whatever's playing on the Walkman (a metronome counts it in when the music's off): four
   notes slide into the ring, press on each. All four fresh is a *burner*; miss them all and it gets
   buffed.
-- **Cans** sit on handrails, rooftop wires, roofs and street corners; you carry up to ten, and
-  they come back a while after you take them.
+- **Cans** sit on handrails, rooftop wires, roofs and street corners, and also hang in the air
+  over kickers and quarter pipes (launch to grab them), stand in parks and school yards, on steps,
+  along footpaths and by the water; you carry up to ten, and they come back a while after you take
+  them.
 
 As you get near a can or a spot, a tip at the top of the screen says what it is, which way and how
 far, and how to get it (grind the rail, get on the roof, stop by the pin). **HELP TIPS** in the
 pause menu › Settings sets them to ON, LESS (each kind of tip a few times, then quiet) or OFF.
 
 What you've tagged is saved in your browser per square mile, by where each spot is (older saves,
-by number, are read against the spots as they were); the globe screen lists your walls.
+by number, are read against the spots as they were); the globe screen lists your walls. Every tag
+is also kept by latitude and longitude, so a square mile picked a few streets away still shows the
+paint you left where the two overlap: its own spot on the same wall counts as done, and anything
+else stays up where you sprayed it.
+
+On a keyboard, **KEY HINTS** (pause menu › Settings, on by default, not offered on touch screens)
+lists the keys for your layout down the left edge: skating, jumping, boost, tricks, spray, the
+camera, the map, the next tune and pause, plus the MAG power and the ladder while you have them,
+the row lighting up when it's the key to press now.
 Tag every spot for *ALL CITY*.
 
 ### Flair
@@ -563,7 +573,14 @@ an icon. Every wall you've hit shows your current tag.
   a box room behind each 3 × 3.2 m bay and paints the wall, floor or ceiling it hits in cel colours,
   plus a furniture card and sometimes someone walking across the room (a rounded figure with skin,
   hair, a coloured top and trousers, arms and legs swinging as they go), all from per-room dice (no
-  extra geometry).
+  extra geometry). Rooms come in many sizes: a floor splits into rooms one, two, three or (in
+  offices, open-plan with a desk in every bay) six bays wide, and now and then a home is a loft two
+  storeys high with a gallery and stairs. Some buildings' lower floors open into big rooms
+  instead: a tower's lobby (four or six bays, two or three storeys, planters, reception, lifts),
+  a school's cafeteria, gym and classrooms, a restaurant (dressed tables, candles, diners, a bar)
+  where a café, restaurant or pub is mapped inside the footprint, and a library's reading room
+  (shelves to the ceiling, green lamps). `buildings.ts` picks the class from the map and passes it
+  to the shader as a whole multiple of 1024 added to the wall's texture u.
   The slices of life are a canvas-painted atlas, a back wall and a cut-out layer per scene, the
   cut-out moving a little. `?rooms=0` shows the old flat windows; `?scenes=all` puts a scene in
   every room that can have one, `?scenes=lab` (or `nosy`, `disco`, `dogtv`…) that one everywhere.
