@@ -38,7 +38,7 @@ interface GeoTag { la: number; lo: number; dy: number; nx: number; ny: number; n
 type CanSpot = 'rail' | 'roof' | 'ground' | 'air' | 'park' | 'steps' | 'water' | 'path';
 interface Can { pos: THREE.Vector3; away: number; where: CanSpot }
 /** what's coming up, for the on-screen helper tips (the HUD words it) */
-export interface Ahead { key: string; what: 'can' | SpotKind | 'full'; where?: CanSpot; dist: number; dir: number; need: number }
+export interface Ahead { key: string; what: SpotKind; dist: number; dir: number; need: number }
 
 export const CAN_MAX = 10;
 const COST: Record<SpotKind, number> = { tag: 1, piece: 3, roof: 3 };
@@ -362,15 +362,7 @@ export class Graffiti implements Actor {
       const need = Math.max(0, COST[s.kind] - this.held);
       best = { key: need ? 'broke' : s.kind, what: s.kind, dist: d, dir: dirTo(tx, tz), need };
     }
-    if (best) return best;
-    for (const c of this.cans) {
-      if (c.away > 0) continue;
-      const d = Math.hypot(P.pos.x - c.pos.x, P.pos.z - c.pos.z);
-      if (d > 22 || (best && d >= best.dist)) continue;
-      best = this.held >= CAN_MAX
-        ? { key: 'full', what: 'full', dist: d, dir: dirTo(c.pos.x, c.pos.z), need: 0 }
-        : { key: 'can-' + c.where, what: 'can', where: c.where, dist: d, dir: dirTo(c.pos.x, c.pos.z), need: 0 };
-    }
+    // (no tips for the cans: they're easy enough to see, and the banner over every one was noise)
     return best;
   }
 

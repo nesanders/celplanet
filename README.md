@@ -259,8 +259,8 @@ street map):
   along footpaths and by the water; you carry up to ten, and they come back a while after you take
   them.
 
-As you get near a can or a spot, a tip at the top of the screen says what it is, which way and how
-far, and how to get it (grind the rail, get on the roof, stop by the pin). **HELP TIPS** in the
+As you get near a tag or piece spot, a tip at the top of the screen says what it is, which way and
+how far, and how to spray it (stop by the pin, get on the roof). Cans get no tip. **HELP TIPS** in the
 pause menu › Settings sets them to ON, LESS (each kind of tip a few times, then quiet) or OFF.
 
 What you've tagged is saved in your browser per square mile, by where each spot is (older saves,
@@ -355,7 +355,12 @@ an icon. Every wall you've hit shows your current tag.
   60 m, then the highest of those, which keeps landforms wider than that) and the result is
   smoothed; the bend decides how much of it to use, so San Francisco's and Lisbon's hills stay. Steep main roads alone
   aren't enough (mountain roads climb too): the square must also have twenty-odd buildings over
-  30 m or be a fifth covered in buildings, so Mount Rushmore keeps its mountain. A sculpture
+  30 m or be a fifth covered in buildings, so Mount Rushmore keeps its mountain. In those city
+  squares, lone spikes go even where the tiles are otherwise bare earth (lower Manhattan's carry a
+  few structures 25-50 m out of flat streets, a grassy hill with the motorway running over it):
+  anything narrower than about 120 m, more than 8 m above the ground around it and falling away
+  steeply on most of its edge. A hilltop's sides slope and a ledge on a hillside (Telegraph Hill's
+  quarried face) drops on one side only, so those stay. A sculpture
   mapped on a cliff is carved into it as a colossal granite head looking down the slope.
 - **Landmarks** (`markLandmarks` in `src/geo/mapdata.ts`): churches, monuments, museums, palaces,
   town halls, ruins and the like (from the building's own tags, or a landmark point inside it, since
