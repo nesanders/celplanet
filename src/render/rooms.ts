@@ -33,7 +33,7 @@ uniform sampler2D uGlass; uniform float uAtlasN; uniform float uRoomNight; unifo
 uniform float uStore;
 uniform float uStoreKinds[24];
 uniform sampler2D uKindSigns;
-vec3 signCol = vec3(0.0); float signHit = 0.0;
+vec3 signCol = vec3(0.0); float signHit = 0.0, menuOpen = 0.0;
 uniform sampler2D uScenes; uniform vec4 uSceneAnim[${SCENE_COUNT}]; uniform float uSceneRate; uniform float uSceneForce;
 vec3 roomEmit = vec3(0.0); float roomMask = 0.0;
 float rh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -267,6 +267,7 @@ const FRAG = `
 if (uRoomsOn > 0.5) {
   // red: glass; green: a curtain or blind over it, which a big room takes down (see undress())
   vec2 gmm = atlasSeam ? textureGrad(uGlass, tuv, tgx, tgy).rg : texture2D(uGlass, tuv).rg;
+  gmm.r = max(gmm.r, menuOpen);
   vec3 V = vRWPos - cameraPosition;
   float dist = length(V), far = 1.0 - smoothstep(180.0, 260.0, dist);
   roomMask = smoothstep(0.45, 0.55, roomCls > 0.5 ? max(gmm.r, gmm.g) : gmm.r) * far;
@@ -304,7 +305,7 @@ if (uRoomsOn > 0.5) {
       cell = vec2(wUv.x * 12.0, fract(wUv.y * 2.0)); id = vec2(floor(cell.x), 0.0); f = fract(cell);
       if (bType < 0.5) {
         // (the strip's own sign says what's behind each window: see storefrontTextures)
-        bType = uStoreKinds[int(row * 12.0 + ti)];
+        bType = abs(uStoreKinds[int(row * 12.0 + ti)]);
         if (bType < 0.5) bType = STORE_GEN[int(rh(vec2(id.x, row) + seed * 0.37) * 11.99)];
       }
     } else if (bType > 0.5) {
@@ -552,7 +553,10 @@ if (uStore > 0.5) {
   vec2 suv = vec2(bu.x, (sn - max(sk, 0.0) - 1.0 + clamp(bu.y, 0.02, 0.98)) / sn);
   vec2 sk2 = vec2(12.0 * 512.0 / 484.0, 2.0 * 360.0 / 74.0 / sn);
   vec4 sc = textureGrad(uKindSigns, suv, dFdx(wUv) * sk2, dFdy(wUv) * sk2);
-  if (sk > 0.5 && uStoreKinds[int(srow * 12.0 + sti)] > 0.5 && bu.x > 0.0 && bu.x < 1.0 && bu.y > 0.0 && bu.y < 1.0) {
+  float tk = uStoreKinds[int(srow * 12.0 + sti)];
+  // (a café front's painted menu board goes when the map says the shop is something else: glass there)
+  if (sk > 0.5 && tk < -0.5 && sf.x > 0.074 && sf.x < 0.258 && sf.y > 0.3 && sf.y < 0.506) { menuOpen = 1.0; diffuseColor.rgb = vec3(0.16, 0.19, 0.4); }
+  if (sk > 0.5 && abs(tk) > 0.5 && bu.x > 0.0 && bu.x < 1.0 && bu.y > 0.0 && bu.y < 1.0) {
     diffuseColor.rgb = sc.rgb; signCol = sc.rgb; signHit = 1.0;
   }
 }

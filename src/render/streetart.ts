@@ -753,7 +753,8 @@ export function storefrontTextures(seed: number, loc: Locale = EN): { map: THREE
       let word = signWord(r, loc);
       for (let t = 0; kind === 'cafe' && !EATERY.has(signKind(word)) && t < 20; t++) word = signWord(r, loc);
       if (kind === 'cafe' && !EATERY.has(signKind(word))) word = 'CAFE';
-      kinds[j] = bigIndex(signKind(word) || (kind === 'cafe' ? 'cafe' : 'supermarket'));
+      // (negative on a café front: rooms.ts opens its menu board when the shop is known to be something else)
+      kinds[j] = bigIndex(signKind(word) || (kind === 'cafe' ? 'cafe' : 'supermarket')) * (kind === 'cafe' ? -1 : 1);
       if (nonLatin(word)) fitText(g, word, scriptFont(loc, FONT_BLOCK), 60, W - 80, '900'); else fitText(g, word, FONT_BLOCK, 56, W - 80);
       g.textAlign = 'center'; g.textBaseline = 'middle';
       g.lineWidth = 8; g.strokeStyle = INK; g.strokeText(word, x + W / 2, 66);
