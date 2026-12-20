@@ -1,4 +1,4 @@
-import { INK, inkRect, drips, unglass, pane, CURTAINS } from './streetart';
+import { INK, inkRect, drips, unglass, undress, pane, CURTAINS } from './streetart';
 
 // More facade designs, each painted on the same 512 px tile (4 bays x 4 storeys, 12 m x 12.8 m) as
 // the originals in streetart.ts, with the glass drawn into the mask as it goes (pane() does that;
@@ -16,11 +16,11 @@ function dress(g: G, r: () => number, x: number, y: number, w: number, hh: numbe
     g.fillStyle = CURTAINS[Math.floor(r() * CURTAINS.length)];
     const cw = w * (0.18 + r() * 0.2);
     g.fillRect(x, y, cw, hh); g.fillRect(x + w - cw, y, cw, hh);
-    unglass((m) => { m.fillRect(x, y, cw, hh); m.fillRect(x + w - cw, y, cw, hh); });
+    undress((m) => { m.fillRect(x, y, cw, hh); m.fillRect(x + w - cw, y, cw, hh); });
   } else if (c < 0.65) {
     const bh = hh * (0.3 + r() * 0.5);
     g.fillStyle = '#efe6d2'; g.fillRect(x, y, w, bh);
-    unglass((m) => m.fillRect(x, y, w, bh));
+    undress((m) => m.fillRect(x, y, w, bh));
     g.fillStyle = 'rgba(40,25,80,0.25)'; for (let k = 4; k < bh; k += 6) g.fillRect(x, y + k, w, 1.5);
   }
 }
@@ -50,7 +50,7 @@ const ribbon: Painter = (g, h, r, litCol) => {
     const y = fy * B, gy = y + 14, gh = 70;
     pane(g, 0, gy, S, gh, '#2e3c6e', '#9fb2ee');
     for (let x = 0; x < S; x += 64) { g.fillStyle = INK; g.fillRect(x - 1.5, gy, 3, gh); unglass((m) => m.fillRect(x - 1.5, gy, 3, gh)); }
-    for (let x = 0; x < S; x += 64) { if (r() < 0.3) { g.fillStyle = '#efe6d2'; g.fillRect(x + 2, gy, 60, gh * 0.4); unglass((m) => m.fillRect(x + 2, gy, 60, gh * 0.4)); } lit(h, r, litCol, x + 2, gy, 60, gh, 0.45); }
+    for (let x = 0; x < S; x += 64) { if (r() < 0.3) { g.fillStyle = '#efe6d2'; g.fillRect(x + 2, gy, 60, gh * 0.4); undress((m) => m.fillRect(x + 2, gy, 60, gh * 0.4)); } lit(h, r, litCol, x + 2, gy, 60, gh, 0.45); }
     g.fillStyle = INK; g.fillRect(0, gy - 3, S, 3); g.fillRect(0, gy + gh, S, 3);
     // the spandrel's shadowed lip and its weathering
     g.fillStyle = 'rgba(40,25,80,0.22)'; g.fillRect(0, gy + gh + 3, S, 8);

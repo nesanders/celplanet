@@ -441,10 +441,11 @@ vec4 bigCard(float mode, float layer, vec2 q, float W, float h, float tm, out fl
 const FRAG = `
 #ifdef USE_MAP
 if (uRoomsOn > 0.5) {
-  float gm = atlasSeam ? textureGrad(uGlass, tuv, tgx, tgy).r : texture2D(uGlass, tuv).r;
+  // red: glass; green: a curtain or blind over it, which a big room takes down (see undress())
+  vec2 gmm = atlasSeam ? textureGrad(uGlass, tuv, tgx, tgy).rg : texture2D(uGlass, tuv).rg;
   vec3 V = vRWPos - cameraPosition;
-  float dist = length(V);
-  roomMask = smoothstep(0.45, 0.55, gm) * (1.0 - smoothstep(180.0, 260.0, dist));
+  float dist = length(V), far = 1.0 - smoothstep(180.0, 260.0, dist);
+  roomMask = smoothstep(0.45, 0.55, roomCls > 0.5 ? max(gmm.r, gmm.g) : gmm.r) * far;
   if (roomMask > 0.0) {
     V /= dist;
     // the wall's own frame: T along increasing u (from screen derivatives, so mirrored walls work), up, into the room
@@ -479,6 +480,9 @@ if (uRoomsOn > 0.5) {
     else if (roomCls > 0.5) { gsz = vec2(6.0, sb < 0.4 ? 3.0 : 2.0); mode = id.y < gsz.y ? 6.0 : 0.0; }
     if (mode < 0.5) gsz = vec2(1.0);
     vec3 sz, col; float t, glow = 0.0; bool lit, isScene = false;
+    // only the big rooms take the curtains down: an ordinary room keeps its own
+    bool undressed = gmm.r < 0.5 && gmm.g > 0.5;
+    if (mode < 0.5) roomMask = smoothstep(0.45, 0.55, gmm.r) * far;
     if (mode > 0.0) {
       vec2 rid = floor(id / gsz) * gsz;
       float h1 = rh(rid + seed), h3 = rh(rid * 1.7 + 3.1 + seed * 0.3), h5 = rh(rid * 0.37 + 5.7 + seed * 1.9);
@@ -496,6 +500,15 @@ if (uRoomsOn > 0.5) {
         float fg;
         vec4 c = bigCard(mode, float(i), (p + d * tc).xy, sz.x, h5, uRoomTime, fg);
         if (c.a > 0.5) { col = c.rgb; t = tc; glow = fg; break; }
+      }
+      // the windows dressed alike all along the room, as suits it: cafe curtains across the
+      // lower half of a restaurant's, a classroom's roller blinds all pulled to one height (a
+      // lobby, a hall or a reading room keeps clear glass)
+      if (mode > 4.5 && mode < 5.5 && p.y < 1.35) {
+        vec3 cc = h1 < 0.5 ? vec3(0.96, 0.94, 0.88) : mix(vec3(0.85, 0.25, 0.22), vec3(0.97), step(0.5, fract(floor(p.x * 8.0) * 0.5 + floor(p.y * 8.0) * 0.5)));
+        col = p.y > 1.3 ? vec3(0.55, 0.4, 0.2) : cc * (fract(p.x * 6.0) < 0.5 ? 1.0 : 0.9); t = 0.0; glow = 0.0;
+      } else if (mode > 2.5 && mode < 3.5 && p.y > 2.15 + 0.35 * h1) {
+        col = vec3(0.93, 0.9, 0.8) * (fract(p.y * 9.0) < 0.15 ? 0.85 : 1.0); t = 0.0; glow = 0.0;
       }
       // lobbies and restaurants stay lit into the night; schools and libraries mostly close
       lit = mode < 1.5 || (mode > 4.5 && mode < 5.5) || h3 < mix(0.85, 0.25, uRoomNight);
@@ -632,7 +645,8 @@ if (uRoomsOn > 0.5) {
     if (!isScene && glow > 0.0) col = raw * vec3(0.9, 0.95, 1.0);
     roomEmit = col * ((lit ? 0.9 : 0.0) + (isScene ? glow * 0.6 : glow * 1.2)) * uRoomNight * roomMask;
     // the glass: its painted reflection streak on top, stronger at grazing angles
-    vec3 refl = diffuseColor.rgb;
+    // (where a curtain came down, the painted curtain isn't the reflection: plain glass instead)
+    vec3 refl = undressed && mode > 0.5 ? vec3(0.5, 0.58, 0.82) : diffuseColor.rgb;
     float fres = pow(1.0 - abs(dot(V, N)), 3.0);
     float streak = smoothstep(0.82, 0.95, dot(refl, vec3(0.333)));
     vec3 glassC = mix(col, refl, clamp(0.12 + 0.55 * fres + streak * 0.35 * (1.0 - uRoomNight), 0.0, 1.0));

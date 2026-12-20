@@ -59,6 +59,11 @@ export function drips(g: CanvasRenderingContext2D, r: () => number, x: number, y
  */
 let GLASS: CanvasRenderingContext2D | null = null;
 export function unglass(f: (m: CanvasRenderingContext2D) => void) { if (GLASS) { GLASS.fillStyle = '#000'; GLASS.strokeStyle = '#000'; f(GLASS); } }
+/**
+ * Curtains and blinds drawn over the glass: not glass (red 0) but marked in green, so a big room
+ * (a lobby, a restaurant: see rooms.ts) can take them down and dress its windows all alike.
+ */
+export function undress(f: (m: CanvasRenderingContext2D) => void) { if (GLASS) { GLASS.fillStyle = '#0f0'; GLASS.strokeStyle = '#0f0'; f(GLASS); } }
 
 /** Glass with a two-tone cel highlight: a pale diagonal streak and a thin second one. */
 export function pane(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, dark: string, light: string) {
@@ -578,13 +583,13 @@ function paintFacade(g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, k
           g.fillStyle = CURTAINS[Math.floor(r() * CURTAINS.length)];
           const cw = ww * (0.18 + r() * 0.2);
           g.fillRect(wx, wy, cw, wh); g.fillRect(wx + ww - cw, wy, cw, wh);
-          unglass((m) => { m.fillRect(wx, wy, cw, wh); m.fillRect(wx + ww - cw, wy, cw, wh); });
+          undress((m) => { m.fillRect(wx, wy, cw, wh); m.fillRect(wx + ww - cw, wy, cw, wh); });
           g.fillStyle = 'rgba(20,10,50,0.25)'; g.fillRect(wx + cw - 3, wy, 3, wh); g.fillRect(wx + ww - cw, wy, 3, wh);
         } else if (cur < 0.75) {
           // blinds half down
           const bh = wh * (0.3 + r() * 0.5);
           g.fillStyle = '#efe6d2'; g.fillRect(wx, wy, ww, bh);
-          unglass((m) => m.fillRect(wx, wy, ww, bh));
+          undress((m) => m.fillRect(wx, wy, ww, bh));
           g.fillStyle = 'rgba(40,25,80,0.25)'; for (let k = 4; k < bh; k += 6) g.fillRect(wx, wy + k, ww, 1.5);
         }
         g.strokeStyle = INK; g.lineWidth = 2; g.beginPath(); g.moveTo(wx + ww / 2, wy); g.lineTo(wx + ww / 2, wy + wh); g.stroke();

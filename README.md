@@ -580,7 +580,10 @@ an icon. Every wall you've hit shows your current tag.
   a school's cafeteria, gym and classrooms, a restaurant (dressed tables, candles, diners, a bar)
   where a café, restaurant or pub is mapped inside the footprint, and a library's reading room
   (shelves to the ceiling, green lamps). `buildings.ts` picks the class from the map and passes it
-  to the shader as a whole multiple of 1024 added to the wall's texture u.
+  to the shader as a whole multiple of 1024 added to the wall's texture u. The glass mask marks curtains
+  and blinds in its green channel, so a big room takes the facade's own (one per window) down and
+  dresses its windows alike: café curtains across a restaurant's lower panes, a classroom's blinds
+  all at one height, clear glass for lobbies, halls and reading rooms.
   The slices of life are a canvas-painted atlas, a back wall and a cut-out layer per scene, the
   cut-out moving a little. `?rooms=0` shows the old flat windows; `?scenes=all` puts a scene in
   every room that can have one, `?scenes=lab` (or `nosy`, `disco`, `dogtv`…) that one everywhere.
