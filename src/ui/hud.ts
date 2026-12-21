@@ -1,7 +1,7 @@
 import type { MapData } from '../geo/mapdata';
 import type { Session } from '../game/session';
 import { CAN_MAX, type Graffiti, type Ahead } from '../game/graffiti';
-import { MARK, INK, drawPin, drawCan, drawYou, drawSkater, strokeRoute, drawFlag, drawArrow } from './mapmarks';
+import { MARK, INK, drawPin, drawCan, drawYou, drawSkater, strokeRoute, drawFlag, drawArrow, drawShop } from './mapmarks';
 
 /** HELP TIPS setting: 0 always, 1 each kind of tip a few times then quiet, 2 never */
 export const HELP_NAMES = ['ON', 'LESS', 'OFF'];
@@ -18,6 +18,10 @@ export interface MapExtras {
   route?: () => number[]; skaters?: () => { x: number; z: number; col: string }[];
   /** skate lines over the roofs: x, z pairs from the start */
   lines?: () => { path: number[]; col: string; name: string }[];
+  /** power-up shops (trade-ins) */
+  shops?: () => { x: number; z: number; col: string; glyph: string }[];
+  /** PAINT RADAR is on: the nearest walls and cans out of the minimap's reach point in from its rim */
+  radar?: () => boolean;
 }
 
 const el = (tag: string, cls: string, parent?: HTMLElement, html = '') => {
@@ -301,6 +305,7 @@ export class HUD {
     }
     // other skaters
     for (const o of this.extras.skaters?.() ?? []) { if (!inView(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawSkater(g, x, y, ms, o.col); }
+    for (const o of this.extras.shops?.() ?? []) { if (!inView(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawShop(g, x, y, ms * 1.15, o.col, o.glyph); }
     // your waypoint, and a dotted line to it
     const p = s.player, [px, py] = P(p.pos.x, p.pos.z);
     const wp = this.waypoint;
@@ -502,6 +507,10 @@ export class HUD {
         if (Math.abs(o.x - p.pos.x) > span * 0.6 || Math.abs(o.z - p.pos.z) > span * 0.6) continue;
         this.upright(g, (o.x - p.pos.x) * k, (o.z - p.pos.z) * k, s.camera.yaw, 1 / scale, (x, y) => drawSkater(g, x, y, 1.1, o.col));
       }
+      for (const o of this.extras.shops?.() ?? []) {
+        if (Math.abs(o.x - p.pos.x) > span * 0.6 || Math.abs(o.z - p.pos.z) > span * 0.6) continue;
+        this.upright(g, (o.x - p.pos.x) * k, (o.z - p.pos.z) * k, s.camera.yaw, 1 / scale, (x, y) => drawShop(g, x, y, 1.5, o.col, o.glyph));
+      }
     }
     g.restore();
     // the waypoint: a flag where it is if it's on the minimap, and an arrow round the rim pointing at it
@@ -520,6 +529,25 @@ export class HUD {
       g.font = 'bold 30px Bungee, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
       g.lineWidth = 7; g.strokeStyle = INK; g.fillStyle = '#fffbe0';
       g.strokeText(t, W / 2 + Math.cos(a) * tr, W / 2 + Math.sin(a) * tr); g.fillText(t, W / 2 + Math.cos(a) * tr, W / 2 + Math.sin(a) * tr);
+    }
+    // PAINT RADAR: the nearest open walls and cans beyond the rim, as little markers on it
+    const gr2 = this.graffiti;
+    if (gr2 && this.extras.radar?.() && this.mapBase) {
+      const span = 360, rot = -(Math.PI - s.camera.yaw), R = W / 2 - 14, px = W / span;
+      const far: { x: number; z: number; d: number; col: string }[] = [];
+      for (const sp of gr2.spots) if (!sp.tagged) far.push({ x: sp.c.x, z: sp.c.z, d: Math.hypot(sp.c.x - p.pos.x, sp.c.z - p.pos.z), col: MARK[sp.kind] });
+      for (const c of gr2.cans) if (c.away <= 0) far.push({ x: c.pos.x, z: c.pos.z, d: Math.hypot(c.pos.x - p.pos.x, c.pos.z - p.pos.z), col: MARK.can });
+      const out = far.filter((o) => o.d * px > R - 6).sort((a, b) => a.d - b.d).slice(0, 8);
+      const pulse = 0.85 + 0.15 * Math.sin(performance.now() / 220);
+      for (const o of out) {
+        const dx = o.x - p.pos.x, dz = o.z - p.pos.z;
+        const sx = dx * Math.cos(rot) - dz * Math.sin(rot), sy = dx * Math.sin(rot) + dz * Math.cos(rot), a = Math.atan2(sy, sx);
+        // nearer ones bigger
+        const sz = (1.5 - Math.min(0.7, o.d / 1200)) * pulse;
+        g.save(); g.translate(W / 2 + Math.cos(a) * R, W / 2 + Math.sin(a) * R); g.rotate(a);
+        g.beginPath(); g.moveTo(7 * sz, 0); g.lineTo(-6 * sz, -7 * sz); g.lineTo(-6 * sz, 7 * sz); g.closePath();
+        g.fillStyle = o.col; g.fill(); g.strokeStyle = INK; g.lineWidth = 3; g.stroke(); g.restore();
+      }
     }
     // the edge of the world
     g.strokeStyle = '#14082b'; g.lineWidth = 8; g.beginPath(); g.arc(W / 2, W / 2, W / 2 - 4, 0, Math.PI * 2); g.stroke();

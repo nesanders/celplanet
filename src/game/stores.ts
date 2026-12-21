@@ -1,0 +1,370 @@
+import * as THREE from 'three';
+import type { Actor, Session } from './session';
+import type { City } from '../world/city';
+import type { WallSeg } from '../world/collision';
+import { mulberry32 } from '../core/math';
+import { ringCentroid, pointInRing } from '../geo/geom';
+import { openGround } from '../world/props';
+import { POWER_BY_ID, POWERS, type PowerId, type PowerTrade } from './powers';
+
+// The square's power-up shops (power-up trade-ins, see powers.ts). Real shops off the map sell what
+// fits them: a sports or bike shop the glider, super jump and air dash; a hardware shop ladders; an
+// electronics shop MAG skates and the paint radar; an art supply shop the radar too; a garage or a
+// petrol station HITCH. ROCKET JUMP is only sold from stalls on flat roofs you need a ladder or a
+// super jump to reach. Wherever the map is short of a kind of shop, vendor vans park up and sell
+// what's missing, so every power-up is sold in at least three places. Roll up to a shop's glowing
+// door and stop to trade.
+
+export type ShopKind = 'sports' | 'hardware' | 'electronics' | 'art' | 'garage' | 'roof' | 'van';
+
+/** a shop's name cut to fit its sign, at a word break */
+function shortName(n: string, max = 24) {
+  if (n.length <= max) return n;
+  const cut = n.slice(0, max + 1).replace(/[\s&,·-]+\S*$/, '').replace(/[\s&,·-]+$/, '');
+  return cut.length >= 8 ? cut : n.slice(0, max);
+}
+
+interface KindDef { name: string; sells: PowerId[]; col: string; glyph: string; subs?: RegExp }
+export const SHOP_KINDS: Record<ShopKind, KindDef> = {
+  sports: { name: 'SKATE & SPORT', sells: ['glider', 'airdash', 'superjump'], col: '#ff2e88', glyph: 'S', subs: /^(sports|bicycle|outdoor|skate|shoes|surf|scuba_diving|ski|fishing)$/ },
+  hardware: { name: 'HARDWARE', sells: ['ladders'], col: '#f2b632', glyph: 'H', subs: /^(hardware|doityourself|trade|houseware|garden_centre|paint|building_materials|tool_hire|furniture)$/ },
+  electronics: { name: 'ELECTRONICS', sells: ['radar', 'mag'], col: '#5ff6ff', glyph: 'E', subs: /^(electronics|mobile_phone|computer|hifi|video_games|camera|radiotechnics|electrical|telecommunication|appliance)$/ },
+  art: { name: 'ART SUPPLY', sells: ['radar'], col: '#c86bff', glyph: 'A', subs: /^(art|craft|stationery|frame|copyshop|games|model|hobby)$/ },
+  garage: { name: 'GARAGE', sells: ['hitch'], col: '#ffd400', glyph: 'G', subs: /^(car_repair|car|car_parts|tyres|motorcycle|fuel|motorcycle_repair)$/ },
+  roof: { name: 'ROOFTOP STALL', sells: ['rocket'], col: '#ff8a3d', glyph: 'R' },
+  van: { name: 'VENDOR VAN', sells: [], col: '#7dff5a', glyph: 'V' },
+};
+/** shops of one kind at most, and how far apart */
+const PER_KIND = 4, SPACING = 140;
+/** every power-up is sold in at least this many places */
+export const MIN_SELLERS = 3;
+/** how close to the door, and how slow, to open the counter */
+const DOOR_R = 2.6, STOP_SPEED = 5.5;
+
+export interface Shop {
+  kind: ShopKind; name: string; sells: PowerId[];
+  /** the door (where you stand), the way it faces */
+  x: number; y: number; z: number; yaw: number;
+  obj: THREE.Group; ring: THREE.Mesh; beam: THREE.Mesh;
+}
+
+/** a sign board's face: the kind's name on its colour */
+function signTexture(k: KindDef) {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#14082b'; g.fillRect(0, 0, 512, 128);
+  g.fillStyle = k.col; g.fillRect(8, 8, 496, 112);
+  g.fillStyle = '#14082b'; g.fillRect(16, 16, 96, 96);
+  g.fillStyle = k.col; g.font = 'bold 76px Bungee, "Arial Black", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(k.glyph, 64, 68);
+  g.fillStyle = '#14082b';
+  let size = 52;
+  g.font = `bold ${size}px Bungee, "Arial Black", sans-serif`;
+  while (g.measureText(k.name).width > 370 && size > 20) { size -= 2; g.font = `bold ${size}px Bungee, "Arial Black", sans-serif`; }
+  g.fillText(k.name, 310, 68);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+export class Stores implements Actor {
+  readonly group = new THREE.Group();
+  shops: Shop[] = [];
+  /** the counter open (the skater is held while it is) */
+  open: Shop | null = null;
+  private sel = 0;
+  private time = 0;
+  /** you have to step away from a door before it opens again */
+  private away: Shop | null = null;
+  private prevY = 0;
+  private el: HTMLElement;
+  private mats = new Map<ShopKind, { sign: THREE.MeshBasicMaterial; body: THREE.MeshBasicMaterial; glow: THREE.MeshBasicMaterial }>();
+  private beamMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide, vertexColors: false });
+
+  constructor(private city: City, private powers: PowerTrade, seed: number, hudRoot: HTMLElement, private say: (text: string, color: string, sub?: string) => void) {
+    this.group.name = 'shops';
+    this.place(seed);
+    for (const s of this.shops) this.build(s);
+    powers.nearestShop = (id) => { const s = this.nearest(id, city.spawn.x, city.spawn.z, this.lastPos); return s ? { name: s.shop.name, d: s.d } : null; };
+    this.el = document.createElement('div');
+    this.el.className = 'shoppanel hidden';
+    hudRoot.appendChild(this.el);
+    this.el.addEventListener('click', (e) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('.sclose')) { this.close(); return; }
+      const row = t.closest<HTMLElement>('.srow');
+      if (row && this.open) { this.sel = Number(row.dataset.i); this.trade(); }
+    });
+  }
+
+  private lastPos = new THREE.Vector3();
+  /** the controls, for the counter's footer (set for the device in use) */
+  keys = 'ENTER / SPACE: TRADE · ESC: LEAVE';
+
+  dispose() {
+    this.el.remove();
+    for (const m of this.mats.values()) { m.sign.map?.dispose(); m.sign.dispose(); m.body.dispose(); m.glow.dispose(); }
+  }
+
+  /** the shops selling a power-up, nearest first from (x, z) */
+  selling(id: PowerId) { return this.shops.filter((s) => s.sells.includes(id)); }
+  nearest(id: PowerId, x: number, z: number, at?: THREE.Vector3) {
+    const px = at && at.lengthSq() > 0 ? at.x : x, pz = at && at.lengthSq() > 0 ? at.z : z;
+    let best: Shop | null = null, bd = Infinity;
+    for (const s of this.selling(id)) { const d = Math.hypot(s.x - px, s.z - pz); if (d < bd) { bd = d; best = s; } }
+    return best ? { shop: best, d: bd } : null;
+  }
+  /** the kinds of shop that sell a power-up, for the pause menu */
+  soldAt(id: PowerId) { return [...new Set(this.selling(id).map((s) => SHOP_KINDS[s.kind].name))]; }
+  /** for the maps */
+  dots() { return this.shops.map((s) => ({ x: s.x, z: s.z, col: SHOP_KINDS[s.kind].col, glyph: SHOP_KINDS[s.kind].glyph })); }
+
+  // ---- where they are ----------------------------------------------------------
+
+  private place(seed: number) {
+    const { md, world, spawn } = this.city;
+    const r = mulberry32(seed ^ 0x5409);
+    const taken: Shop[] = [];
+    const clearOf = (x: number, z: number, gap: number) => taken.every((s) => Math.hypot(s.x - x, s.z - z) > gap);
+    const add = (kind: ShopKind, name: string, sells: PowerId[], x: number, y: number, z: number, yaw: number) => {
+      const s: Shop = { kind, name, sells, x, y, z, yaw, obj: null!, ring: null!, beam: null! };
+      taken.push(s);
+      return s;
+    };
+    const lim = world.half - 15;
+    // real shops: the door on the wall of the building it's in (or beside), facing the street
+    const shuffled = md.pois.filter((p) => (p.kind === 'shop' || p.sub === 'fuel') && Math.abs(p.x) < lim && Math.abs(p.z) < lim)
+      .map((p) => ({ p, k: r() })).sort((a, b) => a.k - b.k).map((o) => o.p);
+    for (const kind of ['sports', 'hardware', 'electronics', 'art', 'garage'] as ShopKind[]) {
+      const def = SHOP_KINDS[kind];
+      let n = 0;
+      for (const p of shuffled) {
+        if (n >= PER_KIND) break;
+        if (!def.subs!.test(p.sub ?? '')) continue;
+        const door = this.doorFor(p.x, p.z);
+        if (!door || !clearOf(door.x, door.z, kind === 'garage' ? SPACING * 0.7 : SPACING)) continue;
+        if (Math.hypot(door.x - spawn.x, door.z - spawn.z) < 12) continue;
+        add(kind, shortName((p.name ?? def.name).toUpperCase()), def.sells.slice(), door.x, door.y, door.z, door.yaw);
+        n++;
+      }
+    }
+    // rooftop stalls for the rocket: flat roofs a ladder (or a super jump) gets you onto
+    let roofs = 0;
+    const infos = this.city.buildings.infos.map((info) => ({ info, k: r() })).sort((a, b) => a.k - b.k);
+    for (const { info } of infos) {
+      if (roofs >= MIN_SELLERS) break;
+      const h = info.top - info.base;
+      if (info.pitched || h < 3.2 || h > 11 || info.b.area < 80 || info.b.minHeight > 1 || info.b.part) continue;
+      const [cx, cz] = ringCentroid(info.b.outer);
+      if (Math.abs(cx) > lim || Math.abs(cz) > lim || !pointInRing(cx, cz, info.b.outer)) continue;
+      if (Math.abs(world.groundAt(cx, cz, info.top + 1) - info.top) > 0.3 || !clearOf(cx, cz, 220)) continue;
+      add('roof', SHOP_KINDS.roof.name, ['rocket'], cx, info.top, cz, r() * Math.PI * 2);
+      roofs++;
+    }
+    // vendor vans: whatever's sold in fewer than three places
+    const short = () => POWERS.map((p) => ({ id: p.id, n: taken.filter((s) => s.sells.includes(p.id)).length })).filter((o) => o.n < MIN_SELLERS);
+    for (let tries = 0, gap = 160; short().length && tries < 4000; tries++) {
+      if (tries && tries % 800 === 0) gap *= 0.6;
+      const x = (r() - 0.5) * lim * 2, z = (r() - 0.5) * lim * 2;
+      const d = this.city.roads.clearance(x, z);
+      if (d < 0.8 || d > 5 || !openGround(world, x, z, 2.4) || !clearOf(x, z, gap)) continue;
+      const sells = short().map((o) => o.id);
+      add('van', SHOP_KINDS.van.name, sells, x, world.terrainAt(x, z), z, this.roadYaw(x, z));
+    }
+    this.shops = taken;
+  }
+
+  /** the door of the building a shop is in: on the nearest wall, its outside, on open ground */
+  private doorFor(px: number, pz: number): { x: number; y: number; z: number; yaw: number } | null {
+    const world = this.city.world;
+    let best: WallSeg | null = null, bd = 22, bAlong = 0;
+    for (const w of world.wallGrid.query(px - 22, pz - 22, px + 22, pz + 22)) {
+      if (w.name !== 'wall' || w.len < 2.4 || w.top - w.base < 2.6) continue;
+      const along = Math.max(1.1, Math.min(w.len - 1.1, (px - w.ax) * w.dx + (pz - w.az) * w.dz));
+      const qx = w.ax + w.dx * along, qz = w.az + w.dz * along;
+      const d = Math.hypot(qx - px, qz - pz);
+      if (d >= bd) continue;
+      const ox = qx + w.nx * 1.2, oz = qz + w.nz * 1.2;
+      if (!openGround(world, ox, oz, 0.8) || Math.abs(world.terrainAt(ox, oz) - w.base) > 1.2) continue;
+      bd = d; best = w; bAlong = along;
+    }
+    if (best) {
+      const w = best, qx = w.ax + w.dx * bAlong, qz = w.az + w.dz * bAlong;
+      const x = qx + w.nx * 0.9, z = qz + w.nz * 0.9;
+      return { x, y: world.terrainAt(x, z), z, yaw: Math.atan2(w.nx, w.nz) };
+    }
+    // no wall: a kiosk where it's mapped, if that's open ground
+    if (openGround(world, px, pz, 1.2)) return { x: px, y: world.terrainAt(px, pz), z: pz, yaw: this.roadYaw(px, pz) + Math.PI / 2 };
+    return null;
+  }
+
+  /** the way the nearest street runs (for a van to park along it) */
+  private roadYaw(x: number, z: number) {
+    const rd = this.city.roads;
+    const e = 3, gx = rd.clearance(x + e, z) - rd.clearance(x - e, z), gz = rd.clearance(x, z + e) - rd.clearance(x, z - e);
+    // along the kerb: across the clearance gradient
+    return Math.atan2(-gz, gx);
+  }
+
+  // ---- what they look like ------------------------------------------------------
+
+  private matsFor(kind: ShopKind) {
+    let m = this.mats.get(kind);
+    if (!m) {
+      const def = SHOP_KINDS[kind];
+      m = {
+        sign: new THREE.MeshBasicMaterial({ map: signTexture(def) }),
+        body: new THREE.MeshBasicMaterial({ color: new THREE.Color(def.col).multiplyScalar(0.85) }),
+        glow: new THREE.MeshBasicMaterial({ color: def.col, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }),
+      };
+      this.mats.set(kind, m);
+    }
+    return m;
+  }
+
+  private build(s: Shop) {
+    const m = this.matsFor(s.kind);
+    const o = new THREE.Group();
+    o.position.set(s.x, s.y, s.z);
+    o.rotation.y = s.yaw;
+    const box = (w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); b.position.set(x, y, z); o.add(b); return b; };
+    const dark = new THREE.MeshBasicMaterial({ color: 0x14082b });
+    const sign = (w: number, y: number, z: number, both = true) => {
+      const g = new THREE.PlaneGeometry(w, w / 4);
+      const a = new THREE.Mesh(g, m.sign); a.position.set(0, y, z); o.add(a);
+      if (both) { const b = new THREE.Mesh(g, m.sign); b.position.set(0, y, z - 0.02); b.rotation.y = Math.PI; o.add(b); }
+    };
+    if (s.kind === 'van') {
+      // a box van parked along the kerb, its hatch open on the pavement side
+      box(2.1, 2.1, 4.6, m.body, 0, 1.45, 0).rotation.y = Math.PI / 2;
+      box(2.1, 1.3, 1.4, m.body, 2.9, 1.05, 0).rotation.y = Math.PI / 2;
+      for (const [x, z] of [[-1.6, 0.95], [1.6, 0.95], [-1.6, -0.95], [1.6, -0.95], [2.9, 0.95], [2.9, -0.95]]) box(0.75, 0.75, 0.3, dark, x, 0.38, z);
+      box(2.6, 1.0, 0.06, dark, 0, 1.7, 1.06);
+      box(2.8, 0.08, 1.0, m.glow, 0, 2.35, 1.5);
+      sign(3.2, 3.05, 0);
+      o.position.set(s.x, s.y, s.z);
+      // the door is on the pavement side of the hatch
+      s.x += Math.sin(s.yaw) * 2.2; s.z += Math.cos(s.yaw) * 2.2;
+    } else if (s.kind === 'roof') {
+      // a little stall on the roof: a counter and a striped awning on four poles
+      box(2.4, 1.05, 0.8, m.body, 0, 0.52, -0.6);
+      for (const [x, z] of [[-1.15, -0.95], [1.15, -0.95], [-1.15, 0.2], [1.15, 0.2]]) box(0.08, 2.3, 0.08, dark, x, 1.15, z);
+      for (let i = 0; i < 5; i++) box(0.5, 0.06, 1.5, i % 2 ? dark : m.glow, -1.0 + i * 0.5, 2.32, -0.35);
+      sign(2.4, 2.75, -0.35);
+      s.x += Math.sin(s.yaw) * 0.9; s.z += Math.cos(s.yaw) * 0.9;
+    } else {
+      // a glowing doorway on the shop front, with its sign over it and a little awning
+      box(1.9, 2.6, 0.12, dark, 0, 1.3, -0.95);
+      box(0.14, 2.7, 0.18, m.glow, -1.0, 1.35, -0.9);
+      box(0.14, 2.7, 0.18, m.glow, 1.0, 1.35, -0.9);
+      box(2.14, 0.14, 0.18, m.glow, 0, 2.7, -0.9);
+      box(2.4, 0.08, 1.1, m.body, 0, 2.95, -0.4).rotation.x = -0.18;
+      sign(2.6, 3.55, -0.86, false);
+    }
+    // a pulsing ring where you stop, and a faint beam to find it by
+    const ring = new THREE.Mesh(new THREE.RingGeometry(DOOR_R - 0.5, DOOR_R - 0.25, 36).rotateX(-Math.PI / 2), m.glow);
+    ring.position.set(s.x, s.y + 0.06, s.z);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 26, 10, 1, true).translate(0, 13, 0), m.glow);
+    beam.position.set(s.x, s.y, s.z);
+    s.obj = o; s.ring = ring; s.beam = beam;
+    this.group.add(o, ring, beam);
+  }
+
+  // ---- every frame ---------------------------------------------------------------
+
+  update(dt: number, ses: Session) {
+    this.time += dt;
+    const P = ses.player, f = ses.frame;
+    this.lastPos.copy(P.pos);
+    for (const s of this.shops) {
+      const d = Math.hypot(P.pos.x - s.x, P.pos.z - s.z);
+      s.obj.visible = d < 320;
+      s.beam.visible = d > 20 && d < 260;
+      s.ring.visible = d < 120;
+      s.ring.scale.setScalar(1 + Math.sin(this.time * 3 + s.x) * 0.06);
+    }
+    if (this.open) { this.counter(dt, ses); return; }
+    // walking up to a door
+    if (this.away && Math.hypot(P.pos.x - this.away.x, P.pos.z - this.away.z) > DOOR_R + 1.5) this.away = null;
+    if (!ses.canAct() || ses.lock || !P.grounded || P.state !== 'skate' || this.powers.hitched) return;
+    const hs = Math.hypot(P.vel.x, P.vel.z);
+    for (const s of this.shops) {
+      if (s === this.away) continue;
+      if (Math.hypot(P.pos.x - s.x, P.pos.z - s.z) > DOOR_R || Math.abs(P.pos.y - s.y) > 1.4) continue;
+      if (hs > STOP_SPEED) { if (Math.random() < dt * 0.6) this.say(s.name, SHOP_KINDS[s.kind].col, 'SLOW DOWN TO TRADE'); continue; }
+      this.openAt(s, ses);
+      break;
+    }
+    void f;
+  }
+
+  private openAt(s: Shop, ses: Session) {
+    this.open = s; this.away = s;
+    ses.lock = true;
+    // turn to face the counter, so the camera sits out on the street rather than in the awning
+    ses.player.facing = s.yaw + Math.PI; ses.player.vel.x = ses.player.vel.z = 0;
+    ses.camera.yaw = ses.player.facing;
+    // start on the first thing you could buy here, else the first not yet had
+    const i = s.sells.findIndex((id) => this.powers.canAfford(POWER_BY_ID.get(id)!));
+    this.sel = Math.max(0, i >= 0 ? i : s.sells.findIndex((id) => !this.powers.owned.has(id)));
+    this.prevY = 0; this.flashT = 0; this.html = '';
+    ses.audio?.fx('ding', 0.4, 1.1);
+    this.draw();
+    this.el.classList.remove('hidden');
+  }
+
+  close() {
+    if (!this.open) return;
+    this.open = null;
+    this.el.classList.add('hidden');
+    if (this.ses) this.ses.lock = false;
+  }
+  private ses: Session | null = null;
+
+  private counter(dt: number, ses: Session) {
+    this.ses = ses;
+    const P = ses.player, f = ses.frame;
+    P.vel.multiplyScalar(Math.exp(-dt * 8));
+    if (!f) return;
+    const n = this.open!.sells.length;
+    // the stick steps through the list (one step per push); back or a pull away leaves
+    const y = f.moveY;
+    if (y > 0.6 && this.prevY <= 0.6) this.sel = (this.sel - 1 + n) % n;
+    if (y < -0.6 && this.prevY >= -0.6) this.sel = (this.sel + 1) % n;
+    this.prevY = y;
+    if (f.pressed.confirm) this.trade(ses);
+    else if (f.pressed.back) { this.close(); return; }
+    this.flashT -= dt;
+    this.draw();
+  }
+
+  private trade(ses = this.ses) {
+    const s = this.open;
+    if (!s) return;
+    const id = s.sells[this.sel], p = POWER_BY_ID.get(id)!;
+    if (this.powers.owned.has(id)) { ses?.audio?.fx('blipLo', 0.25, 0.9); this.flash = 'YOU HAVE IT · PAUSE MENU TO SWITCH OFF'; }
+    else if (this.powers.buy(id)) { ses?.audio?.fx('ding', 0.5, 1.5); ses?.audio?.fx('rattle', 0.4, 1.2); this.flash = `${p.name} · TRADED IN`; }
+    else { ses?.audio?.fx('blipLo', 0.3, 0.8); this.flash = `${p.cost - this.powers.points} MORE PTS: GO TAG SOME WALLS`; }
+    this.flashT = 2.2;
+    this.draw();
+  }
+  private flash = '';
+  private flashT = 0;
+  private html = '';
+
+  private draw() {
+    const s = this.open;
+    if (!s) return;
+    const def = SHOP_KINDS[s.kind], pw = this.powers;
+    const rows = s.sells.map((id, i) => {
+      const p = POWER_BY_ID.get(id)!, had = pw.owned.has(id), can = pw.points >= p.cost;
+      const tag = had ? 'OWNED' : `${p.cost} PTS`;
+      return `<div class="srow${i === this.sel ? ' sel' : ''}${had ? ' had' : can ? ' can' : ''}" data-i="${i}" style="--c:${p.color}"><span><b>${p.name}</b><small>${p.blurb}</small></span><em>${tag}</em></div>`;
+    }).join('');
+    const kindLine = s.name === def.name ? '' : `<small>${def.name}</small>`;
+    const html = `<div class="shead" style="--c:${def.col}"><span>${s.name}${kindLine}</span><b class="sclose">✕</b></div>
+      <div class="spts">◆ ${pw.points} PTS</div>${rows}<div class="sfoot">${this.flashT > 0 ? this.flash : this.keys}</div>`;
+    if (html !== this.html) { this.html = html; this.el.innerHTML = html; }
+  }
+}

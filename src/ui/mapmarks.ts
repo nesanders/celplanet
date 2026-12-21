@@ -119,3 +119,15 @@ export function drawArrow(g: CanvasRenderingContext2D, x: number, y: number, s: 
   g.fillStyle = col; g.fill(); g.lineJoin = 'round'; g.strokeStyle = INK; g.lineWidth = 2.5 * s; g.stroke();
   g.restore();
 }
+
+/** a shop: a rounded tile in the shop kind's colour with its letter, standing on (x, y) */
+export function drawShop(g: CanvasRenderingContext2D, x: number, y: number, s: number, col: string, glyph: string) {
+  g.save();
+  const w = 17 * s, cy = y - 11 * s;
+  g.fillStyle = 'rgba(20,8,43,0.45)'; g.beginPath(); g.ellipse(x, y, 6 * s, 2.4 * s, 0, 0, 7); g.fill();
+  g.beginPath(); g.roundRect(x - w / 2, cy - w / 2, w, w, 4 * s);
+  g.fillStyle = col; g.fill(); g.lineJoin = 'round'; g.strokeStyle = INK; g.lineWidth = 2.6 * s; g.stroke();
+  g.fillStyle = INK; g.font = `bold ${Math.round(12 * s)}px Bungee, "Arial Black", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(glyph, x, cy + 0.8 * s);
+  g.restore();
+}

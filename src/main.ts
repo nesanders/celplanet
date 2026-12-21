@@ -36,6 +36,7 @@ import { Graffiti } from './game/graffiti';
 import { MagPower } from './game/magnet';
 import { LadderPower } from './game/ladder';
 import { PowerTrade, POWERS, TAG_POINTS } from './game/powers';
+import { Stores } from './game/stores';
 import { Sights } from './game/sights';
 import { cullNear, clearNear } from './render/nearinst';
 import { uploadAll } from './render/cull';
@@ -52,7 +53,7 @@ import { Overlay } from './render/fx';
 import { CrewPreview } from './ui/crewpreview';
 import { HUD, MAP_COLS, HELP_NAMES } from './ui/hud';
 import { BuildViz } from './ui/buildviz';
-import { MARK, markIcon, drawYou, drawCan, drawPin, drawSkater, strokeRoute, drawFlag } from './ui/mapmarks';
+import { MARK, markIcon, drawYou, drawCan, drawPin, drawSkater, strokeRoute, drawFlag, drawShop } from './ui/mapmarks';
 import { Gangs } from './sim/gangs';
 import { climateAt } from './sim/outfits';
 import { RouteRecorder, ROUTES_KEPT, fmtDist, fmtTime, type SavedRoute } from './game/route';
@@ -199,6 +200,8 @@ function drawKeyHints() {
     [k('spray') + (L.mouse ? ' / MID' : ''), 'spray paint', near ? 'lit' : ''],
     ...(mag?.held ? [[k('power'), 'MAG power-up', 'lit'] as [string, string, string]] : []),
     ...(powers?.on('rocket') ? [[k('rocket'), 'rocket jump', powers.rocketCharge >= 1 ? 'lit' : ''] as [string, string, string]] : []),
+    ...(powers?.on('airdash') ? [[k('boost'), 'in the air: air dash', powers.dashReady && session?.player.state === 'air' ? 'lit' : ''] as [string, string, string]] : []),
+    ...(powers?.on('hitch') ? [[L.mouse ? `${k('trick')} / CLICK` : k('trick'), powers.hitched ? `${k('jump')}: let go of the car` : 'behind a car: hitch', powers.hitched || (session && powers.grabbable(session)) ? 'lit' : ''] as [string, string, string]] : []),
     ...(ladder?.held ? [[k('ladder'), 'put the ladder up', 'lit'] as [string, string, string]] : []),
     [L.mouse ? `MOUSE · ${k('camReset')}` : `${k('camLeft')} ${k('camRight')} · ${k('camReset')}`, 'camera'],
     ['M / TAB', 'map'], [k('track'), 'next tune'], ['ESC', 'pause'],
@@ -211,6 +214,8 @@ function drawKeyHints() {
 }
 hud.extras.route = () => route?.path ?? [];
 hud.extras.skaters = () => gangs?.dots() ?? [];
+hud.extras.shops = () => stores?.dots() ?? [];
+hud.extras.radar = () => !!powers?.on('radar');
 hud.extras.lines = () => (city?.kit.lines.lines ?? []).map((l) => ({ path: l.path, col: l.colour, name: l.name }));
 const speedFx = new Overlay();
 app.appendChild(speedFx.canvas);
@@ -236,6 +241,7 @@ const bigMap = h(`<div class="bigmap hidden"><div class="bmwrap">
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'roof')), 'ROOFTOP PIECE', '', 'roof')}
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'tag', true)), 'PAINTED', '', 'done')}
       ${legendRow(markIcon((g, s) => drawSkater(g, 15 * s, 15 * s, s * 1.3, MARK.skater)), 'SKATERS', '', 'skaters')}
+      ${legendRow(markIcon((g, s) => drawShop(g, 15 * s, 26 * s, s * 1.2, '#ff2e88', 'S')), 'POWER-UP SHOP', 'STOP AT ITS DOOR TO TRADE', 'shops')}
       ${legendRow(markIcon((g, s) => drawFlag(g, 11 * s, 26 * s, s * 1.05)), 'WAYPOINT')}
       ${legendRow(markIcon((g, s) => { g.lineCap = 'round'; for (const [w, c, d] of [[7, '#14082b', []], [3.6, '#22e4ff', [6, 5]]] as [number, string, number[]][]) { g.strokeStyle = c; g.lineWidth = w * s * 0.8; g.setLineDash(d.map((v) => v * s)); g.beginPath(); g.moveTo(7 * s, 22 * s); g.lineTo(16 * s, 12 * s); g.lineTo(27 * s, 9 * s); g.stroke(); } g.setLineDash([]); g.fillStyle = '#22e4ff'; g.strokeStyle = '#14082b'; g.lineWidth = 2 * s; g.beginPath(); g.arc(7 * s, 22 * s, 4.5 * s, 0, 7); g.fill(); g.stroke(); }), 'SKATE LINE')}
       ${legendRow(markIcon((g, s) => strokeRoute(g, [[3 * s, 22 * s], [12 * s, 8 * s], [19 * s, 20 * s], [28 * s, 7 * s]], s * 0.7)), 'YOUR ROUTE', '', 'route')}
@@ -286,6 +292,7 @@ function updateLegend() {
   };
   const open = (k: string) => gr ? gr.spots.filter((sp) => sp.kind === k && !sp.tagged).length : 0;
   set('cans', gr ? `${gr.cans.filter((c) => c.away <= 0).length}` : null);
+  set('shops', stores?.shops.length ? `${stores.shops.length}` : null);
   set('tag', gr?.spots.length ? `${open('tag')} LEFT` : null);
   set('piece', gr?.spots.length ? `${open('piece')} LEFT` : null);
   set('roof', gr?.spots.length ? `${open('roof')} LEFT` : null);
@@ -863,6 +870,8 @@ let mag: MagPower | null = null;
 let ladder: LadderPower | null = null;
 /** power-up trade-ins (null when they're off: the old scattered pickups instead) */
 let powers: PowerTrade | null = null;
+/** the shops that sell them (with trade-ins on) */
+let stores: Stores | null = null;
 let sights: Sights | null = null;
 /** your GPS track in this square */
 let route: RouteRecorder | null = null;
@@ -918,6 +927,7 @@ function teardown() {
   clearNear();
   ladder?.dispose(); ladder = null;
   powers?.dispose(); powers = null;
+  stores?.dispose(); stores = null;
   sights?.dispose(); sights = null;
   showPeek(false);
   route?.save(); route = null; gangs = null;
@@ -1118,6 +1128,8 @@ async function startSkate(p0: Pick, bare = false) {
     ladder = new LadderPower(c, dens, seedFor(p.lat, p.lon) ^ 0x1add, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4), !trade);
     powers = trade ? new PowerTrade(mag, ladder, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4)) : null;
     { const pw = powers; graffiti.onTagged = (s) => pw?.earn(TAG_POINTS[s.kind]); }
+    stores = powers ? new Stores(c, powers, seedFor(p.lat, p.lon) ^ 0x5409, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4)) : null;
+    if (powers) { const tr = traffic; powers.cars = () => tr.cars; }
     // (the skater may carry over from the last square: back to plain jumps and an open glider)
     session.player.canGlide = true; session.player.jumpScale = null;
     // your GPS track: always on when you start skating
@@ -1130,9 +1142,10 @@ async function startSkate(p0: Pick, bare = false) {
     await breathe(); if (signal.aborted) return;
     // named gaps and lines over the roofs (lines.ts builds them with the skate kit)
     const gapScorer = new GapScorer(c.kit.lines, c.world, (name, col, n, of) => hud.announce(name, col, `${n}/${of} gaps linked`, 2.6));
-    session.actors.push(traffic, crowd, fauna, graffiti, clutter, locals, districts, ...(powers ? [powers] : []), mag, ladder, route, gangs, sights, gapScorer);
+    session.actors.push(traffic, crowd, fauna, graffiti, clutter, locals, districts, ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, sights, gapScorer);
     { const cr = crowd, gg = gangs, ss = session; ss.witnesses.push((at, k) => { cr.witness(at, k, ss); gg.witness(at, k); }); }
     scene.add(session.group, traffic.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group, mag.group, ladder.group, gangs.group);
+    if (stores) scene.add(stores.group);
     await fontReady(design); await graffiti.setDesign(design);
     prof.mark('tag design');
     applyTime();
@@ -1395,11 +1408,21 @@ function buildMenu(page: 'main' | 'settings' | 'flair' | 'powers') {
   } else if (page === 'powers') {
     const pw = powers;
     items = [
-      { label: pw ? `${powerMsg || `${pw.points} PTS TO TRADE`} · TAG 1 · PIECE 3` : 'OFF', head: true },
+      { label: pw ? `${powerMsg || `${pw.points} PTS TO SPEND`} · TAG 1 · PIECE 3 · TRADE AT THE SHOPS` : 'OFF', head: true },
       ...POWERS.map((p) => ({
-        label: p.name, note: p.blurb,
+        label: p.name,
+        // what it does, or (not had yet) where it's sold: choosing it then flags the nearest one
+        note: pw?.owned.has(p.id) ? p.blurb : `${p.blurb} · ${stores?.soldAt(p.id).join(', ') || 'not sold here'}`,
         value: () => pw?.menuValue(p) ?? '—',
-        act: () => { if (!pw) return; powerMsg = pw.choose(p.id) ?? ''; buildMenu('powers'); drawMenu(); },
+        act: () => {
+          if (!pw) return;
+          if (pw.owned.has(p.id)) { pw.toggle(p.id); powerMsg = ''; }
+          else {
+            const n = session && stores?.nearest(p.id, session.player.pos.x, session.player.pos.z);
+            if (n) { setWaypoint({ x: n.shop.x, z: n.shop.z }); powerMsg = `WAYPOINT: ${n.shop.name} ${Math.round(n.d)} M`; }
+          }
+          buildMenu('powers'); drawMenu();
+        },
       })),
       { label: '◂ BACK', act: () => menuBack() },
     ];
@@ -1547,6 +1570,7 @@ addEventListener('resize', () => {
 // a test pilot for headless runs: skate forward, weave, jump and trick
 let botT = 0;
 let glideTipped = false;
+let hitchTipAt = 0;
 let glideTips = Number(localStorage.getItem('cel.glideTips') ?? 0) || 0;
 function bot(dt: number) {
   // tests can park the pilot and drive the keys themselves
@@ -1629,6 +1653,8 @@ function frame(now: number) {
     }
   } else if (viewPick) {
     if (f.pressed.pause || f.pressed.back) endViewPick();
+  } else if (stores?.open && !paused) {
+    // the shop counter is up: its own BACK (Esc) leaves it
   } else if (f.pressed.pause) { if (paused && menuPage !== 'main') menuBack(); else setPaused(!paused); }
   if (paused && (wasMap || viewPick || whatsThis.isOpen)) { /* the map is up (or just closed): nothing else moves */ } else if (paused) {
     // keyboard / pad menu navigation
@@ -1676,6 +1702,12 @@ function frame(now: number) {
     mag.keyLabel = input.lastDevice === 'touch' ? 'MAG' : input.lastDevice === 'gamepad' ? 'Y' : (keysFor(input.layout, 'power')[0] ?? 'E');
     document.body.classList.toggle('has-mag', mag.held);
   }
+  if (stores) stores.keys = input.lastDevice === 'touch' ? 'TAP TO TRADE · ✕ TO LEAVE' : input.lastDevice === 'gamepad' ? 'A: TRADE · B: LEAVE' : 'ENTER / SPACE: TRADE · ESC: LEAVE';
+  // HITCH: say so when there's a car to grab
+  if (powers && session && !powers.hitched && hud.helpers > 0 && powers.grabbable(session) && performance.now() > hitchTipAt) {
+    hitchTipAt = performance.now() + 4000;
+    hud.hint(`<kbd>${input.lastDevice === 'touch' ? 'TRICK' : input.lastDevice === 'gamepad' ? 'X' : (keysFor(input.layout, 'trick')[0] ?? 'Q')}</kbd> grab the car`, 1.5);
+  }
   if (powers) {
     powers.rocketKey = input.lastDevice === 'touch' ? 'ROCKET' : input.lastDevice === 'gamepad' ? 'D-PAD ↑' : (keysFor(input.layout, 'rocket')[0] ?? 'C');
     document.body.classList.toggle('has-rocket', powers.on('rocket'));
@@ -1711,4 +1743,4 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };
+(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };

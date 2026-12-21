@@ -4,23 +4,29 @@ import type { MagPower } from './magnet';
 import type { LadderPower } from './ladder';
 
 // Power-up trade-ins: instead of finding power-ups lying about the square, you earn points by
-// tagging (a tag is 1, a piece or a rooftop piece 3) and trade them in from the pause menu. What you
-// trade for lasts as long as you stay in this square, and can be unequipped and equipped again.
-// Turned off (Settings > POWER-UP TRADE-INS, or ?trade=0), the square goes back to the scattered
-// MAG and ladder pickups and the glider is always there.
+// tagging (a tag is 1, a piece or a rooftop piece 3) and trade them in at the square's shops
+// (src/game/stores.ts: real shops off the map, rooftop stalls and vendor vans, each selling its own
+// line). What you trade for lasts as long as you stay in this square; the pause menu equips and
+// unequips it, and says where each is sold. Turned off (Settings > POWER-UP TRADE-INS, or
+// ?trade=0), the square goes back to the scattered MAG and ladder pickups and the glider is always
+// there.
 
-export type PowerId = 'glider' | 'ladders' | 'superjump' | 'mag' | 'rocket';
+export type PowerId = 'glider' | 'radar' | 'ladders' | 'hitch' | 'airdash' | 'superjump' | 'mag' | 'rocket';
 
 export interface PowerDef { id: PowerId; name: string; cost: number; blurb: string; color: string }
 
-/** what each costs, in tagging points; the order they're listed in */
+/** what each costs, in tagging points; the order they're listed in (93 points for the lot) */
 export const POWERS: PowerDef[] = [
   { id: 'glider', name: 'GLIDER', cost: 3, blurb: 'jump again in the air to open a hang glider', color: '#ff2e88' },
+  { id: 'radar', name: 'PAINT RADAR', cost: 4, blurb: 'the nearest walls and cans, wherever they are, round the minimap', color: '#c86bff' },
   { id: 'ladders', name: 'LADDERS ×2', cost: 6, blurb: 'a pack of two ladders to put up against walls', color: '#f2b632' },
+  { id: 'hitch', name: 'HITCH', cost: 8, blurb: 'trick right behind a moving car to grab on; jump to let go', color: '#ffd400' },
+  { id: 'airdash', name: 'AIR DASH', cost: 10, blurb: 'boost in the air for one dash; back when you land', color: '#3dd6ff' },
   { id: 'superjump', name: 'SUPER JUMP', cost: 12, blurb: 'jumps and wall jumps twice as high: 3 charges, 30 s to refill', color: '#7dff5a' },
   { id: 'mag', name: 'MAG SKATES', cost: 20, blurb: '5 s of magnetic wheels that climb walls; recharges over 30 s', color: '#5ff6ff' },
   { id: 'rocket', name: 'ROCKET JUMP', cost: 30, blurb: 'from the ground, 20× as high as a jump; recharges over 30 s', color: '#ff8a3d' },
 ];
+export const POWER_BY_ID = new Map(POWERS.map((p) => [p.id, p]));
 
 /** points for tagging a spot of each kind */
 export const TAG_POINTS = { tag: 1, piece: 3, roof: 3 } as const;
@@ -34,9 +40,17 @@ export const MAG_BURST = 5;
 export const MAG_REFILL = 30;
 export const ROCKET_K = 20;
 export const ROCKET_REFILL = 30;
+/** AIR DASH: the horizontal speed it gives at least, and a little lift */
+export const DASH_SPEED = 17;
+const DASH_LIFT = 3;
+/** HITCH: how close behind a car's back bumper you have to be, and where you ride */
+const HITCH_REACH = 3.2, HITCH_GAP = 0.75;
 
-const ORANGE = new THREE.Color(0xff8a3d), YELLOW = new THREE.Color(0xffd400), WHITE = new THREE.Color(0xffffff), GREEN = new THREE.Color(0x7dff5a);
-const tmp = new THREE.Vector3();
+const ORANGE = new THREE.Color(0xff8a3d), YELLOW = new THREE.Color(0xffd400), WHITE = new THREE.Color(0xffffff), GREEN = new THREE.Color(0x7dff5a), BLUE = new THREE.Color(0x3dd6ff);
+const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
+
+/** what HITCH needs of a car (the traffic's own records) */
+export interface Hitchable { x: number; y: number; z: number; yaw: number; v: number; active: boolean; type: { len: number } }
 
 export class PowerTrade implements Actor {
   /** points to spend */
@@ -50,8 +64,17 @@ export class PowerTrade implements Actor {
   /** MAG and ROCKET charge, 0..1 (1: ready) */
   magCharge = 1;
   rocketCharge = 1;
+  /** AIR DASH: unused this time in the air */
+  dashReady = true;
+  /** the car you're holding on to */
+  hitched: Hitchable | null = null;
+  private hitchT = 0;
   /** key labels for the HUD */
   rocketKey = 'C';
+  /** where a power-up is sold nearest you (the shops fill this in), for banners */
+  nearestShop: (id: PowerId) => { name: string; d: number } | null = () => null;
+  /** the cars HITCH can grab */
+  cars: () => Hitchable[] = () => [];
   private el: HTMLElement;
   private html = '';
 
@@ -75,15 +98,18 @@ export class PowerTrade implements Actor {
     const before = this.points;
     this.points += n;
     this.earned += n;
-    // a trade-in just came within reach: say so (once per crossing)
+    // a trade-in just came within reach: say so, and where it's sold (once per crossing)
     const now = POWERS.filter((p) => !this.owned.has(p.id) && p.cost > before && p.cost <= this.points);
     const top = now[now.length - 1];
-    if (top) this.announce(`TRADE-IN: ${top.name}`, top.color, `${this.points} PTS · PAUSE MENU`);
+    if (top) {
+      const at = this.nearestShop(top.id);
+      this.announce(`TRADE-IN: ${top.name}`, top.color, at ? `${this.points} PTS · ${at.name} ${Math.round(at.d)} M` : `${this.points} PTS`);
+    }
   }
 
   /** trade points for a power-up (equipped at once); false if it's had or too dear */
   buy(id: PowerId) {
-    const p = POWERS.find((x) => x.id === id)!;
+    const p = POWER_BY_ID.get(id)!;
     if (!this.canAfford(p)) return false;
     this.points -= p.cost;
     this.owned.add(id);
@@ -102,22 +128,14 @@ export class PowerTrade implements Actor {
     if (this.equipped.has(id)) this.equipped.delete(id); else this.equipped.add(id);
   }
 
-  /** the pause menu: buy it if it isn't had, otherwise equip or unequip it */
-  choose(id: PowerId): string | null {
-    const p = POWERS.find((x) => x.id === id)!;
-    if (this.owned.has(id)) { this.toggle(id); return null; }
-    if (this.buy(id)) return null;
-    return `${p.cost - this.points} MORE PTS`;
-  }
-
   /** for the pause menu */
   menuValue(p: PowerDef) {
     if (this.owned.has(p.id)) return this.equipped.has(p.id) ? 'ON' : 'OFF';
-    return this.points >= p.cost ? `TRADE ${p.cost}` : `${p.cost - this.points} MORE PTS`;
+    return this.points >= p.cost ? `${p.cost} PTS ✓` : `${p.cost - this.points} MORE PTS`;
   }
 
   update(dt: number, ses: Session) {
-    const P = ses.player;
+    const P = ses.player, f = ses.frame;
     // recharging
     this.superCharge = Math.min(SUPER_CHARGES, this.superCharge + (SUPER_CHARGES / SUPER_REFILL) * dt);
     if (P.mag <= 0) this.magCharge = Math.min(1, this.magCharge + dt / MAG_REFILL);
@@ -137,8 +155,7 @@ export class PowerTrade implements Actor {
     this.ladder.equipped = this.on('ladders');
 
     // ROCKET JUMP
-    const f = ses.frame;
-    if (f?.pressed.rocket && this.on('rocket') && ses.canAct()) {
+    if (f?.pressed.rocket && this.on('rocket') && ses.canAct() && !this.hitched) {
       if (this.rocketCharge < 1) { this.announce('ROCKET RECHARGING', '#ff8a3d', `${Math.ceil((1 - this.rocketCharge) * ROCKET_REFILL)}s`); ses.audio?.fx('blipLo', 0.3, 0.8); }
       else if (P.rocket(ses, ROCKET_K)) {
         this.rocketCharge = 0;
@@ -151,26 +168,105 @@ export class PowerTrade implements Actor {
       } else { this.announce('FEET ON THE GROUND', '#ff8a3d'); ses.audio?.fx('blipLo', 0.3, 0.8); }
     }
     // a trail of fire on the way up
-    const rising = P.state === 'air' && P.vel.y > 10 && P.airTricks.includes('ROCKET');
-    if (rising) for (let i = 0; i < 3; i++) {
+    if (P.state === 'air' && P.vel.y > 10 && P.airTricks.includes('ROCKET')) for (let i = 0; i < 3; i++) {
       tmp.set((Math.random() - 0.5) * 1.5, -4 - Math.random() * 4, (Math.random() - 0.5) * 1.5);
       ses.particles.emit(P.pos, tmp, 0.8, Math.random() < 0.5 ? ORANGE : YELLOW, 0.5, 3);
     }
+
+    // AIR DASH: boost pressed in the air, once until you touch down
+    if (P.state !== 'air') this.dashReady = true;
+    if (f?.pressed.boost && this.on('airdash') && this.dashReady && P.state === 'air' && !P.gliding && ses.canAct()) this.dash(ses);
+
+    this.updateHitch(dt, ses);
     this.drawHud(P.mag);
+  }
+
+  private dash(ses: Session) {
+    const P = ses.player, it = P.intent;
+    this.dashReady = false;
+    const m = Math.hypot(it.moveX, it.moveZ), hs = Math.hypot(P.vel.x, P.vel.z);
+    // where the stick points, else the way you're going, else the way you face
+    const dx = m > 0.2 ? it.moveX / m : hs > 1 ? P.vel.x / hs : Math.sin(P.facing);
+    const dz = m > 0.2 ? it.moveZ / m : hs > 1 ? P.vel.z / hs : Math.cos(P.facing);
+    const sp = Math.max(hs, DASH_SPEED);
+    P.vel.x = dx * sp; P.vel.z = dz * sp;
+    P.vel.y = Math.max(P.vel.y, DASH_LIFT);
+    P.facing = Math.atan2(dx, dz);
+    P.airTricks.push('AIR DASH');
+    ses.audio?.fx('whoosh', 0.55, 1.3);
+    ses.puffs.ring(P.pos, 8, 2.5, 0.5, 0.4);
+    ses.particles.burst(tmp.copy(P.pos).setY(P.pos.y + 0.8), 26, [BLUE, WHITE], 6, 0.5, 4);
+    ses.camera.punch(0.35);
+  }
+
+  // ---- HITCH -------------------------------------------------------------------
+
+  /** a moving car whose back bumper you're right behind, facing roughly its way */
+  private carToGrab(ses: Session): Hitchable | null {
+    const P = ses.player;
+    let best: Hitchable | null = null, bestD = HITCH_REACH;
+    for (const c of this.cars()) {
+      if (!c.active || c.v < 1 || Math.abs(c.y - P.pos.y) > 1.3) continue;
+      const hx = Math.sin(c.yaw), hz = Math.cos(c.yaw);
+      const tx = c.x - hx * (c.type.len / 2 + HITCH_GAP), tz = c.z - hz * (c.type.len / 2 + HITCH_GAP);
+      const d = Math.hypot(P.pos.x - tx, P.pos.z - tz);
+      if (d < bestD) { bestD = d; best = c; }
+    }
+    return best;
+  }
+
+  /** the car you could grab now (for the HUD's tip), when HITCH is on */
+  grabbable(ses: Session) { return this.on('hitch') && !this.hitched && ses.player.grounded && ses.player.state === 'skate' ? this.carToGrab(ses) : null; }
+
+  private updateHitch(dt: number, ses: Session) {
+    const P = ses.player, f = ses.frame;
+    if (!this.hitched) {
+      if (f?.pressed.trick && this.on('hitch') && ses.canAct() && P.grounded && P.state === 'skate') {
+        const c = this.carToGrab(ses);
+        if (c) {
+          this.hitched = c; this.hitchT = 0;
+          ses.audio?.fx('clank', 0.45, 1.4);
+          ses.styleEvent('HITCH', 0);
+        }
+      }
+      return;
+    }
+    const c = this.hitched;
+    // let go: jumped (the skater's own jump already took you off the ground), knocked, the car's
+    // gone, or HITCH taken off
+    const off = !P.grounded || P.state !== 'skate' || !c.active || !this.on('hitch') || (f?.pressed.trick && this.hitchT > 0.3);
+    if (off) {
+      this.hitched = null;
+      if (this.hitchT > 0.8) P.addTrick(ses, 'HITCH', Math.round(this.hitchT * 45));
+      return;
+    }
+    this.hitchT += dt;
+    // ride just behind the back bumper, at the car's speed
+    const hx = Math.sin(c.yaw), hz = Math.cos(c.yaw);
+    const tx = c.x - hx * (c.type.len / 2 + HITCH_GAP), tz = c.z - hz * (c.type.len / 2 + HITCH_GAP);
+    P.pos.x = tx; P.pos.z = tz;
+    P.pos.y = ses.world.groundAt(tx, tz, c.y + 1);
+    P.vel.set(hx * c.v, 0, hz * c.v);
+    P.facing = c.yaw;
+    // sparks off the wheels when it's going quick
+    if (c.v > 6 && Math.random() < dt * 20) { tmp2.set((Math.random() - 0.5) * 2, 1 + Math.random(), (Math.random() - 0.5) * 2); ses.particles.emit(P.pos, tmp2, 0.6, YELLOW, 0.25, 3); }
   }
 
   private drawHud(magLeft: number) {
     const bar = (k: number, col: string) => `<b><i style="width:${Math.round(Math.max(0, Math.min(1, k)) * 100)}%;background:${col}"></i></b>`;
-    const rows: string[] = [`<div class="pts">◆ ${this.points} PTS${this.next ? `<small>NEXT: ${this.next.name} ${this.next.cost}</small>` : ''}</div>`];
+    const nx = this.next;
+    const rows: string[] = [`<div class="pts">◆ ${this.points} PTS${nx ? `<small>NEXT: ${nx.name} ${nx.cost}</small>` : ''}</div>`];
     for (const p of POWERS) {
       if (!this.owned.has(p.id)) continue;
       const off = !this.equipped.has(p.id);
       let right = '';
       if (off) right = '<em>OFF</em>';
       else if (p.id === 'ladders') right = `<em>${this.ladder.stock ?? 0} LEFT</em>`;
-      else if (p.id === 'superjump') right = Array.from({ length: SUPER_CHARGES }, (_, i) => `<u class="${this.superCharge >= i + 1 ? 'full' : ''}" style="--c:${p.color}"></u>`).join('');
+      else if (p.id === 'superjump') right = Array.from({ length: SUPER_CHARGES }, (_, i) => `<u class="${this.superCharge >= i + 1 ? 'full' : ''}"></u>`).join('');
       else if (p.id === 'mag') right = magLeft > 0 ? '<em>ON</em>' : bar(this.magCharge, p.color);
       else if (p.id === 'rocket') right = this.rocketCharge >= 1 ? `<em>${this.rocketKey}</em>` : bar(this.rocketCharge, p.color);
+      else if (p.id === 'airdash') right = `<u class="${this.dashReady ? 'full' : ''}"></u>`;
+      else if (p.id === 'hitch' && this.hitched) right = '<em>HOLDING ON</em>';
       rows.push(`<div class="pw${off ? ' off' : ''}" style="--c:${p.color}"><span>${p.name.replace(' ×2', '')}</span>${right}</div>`);
     }
     const html = rows.join('');

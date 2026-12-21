@@ -192,23 +192,43 @@ own grind edges are trimmed where they meet a taller neighbour.
 
 On by default (Settings > POWER-UP TRADE-INS, which takes effect from the next square; `?trade=0` or
 `?trade=1` in the URL overrides it). Instead of finding power-ups lying about, you earn them by
-tagging this square: a tag is 1 point, a piece (wall or rooftop) 3. Points are spent in the pause
-menu's **POWER-UPS** page, in any order you can afford, and what you trade for lasts until you leave
-the square. Selecting one you have equips or unequips it. All of it lives in `src/game/powers.ts`
-(costs, charges and refill times are constants at the top); the skater, MAG and ladder code only
-expose small hooks, so turning the setting off gives back the old game exactly (scattered MAG and
-ladder pickups, the glider always there).
+tagging this square: a tag is 1 point, a piece (wall or rooftop) 3. Points are spent at the
+square's **shops**, in any order you can afford, and what you trade for lasts until you leave the
+square. All of it lives in `src/game/powers.ts` (costs, charges and refill times are constants at
+the top) and `src/game/stores.ts`; the skater, MAG and ladder code only expose small hooks, so
+turning the setting off gives back the old game exactly (scattered MAG and ladder pickups, the
+glider always there).
 
 | Cost | Power-up | What it does |
 | --- | --- | --- |
 | 3 | GLIDER | the hang glider (jump again in the air); without it, there's no glider |
+| 4 | PAINT RADAR | arrows on the minimap's rim point to the nearest open walls and cans beyond its edge |
 | 6 | LADDERS ×2 | two ladders in the pack; one left standing comes back to the pack after its five minutes |
+| 8 | HITCH | skate up behind a moving car and press trick to grab its bumper; trick again (or jump) lets go, keeping its speed |
+| 10 | AIR DASH | boost in the air for one burst of speed toward the stick; it comes back when you land |
 | 12 | SUPER JUMP | jumps, rail jumps and wall jumps twice as high; 3 charges, empty to full in 30 s, then plain jumps while empty |
 | 20 | MAG SKATES | MAG traction in 5 s bursts (the power-up key), recharging over 30 s after each |
 | 30 | ROCKET JUMP | from the ground, 20× as high as a jump (about 40 m; never off a wall); recharges over 30 s. **C** (Y on two-hand, D on arrows, d-pad up on a gamepad, ROCKET on touch) |
 
-When a trade-in comes within reach a banner says so. A panel under the district name shows your
-points, the next trade-in, and each power-up with its charge.
+Everything together costs 93 points. A dense downtown square (Times Square, Paris, Shibuya) has
+about 312 points of walls, a small city (Burlington, VT) about 124, and a quiet suburb about 76.
+
+**Shops.** Each kind of shop sells its own line, set up in front of a real mapped shop of that
+type: SKATE & SPORT (sports, bicycle, shoe and outdoor shops) sells GLIDER, AIR DASH and SUPER
+JUMP; HARDWARE (hardware, DIY, garden centres) LADDERS; ELECTRONICS (electronics and phone shops)
+PAINT RADAR and MAG SKATES; ART SUPPLY (art, craft, stationery) PAINT RADAR; GARAGE (car repair,
+tyres, fuel) HITCH; and a ROOFTOP STALL on a flat roof sells ROCKET JUMP. Up to four of each kind,
+spread out; then VENDOR VANS park at the kerb selling whatever is still short, until every power-up
+can be bought in at least three places on the square (sparse places get mostly vans). Each shop
+has a glowing door, its sign, a ring to stop in and a light beam you can see from a distance; they
+show on the minimap and the street map as lettered tiles. Roll to a stop in the ring and the
+counter opens: up/down to pick, ENTER / SPACE (A) to trade, ESC (B) or the ✕ to leave.
+
+The pause menu's **POWER-UPS** page is for switching what you own on and off and for reading up:
+each power-up you don't own says what it costs and which shops sell it, and selecting it sets a
+waypoint to the nearest one. When a trade-in comes within reach a banner names the nearest shop
+that sells it. A panel under the district name shows your points, the next trade-in, and each
+power-up with its charge.
 
 ### MAG traction
 

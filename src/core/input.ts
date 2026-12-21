@@ -31,7 +31,7 @@ export interface KeyLayout {
 export const LAYOUTS: KeyLayout[] = [
   {
     id: 'mouse', name: 'KEYS + MOUSE', mouse: true,
-    blurb: 'WASD skate, Space jump, Shift boost, left click or Q trick, F or middle click spray paint, E fires a power-up, G puts up a ladder, C fires the rocket jump, mouse looks, R recentres the camera, T skips to the next tune on the Walkman.',
+    blurb: 'WASD skate, Space jump, Shift boost (AIR DASH in the air), left click or Q trick (or HITCH behind a car), F or middle click spray paint, E fires a power-up, G puts up a ladder, C fires the rocket jump, mouse looks, R recentres the camera, T skips to the next tune on the Walkman.',
     move: { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'] },
     keys: {
       Space: ['jump', 'confirm'], ShiftLeft: ['boost'], KeyQ: ['trick'], KeyR: ['camReset'], KeyT: ['track'], KeyE: ['power'], KeyG: ['ladder'], KeyC: ['rocket'], KeyF: ['spray'], KeyP: ['pause'],
@@ -39,7 +39,7 @@ export const LAYOUTS: KeyLayout[] = [
   },
   {
     id: 'twohand', name: 'TWO-HAND', mouse: false,
-    blurb: 'Both hands on the keys. Left: WASD skate, Space jump, Shift boost. Right: J or I trick, K or L spray paint, H power-up, N ladder, Y rocket jump, U / O turn the camera, ; recentres, T next tune.',
+    blurb: 'Both hands on the keys. Left: WASD skate, Space jump, Shift boost (AIR DASH in the air). Right: J or I trick, K or L spray paint, H power-up, N ladder, Y rocket jump, U / O turn the camera, ; recentres, T next tune.',
     move: { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'] },
     keys: {
       Space: ['jump', 'confirm'], ShiftLeft: ['boost'], KeyJ: ['trick'], KeyI: ['trick'], KeyK: ['spray'], KeyL: ['spray'], KeyH: ['power'], KeyN: ['ladder'], KeyY: ['rocket'], KeyT: ['track'],
@@ -48,7 +48,7 @@ export const LAYOUTS: KeyLayout[] = [
   },
   {
     id: 'arrows', name: 'ARROWS', mouse: false,
-    blurb: 'Classic arcade. Arrow keys skate; Space jump, Shift boost, Z or A trick, C or S spray paint, V power-up, B ladder, D rocket jump, Q / E turn the camera, W recentres, T next tune.',
+    blurb: 'Classic arcade. Arrow keys skate; Space jump, Shift boost (AIR DASH in the air), Z or A trick, C or S spray paint, V power-up, B ladder, D rocket jump, Q / E turn the camera, W recentres, T next tune.',
     move: { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'] },
     keys: {
       KeyZ: ['trick'], KeyA: ['trick'], KeyX: ['trick'], KeyC: ['spray'], KeyS: ['spray'], KeyV: ['power'], KeyB: ['ladder'], KeyD: ['rocket'], Space: ['jump', 'confirm'], ShiftLeft: ['boost'], KeyT: ['track'],
