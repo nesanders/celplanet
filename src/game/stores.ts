@@ -6,6 +6,8 @@ import { mulberry32 } from '../core/math';
 import { ringCentroid, pointInRing } from '../geo/geom';
 import { openGround } from '../world/props';
 import { toon } from '../render/toon';
+import { PolySurface } from '../world/collision';
+import { esc } from '../core/html';
 import { POWER_BY_ID, POWERS, type PowerId, type PowerTrade } from './powers';
 
 // The square's power-up shops (power-up trade-ins, see powers.ts). Real shops off the map sell what
@@ -81,9 +83,10 @@ export class Stores implements Actor {
   private prevY = 0;
   private el: HTMLElement;
   private mats = new Map<ShopKind, { sign: THREE.MeshBasicMaterial; body: THREE.MeshBasicMaterial; glow: THREE.MeshBasicMaterial }>();
-  private beamMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide, vertexColors: false });
 
-  constructor(private city: City, private powers: PowerTrade, seed: number, hudRoot: HTMLElement, private say: (text: string, color: string, sub?: string) => void) {
+  constructor(private city: City, private powers: PowerTrade, seed: number, hudRoot: HTMLElement, private say: (text: string, color: string, sub?: string) => void,
+    /** places a van mustn't cover: cans, walls to paint */
+    private avoid: { x: number; z: number }[] = []) {
     this.group.name = 'shops';
     this.place(seed);
     for (const s of this.shops) this.build(s);
@@ -100,6 +103,10 @@ export class Stores implements Actor {
   }
 
   private lastPos = new THREE.Vector3();
+  /** the counter went up or down (the mouse is let go for it) */
+  onCounter: (open: boolean) => void = () => {};
+  /** how long it's been up: the press that brought you here doesn't buy anything */
+  private openT = 0;
   /** the controls, for the counter's footer (set for the device in use) */
   keys = 'ENTER / SPACE: TRADE · ESC: LEAVE';
 
@@ -160,18 +167,26 @@ export class Stores implements Actor {
       const [cx, cz] = ringCentroid(info.b.outer);
       if (Math.abs(cx) > lim || Math.abs(cz) > lim || !pointInRing(cx, cz, info.b.outer)) continue;
       if (Math.abs(world.groundAt(cx, cz, info.top + 1) - info.top) > 0.3 || !clearOf(cx, cz, 220)) continue;
-      add('roof', SHOP_KINDS.roof.name, ['rocket'], cx, info.top, cz, r() * Math.PI * 2);
+      // the stall and the spot in front of it on clear roof: no stair house, tank or edge in the way
+      const yaw = r() * Math.PI * 2, fx = Math.sin(yaw), fz = Math.cos(yaw);
+      let flat = true;
+      for (const v of [-1.2, 0, 0.9, 2, 3]) for (const u of [-1.4, 0, 1.4]) if (Math.abs(world.groundAt(cx + fz * u + fx * v, cz - fx * u + fz * v) - info.top) > 0.3) flat = false;
+      if (!flat) continue;
+      add('roof', SHOP_KINDS.roof.name, ['rocket'], cx, info.top, cz, yaw);
       roofs++;
     }
     // vendor vans: whatever's sold in fewer than three places
     const short = () => POWERS.map((p) => ({ id: p.id, n: taken.filter((s) => s.sells.includes(p.id)).length })).filter((o) => o.n < MIN_SELLERS);
-    for (let tries = 0, gap = 160; short().length && tries < 4000; tries++) {
+    for (let tries = 0, gap = 160; short().length && tries < 6000; tries++) {
       if (tries && tries % 800 === 0) gap *= 0.6;
       const x = (r() - 0.5) * lim * 2, z = (r() - 0.5) * lim * 2;
-      const d = this.city.roads.clearance(x, z);
-      if (d < 0.8 || d > 5 || !openGround(world, x, z, 2.4) || !clearOf(x, z, gap)) continue;
-      const sells = short().map((o) => o.id);
-      add('van', SHOP_KINDS.van.name, sells, x, world.terrainAt(x, z), z, this.roadYaw(x, z));
+      // at the kerb of a street cars use; where there's hardly one, by any path, then anywhere open
+      const car = tries < 2500, d = this.city.roads.clearance(x, z, car);
+      if ((d < 1.3 || d > 4.5) && tries < 4500) continue;
+      if (!clearOf(x, z, gap) || Math.hypot(x - spawn.x, z - spawn.z) < 14) continue;
+      const yaw = this.offRoad(x, z, car);
+      if (!this.vanFits(x, z, yaw)) continue;
+      add('van', SHOP_KINDS.van.name, short().map((o) => o.id), x, world.terrainAt(x, z), z, yaw);
     }
     this.shops = taken;
   }
@@ -196,16 +211,36 @@ export class Stores implements Actor {
       return { x, y: world.terrainAt(x, z), z, yaw: Math.atan2(w.nx, w.nz) };
     }
     // no wall: a kiosk where it's mapped, if that's open ground
-    if (openGround(world, px, pz, 1.2)) return { x: px, y: world.terrainAt(px, pz), z: pz, yaw: this.roadYaw(px, pz) + Math.PI / 2 };
+    if (openGround(world, px, pz, 1.2)) return { x: px, y: world.terrainAt(px, pz), z: pz, yaw: this.offRoad(px, pz) + Math.PI };
     return null;
   }
 
-  /** the way the nearest street runs (for a van to park along it) */
-  private roadYaw(x: number, z: number) {
-    const rd = this.city.roads;
-    const e = 3, gx = rd.clearance(x + e, z) - rd.clearance(x - e, z), gz = rd.clearance(x, z + e) - rd.clearance(x, z - e);
-    // along the kerb: across the clearance gradient
-    return Math.atan2(-gz, gx);
+  /** the way straight off the nearest street: a van facing it is parked along the kerb, its hatch on the pavement side */
+  private offRoad(x: number, z: number, car = false) {
+    const n = this.city.roads.nearest(x, z, car);
+    return n ? Math.atan2(-Math.sin(n.ang) * n.side, Math.cos(n.ang) * n.side) : 0;
+  }
+
+  /** room for a van and for the people at its hatch: open level ground, off the street, nothing in the way */
+  private vanFits(x: number, z: number, yaw: number) {
+    const { world, roads, kit } = this.city;
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);   // out of the hatch
+    let lo = Infinity, hi = -Infinity;
+    for (const v of [-1.1, 0, 1.1, 2.4, 3.6]) for (let u = -2.7; u <= 3.3; u += 1) {
+      if (v > 2 && Math.abs(u) > 1.4) continue;
+      const px = x + fz * u + fx * v, pz = z - fx * u + fz * v;
+      if (Math.abs(px) > world.half - 3 || Math.abs(pz) > world.half - 3 || !openGround(world, px, pz)) return false;
+      if (v < 2 && roads.clearance(px, pz, true) < 0) return false;
+      const t = world.terrainAt(px, pz);
+      lo = Math.min(lo, t); hi = Math.max(hi, t);
+    }
+    if (hi - lo > 0.7) return false;
+    if (this.avoid.some((o) => Math.hypot(o.x - x, o.z - z) < 4.5) || kit.pads.some((p) => Math.hypot(p.x - x, p.z - z) < 6)) return false;
+    for (const l of world.railGrid.query(x - 4, z - 4, x + 4, z + 4)) {
+      const k = Math.max(0, Math.min(l.len, (x - l.a.x) * l.dir.x + (z - l.a.z) * l.dir.z));
+      if (Math.hypot(l.a.x + l.dir.x * k - x, l.a.z + l.dir.z * k - z) < 3.6 && l.a.y + l.dir.y * k < hi + 4) return false;
+    }
+    return true;
   }
 
   // ---- what they look like ------------------------------------------------------
@@ -278,6 +313,11 @@ export class Stores implements Actor {
       for (const sd of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.9, 0.04), dark); p.position.set(0, 0.45, sd * 0.14); p.rotation.x = sd * 0.16; board.add(p); }
       { const h = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.14, 0.34), paint); h.position.set(0, 0.93, 0); board.add(h); }
       sign(3.2, 3.35, 0);
+      // solid, like a parked car: the box, and the lower cab
+      const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
+      const slab = (u0: number, u1: number, h: number) => this.city.world.add(new PolySurface(
+        [[u0, -1.05], [u1, -1.05], [u1, 1.05], [u0, 1.05]].flatMap(([u, v]) => [s.x + fz * u + fx * v, s.z - fx * u + fz * v]), [], s.y + h, 'van'));
+      slab(-2.45, 1.6, 2.7); slab(1.6, 3.1, 2.23);
       o.position.set(s.x, s.y, s.z);
       // the door is on the pavement side of the hatch
       s.x += Math.sin(s.yaw) * 2.4; s.z += Math.cos(s.yaw) * 2.4;
@@ -335,40 +375,46 @@ export class Stores implements Actor {
   }
 
   private openAt(s: Shop, ses: Session) {
-    this.open = s; this.away = s;
-    ses.lock = true;
+    this.open = s; this.away = s; this.ses = ses; this.openT = 0;
+    ses.lock = ses.atCounter = true;
     // turn to face the counter, so the camera sits out on the street rather than in the awning
     ses.player.facing = s.yaw + Math.PI; ses.player.vel.x = ses.player.vel.z = 0;
     ses.camera.yaw = ses.player.facing;
     // start on the first thing you could buy here, else the first not yet had
     const i = s.sells.findIndex((id) => this.powers.canAfford(POWER_BY_ID.get(id)!));
     this.sel = Math.max(0, i >= 0 ? i : s.sells.findIndex((id) => !this.powers.owned.has(id)));
-    this.prevY = 0; this.flashT = 0; this.html = '';
+    this.flashT = 0; this.html = '';
+    // (a stick still held from skating in doesn't move the selection)
+    this.prevY = ses.frame?.moveY ?? 0;
     ses.audio?.fx('ding', 0.4, 1.1);
     this.draw();
     this.el.classList.remove('hidden');
+    this.onCounter(true);
   }
 
   close() {
     if (!this.open) return;
     this.open = null;
     this.el.classList.add('hidden');
-    if (this.ses) this.ses.lock = false;
+    if (this.ses) this.ses.lock = this.ses.atCounter = false;
+    this.onCounter(false);
   }
   private ses: Session | null = null;
 
   private counter(dt: number, ses: Session) {
-    this.ses = ses;
-    const P = ses.player, f = ses.frame;
-    P.vel.multiplyScalar(Math.exp(-dt * 8));
+    const P = ses.player, f = ses.frame, s = this.open!;
+    // knocked away from it, or put somewhere else (BACK TO START)
+    if (P.state === 'stun' || Math.hypot(P.pos.x - s.x, P.pos.z - s.z) > DOOR_R + 1.5 || Math.abs(P.pos.y - s.y) > 3) { this.close(); return; }
+    this.openT += dt;
+    P.vel.x *= Math.exp(-dt * 8); P.vel.z *= Math.exp(-dt * 8);
     if (!f) return;
-    const n = this.open!.sells.length;
+    const n = s.sells.length;
     // the stick steps through the list (one step per push); back or a pull away leaves
     const y = f.moveY;
     if (y > 0.6 && this.prevY <= 0.6) this.sel = (this.sel - 1 + n) % n;
     if (y < -0.6 && this.prevY >= -0.6) this.sel = (this.sel + 1) % n;
     this.prevY = y;
-    if (f.pressed.confirm) this.trade(ses);
+    if (f.pressed.confirm && this.openT > 0.25) this.trade(ses);
     else if (f.pressed.back) { this.close(); return; }
     this.flashT -= dt;
     this.draw();
@@ -398,7 +444,7 @@ export class Stores implements Actor {
       return `<div class="srow${i === this.sel ? ' sel' : ''}${had ? ' had' : can ? ' can' : ''}" data-i="${i}" style="--c:${p.color}"><span><b>${p.name}</b><small>${p.blurb}</small></span><em>${tag}</em></div>`;
     }).join('');
     const kindLine = s.name === def.name ? '' : `<small>${def.name}</small>`;
-    const html = `<div class="shead" style="--c:${def.col}"><span>${s.name}${kindLine}</span><b class="sclose">✕</b></div>
+    const html = `<div class="shead" style="--c:${def.col}"><span>${esc(s.name)}${kindLine}</span><b class="sclose">✕</b></div>
       <div class="spts">◆ ${pw.points} PTS</div>${rows}<div class="sfoot">${this.flashT > 0 ? this.flash : this.keys}</div>`;
     if (html !== this.html) { this.html = html; this.el.innerHTML = html; }
   }

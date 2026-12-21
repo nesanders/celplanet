@@ -47,6 +47,8 @@ export class Session implements SkateCtx {
   paused = false;
   /** hold the skater still (spraying a piece): movement and jumps are ignored */
   lock = false;
+  /** a shop counter is up: no tricks, paint or power-ups till it's closed */
+  atCounter = false;
   /** this step's input, for actors that read buttons */
   frame: Frame | null = null;
   styleTotal = 0;
@@ -74,7 +76,7 @@ export class Session implements SkateCtx {
 
   get world() { return this.city.world; }
 
-  canAct() { return !this.paused && this.respawnT <= 0; }
+  canAct() { return !this.paused && !this.atCounter && this.respawnT <= 0; }
 
   styleEvent(text: string, points: number) { this.hooks.trick?.(text, points); }
 

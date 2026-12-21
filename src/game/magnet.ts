@@ -209,7 +209,7 @@ export class MagPower implements Actor {
       }
     }
 
-    if (f?.pressed.power && this.held && P.mag <= 0 && ses.canAct() && P.state !== 'stun') this.fire(ses);
+    if (f?.pressed.power && this.held && P.mag <= 0 && ses.canAct() && !ses.lock && P.state !== 'stun') this.fire(ses);
     this.updateAura(dt, ses);
     this.updateHud(P.mag);
   }

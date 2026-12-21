@@ -50,7 +50,11 @@ const ORANGE = new THREE.Color(0xff8a3d), YELLOW = new THREE.Color(0xffd400), WH
 const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
 
 /** what HITCH needs of a car (the traffic's own records) */
-export interface Hitchable { x: number; y: number; z: number; yaw: number; v: number; active: boolean; type: { len: number } }
+export interface Hitchable {
+  /** where it's drawn: the traffic eases this round corners, a little behind the lane position */
+  vx: number; vy: number; vz: number; vyaw: number;
+  v: number; active: boolean; type: { len: number };
+}
 
 export class PowerTrade implements Actor {
   /** points to spend */
@@ -167,7 +171,7 @@ export class PowerTrade implements Actor {
     this.ladder.equipped = this.on('ladders');
 
     // ROCKET JUMP
-    if (f?.pressed.rocket && this.on('rocket') && ses.canAct() && !this.hitched) {
+    if (f?.pressed.rocket && this.on('rocket') && ses.canAct() && !ses.lock && !this.hitched) {
       if (this.rocketCharge < 1) { this.announce('ROCKET RECHARGING', '#ff8a3d', `${Math.ceil((1 - this.rocketCharge) * ROCKET_REFILL)}s`); ses.audio?.fx('blipLo', 0.3, 0.8); }
       else if (P.rocket(ses, ROCKET_K)) {
         this.rocketCharge = 0;
@@ -213,14 +217,19 @@ export class PowerTrade implements Actor {
 
   // ---- HITCH -------------------------------------------------------------------
 
-  /** a moving car whose back bumper you're right behind, facing roughly its way */
+  /** where you ride: just behind the back bumper of the car as drawn */
+  private tail(c: Hitchable): [number, number] {
+    const d = c.type.len / 2 + HITCH_GAP;
+    return [c.vx - Math.sin(c.vyaw) * d, c.vz - Math.cos(c.vyaw) * d];
+  }
+
+  /** a moving car whose back bumper you're right behind */
   private carToGrab(ses: Session): Hitchable | null {
     const P = ses.player;
     let best: Hitchable | null = null, bestD = HITCH_REACH;
     for (const c of this.cars()) {
-      if (!c.active || c.v < 1 || Math.abs(c.y - P.pos.y) > 1.3) continue;
-      const hx = Math.sin(c.yaw), hz = Math.cos(c.yaw);
-      const tx = c.x - hx * (c.type.len / 2 + HITCH_GAP), tz = c.z - hz * (c.type.len / 2 + HITCH_GAP);
+      if (!c.active || c.v < 1 || Math.abs(c.vy - P.pos.y) > 1.3) continue;
+      const [tx, tz] = this.tail(c);
       const d = Math.hypot(P.pos.x - tx, P.pos.z - tz);
       if (d < bestD) { bestD = d; best = c; }
     }
@@ -233,7 +242,7 @@ export class PowerTrade implements Actor {
   private updateHitch(dt: number, ses: Session) {
     const P = ses.player, f = ses.frame;
     if (!this.hitched) {
-      if (f?.pressed.trick && this.on('hitch') && ses.canAct() && P.grounded && P.state === 'skate') {
+      if (f?.pressed.trick && this.on('hitch') && ses.canAct() && !ses.lock && P.grounded && P.state === 'skate') {
         const c = this.carToGrab(ses);
         if (c) {
           this.hitched = c; this.hitchT = 0;
@@ -244,9 +253,15 @@ export class PowerTrade implements Actor {
       return;
     }
     const c = this.hitched;
+    const [tx, tz] = this.tail(c), ty = ses.world.groundAt(tx, tz, c.vy + 1);
+    // the car was recycled to another street, or you've been put somewhere else (BACK TO START, a
+    // respawn): nobody gets dragged across the map
+    const apart = Math.hypot(P.pos.x - tx, P.pos.z - tz) > 5 || Math.abs(P.pos.y - ty) > 3;
+    // a bump in the road takes the wheels off the ground for a moment; a jump is a jump
+    const bump = P.state === 'air' && P.vel.y < 3;
     // let go: jumped (the skater's own jump already took you off the ground), knocked, the car's
     // gone, or HITCH taken off
-    const off = !P.grounded || P.state !== 'skate' || !c.active || !this.on('hitch') || (f?.pressed.trick && this.hitchT > 0.3);
+    const off = apart || !(P.state === 'skate' || bump) || !c.active || !this.on('hitch') || (f?.pressed.trick && this.hitchT > 0.3);
     if (off) {
       this.hitched = null;
       if (this.hitchT > 0.8) P.addTrick(ses, 'HITCH', Math.round(this.hitchT * 45));
@@ -254,12 +269,10 @@ export class PowerTrade implements Actor {
     }
     this.hitchT += dt;
     // ride just behind the back bumper, at the car's speed
-    const hx = Math.sin(c.yaw), hz = Math.cos(c.yaw);
-    const tx = c.x - hx * (c.type.len / 2 + HITCH_GAP), tz = c.z - hz * (c.type.len / 2 + HITCH_GAP);
-    P.pos.x = tx; P.pos.z = tz;
-    P.pos.y = ses.world.groundAt(tx, tz, c.y + 1);
+    const hx = Math.sin(c.vyaw), hz = Math.cos(c.vyaw);
+    P.pos.set(tx, ty, tz);
     P.vel.set(hx * c.v, 0, hz * c.v);
-    P.facing = c.yaw;
+    P.facing = c.vyaw;
     // sparks off the wheels when it's going quick
     if (c.v > 6 && Math.random() < dt * 20) { tmp2.set((Math.random() - 0.5) * 2, 1 + Math.random(), (Math.random() - 0.5) * 2); ses.particles.emit(P.pos, tmp2, 0.6, YELLOW, 0.25, 3); }
   }

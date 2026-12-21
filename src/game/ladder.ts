@@ -179,7 +179,7 @@ export class LadderPower implements Actor {
     }
 
     if (this.stock !== null) this.held = this.stock > 0 && this.equipped;
-    if (f?.pressed.ladder && this.held && this.cool <= 0 && ses.canAct()) this.put(ses);
+    if (f?.pressed.ladder && this.held && this.cool <= 0 && ses.canAct() && !ses.lock) this.put(ses);
     this.carried.visible = this.held && P.state !== 'climb';
   }
 

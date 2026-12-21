@@ -1,3 +1,4 @@
+import { esc } from '../core/html';
 import type { MapData } from '../geo/mapdata';
 import type { Session } from '../game/session';
 import { CAN_MAX, type Graffiti, type Ahead } from '../game/graffiti';
@@ -416,7 +417,7 @@ export class HUD {
 
   trick(text: string, pts: number) {
     if (text === 'BAIL!') { this.announce('BAIL!', '#ff4d2e'); return; }
-    const t = el('div', 'trick', this.tricks, `${text}${pts ? ` <b>+${pts}</b>` : ''}`);
+    const t = el('div', 'trick', this.tricks, `${esc(text)}${pts ? ` <b>+${pts}</b>` : ''}`);
     setTimeout(() => t.remove(), 1400);
     while (this.tricks.children.length > 3) this.tricks.firstElementChild!.remove();
   }
@@ -431,7 +432,7 @@ export class HUD {
 
   announce(text: string, color = '#ffd400', sub = '', secs = 1.4) {
     this.announceEl.style.animationDuration = `${secs}s`;
-    this.announceEl.innerHTML = `<span style="color:${color}">${text}</span>${sub ? `<small>${sub}</small>` : ''}`;
+    this.announceEl.innerHTML = `<span style="color:${color}">${esc(text)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}`;
     this.announceEl.classList.remove('show'); void this.announceEl.offsetWidth; this.announceEl.classList.add('show');
   }
 

@@ -1,3 +1,4 @@
+import { esc } from '../core/html';
 // "What's this?": look up a spot in the real world. OpenStreetMap's Nominatim names the place
 // (and often knows its Wikipedia article), Wikipedia gives the summary and nearby articles,
 // Wikimedia Commons gives photos taken there. No keys needed; everything is fetched on demand,
@@ -8,7 +9,6 @@ export interface LocalHint { building?: string; poi?: string }
 interface Summary { title: string; extract: string; thumb?: string; url: string; lang: string }
 interface Nearby { title: string; dist: number; lang: string }
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 async function getJson(url: string, signal: AbortSignal) {
   const r = await fetch(url, { signal, headers: { Accept: 'application/json' } });

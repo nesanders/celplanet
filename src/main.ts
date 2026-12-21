@@ -20,6 +20,7 @@ import { Post } from './render/post';
 import { disposeTree } from './render/dispose';
 import { Session } from './game/session';
 import { beatClock } from './game/anim';
+import { esc } from './core/html';
 import { CREW } from './game/crew';
 import { FLAIR, FLAIR_SLOTS, FLAIR_BY_ID, loadFlair, saveFlair, nextFlair, type FlairState, type FlairSlot } from './game/flair';
 import { DensityMap } from './sim/density';
@@ -118,6 +119,7 @@ if (q.get('rooms') === '0') ROOMS.uRoomsOn.value = 0;
 if (q.has('view')) settings.view = Number(q.get('view'));
 if (q.has('ddist')) settings.detailDist = Number(q.get('ddist'));
 if (q.has('lean')) settings.lean = q.get('lean') === '1';
+if (q.has('mode')) settings.free = q.get('mode') === 'free';
 if (['live', 'day', 'sunset', 'night'].includes(q.get('time') ?? '')) settings.time = q.get('time') as TimeOfDay;
 
 // ---------------------------------------------------------------------------
@@ -1135,7 +1137,7 @@ async function startSkate(p0: Pick, bare = false) {
     // power-ups traded for with tagging points (Settings, or ?trade=0 / ?trade=1), or found lying about
     // (?trade=0 is the old game, with MAG and ladders lying about; GAME / FREE SKATE from the select screen)
     const trade = !q.has('trade') || q.get('trade') !== '0';
-    const free = q.has('mode') ? q.get('mode') === 'free' : settings.free;
+    const free = settings.free;
     mag = new MagPower(c, seedFor(p.lat, p.lon) ^ 0x6a91, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4), !trade);
     sights = new Sights(c, hud.root);
     sights.enabled = settings.sights;
@@ -1143,7 +1145,10 @@ async function startSkate(p0: Pick, bare = false) {
     powers = trade ? new PowerTrade(mag, ladder, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4)) : null;
     { const pw = powers; graffiti.onTagged = (s) => pw?.earn(TAG_POINTS[s.kind]); }
     if (powers && free) powers.unlockAll();
-    stores = powers && !free ? new Stores(c, powers, seedFor(p.lat, p.lon) ^ 0x5409, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4)) : null;
+    stores = powers && !free ? new Stores(c, powers, seedFor(p.lat, p.lon), hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4),
+      [...graffiti.cans.map((o) => ({ x: o.pos.x, z: o.pos.z })), ...graffiti.spots.map((o) => ({ x: o.stand.x, z: o.stand.z })), ...clutter.items.map((o) => ({ x: o.x, z: o.z }))]) : null;
+    // the mouse is free at a counter (to click, and so Esc reaches the game), and taken back after
+    if (stores) { let had = false; stores.onCounter = (open) => { app.classList.toggle('at-counter', open); if (open) { had = input.pointerLocked; input.exitPointerLock(); } else if (had && !paused) input.requestPointerLock(); }; }
     if (powers) { const tr = traffic; powers.cars = () => tr.cars; }
     // (the skater may carry over from the last square: back to plain jumps and an open glider)
     session.player.canGlide = true; session.player.jumpScale = null;
@@ -1434,7 +1439,7 @@ function buildMenu(page: 'main' | 'settings' | 'flair' | 'powers') {
           if (pw.owned.has(p.id)) { pw.toggle(p.id); powerMsg = ''; }
           else {
             const n = session && stores?.nearest(p.id, session.player.pos.x, session.player.pos.z);
-            if (n) { setWaypoint({ x: n.shop.x, z: n.shop.z }); powerMsg = `WAYPOINT: ${n.shop.name} ${Math.round(n.d)} M`; }
+            if (n) { setWaypoint({ x: n.shop.x, z: n.shop.z }); powerMsg = `WAYPOINT: ${esc(n.shop.name)} ${Math.round(n.d)} M`; }
           }
           buildMenu('powers'); drawMenu();
         },

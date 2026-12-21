@@ -198,7 +198,7 @@ tagging this square: a tag is 1 point, a piece (wall or rooftop) 3. Points are s
 square's **shops**, in any order you can afford, and what you trade for lasts until you leave the
 square. All of it lives in `src/game/powers.ts` (costs, charges and refill times are constants at
 the top) and `src/game/stores.ts`; the skater, MAG and ladder code only expose small hooks, so
-turning the setting off gives back the old game exactly (scattered MAG and ladder pickups, the
+`?trade=0` gives back the old game exactly (scattered MAG and ladder pickups, the
 glider always there).
 
 | Cost | Power-up | What it does |
@@ -226,6 +226,7 @@ can be bought in at least three places on the square (sparse places get mostly v
 has a glowing door, its sign, a ring to stop in and a light beam you can see from a distance; they
 show on the minimap and the street map as lettered tiles. Roll to a stop in the ring and the
 counter opens: up/down to pick, ENTER / SPACE (A) to trade, ESC (B) or the ✕ to leave.
+The vans are solid, and power-ups don't fire while a counter is up.
 
 The pause menu's **POWER-UPS** page is for switching what you own on and off and for reading up:
 each power-up you don't own says what it costs and which shops sell it, and selecting it sets a
@@ -824,7 +825,7 @@ an icon. Every wall you've hit shows your current tag.
   in Nairobi, coatis, iguanas and llamas in Latin America, 50 species in all. Each region's own list
   is topped up from a per-family extra list in `fauna.ts`. Every species is one instanced body mesh
   and one instanced limb mesh (two draw calls), in coarser spheres than the people, so 260 animals
-  cost about 150–185k triangles and 0.1–0.2 ms of CPU a frame. They graze and wander;
+  cost about 150–185k triangles and 0.15–0.4 ms of CPU a frame when you're among them. They graze and wander;
   skate at them and birds take off and land elsewhere, ducks paddle off, deer bound away and dogs
   chase you for a bit.
 - **Graffiti** (`src/game/graffiti.ts`, `tagdesign.ts`, `src/ui/tagmaker.ts`): spots are picked

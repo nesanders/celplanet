@@ -220,6 +220,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .touch-on .walkman .wm-mini { display: flex; align-items: center; justify-content: center; gap: 3px; width: 44px; height: 26px; padding: 0; opacity: .7;
   background: linear-gradient(160deg, #ffd400, #ffb000); border: 2px solid var(--ink); border-radius: 6px; box-shadow: none; color: var(--ink); font-size: 10px; }
 .touch-on .walkman.open .wm-mini { opacity: 1; }
+/* the counter comes up where it sits */
+.touch-on.at-counter .walkman { display: none; }
 .touch-on .walkman .wm-mini .reel { width: 9px; height: 9px; }
 .touch-on .walkman:not(.open) .wm-body { display: none; }
 .touch-on .walkman .wm-body { order: 2; }
