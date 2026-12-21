@@ -1097,7 +1097,7 @@ async function startSkate(p0: Pick, bare = false) {
       session.camera.snapBehind(session.player);
       session.camera.setView(view.pitch);
     }
-    fauna = new Fauna(md, c.world, region, settings.quality ? 260 : 130, seedFor(p.lat, p.lon) ^ 0x51ed27);
+    fauna = new Fauna(md, c.world, region, settings.quality ? 260 : 130, seedFor(p.lat, p.lon) ^ 0x51ed27, settings.quality);
     prof.mark('fauna');
     await breathe(); if (signal.aborted) return;
     graffiti = new Graffiti(c, design, { lat: p.lat, lon: p.lon, name: here.name, seed: seedFor(p.lat, p.lon) }, dens.richness);
@@ -1478,7 +1478,7 @@ function buildMenu(page: 'main' | 'settings' | 'flair' | 'powers') {
         setTimeout(drawMenu, 300);
       } }] : []),
       { label: 'GRAPHICS', head: true },
-      { label: 'QUALITY', value: () => (settings.quality ? 'HIGH' : 'LOW'), change: () => { settings.quality = settings.quality ? 0 : 1; save(); resetPR(); postFor(); post.setSize(); } },
+      { label: 'QUALITY', value: () => (settings.quality ? 'HIGH' : 'LOW'), change: () => { settings.quality = settings.quality ? 0 : 1; save(); resetPR(); postFor(); post.setSize(); fauna?.setQuality(settings.quality); } },
       { label: 'VIEW DISTANCE', value: () => VIEW_NAMES[settings.view] ?? 'FAR', change: (d) => { settings.view = cycle(VIEW_NAMES.length, settings.view, d); save(); applyTime(); applyCull(); } },
       { label: 'DETAIL DISTANCE', value: () => DETAIL_NAMES[settings.detailDist] ?? 'ALL', change: (d) => { settings.detailDist = cycle(DETAIL_NAMES.length, settings.detailDist, d); save(); applyCull(); } },
       { label: 'MEMORY SAVER', note: 'next square', value: () => (settings.lean ? 'ON' : 'OFF'), change: () => { settings.lean = !settings.lean; save(); } },

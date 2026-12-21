@@ -8,9 +8,12 @@ import type { Region } from '../geo/region';
 import { toon } from '../render/toon';
 import { bake, box, sphere as sphereHi, type Part } from './meshes';
 
-// animals are small on screen: a coarser sphere than the people get keeps a big herd cheap
+/** how round the animals are: 1 = the segment counts written below; set while a shape is being built */
+let detail = 1;
 const sphere = (r: number, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1, seg = 10) =>
-  sphereHi(r, x, y, z, sx, sy, sz, Math.max(5, Math.round(seg * 0.7)));
+  sphereHi(r, x, y, z, sx, sy, sz, Math.max(5, Math.round(seg * detail)));
+/** sides of a leg, neck, tail or beak: never fewer than written, they're few enough already */
+const sides = (n: number) => Math.round(n * Math.max(1, detail));
 
 // Wildlife in the parks, woods, fields, beaches and ponds: whatever lives around there (squirrels
 // and geese in Boston, sika deer in Nara, kangaroos outside Canberra, cows in a Delhi park).
@@ -49,7 +52,7 @@ interface Spec {
 interface QuadOpts {
   L: number; R: number; leg: number;
   neck?: number; tilt?: number; head: number; snout?: number;
-  tail?: 'thin' | 'bushy' | 'long' | 'short' | 'none' | 'roo';
+  tail?: 'thin' | 'bushy' | 'long' | 'short' | 'none' | 'roo' | 'trail' | 'drop';
   ears?: 'up' | 'floppy' | 'round' | 'long' | 'none';
   horns?: 'antler' | 'palm' | 'horns' | 'curl';
   hump?: boolean; wool?: boolean; spots?: boolean; patches?: boolean; upright?: boolean;
@@ -57,6 +60,12 @@ interface QuadOpts {
 }
 
 const EYE = 0x1a1030, HOOF = 0x2a2030;
+
+/** a tapered cylinder in the animal's middle plane from (y0, z0) up to (y1, z1) */
+function strut(top: number, base: number, y0: number, z0: number, y1: number, z1: number, n: number) {
+  const len = Math.hypot(y1 - y0, z1 - z0);
+  return new THREE.CylinderGeometry(top, base, len, sides(n)).rotateX(Math.atan2(z1 - z0, y1 - y0)).translate(0, (y0 + y1) / 2, (z0 + z1) / 2);
+}
 
 /** A cartoon four-legger: egg body, neck, round head with a snout, ears, tail; legs separate. */
 function quad(o: QuadOpts) {
@@ -68,15 +77,23 @@ function quad(o: QuadOpts) {
   if (o.belly !== undefined) add(sphere(R * 0.82, 0, by - R * 0.3, 0, 1, 0.7, (L / (2 * R)) * 0.85, 10), o.belly);
   if (o.wool) for (let i = 0; i < 9; i++) add(sphere(R * 0.5, ((i % 3) - 1) * R * 0.5, by + R * 0.45 - (i % 2) * 0.1 * R, (Math.floor(i / 3) - 1) * L * 0.28, 1, 1, 1, 7), o.c);
   if (o.hump) add(sphere(R * 0.6, 0, by + R * 0.8, -L * 0.05, 1, 1, 1.3), o.c);
-  if (o.spots) for (let i = 0; i < 10; i++) add(sphere(R * 0.09, (i % 2 ? 1 : -1) * R * 0.88, by + R * (0.1 + (i % 3) * 0.2), (i / 10 - 0.5) * L * 0.7, 0.4, 1, 1, 5), 0xfaf6ea);
-  if (o.patches) for (let i = 0; i < 5; i++) add(sphere(R * 0.38, (i % 2 ? 1 : -1) * R * 0.72, by + R * 0.15 * (i % 3), (i / 5 - 0.4) * L * 0.75, 0.5, 1, 1.2, 7), 0x2a2838);
+  // markings sit on the skin of the egg, wherever that is at their height and distance along
+  const skin = (y: number, z: number) => R * Math.sqrt(Math.max(0, 1 - (y / (R * 0.95)) ** 2 - (z / (L / 2)) ** 2));
+  if (o.spots) for (let i = 0; i < 10; i++) {
+    const y = R * (0.1 + (i % 3) * 0.2), z = (i / 10 - 0.45) * L * 0.7;
+    add(sphere(R * 0.09, (i % 2 ? 1 : -1) * skin(y, z), by + y, z, 0.4, 1, 1, 5), 0xfaf6ea);
+  }
+  if (o.patches) for (let i = 0; i < 6; i++) {
+    const y = R * (0.05 + 0.2 * (i % 3)), z = ((i >> 1) - 1) * L * 0.27 + (i % 2) * L * 0.07;
+    add(sphere(R * (0.4 - (i % 3) * 0.06), (i % 2 ? 1 : -1) * skin(y, z) * 0.88, by + y, z, 0.55, 1, 1.3, 8), 0x2a2838);
+  }
   // neck and head
   const neck = o.neck ?? R * 0.4, tilt = o.tilt ?? 0.7;
   const nx = L * 0.42, ny = by + R * 0.35;
   const hz = nx + Math.sin(tilt) * neck, hy = ny + Math.cos(tilt) * neck;
   if (neck > R * 0.45) {
-    const g = new THREE.CylinderGeometry(o.head * 0.55, R * 0.45, neck, 8);
-    g.translate(0, neck / 2, 0).rotateX(tilt).translate(0, ny, nx);
+    // from well inside the chest, so its cut end never shows
+    const g = strut(o.head * 0.55, R * 0.45, by + R * 0.05, L * 0.25, hy, hz, 8);
     add(g, o.c);
   }
   const hc = o.face ?? o.c, h = o.head;
@@ -88,34 +105,39 @@ function quad(o: QuadOpts) {
     add(sphere(h * 0.2, sx * h * 0.58, hy + h * 0.25, hz + h * 0.5, 1, 1.2, 0.6, 6), 0xffffff);
     add(sphere(h * 0.12, sx * h * 0.66, hy + h * 0.25, hz + h * 0.58, 1, 1.2, 0.6, 6), EYE);
     const ex = sx * h * 0.55, ey = hy + h * 0.75, ez = hz - h * 0.15;
-    if (o.ears === 'up') add(new THREE.ConeGeometry(h * 0.32, h * 0.8, 4).translate(ex, ey + h * 0.2, ez), o.dark ?? o.c);
+    if (o.ears === 'up') add(new THREE.ConeGeometry(h * 0.32, h * 0.8, sides(4)).translate(ex, ey + h * 0.2, ez), o.dark ?? o.c);
     else if (o.ears === 'long') add(sphere(h * 0.22, ex * 0.6, ey + h * 0.9, ez, 0.8, 4, 0.5, 6), o.c);
     else if (o.ears === 'floppy') add(sphere(h * 0.3, sx * h * 0.95, hy + h * 0.1, ez, 0.4, 1.4, 0.8, 6), o.dark ?? o.c);
     else if (o.ears === 'round') add(sphere(h * 0.24, ex * 1.1, ey - h * 0.1, ez, 1, 1, 0.5, 6), o.dark ?? o.c);
-    if (o.horns === 'horns') add(new THREE.ConeGeometry(h * 0.14, h * 0.9, 6).rotateZ(-sx * 0.9).translate(sx * h * 0.85, hy + h * 0.75, hz - h * 0.1), 0xf2ead8);
+    if (o.horns === 'horns') add(new THREE.ConeGeometry(h * 0.14, h * 0.9, sides(6)).rotateZ(-sx * 0.9).translate(sx * h * 0.85, hy + h * 0.75, hz - h * 0.1), 0xf2ead8);
     if (o.horns === 'curl') add(new THREE.TorusGeometry(h * 0.35, h * 0.1, 5, 10, Math.PI * 1.3).rotateY(Math.PI / 2).translate(sx * h * 0.55, hy + h * 0.7, hz - h * 0.3), o.dark ?? 0x6a5a48);
     if (o.horns === 'antler') {
       const ax = sx * h * 0.4, ay = hy + h * 0.8;
-      add(new THREE.CylinderGeometry(0.02, 0.03, h * 2.2, 5).translate(0, h * 1.1, 0).rotateZ(-sx * 0.45).translate(ax, ay, hz - h * 0.2), 0xe8dcc0);
-      for (let k = 1; k <= 2; k++) add(new THREE.CylinderGeometry(0.015, 0.02, h * 0.8, 4).translate(0, h * 0.4, 0).rotateX(0.6).translate(ax + sx * h * 0.42 * k, ay + h * 0.8 * k, hz - h * 0.2), 0xe8dcc0);
+      add(new THREE.CylinderGeometry(0.02, 0.03, h * 2.2, sides(5)).translate(0, h * 1.1, 0).rotateZ(-sx * 0.45).translate(ax, ay, hz - h * 0.2), 0xe8dcc0);
+      for (let k = 1; k <= 2; k++) add(new THREE.CylinderGeometry(0.015, 0.02, h * 0.8, sides(4)).translate(0, h * 0.4, 0).rotateX(0.6).translate(ax + sx * h * 0.42 * k, ay + h * 0.8 * k, hz - h * 0.2), 0xe8dcc0);
     }
     if (o.horns === 'palm') add(box(h * 1.6, 0.06, h * 0.9, sx * h * 1.3, hy + h * 1.0, hz - h * 0.2).rotateZ(0), 0xd8c8a0);
   }
   // tail
   const tz = -L * 0.5, ty = by + R * 0.3;
-  if (o.tail === 'thin') add(new THREE.CylinderGeometry(R * 0.06, R * 0.12, Math.min(L * 0.4, 0.5), 5).translate(0, Math.min(L * 0.2, 0.25), 0).rotateX(R > 0.3 ? -2.75 : -2.3).translate(0, ty, tz), o.c);
-  else if (o.tail === 'long') add(new THREE.CylinderGeometry(R * 0.08, R * 0.14, L * 0.9, 6).translate(0, L * 0.45, 0).rotateX(-0.5).translate(0, ty, tz), o.c);
+  if (o.tail === 'thin') add(new THREE.CylinderGeometry(R * 0.06, R * 0.12, Math.min(L * 0.4, 0.5), sides(5)).translate(0, Math.min(L * 0.2, 0.25), 0).rotateX(R > 0.3 ? -2.75 : -2.3).translate(0, ty, tz), o.c);
+  else if (o.tail === 'long') add(new THREE.CylinderGeometry(R * 0.08, R * 0.14, L * 0.9, sides(6)).translate(0, L * 0.45, 0).rotateX(-0.5).translate(0, ty, tz), o.c);
+  // a lizard's runs on from its body and droops to the ground; a horse's hangs
+  else if (o.tail === 'trail') add(new THREE.CylinderGeometry(R * 0.08, R * 0.5, L * 0.9, sides(7)).translate(0, L * 0.45, 0).rotateX(-Math.PI / 2 - Math.atan2(by - R * 0.2, L * 0.9)).translate(0, by, tz + L * 0.12), o.c);
+  else if (o.tail === 'drop') add(sphere(R * 0.24, 0, ty - R * 0.75, tz - R * 0.12, 0.8, 4.2, 1, 8), o.dark ?? o.c);
   else if (o.tail === 'bushy') add(sphere(R * 0.9, 0, ty + R * 1.1, tz - R * 0.3, 0.7, 1.7, 0.8), o.tailC ?? o.c);
   else if (o.tail === 'short') add(sphere(R * 0.25, 0, ty, tz - R * 0.1, 1, 1, 1, 6), o.belly ?? o.c);
-  else if (o.tail === 'roo') add(new THREE.CylinderGeometry(R * 0.12, R * 0.4, L * 1.1, 7).translate(0, L * 0.55, 0).rotateX(-2.0).translate(0, by - R * 0.4, tz + R * 0.2), o.c);
+  else if (o.tail === 'roo') add(new THREE.CylinderGeometry(R * 0.12, R * 0.4, L * 1.1, sides(7)).translate(0, L * 0.55, 0).rotateX(-2.0).translate(0, by - R * 0.4, tz + R * 0.2), o.c);
   let body = bake(P);
   // upright animals (kangaroos) lean back on their haunches
   if (o.upright) body = body.translate(0, -leg, 0).rotateX(-0.75).translate(0, leg + R * 0.2, -L * 0.15);
-  // one leg, hinged at the top
+  // one leg, hinged where it leaves the body, with a rounded thigh reaching up into the egg's curve
   const lr = Math.max(0.018, R * (R > 0.3 ? 0.27 : 0.2));
+  const thigh = R * 0.5;
   const limb = bake([
-    { g: new THREE.CylinderGeometry(lr, lr * 0.65, leg, 6).translate(0, -leg / 2, 0), c: o.c, paint: false },
-    { g: new THREE.CylinderGeometry(lr * 0.75, lr * 0.85, Math.min(0.08, leg * 0.2), 6).translate(0, -leg + Math.min(0.04, leg * 0.1), 0.01), c: o.dark ?? HOOF, paint: false },
+    { g: new THREE.CylinderGeometry(lr * 0.95, lr * 0.65, leg + thigh * 0.4, sides(6), 1, true).translate(0, (thigh * 0.4 - leg) / 2, 0), c: o.c, paint: false },
+    { g: sphere(lr * 1.12, 0, thigh * 0.35, 0, 0.9, (thigh * 0.8) / (lr * 1.12), 1.15, 8), c: o.c, paint: false },
+    { g: new THREE.CylinderGeometry(lr * 0.75, lr * 0.85, Math.min(0.08, leg * 0.2), sides(6)).translate(0, -leg + Math.min(0.04, leg * 0.1), 0.01), c: o.dark ?? HOOF, paint: false },
   ]);
   const mx = R * 0.55, mz = L * 0.32;
   const mounts = o.upright
@@ -135,21 +157,21 @@ function bird(o: BirdOpts) {
   const add = (g: THREE.BufferGeometry, c: number) => P.push({ g: g.scale(s, s, s), c, paint: false });
   const leg = o.legs ?? 0.06, by = leg + 0.1;
   add(sphere(0.11, 0, by, 0, 1, 0.95, 1.45, 10), o.c);
-  if (o.belly !== undefined) add(sphere(0.09, 0, by - 0.035, 0.02, 1, 0.8, 1.3, 8), o.belly);
+  if (o.belly !== undefined) add(sphere(0.092, 0, by - 0.04, 0.03, 1, 0.85, 1.4, 10), o.belly);
   add(box(0.12, 0.03, 0.16, 0, by + 0.02, -0.19).rotateX(0.35), o.tail ?? o.wing ?? o.c);
   const nk = o.neck ?? 0.04;
   const hy = by + 0.08 + nk, hz = 0.12 + (nk > 0.1 ? 0.05 : 0);
-  if (nk > 0.06) add(new THREE.CylinderGeometry(0.03, 0.045, nk + 0.06, 6).translate(0, by + 0.05 + nk / 2, hz - 0.02), o.c);
+  if (nk > 0.06) add(strut(0.03, 0.045, by, 0.07, hy, hz - 0.01, 6), o.c);
   add(sphere(0.065, 0, hy, hz, 1, 1, 1.1, 8), o.head ?? o.c);
   const bl = o.curve ? 0.16 : o.long ? 0.1 : 0.05;
-  const beak = new THREE.ConeGeometry(0.022, bl, 5).rotateX(Math.PI / 2 + (o.curve ? 0.5 : 0.1)).translate(0, hy - 0.01 - (o.curve ? bl * 0.2 : 0), hz + 0.05 + bl / 2);
+  const beak = new THREE.ConeGeometry(0.022, bl, sides(5)).rotateX(Math.PI / 2 + (o.curve ? 0.5 : 0.1)).translate(0, hy - 0.01 - (o.curve ? bl * 0.2 : 0), hz + 0.05 + bl / 2);
   add(beak, o.beak ?? 0x2a2838);
   for (const sx of [-1, 1]) {
     add(sphere(0.018, sx * 0.05, hy + 0.015, hz + 0.03, 1, 1, 1, 5), 0xffffff);
     add(sphere(0.011, sx * 0.058, hy + 0.017, hz + 0.036, 1, 1, 1, 5), EYE);
-    add(new THREE.CylinderGeometry(0.008, 0.008, leg + 0.02, 4).translate(sx * 0.035, leg / 2, 0), o.beak && o.long ? o.beak : 0xff8a6a);
+    add(new THREE.CylinderGeometry(0.008, 0.008, leg + 0.02, sides(4)).translate(sx * 0.035, leg / 2, 0), o.beak && o.long ? o.beak : 0xff8a6a);
   }
-  if (o.crest !== undefined) add(new THREE.ConeGeometry(0.03, 0.1, 4).rotateX(-0.5).translate(0, hy + 0.08, hz - 0.03), o.crest);
+  if (o.crest !== undefined) add(new THREE.ConeGeometry(0.03, 0.1, sides(4)).rotateX(-0.5).translate(0, hy + 0.08, hz - 0.03), o.crest);
   if (o.comb) add(box(0.015, 0.05, 0.07, 0, hy + 0.06, hz), 0xe0202a);
   const body = bake(P);
   // a wing: span along +x from the shoulder, chord along z, rounded tip
@@ -199,20 +221,20 @@ const SPECIES: Record<string, Spec> = {
   capybara: { id: 'capybara', sink: 0.5, body: 'quad', habitat: ['grass', 'water', 'park'], group: [3, 7], walk: 0.4, run: 3, flee: 3, behave: 'placid', swims: true, geo: () => quad({ L: 1.0, R: 0.3, leg: 0.24, head: 0.17, snout: 0.22, tail: 'none', ears: 'round', c: 0x9a6a40 }) },
   monkey: { id: 'monkey', w: 0.5, body: 'quad', habitat: ['park', 'wood'], group: [3, 6], walk: 0.8, run: 5, flee: 6, geo: () => quad({ L: 0.5, R: 0.14, leg: 0.3, head: 0.1, snout: 0.05, tail: 'long', ears: 'round', c: 0x9a9a8a, face: 0x3a3438 }) },
   macaque: { id: 'macaque', w: 0.6, body: 'quad', habitat: ['park', 'wood'], group: [3, 6], walk: 0.8, run: 5, flee: 5, geo: () => quad({ L: 0.55, R: 0.16, leg: 0.3, head: 0.11, snout: 0.05, tail: 'short', ears: 'round', c: 0x9a7a60, face: 0xff9a9a }) },
-  lizard: { id: 'lizard', w: 0.5, sink: 0.25, body: 'quad', habitat: ['park', 'water', 'grass'], group: [1, 1], walk: 0.5, run: 3.5, flee: 5, swims: true, geo: () => quad({ L: 1.0, R: 0.12, leg: 0.1, head: 0.09, snout: 0.14, tail: 'long', ears: 'none', c: 0x5a6a4a, dark: 0x2a3a2a }) },
+  lizard: { id: 'lizard', w: 0.5, sink: 0.25, body: 'quad', habitat: ['park', 'water', 'grass'], group: [1, 1], walk: 0.5, run: 3.5, flee: 5, swims: true, geo: () => quad({ L: 1.0, R: 0.12, leg: 0.1, head: 0.09, snout: 0.14, tail: 'trail', ears: 'none', c: 0x5a6a4a, dark: 0x2a3a2a }) },
   raccoon: { id: 'raccoon', w: 0.7, body: 'quad', habitat: ['park', 'wood', 'grass'], group: [1, 3], walk: 0.6, run: 3.5, flee: 6, geo: () => quad({ L: 0.6, R: 0.16, leg: 0.17, head: 0.11, snout: 0.07, tail: 'bushy', tailC: 0x5a5a62, ears: 'round', c: 0x8a8a92, face: 0xe8e8f0, dark: 0x1c1828 }) },
   tanuki: { id: 'tanuki', w: 0.6, body: 'quad', habitat: ['park', 'wood'], group: [1, 2], walk: 0.6, run: 3.5, flee: 7, geo: () => quad({ L: 0.6, R: 0.17, leg: 0.16, head: 0.11, snout: 0.07, tail: 'bushy', tailC: 0x4a3a30, ears: 'round', c: 0x9a7a5a, face: 0xd8c8a8, dark: 0x1c1828 }) },
   hedgehog: { id: 'hedgehog', w: 0.6, body: 'quad', habitat: ['park', 'grass', 'wood'], group: [1, 2], walk: 0.3, run: 1.2, flee: 3, behave: 'placid', geo: () => quad({ L: 0.26, R: 0.1, leg: 0.04, head: 0.055, snout: 0.06, tail: 'none', ears: 'round', wool: true, c: 0x6a5446, face: 0xd8c0a0, dark: 0x1c1828 }) },
   boar: { id: 'boar', w: 0.4, body: 'quad', habitat: ['wood', 'scrub', 'grass'], group: [2, 5], walk: 0.6, run: 6, flee: 14, geo: () => quad({ L: 1.1, R: 0.32, leg: 0.34, head: 0.17, snout: 0.2, tail: 'thin', ears: 'up', hump: true, c: 0x4a3a30, dark: 0x1c1418 }) },
   warthog: { id: 'warthog', w: 0.6, body: 'quad', habitat: ['grass', 'scrub', 'park'], group: [2, 4], walk: 0.6, run: 5, flee: 9, geo: () => quad({ L: 1.0, R: 0.3, leg: 0.34, head: 0.18, snout: 0.2, tail: 'thin', ears: 'up', horns: 'horns', c: 0x7a6a62, dark: 0x2a2030 }) },
-  horse: { id: 'horse', pasture: true, body: 'quad', habitat: ['farmland', 'grass'], group: [1, 4], walk: 0.6, run: 6, flee: 6, behave: 'placid', geo: () => quad({ L: 1.8, R: 0.38, leg: 1.0, neck: 0.7, tilt: 0.5, head: 0.16, snout: 0.3, tail: 'long', tailC: 0x2a1c18, ears: 'up', c: 0x8a5a3a, dark: 0x2a1c18 }) },
+  horse: { id: 'horse', pasture: true, body: 'quad', habitat: ['farmland', 'grass'], group: [1, 4], walk: 0.6, run: 6, flee: 6, behave: 'placid', geo: () => quad({ L: 1.8, R: 0.38, leg: 1.0, neck: 0.7, tilt: 0.5, head: 0.16, snout: 0.3, tail: 'drop', tailC: 0x2a1c18, ears: 'up', c: 0x8a5a3a, dark: 0x2a1c18 }) },
   donkey: { id: 'donkey', pasture: true, body: 'quad', habitat: ['farmland', 'grass', 'sand', 'scrub'], group: [1, 3], walk: 0.5, run: 3.5, flee: 4, behave: 'placid', geo: () => quad({ L: 1.2, R: 0.3, leg: 0.65, neck: 0.4, tilt: 0.55, head: 0.15, snout: 0.22, tail: 'thin', ears: 'long', c: 0x9a948a, belly: 0xe8e4dc, dark: 0x2a2838 }) },
   pig: { id: 'pig', pasture: true, body: 'quad', habitat: ['farmland', 'grass'], group: [2, 6], walk: 0.4, run: 3, flee: 4, geo: () => quad({ L: 1.0, R: 0.32, leg: 0.25, head: 0.17, snout: 0.12, tail: 'thin', ears: 'floppy', c: 0xffb0b8, dark: 0xd87a8a }) },
   llama: { id: 'llama', body: 'quad', habitat: ['grass', 'farmland', 'park', 'scrub'], group: [2, 5], walk: 0.5, run: 4, flee: 5, behave: 'placid', geo: () => quad({ L: 1.2, R: 0.3, leg: 0.8, neck: 0.8, tilt: 0.2, head: 0.13, snout: 0.14, tail: 'short', ears: 'up', wool: true, c: 0xf2ead8, face: 0xf2ead8, dark: 0x5a4a3a }) },
   coati: { id: 'coati', w: 0.7, body: 'quad', habitat: ['park', 'wood'], group: [2, 6], walk: 0.7, run: 4, flee: 6, geo: () => quad({ L: 0.6, R: 0.13, leg: 0.2, head: 0.09, snout: 0.14, tail: 'long', ears: 'round', c: 0x9a6a40, face: 0xe8d8c0, dark: 0x2a2030 }) },
   baboon: { id: 'baboon', w: 0.5, body: 'quad', habitat: ['park', 'wood', 'scrub', 'grass'], group: [3, 7], walk: 0.8, run: 5, flee: 6, geo: () => quad({ L: 0.8, R: 0.2, leg: 0.4, head: 0.13, snout: 0.12, tail: 'thin', ears: 'round', c: 0x8a7a5a, face: 0x4a3a3a }) },
-  iguana: { id: 'iguana', w: 0.6, body: 'quad', habitat: ['park', 'grass', 'wood'], group: [1, 2], walk: 0.4, run: 3, flee: 4, geo: () => quad({ L: 0.9, R: 0.11, leg: 0.1, head: 0.08, snout: 0.1, tail: 'long', ears: 'none', c: 0x5aa04a, dark: 0x2a5a2a }) },
-  turtle: { id: 'turtle', w: 0.5, sink: 0.12, body: 'quad', habitat: ['water', 'wetland', 'park'], group: [1, 4], walk: 0.15, run: 0.5, flee: 3, behave: 'placid', swims: true, geo: () => quad({ L: 0.42, R: 0.15, leg: 0.06, head: 0.06, snout: 0.05, tail: 'short', ears: 'none', hump: true, c: 0x4a6a3a, face: 0x8aa06a, dark: 0x2a3a2a }) },
+  iguana: { id: 'iguana', w: 0.6, body: 'quad', habitat: ['park', 'grass', 'wood'], group: [1, 2], walk: 0.4, run: 3, flee: 4, geo: () => quad({ L: 0.9, R: 0.11, leg: 0.1, head: 0.08, snout: 0.1, tail: 'trail', ears: 'none', c: 0x5aa04a, dark: 0x2a5a2a }) },
+  turtle: { id: 'turtle', w: 0.5, sink: 0.12, body: 'quad', habitat: ['water', 'wetland', 'park'], group: [1, 4], walk: 0.15, run: 0.5, flee: 3, behave: 'placid', swims: true, geo: () => quad({ L: 0.42, R: 0.15, leg: 0.06, head: 0.06, snout: 0.05, tail: 'short', ears: 'none', c: 0x4a6a3a, face: 0x8aa06a, dark: 0x2a3a2a }) },
   kangaroo: { id: 'kangaroo', body: 'quad', habitat: ['grass', 'wood', 'park', 'farmland'], group: [2, 6], walk: 0.6, run: 7, flee: 14, hop: true, geo: () => quad({ L: 0.75, R: 0.27, leg: 0.5, neck: 0.25, tilt: 0.3, head: 0.12, snout: 0.12, tail: 'roo', ears: 'up', upright: true, c: 0xb07a50, belly: 0xe8d0b0 }) },
 };
 
@@ -233,11 +255,28 @@ const EXTRA: Record<string, string[]> = {
   oceania: ['emu', 'heron', 'turtle', 'horse'],
 };
 
+export const ANIMALS = Object.keys(SPECIES);
+/** one animal's shapes at a given roundness */
+export function animalShape(sp: string | Spec, d: number) {
+  detail = d;
+  try { return (typeof sp === 'string' ? SPECIES[sp] : sp).geo(); } finally { detail = 1; }
+}
+
 // ---- the actor ---------------------------------------------------------------
 
 type State = 'idle' | 'walk' | 'flee' | 'fly' | 'chase';
 
 interface Habitat { area: Area; kind: AreaKind; b: { x0: number; z0: number; x1: number; z1: number } }
+
+/**
+ * A wing at its shoulder. The span runs along +x. Folded, it is turned back towards the tail and
+ * rolled to lie flat against the flank; spread, both tips rise and dip together.
+ */
+export function wingPose(out: THREE.Matrix4, [x, y, z, f]: number[], fold: number, flap: number) {
+  ea.set(f * fold * 1.15, f * fold * 1.62 + (f < 0 ? Math.PI : 0), flap * (1 - fold) - fold * 0.12, 'YZX');
+  const e = 1 + fold * 0.6;
+  return out.compose(va.set(x * e, y, z * (1 + fold * 2)), qa.setFromEuler(ea), sa.set(1, 1, 1));
+}
 
 class Animal {
   x = 0; y = 0; z = 0; yaw = 0; pitch = 0;
@@ -246,6 +285,8 @@ class Animal {
   /** flight: height above the ground, and where it lands */
   alt = 0; flap = 0; fold = 1;
   swim = false;
+  /** close enough to be drawn with the rounder shapes */
+  near = false;
   cd = 0;
   constructor(public sp: Spec, public home: Habitat, public group: number, public scale: number) {}
 }
@@ -254,14 +295,26 @@ const NATURAL = new Set<AreaKind>(['park', 'grass', 'wood', 'water', 'sand', 'fa
 const mR = new THREE.Matrix4(), mL = new THREE.Matrix4(), mT = new THREE.Matrix4();
 const qa = new THREE.Quaternion(), ea = new THREE.Euler(0, 0, 0, 'YXZ'), va = new THREE.Vector3(), sa = new THREE.Vector3();
 
+/** a species' two meshes, twice: coarse ones for the whole map, rounder ones for those near you */
+interface Kind {
+  sp: Spec; mounts: number[][]; list: Animal[];
+  body: THREE.InstancedMesh; limbs: THREE.InstancedMesh;
+  nearBody: THREE.InstancedMesh; nearLimbs: THREE.InstancedMesh;
+  /** how near counts as near: further out for a cow than for a sparrow */
+  reach: number;
+}
+/** roundness [near, far] on LOW and HIGH quality */
+export const ANIMAL_DETAIL: [number, number][] = [[1, 0.7], [1.8, 1]];
+const GONE = new THREE.Matrix4().makeScale(0, 0, 0);
+
 export class Fauna implements Actor {
   readonly group = new THREE.Group();
   animals: Animal[] = [];
   private rnd: () => number;
   private habitats: Habitat[] = [];
-  private kinds: { sp: Spec; body: THREE.InstancedMesh; limbs: THREE.InstancedMesh; mounts: number[][]; list: Animal[] }[] = [];
+  private kinds: Kind[] = [];
 
-  constructor(private md: MapData, private world: World, region: Region, max = 150, seed = 1) {
+  constructor(private md: MapData, private world: World, region: Region, max = 150, seed = 1, quality = 1) {
     this.rnd = mulberry32(seed);
     this.group.name = 'fauna';
     // street cows and goats are part of town life in South Asia; elsewhere livestock stays in the fields
@@ -309,19 +362,40 @@ export class Fauna implements Actor {
       }
       gid++;
     }
-    // one instanced body mesh and one limb mesh (legs or wings) per species present
+    // instanced body and limb meshes (legs or wings) per species present
     const mat = toon(0xffffff, { vertexColors: true, detail: false, volume: true });
     const bySp = new Map<Spec, Animal[]>();
     for (const a of this.animals) { if (!bySp.has(a.sp)) bySp.set(a.sp, []); bySp.get(a.sp)!.push(a); }
     for (const [sp, list] of bySp) {
-      const g = sp.geo();
-      const body = new THREE.InstancedMesh(g.body, mat, list.length);
-      const limbs = new THREE.InstancedMesh(g.limb, mat, list.length * g.mounts.length);
-      body.frustumCulled = limbs.frustumCulled = false;
-      this.group.add(body, limbs);
-      this.kinds.push({ sp, body, limbs, mounts: g.mounts, list });
+      const [near, far] = ANIMAL_DETAIL[quality ? 1 : 0].map((d) => animalShape(sp, d));
+      const mesh = (g: THREE.BufferGeometry, n: number) => {
+        const m = new THREE.InstancedMesh(g, mat, n);
+        m.frustumCulled = false;
+        this.group.add(m);
+        return m;
+      };
+      const n = list.length, L = far.mounts.length;
+      const k: Kind = {
+        sp, mounts: far.mounts, list, reach: 0,
+        body: mesh(far.body, n), limbs: mesh(far.limb, n * L), nearBody: mesh(near.body, n), nearLimbs: mesh(near.limb, n * L),
+      };
+      k.nearBody.visible = k.nearLimbs.visible = false;
+      far.body.computeBoundingSphere();
+      k.reach = Math.min(45, 12 + 22 * far.body.boundingSphere!.radius);
+      this.kinds.push(k);
     }
-    for (const k of this.kinds) k.list.forEach((a, i) => this.pose(k, a, i));
+    for (const k of this.kinds) k.list.forEach((a, i) => this.pose(k, a, i, k.body, k.limbs, i));
+  }
+
+  /** the QUALITY setting changed: rounder or coarser animals, straight away */
+  setQuality(quality: number) {
+    for (const k of this.kinds) {
+      const [near, far] = ANIMAL_DETAIL[quality ? 1 : 0].map((d) => animalShape(k.sp, d));
+      for (const [m, g] of [[k.body, far.body], [k.limbs, far.limb], [k.nearBody, near.body], [k.nearLimbs, near.limb]] as const) {
+        m.geometry.dispose();
+        m.geometry = g;
+      }
+    }
   }
 
   get count() { return this.animals.length; }
@@ -448,9 +522,25 @@ export class Fauna implements Actor {
       a.y = this.groundY(a) + a.alt;
     }
     for (const k of this.kinds) {
-      let dirty = false;
-      k.list.forEach((a, i) => { if (Math.abs(a.x - px) < 200 && Math.abs(a.z - pz) < 200) { this.pose(k, a, i); dirty = true; } });
-      if (dirty) { k.body.instanceMatrix.needsUpdate = true; k.limbs.instanceMatrix.needsUpdate = true; }
+      let dirty = false, near = 0;
+      const L = k.mounts.length;
+      k.list.forEach((a, i) => {
+        const dx = Math.abs(a.x - px), dz = Math.abs(a.z - pz), seen = dx < 200 && dz < 200;
+        // one that was near has to go back to the coarse mesh even if you were whisked off across the map
+        if (!seen && !a.near) return;
+        dirty = true;
+        a.near = Math.hypot(dx, a.y - py, dz) < k.reach * (a.near ? 1.1 : 1);
+        if (a.near) {
+          this.pose(k, a, i, k.nearBody, k.nearLimbs, near++);
+          k.body.setMatrixAt(i, GONE);
+          for (let m = 0; m < L; m++) k.limbs.setMatrixAt(i * L + m, GONE);
+        } else this.pose(k, a, i, k.body, k.limbs, i);
+      });
+      if (!dirty) continue;
+      k.nearBody.count = near; k.nearLimbs.count = near * L;
+      k.nearBody.visible = k.nearLimbs.visible = near > 0;
+      k.body.instanceMatrix.needsUpdate = k.limbs.instanceMatrix.needsUpdate = true;
+      if (near) k.nearBody.instanceMatrix.needsUpdate = k.nearLimbs.instanceMatrix.needsUpdate = true;
     }
   }
 
@@ -460,7 +550,8 @@ export class Fauna implements Actor {
     a.yaw += Math.max(-k, Math.min(k, d));
   }
 
-  private pose(k: Fauna['kinds'][number], a: Animal, i: number) {
+  /** writes animal `i` of its kind into slot `at` of a body and a limb mesh */
+  private pose(k: Kind, a: Animal, i: number, body: THREE.InstancedMesh, limbs: THREE.InstancedMesh, at: number) {
     const sp = a.sp, s = a.scale;
     const moving = a.speed > 0.05;
     let lift = 0, pitch = 0;
@@ -476,10 +567,10 @@ export class Fauna implements Actor {
       // grazing: lean the whole animal a touch nose-down now and then
       pitch = Math.sin(a.phase * 0.5 + i) > 0.3 ? 0.12 : 0;
     }
-    ea.set(pitch, a.yaw, 0);
+    ea.set(pitch, a.yaw, 0, 'YXZ');
     qa.setFromEuler(ea);
     mR.compose(va.set(a.x, a.y + lift, a.z), qa, sa.set(s, s, s));
-    k.body.setMatrixAt(i, mR);
+    body.setMatrixAt(at, mR);
     const n = k.mounts.length;
     for (let m = 0; m < n; m++) {
       const [mx, my, mz, f] = k.mounts[m];
@@ -487,9 +578,7 @@ export class Fauna implements Actor {
         // wings: folded back along the body, or flapping
         const flap = a.state === 'fly' ? Math.sin(a.phase * (a.alt > 3 ? 12 : 20)) * 0.9 : 0;
         const fold = a.fold;
-        ea.set(0, -f * fold * 1.45 + (f < 0 ? Math.PI : 0), (f < 0 ? -1 : 1) * (flap * (1 - fold) - fold * 0.25), 'YXZ');
-        qa.setFromEuler(ea);
-        mL.compose(va.set(mx, my, mz), qa, sa.set(1, 1, 1));
+        wingPose(mL, k.mounts[m], fold, flap);
       } else {
         // legs swing in diagonal pairs; hoppers tuck them together
         const rate = a.speed * (2.2 / Math.max(0.2, k.mounts[0][1] * 2));
@@ -500,7 +589,7 @@ export class Fauna implements Actor {
         mL.compose(va.set(mx, my, mz), qa, sa.set(f, f, f));
       }
       mT.multiplyMatrices(mR, mL);
-      k.limbs.setMatrixAt(i * n + m, mT);
+      limbs.setMatrixAt(at * n + m, mT);
     }
   }
 }

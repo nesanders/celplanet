@@ -826,9 +826,11 @@ an icon. Every wall you've hit shows your current tag.
   raccoons and turtles in New York, hedgehogs and herons in London, sika deer and tanuki in Japan,
   kangaroos and ibis in Australia, peacocks, cows and donkeys in Delhi, baboons, flamingos and storks
   in Nairobi, coatis, iguanas and llamas in Latin America, 50 species in all. Each region's own list
-  is topped up from a per-family extra list in `fauna.ts`. Every species is one instanced body mesh
-  and one instanced limb mesh (two draw calls), in coarser spheres than the people, so 260 animals
-  cost about 150–185k triangles and 0.15–0.4 ms of CPU a frame when you're among them. They graze and wander;
+  is topped up from a per-family extra list in `fauna.ts`. Every species is an instanced body mesh
+  and an instanced limb mesh, twice over: coarser shapes for the whole map and rounder ones for the
+  animals near you (within 15–45 m, further for bigger ones). QUALITY sets how round both are
+  (`ANIMAL_DETAIL`) and changes them at once. 260 animals on HIGH come to about 280–330k triangles
+  and 0.1–0.2 ms of CPU a frame on average, with odd frames of 1–2 ms. They graze and wander;
   skate at them and birds take off and land elsewhere, ducks paddle off, deer bound away and dogs
   chase you for a bit.
 - **Graffiti** (`src/game/graffiti.ts`, `tagdesign.ts`, `src/ui/tagmaker.ts`): spots are picked
