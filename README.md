@@ -835,8 +835,10 @@ until you ask.
 - **Sound** can be switched off completely in Settings (the music, effects and the audio engine's
   wake-up all stop), separately from the music and effects volumes.
 - **Favourites**: the card for any square you pick has a star; up to ten squares beyond the presets
-  can be starred. A favourite's map data and terrain are saved on the device (Cache API) the first
-  time you skate it, so it plays offline in the installed app. They're listed first in the preset
+  can be starred. A favourite's map data and terrain are saved on the device (Cache API) when you
+  star it, or the first time you skate it, so it plays offline in the installed app. A saved copy
+  isn't saved again on every load; one that came from the simpler tile map (when Overpass was busy)
+  gets one short try at the full map each time you load it online. They're listed first in the preset
   menu, and **FAVORITE THIS SQUARE** is in the pause menu.
 - Offline, links out to OpenStreetMap, Google Maps and Wikipedia are blocked with a notice rather
   than opening a dead page; on a touch screen they ask first.
@@ -888,6 +890,15 @@ to see; the frame went from about 426 ms to 234 ms there, and the simulation fro
 - **Rooms behind the windows** cost about 6% of a frame in a dense city: the shader only runs on
   glass pixels and fades out past 180–260 m, so fewer windows wouldn't buy much. `?rooms=0` turns
   them off.
+- **Loading without freezes**: the build gives the loading screen a frame every ~25 ms wherever it
+  can (between buildings, between stages, between crews of skaters, between near-ground tiles).
+  Shaders are compiled for the target the game actually draws into (the post-processing buffer:
+  programs compiled for the screen are different programs, and used to be compiled all over again
+  in the first frame), a branch of the scene at a time; each program then finishes linking, and
+  every texture (including those only a patched shader binds) is uploaded, a few per frame before
+  the curtain lifts. Billboard placement tests parks and plazas by bounding box first. Times
+  Square, software GL: the longest freeze while building went from 668 ms to about 300 ms, and
+  billboards from 400 to 75 ms. `?prof` prints the stage times; `prof.ends` has when each ended.
 
 On phones (touch screens default to LOW quality; measured as an iPhone 13 in landscape, Times
 Square, software GL):

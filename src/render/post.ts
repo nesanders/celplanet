@@ -193,6 +193,33 @@ export class Post {
     this.bloomB.setSize(bw, bh);
   }
 
+  /** compile the scene's shaders for the target it is drawn into (linear colour, no tone mapping:
+   * programs made for the screen are other programs, and would all compile again in the first frame) */
+  async compileAsync(scene: THREE.Scene, camera: THREE.PerspectiveCamera, breathe?: () => Promise<unknown>): Promise<void> {
+    const r = this.renderer;
+    const into = <T>(f: () => T): T => {
+      const prev = r.getRenderTarget();
+      if (this.enabled) {
+        const size = r.getDrawingBufferSize(new THREE.Vector2());
+        if (this.target.width !== size.x || this.target.height !== size.y) this.setSize();
+        r.setRenderTarget(this.target);
+      }
+      try { return f(); } finally { r.setRenderTarget(prev); }
+    };
+    // a branch of the scene at a time (lit by the whole scene), so the loading screen keeps drawing
+    if (breathe) {
+      const parts: THREE.Object3D[] = [];
+      for (const c of scene.children) if (c.children.length > 1 && !(c as THREE.Mesh).isMesh) parts.push(...c.children); else parts.push(c);
+      let t0 = performance.now();
+      for (const p of parts) {
+        into(() => r.compile(p, camera, scene));
+        if (performance.now() - t0 > 25) { await breathe(); t0 = performance.now(); }
+      }
+    }
+    // (the programs are made at once; the promise only waits for the GPU to finish them)
+    await into(() => r.compileAsync(scene, camera));
+  }
+
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, t: number) {
     const r = this.renderer;
     if (!this.enabled) { r.setRenderTarget(null); r.render(scene, camera); return; }

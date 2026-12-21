@@ -733,6 +733,15 @@ export class NearGround {
       if (!this.job && this.missing(x, z) === 0) break;
     }
   }
+  /** fill, giving the loading screen a frame every ~25 ms */
+  async fillAsync(renderer: THREE.WebGLRenderer, x: number, z: number, breathe: () => Promise<unknown>) {
+    let t0 = performance.now();
+    for (let i = 0; i < 9 * 8; i++) {
+      this.update(renderer, x, z);
+      if (!this.job && this.missing(x, z) === 0) break;
+      if (performance.now() - t0 > 25) { await breathe(); t0 = performance.now(); }
+    }
+  }
   private missing(x: number, z: number) {
     const ci = Math.floor(x / this.T), cj = Math.floor(z / this.T);
     let n = 0;

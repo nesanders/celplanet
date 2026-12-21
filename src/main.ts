@@ -1008,8 +1008,10 @@ async function startSkate(p0: Pick, bare = false) {
     // servers return elements in their own order: sort them so generation sees the same input everywhere
     osm.elements.sort((a, b) => (a.type < b.type ? -1 : a.type > b.type ? 1 : a.id - b.id));
     prof.mark('sort');
+    await breathe(); if (signal.aborted) return;
     const md = parseOsm(osm, p.lat, p.lon, HALF);
     prof.mark('parse');
+    await breathe(); if (signal.aborted) return;
     const empty = md.buildings.length + md.roads.length < 3;
     if (!here.name) here.name = md.label || (empty ? 'The Wilds' : 'Somewhere');
     status('reading the topography…', 0.3);
@@ -1017,7 +1019,7 @@ async function startSkate(p0: Pick, bare = false) {
     const terrain = bareEarth(await terrainP, md);
     viz.setData(md, terrain);
     prof.mark('terrain');
-    if (signal.aborted) return;
+    await breathe(); if (signal.aborted) return;
     // nothing mapped: no go, unless there are hills, and then only if the skater wants bare hills
     if (empty && !bare) {
       if (skateableRelief(terrain)) throw new BareLand('Nothing much is mapped here, but the land has some shape to it. Skate the bare hills?');
@@ -1068,6 +1070,7 @@ async function startSkate(p0: Pick, bare = false) {
     }
     fauna = new Fauna(md, c.world, region, settings.quality ? 130 : 70, seedFor(p.lat, p.lon) ^ 0x51ed27);
     prof.mark('fauna');
+    await breathe(); if (signal.aborted) return;
     graffiti = new Graffiti(c, design, { lat: p.lat, lon: p.lon, name: here.name, seed: seedFor(p.lat, p.lon) }, dens.richness);
     // pieces earn flair; any painted before flair existed earn theirs now
     graffiti.onPiece = () => earnFlair(true);
@@ -1077,8 +1080,10 @@ async function startSkate(p0: Pick, bare = false) {
     graffiti.announce = (t, col, sub) => hud.announce(t, col, sub);
     hud.graffiti = graffiti;
     prof.mark('graffiti');
+    await breathe(); if (signal.aborted) return;
     clutter = new Clutter(md, c.world, c.roads, region.id, settings.quality ? 1 : 0.6, seedFor(p.lat, p.lon) ^ 0x2c1b3c6d, c.spawn);
     prof.mark('clutter');
+    await breathe(); if (signal.aborted) return;
     // one-of-a-kind characters: a few per square, never the same one twice in it
     locals = new Locals(md, c.world, region.id, themeFor(settings.time, p.lon).night, seedFor(p.lat, p.lon), c.spawn, (def, first, total) =>
       hud.announce(def.name.toUpperCase(), '#b4ff3a', `${def.blurb} · ${first ? 'new local! ' : ''}${total}/${CHARACTERS.length} met`, 3.6), q.get('locals')?.split(',') ?? [],
@@ -1092,6 +1097,7 @@ async function startSkate(p0: Pick, bare = false) {
         return out;
       }));
     prof.mark('locals');
+    await breathe(); if (signal.aborted) return;
     // the neighbourhood you're in: a title card each time you cross into another
     const districts = new Districts(md, (pl, first) => {
       hud.setDistrict(pl.name);
@@ -1108,6 +1114,7 @@ async function startSkate(p0: Pick, bare = false) {
     // other skaters: none on bare land, a pair in quiet streets, a few crews downtown
     gangs = new Gangs(md, c.world, c.el, dens, seedFor(p.lat, p.lon) ^ 0x5a7e, c.spawn, settings.quality ? 1 : 0.6,
       (crew) => hud.announce(crew.name.toUpperCase(), crew.css, crew.motto, 2.4));
+    await gangs.populate(breathe); if (signal.aborted) return;
     prof.mark('gangs');
     await breathe(); if (signal.aborted) return;
     // named gaps and lines over the roofs (lines.ts builds them with the skate kit)
@@ -1126,15 +1133,47 @@ async function startSkate(p0: Pick, bare = false) {
     prof.mark('warm-up sim');
     await breathe(); if (signal.aborted) return;
     // paint the sharp ground around the start before the curtain goes up
-    c.near.fill(renderer, session.player.pos.x, session.player.pos.z);
+    await c.near.fillAsync(renderer, session.player.pos.x, session.player.pos.z, breathe);
+    if (signal.aborted) return;
     cullNear(session.player.pos.x, session.player.pos.z, 0, true);
     prof.mark('near ground');
     await breathe(); if (signal.aborted) return;
     // (where the GPU can compile in the background, wait for it here with the loading screen still
     // drawing, rather than stall the first frame of play)
-    await renderer.compileAsync(scene, session.camera.cam);
+    await post.compileAsync(scene, session.camera.cam, breathe);
     if (signal.aborted) return;
     prof.mark('compile shaders');
+    // without parallel shader compiling, each program finishes linking the first time it is used: all
+    // in the first frame of play. Finish them here instead, a few per frame of the loading screen
+    {
+      let t0 = performance.now();
+      for (const pr of renderer.info.programs ?? []) {
+        (pr as unknown as { getUniforms(): unknown }).getUniforms();
+        if (performance.now() - t0 > 25) { await breathe(); if (signal.aborted) return; t0 = performance.now(); }
+      }
+    }
+    prof.mark('link shaders');
+    // and the textures, a few per frame, so their upload doesn't freeze the first frame of play
+    {
+      const seen = new Set<THREE.Texture>();
+      const take = (v: unknown) => { if (v instanceof THREE.Texture && !(v as THREE.Texture & { isRenderTargetTexture?: boolean }).isRenderTargetTexture && v.image) seen.add(v); };
+      scene.traverse((o) => {
+        const ms = (o as THREE.Mesh).material;
+        if (!ms) return;
+        for (const m of Array.isArray(ms) ? ms : [ms]) {
+          for (const v of Object.values(m)) take(v);
+          // (the uniforms the renderer holds, so textures added when a shader was patched count too)
+          const u = (renderer.properties.get(m) as { uniforms?: Record<string, { value: unknown }> }).uniforms ?? (m as THREE.ShaderMaterial).uniforms;
+          if (u) for (const k in u) { const v = u[k]?.value; if (Array.isArray(v)) v.forEach(take); else take(v); }
+        }
+      });
+      let t0 = performance.now();
+      for (const t of seen) {
+        renderer.initTexture(t);
+        if (performance.now() - t0 > 25) { await breathe(); if (signal.aborted) return; t0 = performance.now(); }
+      }
+    }
+    prof.mark('upload textures');
     if (q.has('bot')) {
       // test fingerprint: the generated city and the street life it starts with
       let h = 0;

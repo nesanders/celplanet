@@ -101,11 +101,21 @@ export class Gangs implements Actor {
     if (quality < 1) gangs = Math.min(gangs, 2);
     const crews = CREWS.slice();
     for (let i = crews.length - 1; i > 0; i--) { const j = Math.floor(this.rnd() * (i + 1)); [crews[i], crews[j]] = [crews[j], crews[i]]; }
-    for (let g = 0; g < gangs; g++) {
-      const seg = this.pickSeg(spawn);
+    this.pending = { gangs, size, crews, spawn };
+  }
+  private pending: { gangs: number; size: [number, number]; crews: Crew[]; spawn: { x: number; z: number } } | null = null;
+
+  /** the crews themselves (their riders take a while to build: a frame for the loading screen between crews) */
+  async populate(breathe?: () => Promise<unknown>) {
+    const p = this.pending;
+    if (!p) return;
+    this.pending = null;
+    for (let g = 0; g < p.gangs; g++) {
+      const seg = this.pickSeg(p.spawn);
       if (!seg) break;
-      const n = size[0] + Math.floor(this.rnd() * (size[1] - size[0] + 1));
-      this.gangs.push(this.makeGang(crews[g % crews.length], n, seg));
+      const n = p.size[0] + Math.floor(this.rnd() * (p.size[1] - p.size[0] + 1));
+      this.gangs.push(this.makeGang(p.crews[g % p.crews.length], n, seg));
+      if (breathe) await breathe();
     }
   }
 

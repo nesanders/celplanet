@@ -76,10 +76,15 @@ export function buildBillboards(md: MapData, world: World, infos: BuildingInfo[]
 
   // parks and woods across the street don't count as a crowd to sell to
   const green = md.areas.filter((a) => a.kind === 'park' || a.kind === 'wood' || a.kind === 'grass');
-  const inGreen = (x: number, z: number) => green.some((a) => pointInRing(x, z, a.outer));
+  // (bounding boxes first: thousands of probes against hundreds of rings)
+  const boxed = (l: typeof green) => l.map((a) => { let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity; const r = a.outer; for (let i = 0; i < r.length; i += 2) { x0 = Math.min(x0, r[i]); x1 = Math.max(x1, r[i]); z0 = Math.min(z0, r[i + 1]); z1 = Math.max(z1, r[i + 1]); } return { a, x0, z0, x1, z1 }; });
+  const hits = (l: ReturnType<typeof boxed>, x: number, z: number) => l.some((b) => x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1 && pointInRing(x, z, b.a.outer));
+  const greenB = boxed(green);
+  const inGreen = (x: number, z: number) => hits(greenB, x, z);
   // a square or a pedestrian plaza in front (Times Square, Hachiko Square) is where the crowd stands
   const plazas = md.areas.filter((a) => a.kind === 'plaza');
-  const inPlaza = (x: number, z: number) => plazas.some((a) => pointInRing(x, z, a.outer));
+  const plazaB = boxed(plazas);
+  const inPlaza = (x: number, z: number) => hits(plazaB, x, z);
 
   type Cand = { x: number; z: number; nx: number; nz: number; ux: number; uz: number; len: number; tw: number; room: number; bi: number; score: number; view: number };
   const cands: Cand[] = [];
