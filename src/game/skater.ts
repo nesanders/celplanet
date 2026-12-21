@@ -206,10 +206,28 @@ export class Skater {
     this.combo = { names: [], points: 0, timer: 0, active: false };
   }
 
+  /** on a bank sloping into the water: you'd slide straight back in from here */
+  private slippery(w: SkateCtx['world']) {
+    if (this.normal.y > 0.93) return false;
+    const { x, y, z } = this.pos;
+    return [[3, 0], [-3, 0], [0, 3], [0, -3]].some(([dx, dz]) => w.inWater(x + dx, z + dz, Math.min(y, w.groundAt(x + dx, z + dz, y))));
+  }
+
+  /** in the water: everything stops till you're fished out */
+  dunk() {
+    if (this.gliding) this.gliding = false;
+    this.rail = null; this.wall = null;
+    this.state = 'air'; this.grounded = false; this.stun = 0;
+    this.vel.set(0, 0, 0);
+    this.boosting = false;
+    this.clearRot();
+    this.combo = { names: [], points: 0, timer: 0, active: false };
+  }
+
   /** Teleport onto open ground near (x, z): the nearest spot that isn't inside solid geometry. */
   placeNear(ctx: SkateCtx, x: number, z: number, maxY = Infinity) {
     const w = ctx.world;
-    const ok = (px: number, pz: number) => Math.abs(px) < w.half - 0.5 && Math.abs(pz) < w.half - 0.5 && w.groundAt(px, pz, maxY) <= maxY && isNaN(w.waterAt(px, pz));
+    const ok = (px: number, pz: number) => Math.abs(px) < w.half - 0.5 && Math.abs(pz) < w.half - 0.5 && w.groundAt(px, pz, maxY) <= maxY && !w.inWater(px, pz, w.groundAt(px, pz, maxY)) && (maxY < Infinity || isNaN(w.waterAt(px, pz)));
     let fx = x, fz = z;
     if (!ok(x, z)) {
       search: for (const r of [0.5, 0.9, 1.4, 2, 2.8, 3.8, 5, 6.5, 8.5, 12, 16, 24, 32]) {
@@ -232,7 +250,7 @@ export class Skater {
    * body. The height field sees the skater as a point, so without this they could roll into one and
    * get wedged, pushed from both sides at once.
    */
-  private tight(w: SkateCtx['world'], x: number, z: number, y: number) {
+  tight(w: SkateCtx['world'], x: number, z: number, y: number) {
     const R = TIGHT;
     const solid = (sx: number, sz: number) => w.groundAt(sx, sz, y) - y > PHYS.stepHeight && !w.surfaceAt(sx, sz, y)?.vert;
     for (let k = 0; k < 4; k++) {
@@ -245,6 +263,16 @@ export class Skater {
   /** the surface class under the wheels this frame (0 = unknown or not on the ground) */
   rough: SurfaceClass = 0;
 
+  /**
+   * The edge of the square is a wall of ground 80 m high: a shove off a wall or a rail near it could
+   * leave the skater just past it, and the way back up onto solid ground was on top of that wall.
+   */
+  private keepInside(half: number) {
+    const m = half - 0.3, p = this.pos, v = this.vel;
+    if (Math.abs(p.x) > m) { if (p.x * v.x > 0) v.x = 0; p.x = Math.sign(p.x) * m; }
+    if (Math.abs(p.z) > m) { if (p.z * v.z > 0) v.z = 0; p.z = Math.sign(p.z) * m; }
+  }
+
   private unstick(ctx: SkateCtx) {
     if (this.state === 'grind' || this.state === 'wall' || this.state === 'climb') return;
     const w = ctx.world, p = this.pos;
@@ -256,7 +284,7 @@ export class Skater {
         for (let i = 0; i < 16; i++) {
           const a = (i / 16) * Math.PI * 2, px = p.x + Math.cos(a) * r, pz = p.z + Math.sin(a) * r;
           const g = w.groundAt(px, pz, p.y + PHYS.stepHeight);
-          if (g - p.y > PHYS.stepHeight || !isNaN(w.waterAt(px, pz)) || this.tight(w, px, pz, g)) continue;
+          if (g - p.y > PHYS.stepHeight || w.inWater(px, pz, g) || this.tight(w, px, pz, g)) continue;
           p.set(px, g, pz);
           const vn = this.vel.x * Math.cos(a) + this.vel.z * Math.sin(a);
           this.vel.x = Math.cos(a) * Math.max(0, vn); this.vel.z = Math.sin(a) * Math.max(0, vn);
@@ -267,9 +295,9 @@ export class Skater {
       for (const r of [8, 10, 13, 16, 20, 25, 32]) {
         for (let i = 0; i < 24; i++) {
           const a = (i / 24) * Math.PI * 2, px = p.x + Math.cos(a) * r, pz = p.z + Math.sin(a) * r;
-          if (Math.abs(px) > w.half - 1 || Math.abs(pz) > w.half - 1 || !isNaN(w.waterAt(px, pz))) continue;
+          if (Math.abs(px) > w.half - 1 || Math.abs(pz) > w.half - 1) continue;
           const g = w.groundAt(px, pz);
-          if (this.tight(w, px, pz, g)) continue;
+          if (w.inWater(px, pz, g) || this.tight(w, px, pz, g)) continue;
           p.set(px, g, pz); this.vel.set(0, 0, 0);
           return;
         }
@@ -281,6 +309,7 @@ export class Skater {
 
   update(dt: number, ctx: SkateCtx) {
     const it = this.intent;
+    this.keepInside(ctx.world.half);
     this.unstick(ctx);
     this.railCd -= dt; this.wallBonk -= dt; this.wallCd -= dt; this.padCd -= dt; this.climbCd -= dt;
     if (this.mag > 0) this.mag = Math.max(0, this.mag - dt);
@@ -317,16 +346,16 @@ export class Skater {
     }
 
     // water: sink below the surface and you're fished out
-    const wy = ctx.world.waterAt(this.pos.x, this.pos.z);
-    if (!isNaN(wy) && this.pos.y < wy - 0.35 && this.state !== 'grind') ctx.splash(this.pos);
-    // remember solid footing
+    const wy = ctx.world.floodAt(this.pos.x, this.pos.z);
+    if (this.pos.y < wy - 0.35 && this.state !== 'grind') { ctx.splash(this.pos); return; }
+    // remember solid footing (a bridge or a quay over the water counts)
     this.safeT -= dt;
-    if (this.grounded && this.state === 'skate' && this.safeT <= 0 && isNaN(wy)) { this.safe.copy(this.pos); this.safeT = 0.5; }
+    if (this.grounded && this.state === 'skate' && this.safeT <= 0 && !(this.pos.y < wy + 0.1) && !this.slippery(ctx.world)) { this.safe.copy(this.pos); this.safeT = 0.5; }
     this.watchdog(dt, ctx);
   }
 
   /** how many of n directions at radius r lead somewhere a skater can roll (no wall in the way) */
-  private openings(w: SkateCtx['world'], x: number, z: number, y: number, r: number, n = 16) {
+  openings(w: SkateCtx['world'], x: number, z: number, y: number, r: number, n = 16) {
     let k = 0;
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2;
@@ -359,9 +388,9 @@ export class Skater {
       const n = r < 8 ? 16 : 32;
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2, px = p.x + Math.cos(a) * r, pz = p.z + Math.sin(a) * r;
-        if (Math.abs(px) > w.half - 2 || Math.abs(pz) > w.half - 2 || !isNaN(w.waterAt(px, pz))) continue;
+        if (Math.abs(px) > w.half - 2 || Math.abs(pz) > w.half - 2) continue;
         const g = w.groundAt(px, pz, p.y + 3); // street level, or a low step up: not a rooftop
-        if (g < w.groundAt(px, pz) - 0.05 || this.tight(w, px, pz, g) || this.openings(w, px, pz, g, 2) < 12) continue;
+        if (g < w.groundAt(px, pz) - 0.05 || w.inWater(px, pz, g) || this.tight(w, px, pz, g) || this.openings(w, px, pz, g, 2) < 12) continue;
         p.set(px, g, pz); this.vel.set(0, 0, 0);
         this.safe.copy(p);
         ctx.sfx('land', p, 0.6);

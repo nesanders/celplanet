@@ -99,7 +99,13 @@ export function buildQuays(world: World, md: MapData, urban: Uint8Array): Quays 
       const L = Math.hypot(bx - ax, bz - az);
       if (L < 0.05) continue;
       const k = Math.ceil(L / PIECE);
-      for (let t = 0; t < k; t++) pts.push(ax + (bx - ax) * t / k, az + (bz - az) * t / k);
+      for (let t = 0; t < k; t++) {
+        const x0 = ax + (bx - ax) * t / k, z0 = az + (bz - az) * t / k, x1 = ax + (bx - ax) * (t + 1) / k, z1 = az + (bz - az) * (t + 1) / k;
+        // short pieces by a bridge, so the wall runs right up to it: a whole piece left out at
+        // each side of the deck bit a notch of water into the street
+        const fine = [0, 0.25, 0.5, 0.75, 1].some((f) => underBridge(x0 + (x1 - x0) * f, z0 + (z1 - z0) * f)) ? Math.ceil(L / k / 0.8) : 1;
+        for (let q = 0; q < fine; q++) pts.push(x0 + (x1 - x0) * q / fine, z0 + (z1 - z0) * q / fine);
+      }
     }
     if (!e.closed && m0 >= 1) pts.push(p[(m0 - 1) * 2], p[(m0 - 1) * 2 + 1]);
     else if (pts.length) pts.push(pts[0], pts[1]);

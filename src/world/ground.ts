@@ -919,6 +919,19 @@ export function cloudSea(y: number): THREE.Mesh {
 export function gradeRoads(world: World, md: MapData) {
   const hf = world.terrain, n = hf.n, st = hf.step;
   const sum = new Float32Array(n * n), wsum = new Float32Array(n * n), wmax = new Float32Array(n * n);
+  // the ground's height from the dry samples only: beside a canal the plain blend takes in the bed,
+  // and a street along the quay was graded down to the water with it
+  const bankAt = (x: number, z: number) => {
+    const u = (x - hf.x0) / st, v = (z - hf.z0) / st, i0 = Math.floor(u), j0 = Math.floor(v);
+    let h = 0, w = 0, wet = false;
+    for (let j = j0; j <= j0 + 1; j++) for (let i = i0; i <= i0 + 1; i++) {
+      if (i < 0 || j < 0 || i >= n || j >= n) continue;
+      if (!isNaN(world.waterY[j * n + i])) { wet = true; continue; }
+      const k = (1 - Math.abs(u - i)) * (1 - Math.abs(v - j));
+      h += hf.data[j * n + i] * k; w += k;
+    }
+    return wet && w > 0 ? h / w : hf.at(x, z);
+  };
   const STEP = 2, R = 6; // sample spacing, and smoothing radius in samples (three box passes)
   for (const r of md.roads) {
     if (r.bridge || r.cls === 'steps') continue;
@@ -931,7 +944,7 @@ export function gradeRoads(world: World, md: MapData) {
     if (m < 2) continue;
     let h = new Float32Array(m);
     let known = 0;
-    for (let i = 0; i < m; i++) { h[i] = isNaN(world.waterAt(xs[i], zs[i])) ? hf.at(xs[i], zs[i]) : NaN; if (!isNaN(h[i])) known++; }
+    for (let i = 0; i < m; i++) { h[i] = isNaN(world.waterAt(xs[i], zs[i])) ? bankAt(xs[i], zs[i]) : NaN; if (!isNaN(h[i])) known++; }
     if (known < m * 0.5) continue;
     // fill the wet stretches from the dry ground either side
     for (let i = 0; i < m; i++) {

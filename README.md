@@ -58,7 +58,8 @@ Other keyboard layouts (two-hand, arrows) are under Settings in the pause menu (
 skate fast alongside a building to wall-ride it, then jump to kick off; hit vert quarter pipes for
 big airs; ride the yellow spring pads onto rooftops and grind the wires strung between them; land
 on a car roof to surf it; skate past pedestrians at speed. Falling in the water fishes you out at
-the last dry spot.
+the last dry spot, or, if you came down far from it (a long glide, a rocket jump), on the nearest
+shore: open, level ground, never an islet you couldn't leave.
 
 **Feel.** A grind catches with a clank pitched by what it's on (wires ring high, ledges and coping
 thud), a spray of sparks and a nudge of the camera. Landings after more than a second in the air
@@ -534,6 +535,8 @@ an icon. Every wall you've hit shows your current tag.
   wall-ride below; the cut reaches 2.2 m past the edge so the 4 m grid's sloping bank is under
   water at the wall, and a strip of pavement in the ground's own texture carries the street to it.
   Walls stop under bridges and where a house stands on the water.
+  Water and other areas that run off the downloaded box are closed round the outside of the square;
+  a water outline that then takes in most of the streets and buildings is inside out and is flipped.
   Lakes, harbours and open sea stay one flat level. A long, mostly-wet road (a causeway or a
   waterfront highway the map draws over water) is treated as a bridge deck, so it stays up instead
   of sinking; bridge rails that nearly meet are joined into one continuous rail. A bridge mapped as

@@ -406,6 +406,32 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
     const radius = ring ? Math.min(30, Math.sqrt(Math.abs(ringArea(ring)) / Math.PI)) : 0;
     md.structures.push({ x, z, kind, height: isFinite(h) ? Math.min(h, 850) : STRUCT_H[kind] ?? 30, name: t.name, sub: t['crane:type'] ?? t['tower:type'], outer: ring, radius });
   };
+  /**
+   * A shoreline that runs off the map is closed outside the square, and nothing in its pieces says
+   * which side is the water: a harbour can come out as its own land (Sydney's did). Streets and
+   * buildings tell: water that takes in most of them is the wrong way round.
+   */
+  let landMarks: Pts | null = null;
+  const insideOut = (outers: Pts[], inners: Pts[]) => {
+    if (!landMarks) {
+      landMarks = [];
+      for (const e of osm.elements) {
+        const t = e.tags;
+        if (e.type !== 'way' || !t || !(t.building && t.building !== 'no' && t.building !== 'houseboat' || CAR[t.highway ?? ''] && !t.bridge && !t.tunnel)) continue;
+        const g = (e as OsmWay).geometry, p = g?.[g.length >> 1];
+        if (!p) continue;
+        const x = proj.x(p.lon), z = proj.z(p.lat);
+        if (Math.abs(x) < half && Math.abs(z) < half) landMarks.push(x, z);
+      }
+    }
+    const n = landMarks.length / 2;
+    let wet = 0;
+    for (let k = 0; k < n; k++) {
+      const x = landMarks[k * 2], z = landMarks[k * 2 + 1];
+      if (outers.some((o) => pointInRing(x, z, o)) && !inners.some((o) => pointInRing(x, z, o))) wet++;
+    }
+    return n >= 30 && wet > n * 0.6;
+  };
   const addPolygon = (t: Record<string, string>, outers: Pts[], inners: Pts[], id: number) => {
     for (let outer of outers) {
       outer = simplifyRing(outer);
@@ -501,6 +527,14 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
   };
   const marks: { x: number; z: number; strong: boolean; style?: LStyle }[] = [];
   const useMarks: UseMark[] = [];
+  /** a polygon that may have been cut off at the edge of the map: water is checked for coming out inside out */
+  const addCut = (t: Record<string, string>, outers: Pts[], inners: Pts[], id: number) => {
+    if (outers.length && (t.natural === 'water' || t.water) && insideOut(outers, inners)) {
+      const B = half + 200;
+      addPolygon(t, [[-B, -B, B, -B, B, B, -B, B]], [...outers, ...inners], id);
+    } else addPolygon(t, outers, inners, id);
+  };
+
   for (const e of osm.elements) {
     const t = e.tags ?? {};
     if (e.type === 'node') {
@@ -546,7 +580,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
       if (!r.members) continue;
       const outers = assembleRings(r.members.filter((m) => m.type === 'way' && m.role !== 'inner').flatMap((m) => geomParts(m.geometry)), half);
       const inners = assembleRings(r.members.filter((m) => m.type === 'way' && m.role === 'inner').flatMap((m) => geomParts(m.geometry)), half);
-      addPolygon(t, outers, inners, r.id);
+      addCut(t, outers, inners, r.id);
       continue;
     }
     const w = e as OsmWay;
@@ -615,7 +649,13 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
       for (const piece of clipLine(pts, half)) md.barriers.push({ pts: piece.pts, kind: t.barrier });
       continue;
     }
-    if (closed(pts)) addPolygon(t, [pts.slice(0, -2)], [], w.id);
+    // an outline that runs off the downloaded box comes with gaps (null) out there: its pieces are
+    // closed round the outside. (Starting outside, it looked like an open line and was left out:
+    // Central Park lost its reservoir.)
+    const g = w.geometry ?? [], gaps = g.some((q) => !q);
+    const loop = w.nodes?.length ? w.nodes[0] === w.nodes[w.nodes.length - 1] : !g[0] && !g[g.length - 1];
+    if (gaps && (loop || closed(pts))) addCut(t, assembleRings(geomParts(w.geometry), half), [], w.id);
+    else if (closed(pts)) addPolygon(t, [pts.slice(0, -2)], [], w.id);
   }
 
   let best = '', bestN = 0;

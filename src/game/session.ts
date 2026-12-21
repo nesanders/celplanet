@@ -108,7 +108,7 @@ export class Session implements SkateCtx {
    */
   private dryLand(x: number, z: number, d: number) {
     const w = this.world, n = new THREE.Vector3();
-    const dry = (px: number, pz: number) => Math.abs(px) < w.half - 3 && Math.abs(pz) < w.half - 3 && isNaN(w.waterAt(px, pz));
+    const dry = (px: number, pz: number) => Math.abs(px) < w.half - 3 && Math.abs(pz) < w.half - 3 && isNaN(w.floodAt(px, pz));
     let best = { x, z }, bestScore = -1;
     for (const r of [d, d * 1.5, d * 2.2]) {
       for (let i = 0; i < 24; i++) {
@@ -137,7 +137,78 @@ export class Session implements SkateCtx {
     this.audio?.fx('whoosh', 0.7, 0.5);
     this.audio?.fx('thump', 0.6, 0.5);
     this.hooks.splash?.();
-    this.player.combo = { names: [], points: 0, timer: 0, active: false };
+    this.fell.copy(at);
+    this.player.dunk();
+  }
+
+  /** where the last splash was */
+  private readonly fell = new THREE.Vector3();
+  /** dry land by terrain sample: 1 = a real shore (a good stretch of ground, with streets if any has), 0 = water or an islet */
+  private mainland: Uint8Array | null = null;
+  private landMap() {
+    if (this.mainland) return this.mainland;
+    const w = this.world, t = w.terrain, n = t.n, comp = new Int32Array(n * n).fill(-1), sizes: number[] = [];
+    const dry = (k: number) => isNaN(w.waterY[k]);
+    for (let k0 = 0; k0 < n * n; k0++) {
+      if (comp[k0] >= 0 || !dry(k0)) continue;
+      const q = [k0]; comp[k0] = sizes.length;
+      for (let a = 0; a < q.length; a++) {
+        const k = q[a], i = k % n;
+        for (const m of [i > 0 ? k - 1 : -1, i < n - 1 ? k + 1 : -1, k - n, k + n]) if (m >= 0 && m < n * n && comp[m] < 0 && dry(m)) { comp[m] = sizes.length; q.push(m); }
+      }
+      sizes.push(q.length);
+    }
+    const streets = new Set<number>();
+    for (const r of this.city.md.roads) if (r.car && !r.bridge) for (let k = 0; k < r.pts.length; k += 2) {
+      const i = Math.round((r.pts[k] - t.x0) / t.step), j = Math.round((r.pts[k + 1] - t.z0) / t.step);
+      if (i >= 0 && j >= 0 && i < n && j < n && comp[j * n + i] >= 0) streets.add(comp[j * n + i]);
+    }
+    const big = sizes.map((s) => s >= 250), any = big.some((b, c) => b && streets.has(c));
+    return this.mainland = Uint8Array.from(comp, (c) => (c >= 0 && big[c] && (!any || streets.has(c)) ? 1 : 0));
+  }
+  private onMainland(x: number, z: number) {
+    const t = this.world.terrain, i = Math.round((x - t.x0) / t.step), j = Math.round((z - t.z0) / t.step);
+    return i >= 0 && j >= 0 && i < t.n && j < t.n && this.landMap()[j * t.n + i] === 1;
+  }
+
+  /** the nearest open, level street-height ground to (x, z) that isn't an islet */
+  private shore(x: number, z: number) {
+    const w = this.world, t = w.terrain, n = t.n, land = this.landMap(), nrm = new THREE.Vector3();
+    let best: { x: number; z: number; d: number } | null = null;
+    for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
+      const k = j * n + i;
+      if (!land[k]) continue;
+      const px = t.x0 + i * t.step, pz = t.z0 + j * t.step, d = Math.hypot(px - x, pz - z);
+      if (d >= (best?.d ?? Infinity) || Math.abs(px) > w.half - 6 || Math.abs(pz) > w.half - 6) continue;
+      if (!(land[k - 1] && land[k + 1] && land[k - n] && land[k + n] && land[k - n - 1] && land[k - n + 1] && land[k + n - 1] && land[k + n + 1])) continue;
+      const g = w.terrainAt(px, pz);
+      if (Math.abs(w.groundAt(px, pz) - g) > 0.4 || w.normalAt(px, pz, nrm, g + 0.4).y < 0.94 || this.player.openings(w, px, pz, g, 2.5) < 13) continue;
+      best = { x: px, z: pz, d };
+    }
+    return best;
+  }
+
+  /** out of the water: back to where you last stood, or up the nearest shore if you came down far from there */
+  private fishOut() {
+    const p = this.player, safe = p.safe, at = this.fell;
+    const home = Math.hypot(at.x - safe.x, at.z - safe.z), islet = !this.onMainland(safe.x, safe.z) && !isFinite(this.world.floodAt(safe.x, safe.z));
+    p.vel.set(0, 0, 0);
+    if (this.splashes > 1 && home < 60 && !islet) {
+      const d = Math.min(160, 6 * 2 ** (this.splashes - 2));
+      const spot = this.dryLand(safe.x, safe.z, d);
+      p.placeNear(this, spot.x, spot.z, this.world.terrainAt(spot.x, spot.z) + 0.6);
+      safe.copy(p.pos);
+    } else {
+      const s = home > 25 || islet ? this.shore(at.x, at.z) : null;
+      if (s && (islet || s.d + 25 < home)) {
+        p.placeNear(this, s.x, s.z, this.world.terrainAt(s.x, s.z) + 0.6);
+        p.facing = Math.atan2(s.x - at.x, s.z - at.z); // the water behind you
+        safe.copy(p.pos);
+      } else p.placeNear(this, safe.x, safe.z, safe.y + 1);
+    }
+    p.state = 'skate';
+    p.stun = 0;
+    this.camera.snapBehind(p);
   }
 
   sfx(name: string, pos?: THREE.Vector3, vol = 1) {
@@ -236,8 +307,9 @@ export class Session implements SkateCtx {
     } else { it.moveX = it.moveZ = 0; it.jump = it.jumpPressed = it.boost = it.trickPressed = false; }
 
     this.world.focus(p.pos.x, p.pos.z, 26);
-    this.trap.update(dt, this); // before the skater's own jump takes the press
-    p.update(dt, this);
+    if (this.respawnT <= 0) this.trap.update(dt, this); // before the skater's own jump takes the press
+    if (this.respawnT > 0) p.pos.y = Math.max(p.pos.y - 1.5 * dt, Math.min(p.pos.y, this.world.floodAt(p.pos.x, p.pos.z) - 1.1 || p.pos.y));
+    else p.update(dt, this);
     this.wheels(dt);
 
     // spring pads
@@ -260,18 +332,7 @@ export class Session implements SkateCtx {
 
     if (this.respawnT > 0) {
       this.respawnT -= dt;
-      if (this.respawnT <= 0) {
-        p.vel.set(0, 0, 0);
-        if (this.splashes > 1) {
-          const d = Math.min(160, 6 * 2 ** (this.splashes - 2));
-          const spot = this.dryLand(p.safe.x, p.safe.z, d);
-          p.placeNear(this, spot.x, spot.z, this.world.terrainAt(spot.x, spot.z) + 0.6);
-          p.safe.copy(p.pos);
-        } else p.placeNear(this, p.safe.x, p.safe.z, p.safe.y + 1);
-        p.state = 'skate';
-        p.stun = 0;
-        cam.snapBehind(p);
-      }
+      if (this.respawnT <= 0) this.fishOut();
     }
 
     p.syncVisual(dt, this);

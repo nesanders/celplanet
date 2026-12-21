@@ -8,11 +8,11 @@ import type { Session } from './session';
  * exists (rolling, stepping, jumping up or dropping down). If none does, jump throws them over
  * the lowest wall, and if they just keep pushing around in there it does so on its own.
  */
-const R = 24, C = 0.5, N = Math.round((R * 2) / C);
+const N = 96;
 const CLIMB = (PHYS.jumpSpeed * PHYS.jumpSpeed) / (2 * PHYS.gravity) - 0.25;
 
 /** straight up past the lowest wall top, then over it to (x, z) */
-interface Way { vy: number; top: number; x: number; z: number; }
+interface Way { vy: number; top: number; x: number; z: number; /** out of a big yard: only on a jump, never by itself */ big?: boolean; }
 
 export class TrapCheck {
   private t = 0;
@@ -24,6 +24,9 @@ export class TrapCheck {
   private readonly H = new Float32Array(N * N);
   private readonly seen = new Uint8Array(N * N);
   private readonly q = new Int32Array(N * N);
+  /** staying put in a bigger yard than the close look covers: how long, and round where */
+  private lingerT = 0;
+  private readonly around = { x: 1e9, z: 1e9 };
   /** for tests: how many times it threw the skater out */
   escapes = 0;
 
@@ -34,6 +37,8 @@ export class TrapCheck {
     if (Math.hypot(pos.x - this.at.x, pos.z - this.at.z) > 6) { this.way = null; this.t = 0; this.stuckT = 0; }
     // hopping about in there doesn't count as getting anywhere
     if (!onFoot) { if (this.way) this.stuckT += dt; return; }
+    this.lingerT += dt;
+    if (Math.hypot(pos.x - this.around.x, pos.z - this.around.z) > 60) { this.around.x = pos.x; this.around.z = pos.z; this.lingerT = 0; }
     this.t -= dt;
     if (this.t <= 0) {
       this.t = 0.8;
@@ -44,7 +49,7 @@ export class TrapCheck {
     const it = p.intent;
     const pushing = Math.hypot(it.moveX, it.moveZ) > 0.5;
     this.stuckT = pushing ? this.stuckT + dt : Math.max(0, this.stuckT - dt);
-    if (!it.jumpPressed && this.stuckT < 3) return;
+    if (!it.jumpPressed && (this.stuckT < 3 || this.way.big)) return;
     // aim from where they are now, not where the last check ran
     if (Math.hypot(pos.x - this.at.x, pos.z - this.at.z) > 1) { this.at = { x: pos.x, z: pos.z }; this.way = this.find(s); this.t = 0.8; }
     const w = this.way;
@@ -76,6 +81,18 @@ export class TrapCheck {
 
   /** null if there's a way out on foot; otherwise the throw that clears the lowest wall */
   private find(s: Session): Way | null {
+    const near = this.look(s, 0.5);
+    if (near !== 'open') return near;
+    // a big yard, all walled in, looks open from close by: after a while in one place look
+    // further out (coarser), and let a jump at the foot of a wall take you over it
+    if (this.lingerT < 12) return null;
+    const far = this.look(s, 1.25);
+    return far !== 'open' && far && Math.hypot(far.x - s.player.pos.x, far.z - s.player.pos.z) < 26 && far.near < 7 ? { ...far, big: true } : null;
+  }
+
+  /** 'open' = there's ground all the way to the edge of the window; null = some other way out (water, a pad) */
+  private look(s: Session, C: number): (Way & { near: number }) | 'open' | null {
+    const R = (N * C) / 2;
     const w = s.world, pos = s.player.pos, ox = pos.x - R, oz = pos.z - R, yRef = pos.y + 3;
     const g = (x: number, z: number) => w.groundAt(x, z, yRef);
     // cheap first: a straight line out that never climbs more than a jump means not trapped
@@ -87,20 +104,28 @@ export class TrapCheck {
         if (y - prev > CLIMB) { ok = false; break; }
         prev = y;
       }
-      if (ok) return null;
+      if (ok) return 'open';
     }
     // then a flood fill over a 48 m square
     const { H, seen, q } = this;
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) H[j * N + i] = g(ox + (i + 0.5) * C, oz + (j + 0.5) * C);
     seen.fill(0);
+    const wall = (b: number, h: number) => H[b] - h > PHYS.stepHeight;
+    const slit = (b: number) => {
+      const i = b % N, j = (b / N) | 0, h = H[b];
+      if (i === 0 || j === 0 || i === N - 1 || j === N - 1) return false;
+      return (wall(b - 1, h) && wall(b + 1, h)) || (wall(b - N, h) && wall(b + N, h));
+    };
     const ci = Math.min(N - 1, Math.max(0, Math.floor((pos.x - ox) / C))), cj = Math.min(N - 1, Math.max(0, Math.floor((pos.z - oz) / C)));
     let qh = 0, qt = 0;
     q[qt++] = cj * N + ci; seen[cj * N + ci] = 1;
     while (qh < qt) {
       const a = q[qh++], ai = a % N, aj = (a / N) | 0;
-      if (ai === 0 || aj === 0 || ai === N - 1 || aj === N - 1) return null; // reached open ground
+      if (ai === 0 || aj === 0 || ai === N - 1 || aj === N - 1) return 'open'; // reached open ground
       for (const b of [a + 1, a - 1, a + N, a - N]) {
         if (seen[b] || H[b] - H[a] > CLIMB) continue;
+        // too narrow for a body: a slit between two walls is no way out
+        if (C < 0.6 && slit(b)) continue;
         if (!isNaN(w.waterAt(ox + ((b % N) + 0.5) * C, oz + (((b / N) | 0) + 0.5) * C))) return null;
         seen[b] = 1; q[qt++] = b;
       }
@@ -111,7 +136,7 @@ export class TrapCheck {
       if (i >= 0 && j >= 0 && i < N && j < N && seen[j * N + i]) return null;
     }
     // trapped: march 32 rays to the first ground outside the pocket, pick the lowest wall to clear
-    let best: { yaw: number; d: number; top: number } | null = null;
+    let best: { yaw: number; d: number; top: number; near: number } | null = null;
     for (let r = 0; r < 32; r++) {
       const yaw = (r / 32) * Math.PI * 2, sx = Math.sin(yaw), sz = Math.cos(yaw);
       let top = pos.y;
@@ -125,7 +150,7 @@ export class TrapCheck {
           let ld = d, y2 = y;
           while (ld < R - 1 && ld - d < 12 && (y2 = w.groundAt(pos.x + sx * ld, pos.z + sz * ld)) > top - 0.3) { top = Math.max(top, y2); ld += 0.5; }
           const cost = top - pos.y + d * 0.05;
-          if (!best || cost < best.top - pos.y + best.d * 0.05) best = { yaw, d: ld + 1.5, top };
+          if (!best || cost < best.top - pos.y + best.d * 0.05) best = { yaw, d: ld + 1.5, top, near: d };
           break;
         }
       }
@@ -133,6 +158,6 @@ export class TrapCheck {
     if (!best) return null;
     // high enough to clear the wall with room to drift over it
     const vy = Math.sqrt(2 * PHYS.gravity * (best.top - pos.y + 2.5));
-    return { vy, top: best.top, x: pos.x + Math.sin(best.yaw) * best.d, z: pos.z + Math.cos(best.yaw) * best.d };
+    return { vy, top: best.top, x: pos.x + Math.sin(best.yaw) * best.d, z: pos.z + Math.cos(best.yaw) * best.d, near: best.near };
   }
 }

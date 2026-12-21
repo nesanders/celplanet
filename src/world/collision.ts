@@ -318,6 +318,24 @@ export class World {
   }
 
   /**
+   * The water's surface as drawn over (x, z), NaN where there's none. waterAt goes by the nearest
+   * grid sample, but each sample's sheet of water reaches 0.75 of a step out, over the foot of the
+   * bank sloping down between a dry sample and a wet one: this counts that too.
+   */
+  floodAt(x: number, z: number): number {
+    const t = this.terrain, u = (x - t.x0) / t.step, v = (z - t.z0) / t.step, i0 = Math.floor(u), j0 = Math.floor(v);
+    let top = this.waterAt(x, z);
+    for (let j = j0; j <= j0 + 1; j++) for (let i = i0; i <= i0 + 1; i++) {
+      if (i < 0 || j < 0 || i >= t.n || j >= t.n || Math.abs(u - i) > 0.75 || Math.abs(v - j) > 0.75) continue;
+      const y = this.waterY[j * t.n + i];
+      if (!isNaN(y) && !(top >= y)) top = y;
+    }
+    return !isNaN(top) && t.at(x, z) < top ? top : NaN;
+  }
+  /** standing at height y here would be standing in water (a bridge or a quay above it is dry) */
+  inWater(x: number, z: number, y: number) { return y < this.floodAt(x, z) - 0.1; }
+
+  /**
    * Ground height under (x, z) for something whose feet are at `y` (decks above y + reach are
    * ignored, so you can pass under bridges). Outside the square the ground is a tall wall.
    */
