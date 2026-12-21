@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { Input, LAYOUTS, keysFor } from './core/input';
 import { AudioEngine, samplesNeedWav } from './audio/engine';
 import { HALF, TERRAIN_HALF, TERRAIN_STEP, GAME_TITLE, TUNE, BOOST_LEVELS } from './config';
-import { fetchOsm, type OsmData } from './geo/overpass';
+import { fetchOsm, osmSource, type OsmData } from './geo/overpass';
 import { parseOsm } from './geo/mapdata';
 import { fetchTerrain, type Terrain } from './geo/elevation';
 import { bareEarth } from './geo/bareearth';
@@ -679,10 +679,12 @@ renderRoutes();
 const favBtn = pickBox.querySelector<HTMLButtonElement>('.gfav')!, favMsg = pickBox.querySelector<HTMLElement>('.gfavmsg')!;
 /** download a favourite's map and topography into the favourites cache */
 async function saveFavorite(lat: number, lon: number): Promise<boolean> {
+  // the same point a game started there uses, so the saved topography matches its grid exactly
+  lat = round5(lat); lon = round5(lon);
   try {
     await swReady;
     const osm = await fetchOsm(lat, lon, () => {});
-    await storeFav('osm', lat, lon, JSON.stringify(osm));
+    if (osmSource.get(osm) !== 'fav') await storeFav('osm', lat, lon, JSON.stringify(osm));
     await fetchTerrain(new Proj(lat, lon), TERRAIN_HALF, TERRAIN_STEP, () => {});
     return await favSaved(lat, lon);
   } catch { return false; }
@@ -997,7 +999,8 @@ async function startSkate(p0: Pick, bare = false) {
     const fixture = /^dev\/[\w-]+\.json$/.test(q.get('osm') ?? '') ? q.get('osm') : null;
     if (fixture) osm = await (await fetch(fixture, { signal })).json();
     else osm = await fetchOsm(p.lat, p.lon, (m) => status(m), signal, q.get('src') === 'tiles' ? 'tiles' : 'auto');
-    if (!fixture && favorites.has(p.lat, p.lon)) void storeFav('osm', p.lat, p.lon, JSON.stringify(osm));
+    // a favourite keeps the map it was played with (not again when that is the saved copy)
+    if (!fixture && favorites.has(p.lat, p.lon) && osmSource.get(osm) !== 'fav') void storeFav('osm', p.lat, p.lon, JSON.stringify(osm));
     prof.mark('fetch map');
     status('reading the map…', 0.25);
     await new Promise((r) => setTimeout(r, 0));

@@ -314,5 +314,5 @@ export async function fetchVectorOsm(lat: number, lon: number, halfMetres: numbe
       }
     }
   });
-  return { elements };
+  return { elements, fromTiles: true };
 }

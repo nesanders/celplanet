@@ -14,7 +14,12 @@ export interface OsmRel {
   members: { type: string; ref: number; role: string; geometry?: ({ lat: number; lon: number } | null)[] }[];
 }
 export type OsmElement = OsmNode | OsmWay | OsmRel;
-export interface OsmData { elements: OsmElement[] }
+/** fromTiles: built from the simpler vector-tile fallback rather than a live Overpass answer */
+export interface OsmData { elements: OsmElement[]; fromTiles?: boolean }
+
+/** where each map that fetchOsm returned came from (a favourite's own copy needs no saving again) */
+export const osmSource = new WeakMap<OsmData, 'fav' | 'cache' | 'preset' | 'live' | 'tiles'>();
+const from = (d: OsmData, s: 'fav' | 'cache' | 'preset' | 'live' | 'tiles') => (osmSource.set(d, s), d);
 
 export const OVERPASS_SERVERS = [
   'https://overpass-api.de/api/interpreter',
@@ -128,14 +133,30 @@ const PATIENCE = 25_000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export async function fetchOsm(lat: number, lon: number, status: (msg: string) => void, signal?: AbortSignal, source: 'auto' | 'tiles' = 'auto'): Promise<OsmData> {
-  if (source === 'tiles') return fetchVectorOsm(lat, lon, HALF + MARGIN, status, signal);
+  if (source === 'tiles') return from(await fetchVectorOsm(lat, lon, HALF + MARGIN, status, signal), 'tiles');
   // a favourite square keeps its own copy (nothing trims it)
   const fav = await readFav('osm', lat, lon);
-  if (fav) { try { const d = (await fav.json()) as OsmData; if (Array.isArray(d.elements)) { status('map data saved on this device'); return d; } } catch { /* damaged: fetch it again */ } }
+  let favData: OsmData | null = null;
+  if (fav) { try { const d = (await fav.json()) as OsmData; if (Array.isArray(d.elements)) favData = d; } catch { /* damaged: fetch it again */ } }
+  if (favData && !favData.fromTiles) { status('map data saved on this device'); return from(favData, 'fav'); }
+  if (favData && !navigator.onLine) { status('map data saved on this device'); return from(favData, 'fav'); }
+  if (favData) {
+    // saved from the simpler tile map: give the full map one short chance to replace it
+    const ctl = new AbortController(), stop = () => ctl.abort();
+    signal?.addEventListener('abort', stop);
+    const t = setTimeout(stop, 15_000);
+    try {
+      const live = await overpassLoop(lat, lon, status, ctl.signal, []);
+      if (live) return from(live, 'live');
+    } finally { clearTimeout(t); signal?.removeEventListener('abort', stop); }
+    if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
+    status('map data saved on this device');
+    return from(favData, 'fav');
+  }
   const cached = await fromCache(lat, lon);
-  if (cached) { status('map data from cache'); return cached; }
+  if (cached) { status('map data from cache'); return from(cached, 'cache'); }
   const bundled = await fromPreset(lat, lon, signal);
-  if (bundled) { status('map data bundled with the game'); return bundled; }
+  if (bundled) { status('map data bundled with the game'); return from(bundled, 'preset'); }
   const errors: string[] = [];
   // Overpass and the tile map run side by side: the live query (full detail) is preferred, but
   // once it has kept us waiting PATIENCE ms, whichever arrives first wins.
@@ -148,13 +169,13 @@ export async function fetchOsm(lat: number, lon: number, status: (msg: string) =
   const overpassP = overpassLoop(lat, lon, status, live.signal, errors);
   try {
     const first = await Promise.race([overpassP, sleep(PATIENCE).then(() => undefined)]);
-    if (first) return first;
+    if (first) return from(first, 'live');
     if (first === undefined) status('map servers are slow — using the tile map if it is ready first…');
     else status('map servers are busy — using the simpler tile map…');
     const fb = tiles();
     const win = await Promise.race([fb.then((d) => d ?? overpassP), overpassP.then((d) => d ?? fb)]);
     if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
-    if (win) return win;
+    if (win) return from(win, win.fromTiles ? 'tiles' : 'live');
   } finally {
     clearTimeout(early);
     signal?.removeEventListener('abort', stop);
