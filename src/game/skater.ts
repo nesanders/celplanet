@@ -127,6 +127,13 @@ export class Skater {
   exhausted = false;
   /** 0..1, eased: how winded the skater looks */
   tired = 0;
+  /** whether jump in the air opens the glider (power-up trade-ins: only once it's traded for) */
+  canGlide = true;
+  /**
+   * power-ups (trade-ins): asked as a jump leaves the ground, a rail or a wall; returns what the
+   * jump's speed is multiplied by (SUPER JUMP doubles the height: sqrt 2). Null: plain jumps
+   */
+  jumpScale: ((from: 'ground' | 'rail' | 'wall') => number) | null = null;
   /** a hang glider, opened with jump while airborne high enough */
   gliding = false;
   /** seconds glided this flight (for tests and the HUD) */
@@ -434,7 +441,7 @@ export class Skater {
       // jump again in the air: open the glider (with room below), or let go of it
       if (canControl && it.jumpPressed && this.state === 'air' && this.coyote <= 0) {
         if (this.gliding) this.setGlide(false, ctx);
-        else if (this.airTime > 0.15 && this.heightAbove(ctx) > 2.5) this.setGlide(true, ctx);
+        else if (this.canGlide && this.airTime > 0.15 && this.heightAbove(ctx) > 2.5) this.setGlide(true, ctx);
         this.jumpBuffer = 0;
       }
     }
@@ -471,7 +478,7 @@ export class Skater {
     if (canControl && this.jumpBuffer > 0 && (this.grounded || this.coyote > 0) && this.state !== 'stun') {
       this.jumpBuffer = 0;
       this.coyote = 0;
-      const j = PHYS.jumpSpeed;
+      const j = PHYS.jumpSpeed * (this.jumpScale?.('ground') ?? 1);
       if (this.normal.y > 0.8) this.vel.y = Math.max(this.vel.y, 0) + j;
       else { this.vel.addScaledVector(this.normal, j * 0.55); this.vel.y += j * 0.55; }
       this.leaveGround(ctx, false);
@@ -894,7 +901,7 @@ export class Skater {
       this.grounded = false;
       this.airTricks = [];
       if (!off) {
-        this.vel.y = Math.max(this.vel.y, 0) + PHYS.jumpSpeed * 0.95;
+        this.vel.y = Math.max(this.vel.y, 0) + PHYS.jumpSpeed * 0.95 * (this.jumpScale?.('rail') ?? 1);
         this.vel.x += it.moveX * 4;
         this.vel.z += it.moveZ * 4;
         ctx.sfx('jump', this.pos);
@@ -963,7 +970,7 @@ export class Skater {
       if (jump) {
         const push = 6.5 + Math.max(0, it.moveX * w.nx + it.moveZ * w.nz) * 3;
         this.vel.x += w.nx * push; this.vel.z += w.nz * push;
-        this.vel.y = PHYS.jumpSpeed * 0.95;
+        this.vel.y = PHYS.jumpSpeed * 0.95 * (this.jumpScale?.('wall') ?? 1);
         this.model.animator.trigger('jump');
         ctx.sfx('jump', this.pos);
         this.addTrick(ctx, 'WALL KICK', 80 + Math.round(this.wallTime * 60));
@@ -1095,7 +1102,7 @@ export class Skater {
     }
     if (jump) {
       this.jumpBuffer = 0;
-      out(w.nx * 7 + it.moveX * 2, PHYS.jumpSpeed * 0.8, w.nz * 7 + it.moveZ * 2);
+      out(w.nx * 7 + it.moveX * 2, PHYS.jumpSpeed * 0.8 * (this.jumpScale?.('wall') ?? 1), w.nz * 7 + it.moveZ * 2);
       this.facing = Math.atan2(w.nx, w.nz);
       this.model.animator.trigger('jump');
       ctx.sfx('jump', p);
@@ -1107,6 +1114,17 @@ export class Skater {
       out(w.nx * 2.5, Math.max(0, this.climbUp * 0.5), w.nz * 2.5);
       this.facing = Math.atan2(w.nx, w.nz);
     }
+  }
+
+  /** ROCKET JUMP: straight up `heightK` times as high as a jump, from the ground only (false: not now) */
+  rocket(ctx: SkateCtx, heightK: number) {
+    if (!this.grounded || this.state !== 'skate' || this.stun > 0) return false;
+    this.coyote = 0; this.jumpBuffer = 0;
+    this.vel.y = Math.max(this.vel.y, 0) + PHYS.jumpSpeed * Math.sqrt(heightK);
+    this.leaveGround(ctx, false);
+    this.airTricks.push('ROCKET');
+    this.model.animator.trigger('jump');
+    return true;
   }
 
   /** spring pad: straight up, keeping (or giving) some forward speed */

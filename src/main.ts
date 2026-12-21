@@ -35,6 +35,7 @@ import { Clutter } from './sim/clutter';
 import { Graffiti } from './game/graffiti';
 import { MagPower } from './game/magnet';
 import { LadderPower } from './game/ladder';
+import { PowerTrade, POWERS, TAG_POINTS } from './game/powers';
 import { Sights } from './game/sights';
 import { cullNear, clearNear } from './render/nearinst';
 import { uploadAll } from './render/cull';
@@ -68,9 +69,9 @@ prof.onMark = pumpMusic;
 // settings
 // ---------------------------------------------------------------------------
 type TimeOfDay = 'live' | 'day' | 'sunset' | 'night';
-interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; view: number; detailDist: number; lean: boolean; keyHints: boolean }
+interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; view: number; detailDist: number; lean: boolean; keyHints: boolean; trade: boolean }
 const mobile = matchMedia('(pointer: coarse)').matches;
-const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile, keyHints: !mobile };
+const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile, keyHints: !mobile, trade: true };
 const settings: Settings = (() => {
   try { return { ...defaults, ...JSON.parse(localStorage.getItem('celplanet-settings') ?? '{}') }; } catch { return { ...defaults }; }
 })();
@@ -197,6 +198,7 @@ function drawKeyHints() {
     [L.mouse ? `${k('trick')} / CLICK` : k('trick'), 'trick in the air'],
     [k('spray') + (L.mouse ? ' / MID' : ''), 'spray paint', near ? 'lit' : ''],
     ...(mag?.held ? [[k('power'), 'MAG power-up', 'lit'] as [string, string, string]] : []),
+    ...(powers?.on('rocket') ? [[k('rocket'), 'rocket jump', powers.rocketCharge >= 1 ? 'lit' : ''] as [string, string, string]] : []),
     ...(ladder?.held ? [[k('ladder'), 'put the ladder up', 'lit'] as [string, string, string]] : []),
     [L.mouse ? `MOUSE · ${k('camReset')}` : `${k('camLeft')} ${k('camRight')} · ${k('camReset')}`, 'camera'],
     ['M / TAB', 'map'], [k('track'), 'next tune'], ['ESC', 'pause'],
@@ -859,6 +861,8 @@ let clutter: Clutter | null = null;
 let graffiti: Graffiti | null = null;
 let mag: MagPower | null = null;
 let ladder: LadderPower | null = null;
+/** power-up trade-ins (null when they're off: the old scattered pickups instead) */
+let powers: PowerTrade | null = null;
 let sights: Sights | null = null;
 /** your GPS track in this square */
 let route: RouteRecorder | null = null;
@@ -913,10 +917,11 @@ function teardown() {
   mag?.dispose(); mag = null;
   clearNear();
   ladder?.dispose(); ladder = null;
+  powers?.dispose(); powers = null;
   sights?.dispose(); sights = null;
   showPeek(false);
   route?.save(); route = null; gangs = null;
-  document.body.classList.remove('has-mag', 'has-ladder');
+  document.body.classList.remove('has-mag', 'has-ladder', 'has-rocket');
   audio?.loop('roll', 0);
   scene = null; city = null; session = null; traffic = null; crowd = null; locals = null; fauna = null; clutter = null; graffiti = null; hud.graffiti = null; sky = null;
   // (the lights know their scene: holding them kept the whole old square alive on the globe)
@@ -1105,10 +1110,16 @@ async function startSkate(p0: Pick, bare = false) {
     });
     hud.setDistrict('');
     // MAG traction: a power-up hidden a few places in the square
-    mag = new MagPower(c, seedFor(p.lat, p.lon) ^ 0x6a91, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4));
+    // power-ups traded for with tagging points (Settings, or ?trade=0 / ?trade=1), or found lying about
+    const trade = q.has('trade') ? q.get('trade') !== '0' : settings.trade;
+    mag = new MagPower(c, seedFor(p.lat, p.lon) ^ 0x6a91, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4), !trade);
     sights = new Sights(c, hud.root);
     sights.enabled = settings.sights;
-    ladder = new LadderPower(c, dens, seedFor(p.lat, p.lon) ^ 0x1add, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4));
+    ladder = new LadderPower(c, dens, seedFor(p.lat, p.lon) ^ 0x1add, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4), !trade);
+    powers = trade ? new PowerTrade(mag, ladder, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4)) : null;
+    { const pw = powers; graffiti.onTagged = (s) => pw?.earn(TAG_POINTS[s.kind]); }
+    // (the skater may carry over from the last square: back to plain jumps and an open glider)
+    session.player.canGlide = true; session.player.jumpScale = null;
     // your GPS track: always on when you start skating
     route = new RouteRecorder(md.proj, terrain.ok ? terrain.base : 0, here.name, p.lat, p.lon);
     // other skaters: none on bare land, a pair in quiet streets, a few crews downtown
@@ -1119,7 +1130,7 @@ async function startSkate(p0: Pick, bare = false) {
     await breathe(); if (signal.aborted) return;
     // named gaps and lines over the roofs (lines.ts builds them with the skate kit)
     const gapScorer = new GapScorer(c.kit.lines, c.world, (name, col, n, of) => hud.announce(name, col, `${n}/${of} gaps linked`, 2.6));
-    session.actors.push(traffic, crowd, fauna, graffiti, clutter, locals, districts, mag, ladder, route, gangs, sights, gapScorer);
+    session.actors.push(traffic, crowd, fauna, graffiti, clutter, locals, districts, ...(powers ? [powers] : []), mag, ladder, route, gangs, sights, gapScorer);
     { const cr = crowd, gg = gangs, ss = session; ss.witnesses.push((at, k) => { cr.witness(at, k, ss); gg.witness(at, k); }); }
     scene.add(session.group, traffic.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group, mag.group, ladder.group, gangs.group);
     await fontReady(design); await graffiti.setDesign(design);
@@ -1263,7 +1274,7 @@ function backToGlobe() {
 interface Item { label: string; value?: () => string; act?: () => void; change?: (d: number) => void; head?: boolean; note?: string }
 let items: Item[] = [];
 let sel = 0;
-let menuPage: 'main' | 'settings' | 'flair' = 'main';
+let menuPage: 'main' | 'settings' | 'flair' | 'powers' = 'main';
 
 // ---------------------------------------------------------------------------
 // costume flair: each piece sprayed in a square earns an item (that square's own order), kept for
@@ -1341,7 +1352,7 @@ function drawMenu() {
     });
     list.appendChild(d);
   });
-  menu.querySelector<HTMLElement>('.mtitle')!.textContent = menuPage === 'settings' ? 'SETTINGS' : menuPage === 'flair' ? 'FLAIR' : 'PAUSED';
+  menu.querySelector<HTMLElement>('.mtitle')!.textContent = menuPage === 'settings' ? 'SETTINGS' : menuPage === 'flair' ? 'FLAIR' : menuPage === 'powers' ? 'POWER-UPS' : 'PAUSED';
   menu.classList.toggle('settings', menuPage !== 'main');
   menu.classList.toggle('flairpage', menuPage === 'flair');
   menu.querySelector<HTMLElement>('.msub')!.textContent = here.name;
@@ -1358,7 +1369,9 @@ function stillFrame() {
   post.render(scene, session.camera.cam, session.time);
 }
 function cycle(n: number, i: number, d: number) { return (i + d + n) % n; }
-function buildMenu(page: 'main' | 'settings' | 'flair') {
+/** a word on the power-ups page after a trade that didn't go through */
+let powerMsg = '';
+function buildMenu(page: 'main' | 'settings' | 'flair' | 'powers') {
   menuPage = page;
   const vol = (k: 'music' | 'sfx') => (d: number) => { settings[k] = Math.max(0, Math.min(10, settings[k] + d)); save(); applyVolumes(); };
   const bar = (v: number) => '█'.repeat(v) + '░'.repeat(10 - v);
@@ -1374,10 +1387,22 @@ function buildMenu(page: 'main' | 'settings' | 'flair') {
       { label: 'THIS SQUARE', head: true },
       { label: 'FAVORITE', value: () => (favorites.has(here.lat, here.lon) ? '★ YES' : '☆ NO'), change: () => { void toggleFavorite(here.lat, here.lon, here.name, (t) => hud.announce(t, '#ffd400')).then(() => drawMenu()); } },
       { label: 'COPY LINK', act: () => { void copyLink(); setPaused(false); } },
+      ...(powers ? [{ label: 'POWER-UPS ▸', value: () => `${powers?.points ?? 0} PTS`, act: () => { powerMsg = ''; buildMenu('powers'); sel = 0; drawMenu(); } }] : []),
       { label: 'FLAIR ▸', value: () => `${flair.have.length}/${FLAIR.length}`, act: () => { buildMenu('flair'); sel = 0; drawMenu(); flairView(true); stillFrame(); } },
       { label: 'NEW SQUARE MILE', act: backToGlobe },
       { label: ' ', head: true },
       { label: 'SETTINGS ▸', act: () => { buildMenu('settings'); sel = 0; drawMenu(); } },
+    ];
+  } else if (page === 'powers') {
+    const pw = powers;
+    items = [
+      { label: pw ? `${powerMsg || `${pw.points} PTS TO TRADE`} · TAG 1 · PIECE 3` : 'OFF', head: true },
+      ...POWERS.map((p) => ({
+        label: p.name, note: p.blurb,
+        value: () => pw?.menuValue(p) ?? '—',
+        act: () => { if (!pw) return; powerMsg = pw.choose(p.id) ?? ''; buildMenu('powers'); drawMenu(); },
+      })),
+      { label: '◂ BACK', act: () => menuBack() },
     ];
   } else if (page === 'flair') {
     items = [
@@ -1397,6 +1422,7 @@ function buildMenu(page: 'main' | 'settings' | 'flair') {
     items = [
       { label: 'GAMEPLAY', head: true },
       { label: 'BOOST', value: () => (TUNE.boost === 1 ? 'CLASSIC' : `${TUNE.boost}× LONGER`), change: (d) => { settings.boost = cycle(BOOST_LEVELS.length, settings.boost, d); TUNE.boost = BOOST_LEVELS[settings.boost]; save(); } },
+      { label: 'POWER-UP TRADE-INS', note: 'earn power-ups by tagging (from the next square); off: find them lying about', value: () => (settings.trade ? 'ON' : 'OFF'), change: () => { settings.trade = !settings.trade; save(); } },
       { label: 'HELP TIPS', value: () => HELP_NAMES[settings.helpers] ?? 'ON', change: (d) => { settings.helpers = cycle(HELP_NAMES.length, settings.helpers, d); hud.helpers = settings.helpers; save(); } },
       ...(touchy() ? [] : [{ label: 'KEY HINTS', value: () => (settings.keyHints ? 'ON' : 'OFF'), change: () => { settings.keyHints = !settings.keyHints; save(); drawKeyHints(); } }]),
       { label: 'VIEW', head: true },
@@ -1426,10 +1452,10 @@ function buildMenu(page: 'main' | 'settings' | 'flair') {
 }
 /** back out of a sub-page, or resume from the main page */
 function menuBack() {
-  if (menuPage === 'settings' || menuPage === 'flair') {
+  if (menuPage === 'settings' || menuPage === 'flair' || menuPage === 'powers') {
     const was = menuPage;
     if (was === 'flair') { flairView(false); stillFrame(); }
-    buildMenu('main'); sel = items.findIndex((it) => it.label.startsWith(was === 'flair' ? 'FLAIR' : 'SETTINGS')); drawMenu();
+    buildMenu('main'); sel = items.findIndex((it) => it.label.startsWith(was === 'flair' ? 'FLAIR' : was === 'powers' ? 'POWER-UPS' : 'SETTINGS')); drawMenu();
   }
   else setPaused(false);
 }
@@ -1639,7 +1665,7 @@ function frame(now: number) {
   walkman?.update();
   // first few flights high enough for it: say the glider's there
   if (session?.player.grounded) glideTipped = false;
-  if (session && !glideTipped && hud.helpers < 2 && glideTips < 3 && session.player.state === 'air' && !session.player.gliding && session.player.vel.y < 0 && session.player.heightAbove(session) > 5) {
+  if (session && !glideTipped && hud.helpers < 2 && glideTips < 3 && session.player.canGlide && session.player.state === 'air' && !session.player.gliding && session.player.vel.y < 0 && session.player.heightAbove(session) > 5) {
     glideTips++; glideTipped = true; localStorage.setItem('cel.glideTips', String(glideTips));
     hud.hint(`<kbd>${hud.jumpKey}</kbd> in the air: hang glider`, 3);
   }
@@ -1649,6 +1675,10 @@ function frame(now: number) {
   if (mag) {
     mag.keyLabel = input.lastDevice === 'touch' ? 'MAG' : input.lastDevice === 'gamepad' ? 'Y' : (keysFor(input.layout, 'power')[0] ?? 'E');
     document.body.classList.toggle('has-mag', mag.held);
+  }
+  if (powers) {
+    powers.rocketKey = input.lastDevice === 'touch' ? 'ROCKET' : input.lastDevice === 'gamepad' ? 'D-PAD ↑' : (keysFor(input.layout, 'rocket')[0] ?? 'C');
+    document.body.classList.toggle('has-rocket', powers.on('rocket'));
   }
   if (ladder) {
     ladder.keyLabel = input.lastDevice === 'touch' ? 'LADDER' : input.lastDevice === 'gamepad' ? 'L3' : (keysFor(input.layout, 'ladder')[0] ?? 'G');
@@ -1681,4 +1711,4 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };
+(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };

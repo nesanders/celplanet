@@ -50,6 +50,10 @@ export class MagPower implements Actor {
   held = false;
   /** the key (or button) that fires it, for the HUD */
   keyLabel = 'E';
+  /** how long a charge runs (power-up trade-ins: short bursts that recharge) */
+  fireSecs = MAG_SECS;
+  /** told when a charge is fired */
+  onFire: () => void = () => {};
   private time = 0;
   private wasOn = false;
   private lastSec = 0;
@@ -65,8 +69,9 @@ export class MagPower implements Actor {
   private bar: HTMLElement;
   private label: HTMLElement;
 
-  constructor(private city: City, seed: number, hudRoot: HTMLElement, private announce: (text: string, color: string, sub?: string) => void) {
-    this.place(seed);
+  /** `scatter`: hide pickups about the square (off when power-ups are traded for instead) */
+  constructor(private city: City, seed: number, hudRoot: HTMLElement, private announce: (text: string, color: string, sub?: string) => void, scatter = true) {
+    if (scatter) this.place(seed);
     const magnet = toon(0xff3b4a, { bands: 3, rim: 0.5, rimColor: 0xffd0d8 });
     const tips = toon(0xe8eef8, { bands: 3, rim: 0.5, rimColor: 0xffffff });
     // (plain alpha blending: additive glows over a bright sky blow out into odd colours)
@@ -212,8 +217,9 @@ export class MagPower implements Actor {
   private fire(ses: Session) {
     const P = ses.player;
     this.held = false;
-    P.ignite(ses, MAG_SECS);
-    this.lastSec = MAG_SECS;
+    P.ignite(ses, this.fireSecs);
+    this.lastSec = this.fireSecs;
+    this.onFire();
     ses.audio?.fx('sfxJet', 0.6, 0.55);
     ses.audio?.fx('blipHi', 0.45, 0.5);
     ses.audio?.fx('ding', 0.35, 2);
@@ -239,7 +245,7 @@ export class MagPower implements Actor {
   private updateAura(dt: number, ses: Session) {
     const P = ses.player, on = P.mag > 0;
     // running out: the glow stutters for the last few seconds
-    const ending = on && P.mag < 4;
+    const ending = on && P.mag < Math.min(4, this.fireSecs * 0.4);
     const flick = ending ? (Math.sin(this.time * (14 + (4 - P.mag) * 6)) > -0.2 ? 1 : 0.25) : 1;
     this.aura.visible = on;
     if (on) {
@@ -302,8 +308,8 @@ export class MagPower implements Actor {
     this.el.classList.toggle('show', on || this.held);
     this.el.classList.toggle('on', on);
     this.el.classList.toggle('ready', this.held && !on);
-    this.el.classList.toggle('ending', on && mag < 4);
+    this.el.classList.toggle('ending', on && mag < Math.min(4, this.fireSecs * 0.4));
     this.label.textContent = on ? `MAG ${Math.ceil(mag)}s` : `MAG READY · ${this.keyLabel}`;
-    this.bar.style.width = `${on ? (mag / MAG_SECS) * 100 : 100}%`;
+    this.bar.style.width = `${on ? (mag / this.fireSecs) * 100 : 100}%`;
   }
 }

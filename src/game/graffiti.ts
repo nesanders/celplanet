@@ -119,6 +119,8 @@ export class Graffiti implements Actor {
   announce: (text: string, color: string, sub?: string) => void = () => {};
   /** a piece (wall or roof) just went up: `burner` when every note was fresh */
   onPiece: (s: Spot, burner: boolean) => void = () => {};
+  /** a spot of this square just got tagged by you (a tag, or a finished piece) */
+  onTagged: (s: Spot) => void = () => {};
 
   private texTag: THREE.CanvasTexture;
   private texPiece: THREE.CanvasTexture;
@@ -678,6 +680,7 @@ export class Graffiti implements Actor {
         this.hiss(ses, 0.6, 0.5);
         P.addTrick(ses, 'TAG', 300);
         this.afterTag(ses);
+        this.onTagged(s);
       } else this.startPiece(ses, s);
     }
   }
@@ -752,6 +755,7 @@ export class Graffiti implements Actor {
       ses.puffs.ring(s.c, 14, 3, 0.9, 0.7);
       this.afterTag(ses);
       this.onPiece(s, fresh === NOTES);
+      this.onTagged(s);
     }
   }
 

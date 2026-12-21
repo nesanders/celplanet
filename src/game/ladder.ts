@@ -44,6 +44,13 @@ export class LadderPower implements Actor {
   placed: Placed[] = [];
   /** a ladder over the shoulder */
   held = false;
+  /**
+   * power-up trade-ins: ladders in the pocket (the pack you traded for) instead of lying about.
+   * Null: the ladders lie about the square, picked up one at a time
+   */
+  stock: number | null = null;
+  /** trade-ins: whether they're equipped (unequipped, you don't carry them) */
+  equipped = true;
   keyLabel = 'G';
   private time = 0;
   private spots: THREE.Vector3[] = [];
@@ -54,10 +61,12 @@ export class LadderPower implements Actor {
   private carried: THREE.Group;
   private cool = 0;
 
-  constructor(private city: City, dens: DensityMap, seed: number, _hudRoot: HTMLElement, private announce: (text: string, color: string, sub?: string) => void) {
+  /** `scatter`: ladders lie about the square (off when they're traded for instead) */
+  constructor(private city: City, dens: DensityMap, seed: number, _hudRoot: HTMLElement, private announce: (text: string, color: string, sub?: string) => void, scatter = true) {
     this.rand = mulberry32(seed ^ 0x1add3);
+    if (!scatter) this.stock = 0;
     // as many as the place is built up: 0 out in the fields, ~10 downtown
-    const count = city.buildings.infos.length < 15 ? 0 : Math.round(clamp(Math.round(dens.urban * 2.5), 0, 10) * dens.richness);
+    const count = !scatter || city.buildings.infos.length < 15 ? 0 : Math.round(clamp(Math.round(dens.urban * 2.5), 0, 10) * dens.richness);
     if (count) this.findSpots(dens, count * 6);
     this.beamMat = new THREE.MeshBasicMaterial({ color: 0xffd36a, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide });
     for (let i = 0; i < count; i++) {
@@ -71,7 +80,7 @@ export class LadderPower implements Actor {
     this.carried.visible = false;
   }
 
-  get count() { return this.pickups.length + this.placed.length + (this.held ? 1 : 0); }
+  get count() { return this.pickups.length + this.placed.length + (this.stock ?? (this.held ? 1 : 0)); }
 
   dispose() {
     this.carried.removeFromParent();
@@ -163,10 +172,13 @@ export class LadderPower implements Actor {
       this.group.remove(l.obj);
       this.placed.splice(i, 1);
       ses.puffs.ring(tmp.set(l.seg.ax, l.seg.base, l.seg.az), 6, 2, 0.5, 0.5);
+      // a traded-for ladder comes back to the pocket; one found lying about turns up somewhere else
+      if (this.stock !== null) { this.stock++; this.announce('LADDER BACK', '#f2b632', `${this.stock} in the pack`); continue; }
       const s = this.freeSpot();
       if (s) this.addPickup(s);
     }
 
+    if (this.stock !== null) this.held = this.stock > 0 && this.equipped;
     if (f?.pressed.ladder && this.held && this.cool <= 0 && ses.canAct()) this.put(ses);
     this.carried.visible = this.held && P.state !== 'climb';
   }
@@ -210,7 +222,7 @@ export class LadderPower implements Actor {
     obj.rotation.y = Math.atan2(w.nx, w.nz);
     this.group.add(obj);
     this.placed.push({ seg, obj, left: LADDER_SECS });
-    this.held = false;
+    if (this.stock !== null) { this.stock--; this.held = this.stock > 0 && this.equipped; } else this.held = false;
     ses.audio?.fx('clank', 0.55, 0.9);
     ses.audio?.fx('swish', 0.35, 0.8);
     ses.particles.burst(tmp.set(cx + w.nx * 0.3, bestG + 0.2, cz + w.nz * 0.3), 14, [GOLD, WHITE], 3, 0.5, 5);

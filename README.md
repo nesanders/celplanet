@@ -188,6 +188,28 @@ No rail goes through a building: every rail the kit, the lines, the bridges and 
 place is checked against the buildings' walls (and against sitting inside one), and the buildings'
 own grind edges are trimmed where they meet a taller neighbour.
 
+### Power-up trade-ins
+
+On by default (Settings > POWER-UP TRADE-INS, which takes effect from the next square; `?trade=0` or
+`?trade=1` in the URL overrides it). Instead of finding power-ups lying about, you earn them by
+tagging this square: a tag is 1 point, a piece (wall or rooftop) 3. Points are spent in the pause
+menu's **POWER-UPS** page, in any order you can afford, and what you trade for lasts until you leave
+the square. Selecting one you have equips or unequips it. All of it lives in `src/game/powers.ts`
+(costs, charges and refill times are constants at the top); the skater, MAG and ladder code only
+expose small hooks, so turning the setting off gives back the old game exactly (scattered MAG and
+ladder pickups, the glider always there).
+
+| Cost | Power-up | What it does |
+| --- | --- | --- |
+| 3 | GLIDER | the hang glider (jump again in the air); without it, there's no glider |
+| 6 | LADDERS ×2 | two ladders in the pack; one left standing comes back to the pack after its five minutes |
+| 12 | SUPER JUMP | jumps, rail jumps and wall jumps twice as high; 3 charges, empty to full in 30 s, then plain jumps while empty |
+| 20 | MAG SKATES | MAG traction in 5 s bursts (the power-up key), recharging over 30 s after each |
+| 30 | ROCKET JUMP | from the ground, 20× as high as a jump (about 40 m; never off a wall); recharges over 30 s. **C** (Y on two-hand, D on arrows, d-pad up on a gamepad, ROCKET on touch) |
+
+When a trade-in comes within reach a banner says so. A panel under the district name shows your
+points, the next trade-in, and each power-up with its charge.
+
 ### MAG traction
 
 Three horseshoe magnets are hidden in every square mile (`src/game/magnet.ts`): one on a roof only

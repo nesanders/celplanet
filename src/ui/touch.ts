@@ -48,6 +48,7 @@ export class TouchControls {
     btn('boost', 'BOOST', 'b-boost');
     btn('power', 'MAG', 'b-mag');
     btn('ladder', 'LADDER', 'b-ladder');
+    btn('rocket', 'ROCKET', 'b-rocket');
     const pause = document.createElement('div');
     pause.className = 'tpause';
     pause.textContent = 'II';
