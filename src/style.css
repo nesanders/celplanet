@@ -87,6 +87,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .opts { display: flex; gap: 4px; flex-wrap: nowrap; align-items: center; font-family: var(--mono); font-size: 10px; }
 /* one row: the chips share the width and shrink their padding before anything wraps */
 .opts .chip { font-size: 11px; flex: 1 1 auto; text-align: center; white-space: nowrap; padding: 5px 6px; }
+.opts > span { min-width: 38px; }
+.opts.modes { margin-top: -4px; }
+/* short screens: a smaller map preview, and SKATE IT always in view at the bottom of the card */
+@media (max-height: 820px) { .dmap { width: min(100%, 30vh) !important; height: auto !important; margin: 0 auto; } .crewview { width: 96px; height: 112px; } }
+.gpick .go { position: sticky; bottom: -12px; z-index: 2; box-shadow: 0 -8px 12px rgba(20,8,43,.9), 5px 5px 0 var(--mag); }
 .go { font-family: var(--block); font-size: 26px; padding: 10px; background: var(--yel); color: var(--ink); border: 3px solid var(--ink); box-shadow: 5px 5px 0 var(--mag); transform: skewX(-10deg); cursor: pointer; }
 .go:hover { background: var(--mag); color: var(--yel); }
 .gload { position: absolute; left: 50%; bottom: 12%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 14px; z-index: 25; }
@@ -248,7 +253,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .gpclose { display: block; }
   .gpick { gap: 8px; padding: 10px; overscroll-behavior: contain; }
   .gpick h2 { padding-right: 40px; font-size: 18px; }
-  .dmap { width: min(100%, 34vh); margin: 0 auto; }
+  .dmap { width: min(100%, 34vh) !important; height: auto !important; margin: 0 auto; }
   .crewview { width: 96px; height: 112px; }
   .crewblurb { font-size: 11px; }
   .gpick .go { position: sticky; bottom: -10px; z-index: 2; box-shadow: 0 -8px 12px rgba(20,8,43,.9), 4px 4px 0 var(--ink); }
@@ -264,7 +269,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .gtitle .l1 { font-size: 22px; }
   .gside { left: 10px; top: 54px; bottom: 10px; width: min(330px, 46vw); max-height: none; }
   .gpick { top: 10px; bottom: 10px; right: 10px; width: min(360px, 50vw); max-height: none; }
-  .dmap { width: min(100%, 52vh); }
+  .dmap { width: min(100%, 52vh) !important; height: auto !important; }
 }
 
 /* big street map from the pause menu */

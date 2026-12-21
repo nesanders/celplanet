@@ -70,9 +70,9 @@ prof.onMark = pumpMusic;
 // settings
 // ---------------------------------------------------------------------------
 type TimeOfDay = 'live' | 'day' | 'sunset' | 'night';
-interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; view: number; detailDist: number; lean: boolean; keyHints: boolean; trade: boolean }
+interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; view: number; detailDist: number; lean: boolean; keyHints: boolean; trade: boolean; free: boolean }
 const mobile = matchMedia('(pointer: coarse)').matches;
-const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile, keyHints: !mobile, trade: true };
+const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile, keyHints: !mobile, trade: true, free: false };
 const settings: Settings = (() => {
   try { return { ...defaults, ...JSON.parse(localStorage.getItem('celplanet-settings') ?? '{}') }; } catch { return { ...defaults }; }
 })();
@@ -171,6 +171,7 @@ const gscreen = h(`<div class="gscreen hidden">
     <div class="crew"></div>
     <div class="crewrow"><div class="cslot"></div><div class="crewblurb"></div></div>
     <div class="opts"><span>TIME</span></div>
+    <div class="opts modes"><span>MODE</span></div>
     <button class="go">SKATE IT!</button>
   </div>
   <div class="gload hidden"><div class="bar"><div class="fill"></div></div><div class="bmsg"></div><div class="gerr"></div><button class="chip cancel">✕ CANCEL</button></div>
@@ -847,6 +848,17 @@ const drawTimes = () => {
   }
 };
 drawTimes();
+// GAME (earn the power-ups) or FREE SKATE (all of them from the start)
+const modesEl = pickBox.querySelector<HTMLElement>('.opts.modes')!;
+function drawModes() {
+  modesEl.querySelectorAll('.chip').forEach((c) => c.remove());
+  for (const [free, name, tip] of [[false, 'GAME', 'tag walls for points, trade them for power-ups at the shops'], [true, 'FREE SKATE', 'every power-up, from the start']] as const) {
+    const c = h(`<div class="chip${settings.free === free ? ' sel' : ''}" title="${tip}">${name}</div>`);
+    c.addEventListener('click', () => { settings.free = free; save(); drawModes(); });
+    modesEl.appendChild(c);
+  }
+}
+drawModes();
 pickBox.querySelector('.go')!.addEventListener('click', () => { if (globe.pick) { autoFull(); void startSkate(globe.pick); } });
 
 // ---------------------------------------------------------------------------
@@ -1083,7 +1095,7 @@ async function startSkate(p0: Pick, bare = false) {
       session.camera.snapBehind(session.player);
       session.camera.setView(view.pitch);
     }
-    fauna = new Fauna(md, c.world, region, settings.quality ? 130 : 70, seedFor(p.lat, p.lon) ^ 0x51ed27);
+    fauna = new Fauna(md, c.world, region, settings.quality ? 260 : 130, seedFor(p.lat, p.lon) ^ 0x51ed27);
     prof.mark('fauna');
     await breathe(); if (signal.aborted) return;
     graffiti = new Graffiti(c, design, { lat: p.lat, lon: p.lon, name: here.name, seed: seedFor(p.lat, p.lon) }, dens.richness);
@@ -1121,14 +1133,17 @@ async function startSkate(p0: Pick, bare = false) {
     hud.setDistrict('');
     // MAG traction: a power-up hidden a few places in the square
     // power-ups traded for with tagging points (Settings, or ?trade=0 / ?trade=1), or found lying about
-    const trade = q.has('trade') ? q.get('trade') !== '0' : settings.trade;
+    // (?trade=0 is the old game, with MAG and ladders lying about; GAME / FREE SKATE from the select screen)
+    const trade = !q.has('trade') || q.get('trade') !== '0';
+    const free = q.has('mode') ? q.get('mode') === 'free' : settings.free;
     mag = new MagPower(c, seedFor(p.lat, p.lon) ^ 0x6a91, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4), !trade);
     sights = new Sights(c, hud.root);
     sights.enabled = settings.sights;
     ladder = new LadderPower(c, dens, seedFor(p.lat, p.lon) ^ 0x1add, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4), !trade);
     powers = trade ? new PowerTrade(mag, ladder, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4)) : null;
     { const pw = powers; graffiti.onTagged = (s) => pw?.earn(TAG_POINTS[s.kind]); }
-    stores = powers ? new Stores(c, powers, seedFor(p.lat, p.lon) ^ 0x5409, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4)) : null;
+    if (powers && free) powers.unlockAll();
+    stores = powers && !free ? new Stores(c, powers, seedFor(p.lat, p.lon) ^ 0x5409, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4)) : null;
     if (powers) { const tr = traffic; powers.cars = () => tr.cars; }
     // (the skater may carry over from the last square: back to plain jumps and an open glider)
     session.player.canGlide = true; session.player.jumpScale = null;
@@ -1393,7 +1408,7 @@ function buildMenu(page: 'main' | 'settings' | 'flair' | 'powers') {
       { label: 'RESUME', act: () => { autoFull(); setPaused(false); } },
       { label: 'STREET MAP', act: () => showMap(true) },
       { label: "WHAT'S THIS?", act: () => startViewPick() },
-      ...(powers ? [{ label: 'POWER-UPS ▸', value: () => `${powers?.points ?? 0} PTS`, act: () => { powerMsg = ''; buildMenu('powers'); sel = 0; drawMenu(); } }] : []),
+      ...(powers ? [{ label: 'POWER-UPS ▸', value: () => powers?.free ? 'FREE SKATE' : `${powers?.points ?? 0} PTS`, act: () => { powerMsg = ''; buildMenu('powers'); sel = 0; drawMenu(); } }] : []),
       { label: 'YOU', head: true },
       { label: 'TAG MAKER', value: () => design.text, act: () => openMaker() },
       { label: 'FLAIR ▸', value: () => `${flair.have.length}/${FLAIR.length}`, act: () => { buildMenu('flair'); sel = 0; drawMenu(); flairView(true); stillFrame(); } },
@@ -1408,7 +1423,7 @@ function buildMenu(page: 'main' | 'settings' | 'flair' | 'powers') {
   } else if (page === 'powers') {
     const pw = powers;
     items = [
-      { label: pw ? `${powerMsg || `${pw.points} PTS TO SPEND`} · TAG 1 · PIECE 3 · TRADE AT THE SHOPS` : 'OFF', head: true },
+      { label: !pw ? 'OFF' : pw.free ? 'FREE SKATE · EVERYTHING UNLOCKED · SWITCH THEM ON AND OFF' : `${powerMsg || `${pw.points} PTS TO SPEND`} · TAG 1 · PIECE 3 · TRADE AT THE SHOPS`, head: true },
       ...POWERS.map((p) => ({
         label: p.name,
         // what it does, or (not had yet) where it's sold: choosing it then flags the nearest one
@@ -1444,7 +1459,7 @@ function buildMenu(page: 'main' | 'settings' | 'flair' | 'powers') {
     items = [
       { label: 'GAMEPLAY', head: true },
       { label: 'BOOST', value: () => (TUNE.boost === 1 ? 'CLASSIC' : `${TUNE.boost}× LONGER`), change: (d) => { settings.boost = cycle(BOOST_LEVELS.length, settings.boost, d); TUNE.boost = BOOST_LEVELS[settings.boost]; save(); } },
-      { label: 'POWER-UP TRADE-INS', note: 'earn power-ups by tagging (from the next square); off: find them lying about', value: () => (settings.trade ? 'ON' : 'OFF'), change: () => { settings.trade = !settings.trade; save(); } },
+      { label: 'MODE', note: 'GAME: earn power-ups by tagging and trade at the shops; FREE SKATE: all of them from the start (from the next square)', value: () => (settings.free ? 'FREE SKATE' : 'GAME'), change: () => { settings.free = !settings.free; save(); drawModes(); } },
       { label: 'HELP TIPS', value: () => HELP_NAMES[settings.helpers] ?? 'ON', change: (d) => { settings.helpers = cycle(HELP_NAMES.length, settings.helpers, d); hud.helpers = settings.helpers; save(); } },
       ...(touchy() ? [] : [{ label: 'KEY HINTS', value: () => (settings.keyHints ? 'ON' : 'OFF'), change: () => { settings.keyHints = !settings.keyHints; save(); drawKeyHints(); } }]),
       { label: 'NAME TAGS', value: () => (settings.sights ? 'ON' : 'OFF'), change: () => { settings.sights = !settings.sights; if (sights) sights.enabled = settings.sights; save(); } },

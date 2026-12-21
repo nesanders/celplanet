@@ -190,8 +190,10 @@ own grind edges are trimmed where they meet a taller neighbour.
 
 ### Power-up trade-ins
 
-On by default (Settings > POWER-UP TRADE-INS, which takes effect from the next square; `?trade=0` or
-`?trade=1` in the URL overrides it). Instead of finding power-ups lying about, you earn them by
+Two modes, picked on the select screen under TIME (or Settings > MODE, from the next square;
+`?mode=free` or `?mode=game` in the URL): **GAME**, below, and **FREE SKATE**, where every power-up is
+yours from the start, there are no shops, and the POWER-UPS page just switches them on and off.
+`?trade=0` in the URL gives the older game, with MAG and ladders lying about. In GAME, instead of finding power-ups lying about, you earn them by
 tagging this square: a tag is 1 point, a piece (wall or rooftop) 3. Points are spent at the
 square's **shops**, in any order you can afford, and what you trade for lasts until you leave the
 square. All of it lives in `src/game/powers.ts` (costs, charges and refill times are constants at
@@ -218,7 +220,8 @@ type: SKATE & SPORT (sports, bicycle, shoe and outdoor shops) sells GLIDER, AIR 
 JUMP; HARDWARE (hardware, DIY, garden centres) LADDERS; ELECTRONICS (electronics and phone shops)
 PAINT RADAR and MAG SKATES; ART SUPPLY (art, craft, stationery) PAINT RADAR; GARAGE (car repair,
 tyres, fuel) HITCH; and a ROOFTOP STALL on a flat roof sells ROCKET JUMP. Up to four of each kind,
-spread out; then VENDOR VANS park at the kerb selling whatever is still short, until every power-up
+spread out; then VENDOR VANS (a box van with its serving hatch propped open over a counter of stock, a
+string of bulbs and a menu board on the pavement) park at the kerb selling whatever is still short, until every power-up
 can be bought in at least three places on the square (sparse places get mostly vans). Each shop
 has a glowing door, its sign, a ring to stop in and a light beam you can see from a distance; they
 show on the minimap and the street map as lettered tiles. Roll to a stop in the ring and the
@@ -252,7 +255,7 @@ let go.
 
 RESUME, STREET MAP, WHAT'S THIS? and POWER-UPS (when trade-ins are on) at the top; then **YOU**
 (TAG MAKER, FLAIR) and **THIS SQUARE** (BACK TO START, FAVORITE, COPY LINK, NEW SQUARE MILE); then
-SETTINGS, in four sections: GAMEPLAY (boost, trade-ins, help tips, key hints, name tags), CONTROLS
+SETTINGS, in four sections: GAMEPLAY (mode, boost, help tips, key hints, name tags), CONTROLS
 (layout, camera, invert Y, fullscreen), GRAPHICS (quality, view and detail distance, memory saver,
 time of day) and AUDIO (sound, music, effects, and TUNE, which steps through the tape either way).
 The footer shows style, best combo, walls and points earned. BACK from a page lands on the row that
@@ -815,8 +818,13 @@ an icon. Every wall you've hit shows your current tag.
   the city's look (London Buses red, RATP white and green, BVG yellow, Mumbai's BEST red, KMB,
   Toei, SL…), the buses wear it.
 - **Wildlife** (`src/sim/fauna.ts`): groups of local animals in parks, woods, fields, beaches and
-  ponds at a moderate density (geese and deer in New England, sika deer in Nara, kangaroos and ibis
-  in Australia, cows and monkeys in Delhi, capybaras in South America). They graze and wander;
+  ponds, about one group per 3000 m² of green or blue, up to 260 animals (130 on low quality): geese,
+  raccoons and turtles in New York, hedgehogs and herons in London, sika deer and tanuki in Japan,
+  kangaroos and ibis in Australia, peacocks, cows and donkeys in Delhi, baboons, flamingos and storks
+  in Nairobi, coatis, iguanas and llamas in Latin America, 50 species in all. Each region's own list
+  is topped up from a per-family extra list in `fauna.ts`. Every species is one instanced body mesh
+  and one instanced limb mesh (two draw calls), in coarser spheres than the people, so 260 animals
+  cost about 150–185k triangles and 0.1–0.2 ms of CPU a frame. They graze and wander;
   skate at them and birds take off and land elsewhere, ducks paddle off, deer bound away and dogs
   chase you for a bit.
 - **Graffiti** (`src/game/graffiti.ts`, `tagdesign.ts`, `src/ui/tagmaker.ts`): spots are picked

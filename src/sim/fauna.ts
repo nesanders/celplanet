@@ -6,7 +6,11 @@ import type { World } from '../world/collision';
 import type { Actor, Session } from '../game/session';
 import type { Region } from '../geo/region';
 import { toon } from '../render/toon';
-import { bake, box, sphere, type Part } from './meshes';
+import { bake, box, sphere as sphereHi, type Part } from './meshes';
+
+// animals are small on screen: a coarser sphere than the people get keeps a big herd cheap
+const sphere = (r: number, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1, seg = 10) =>
+  sphereHi(r, x, y, z, sx, sy, sz, Math.max(5, Math.round(seg * 0.7)));
 
 // Wildlife in the parks, woods, fields, beaches and ponds: whatever lives around there (squirrels
 // and geese in Boston, sika deer in Nara, kangaroos outside Canberra, cows in a Delhi park).
@@ -163,17 +167,24 @@ const SPECIES: Record<string, Spec> = {
   crow: { id: 'crow', body: 'bird', habitat: ['park', 'grass', 'wood', 'plaza'], group: [1, 3], walk: 0.6, run: 2, flee: 6, flies: true, geo: () => bird({ s: 1.35, c: 0x2a2838, beak: 0x1c1828 }) },
   magpie: { id: 'magpie', body: 'bird', habitat: PARK, group: [1, 3], walk: 0.6, run: 2, flee: 6, flies: true, geo: () => bird({ s: 1.3, c: 0x1c1828, belly: 0xfaf8ff, wing: 0x2a2838, beak: 0x1c1828 }) },
   gull: { id: 'gull', sink: 0.12, body: 'bird', habitat: ['water', 'sand', 'plaza', 'grass'], group: [2, 6], walk: 0.6, run: 2, flee: 7, flies: true, swims: true, geo: () => bird({ s: 1.55, c: 0xfaf8ff, wing: 0xb8c0d4, tail: 0x3a3848, beak: 0xffc23a, long: true }) },
-  duck: { id: 'duck', sink: 0.13, body: 'bird', habitat: ['water', 'park'], group: [2, 6], walk: 0.4, run: 1.6, flee: 6, flies: true, swims: true, geo: () => bird({ s: 1.6, c: 0x9a7a5a, wing: 0x7a5a40, head: 0x2f7a4a, beak: 0xffc23a, neck: 0.03 }) },
+  duck: { id: 'duck', sink: 0.13, body: 'bird', habitat: ['water', 'park', 'wetland'], group: [2, 6], walk: 0.4, run: 1.6, flee: 6, flies: true, swims: true, geo: () => bird({ s: 1.6, c: 0x9a7a5a, wing: 0x7a5a40, head: 0x2f7a4a, beak: 0xffc23a, neck: 0.03 }) },
   swan: { id: 'swan', w: 0.6, sink: 0.25, body: 'bird', habitat: ['water'], group: [1, 2], walk: 0.4, run: 1.2, flee: 5, swims: true, geo: () => bird({ s: 2.7, c: 0xffffff, beak: 0xff8a3c, neck: 0.2 }) },
-  goose: { id: 'goose', sink: 0.18, body: 'bird', habitat: ['water', 'grass', 'park'], group: [3, 8], walk: 0.5, run: 1.8, flee: 6, flies: true, swims: true, geo: () => bird({ s: 2.2, c: 0x9a8a78, wing: 0x7a6a5a, head: 0x1c1828, belly: 0xe8e0d0, beak: 0x1c1828, neck: 0.14 }) },
+  goose: { id: 'goose', sink: 0.18, body: 'bird', habitat: ['water', 'grass', 'park', 'wetland'], group: [3, 8], walk: 0.5, run: 1.8, flee: 6, flies: true, swims: true, geo: () => bird({ s: 2.2, c: 0x9a8a78, wing: 0x7a6a5a, head: 0x1c1828, belly: 0xe8e0d0, beak: 0x1c1828, neck: 0.14 }) },
   ibis: { id: 'ibis', body: 'bird', habitat: ['park', 'grass', 'water'], group: [2, 5], walk: 0.5, run: 2, flee: 6, flies: true, geo: () => bird({ s: 2, c: 0xfaf8ff, head: 0x1c1828, beak: 0x1c1828, neck: 0.1, legs: 0.2, long: true, curve: true, tail: 0x2a2838 }) },
   cockatoo: { id: 'cockatoo', body: 'bird', habitat: ['park', 'wood'], group: [2, 5], walk: 0.4, run: 1.5, flee: 7, flies: true, geo: () => bird({ s: 1.4, c: 0xffffff, beak: 0x2a2838, crest: 0xffe14a }) },
   parrot: { id: 'parrot', w: 0.5, body: 'bird', habitat: ['park', 'wood'], group: [2, 5], walk: 0.4, run: 1.5, flee: 7, flies: true, geo: () => bird({ s: 1.15, c: 0x3cd38a, wing: 0x2fa0ff, head: 0xff4a5a, beak: 0xf2ead8, tail: 0x2fa0ff }) },
   chicken: { id: 'chicken', pasture: true, body: 'bird', habitat: ['farmland', 'grass', 'park'], group: [3, 7], walk: 0.5, run: 3, flee: 5, geo: () => bird({ s: 1.7, c: 0xc8743a, wing: 0xa85a2a, tail: 0x2a2838, beak: 0xffc23a, comb: true }) },
+  sparrow: { id: 'sparrow', w: 1.2, body: 'bird', habitat: ['park', 'plaza', 'grass', 'scrub'], group: [5, 12], walk: 0.5, run: 1.6, flee: 5, flies: true, geo: () => bird({ s: 0.7, c: 0x9a7a5a, wing: 0x6a4a3a, head: 0x7a6a5a, belly: 0xe8dcc8, beak: 0x3a3030 }) },
+  heron: { id: 'heron', w: 0.5, sink: 0.55, body: 'bird', habitat: ['water', 'wetland', 'grass'], group: [1, 2], walk: 0.4, run: 1.5, flee: 9, flies: true, swims: true, geo: () => bird({ s: 2.6, c: 0x9aa4b8, wing: 0x7a849a, head: 0xf2f2f8, beak: 0xffc23a, neck: 0.2, legs: 0.3, long: true, crest: 0x1c1828 }) },
+  egret: { id: 'egret', w: 0.7, sink: 0.45, body: 'bird', habitat: ['water', 'wetland', 'grass', 'farmland'], group: [1, 4], walk: 0.4, run: 1.5, flee: 8, flies: true, swims: true, geo: () => bird({ s: 2.1, c: 0xffffff, beak: 0xffc23a, neck: 0.18, legs: 0.28, long: true }) },
+  flamingo: { id: 'flamingo', w: 0.4, sink: 0.7, body: 'bird', habitat: ['water', 'wetland', 'sand'], group: [4, 10], walk: 0.4, run: 1.5, flee: 9, flies: true, swims: true, geo: () => bird({ s: 2.6, c: 0xff8aa8, wing: 0xff5a80, beak: 0x1c1828, neck: 0.22, legs: 0.36, long: true, curve: true }) },
+  stork: { id: 'stork', w: 0.5, body: 'bird', habitat: ['farmland', 'wetland', 'grass'], group: [1, 3], walk: 0.4, run: 1.6, flee: 9, flies: true, geo: () => bird({ s: 2.6, c: 0xffffff, wing: 0x1c1828, beak: 0xff4a3a, neck: 0.12, legs: 0.3, long: true }) },
+  peacock: { id: 'peacock', w: 0.6, body: 'bird', habitat: ['park', 'grass', 'wood'], group: [1, 3], walk: 0.4, run: 2.5, flee: 6, geo: () => bird({ s: 2.0, c: 0x1f5ad8, wing: 0x8a7a50, head: 0x1f7ae8, tail: 0x2fa05a, beak: 0xd8d0c0, neck: 0.1, crest: 0x1f5ad8 }) },
+  emu: { id: 'emu', w: 0.5, body: 'bird', habitat: ['grass', 'scrub', 'wood', 'farmland'], group: [1, 4], walk: 0.6, run: 6, flee: 12, geo: () => bird({ s: 4.4, c: 0x6a5446, wing: 0x5a463a, head: 0x3a4a6a, beak: 0x2a2838, neck: 0.22, legs: 0.34 }) },
   vulture: { id: 'vulture', w: 0.4, body: 'bird', habitat: ['grass', 'farmland', 'sand'], group: [1, 3], walk: 0.4, run: 1.5, flee: 8, flies: true, geo: () => bird({ s: 2.3, c: 0x2a2838, head: 0x8a8090, beak: 0xd8d0c0, neck: 0.08 }) },
 
   squirrel: { id: 'squirrel', body: 'quad', habitat: ['park', 'wood', 'grass'], group: [1, 3], walk: 0.8, run: 4.5, flee: 6, geo: () => quad({ L: 0.24, R: 0.07, leg: 0.07, head: 0.055, tail: 'bushy', ears: 'up', c: 0x9a6a50, belly: 0xf2e6cf }) },
-  rabbit: { id: 'rabbit', body: 'quad', habitat: PARK, group: [2, 5], walk: 0.6, run: 4.5, flee: 7, hop: true, geo: () => quad({ L: 0.32, R: 0.12, leg: 0.1, head: 0.08, snout: 0.05, tail: 'short', ears: 'long', c: 0x9a8a7a, belly: 0xfaf6ea }) },
+  rabbit: { id: 'rabbit', body: 'quad', habitat: ['park', 'grass', 'scrub'], group: [2, 5], walk: 0.6, run: 4.5, flee: 7, hop: true, geo: () => quad({ L: 0.32, R: 0.12, leg: 0.1, head: 0.08, snout: 0.05, tail: 'short', ears: 'long', c: 0x9a8a7a, belly: 0xfaf6ea }) },
   fox: { id: 'fox', w: 0.35, body: 'quad', habitat: ['park', 'wood', 'grass'], group: [1, 1], walk: 1, run: 5.5, flee: 9, geo: () => quad({ L: 0.62, R: 0.13, leg: 0.28, head: 0.1, snout: 0.12, tail: 'bushy', ears: 'up', tailC: 0xe0702a, c: 0xe0702a, belly: 0xfaf6ea, dark: 0x2a2030 }) },
   cat: { id: 'cat', body: 'quad', habitat: ['park', 'plaza', 'grass'], group: [1, 2], walk: 0.6, run: 4.5, flee: 5, geo: () => quad({ L: 0.45, R: 0.1, leg: 0.2, head: 0.09, snout: 0.04, tail: 'long', ears: 'up', c: 0xe0a060, belly: 0xfaf6ea }) },
   dog: { id: 'dog', body: 'quad', habitat: ['park', 'grass', 'sand'], group: [1, 3], walk: 1, run: 5.5, flee: 10, behave: 'chase', geo: () => quad({ L: 0.65, R: 0.16, leg: 0.34, head: 0.12, snout: 0.12, tail: 'thin', ears: 'floppy', c: 0xc89a5a, belly: 0xf2e6cf, dark: 0x5a3a28 }) },
@@ -189,7 +200,37 @@ const SPECIES: Record<string, Spec> = {
   monkey: { id: 'monkey', w: 0.5, body: 'quad', habitat: ['park', 'wood'], group: [3, 6], walk: 0.8, run: 5, flee: 6, geo: () => quad({ L: 0.5, R: 0.14, leg: 0.3, head: 0.1, snout: 0.05, tail: 'long', ears: 'round', c: 0x9a9a8a, face: 0x3a3438 }) },
   macaque: { id: 'macaque', w: 0.6, body: 'quad', habitat: ['park', 'wood'], group: [3, 6], walk: 0.8, run: 5, flee: 5, geo: () => quad({ L: 0.55, R: 0.16, leg: 0.3, head: 0.11, snout: 0.05, tail: 'short', ears: 'round', c: 0x9a7a60, face: 0xff9a9a }) },
   lizard: { id: 'lizard', w: 0.5, sink: 0.25, body: 'quad', habitat: ['park', 'water', 'grass'], group: [1, 1], walk: 0.5, run: 3.5, flee: 5, swims: true, geo: () => quad({ L: 1.0, R: 0.12, leg: 0.1, head: 0.09, snout: 0.14, tail: 'long', ears: 'none', c: 0x5a6a4a, dark: 0x2a3a2a }) },
+  raccoon: { id: 'raccoon', w: 0.7, body: 'quad', habitat: ['park', 'wood', 'grass'], group: [1, 3], walk: 0.6, run: 3.5, flee: 6, geo: () => quad({ L: 0.6, R: 0.16, leg: 0.17, head: 0.11, snout: 0.07, tail: 'bushy', tailC: 0x5a5a62, ears: 'round', c: 0x8a8a92, face: 0xe8e8f0, dark: 0x1c1828 }) },
+  tanuki: { id: 'tanuki', w: 0.6, body: 'quad', habitat: ['park', 'wood'], group: [1, 2], walk: 0.6, run: 3.5, flee: 7, geo: () => quad({ L: 0.6, R: 0.17, leg: 0.16, head: 0.11, snout: 0.07, tail: 'bushy', tailC: 0x4a3a30, ears: 'round', c: 0x9a7a5a, face: 0xd8c8a8, dark: 0x1c1828 }) },
+  hedgehog: { id: 'hedgehog', w: 0.6, body: 'quad', habitat: ['park', 'grass', 'wood'], group: [1, 2], walk: 0.3, run: 1.2, flee: 3, behave: 'placid', geo: () => quad({ L: 0.26, R: 0.1, leg: 0.04, head: 0.055, snout: 0.06, tail: 'none', ears: 'round', wool: true, c: 0x6a5446, face: 0xd8c0a0, dark: 0x1c1828 }) },
+  boar: { id: 'boar', w: 0.4, body: 'quad', habitat: ['wood', 'scrub', 'grass'], group: [2, 5], walk: 0.6, run: 6, flee: 14, geo: () => quad({ L: 1.1, R: 0.32, leg: 0.34, head: 0.17, snout: 0.2, tail: 'thin', ears: 'up', hump: true, c: 0x4a3a30, dark: 0x1c1418 }) },
+  warthog: { id: 'warthog', w: 0.6, body: 'quad', habitat: ['grass', 'scrub', 'park'], group: [2, 4], walk: 0.6, run: 5, flee: 9, geo: () => quad({ L: 1.0, R: 0.3, leg: 0.34, head: 0.18, snout: 0.2, tail: 'thin', ears: 'up', horns: 'horns', c: 0x7a6a62, dark: 0x2a2030 }) },
+  horse: { id: 'horse', pasture: true, body: 'quad', habitat: ['farmland', 'grass'], group: [1, 4], walk: 0.6, run: 6, flee: 6, behave: 'placid', geo: () => quad({ L: 1.8, R: 0.38, leg: 1.0, neck: 0.7, tilt: 0.5, head: 0.16, snout: 0.3, tail: 'long', tailC: 0x2a1c18, ears: 'up', c: 0x8a5a3a, dark: 0x2a1c18 }) },
+  donkey: { id: 'donkey', pasture: true, body: 'quad', habitat: ['farmland', 'grass', 'sand', 'scrub'], group: [1, 3], walk: 0.5, run: 3.5, flee: 4, behave: 'placid', geo: () => quad({ L: 1.2, R: 0.3, leg: 0.65, neck: 0.4, tilt: 0.55, head: 0.15, snout: 0.22, tail: 'thin', ears: 'long', c: 0x9a948a, belly: 0xe8e4dc, dark: 0x2a2838 }) },
+  pig: { id: 'pig', pasture: true, body: 'quad', habitat: ['farmland', 'grass'], group: [2, 6], walk: 0.4, run: 3, flee: 4, geo: () => quad({ L: 1.0, R: 0.32, leg: 0.25, head: 0.17, snout: 0.12, tail: 'thin', ears: 'floppy', c: 0xffb0b8, dark: 0xd87a8a }) },
+  llama: { id: 'llama', body: 'quad', habitat: ['grass', 'farmland', 'park', 'scrub'], group: [2, 5], walk: 0.5, run: 4, flee: 5, behave: 'placid', geo: () => quad({ L: 1.2, R: 0.3, leg: 0.8, neck: 0.8, tilt: 0.2, head: 0.13, snout: 0.14, tail: 'short', ears: 'up', wool: true, c: 0xf2ead8, face: 0xf2ead8, dark: 0x5a4a3a }) },
+  coati: { id: 'coati', w: 0.7, body: 'quad', habitat: ['park', 'wood'], group: [2, 6], walk: 0.7, run: 4, flee: 6, geo: () => quad({ L: 0.6, R: 0.13, leg: 0.2, head: 0.09, snout: 0.14, tail: 'long', ears: 'round', c: 0x9a6a40, face: 0xe8d8c0, dark: 0x2a2030 }) },
+  baboon: { id: 'baboon', w: 0.5, body: 'quad', habitat: ['park', 'wood', 'scrub', 'grass'], group: [3, 7], walk: 0.8, run: 5, flee: 6, geo: () => quad({ L: 0.8, R: 0.2, leg: 0.4, head: 0.13, snout: 0.12, tail: 'thin', ears: 'round', c: 0x8a7a5a, face: 0x4a3a3a }) },
+  iguana: { id: 'iguana', w: 0.6, body: 'quad', habitat: ['park', 'grass', 'wood'], group: [1, 2], walk: 0.4, run: 3, flee: 4, geo: () => quad({ L: 0.9, R: 0.11, leg: 0.1, head: 0.08, snout: 0.1, tail: 'long', ears: 'none', c: 0x5aa04a, dark: 0x2a5a2a }) },
+  turtle: { id: 'turtle', w: 0.5, sink: 0.12, body: 'quad', habitat: ['water', 'wetland', 'park'], group: [1, 4], walk: 0.15, run: 0.5, flee: 3, behave: 'placid', swims: true, geo: () => quad({ L: 0.42, R: 0.15, leg: 0.06, head: 0.06, snout: 0.05, tail: 'short', ears: 'none', hump: true, c: 0x4a6a3a, face: 0x8aa06a, dark: 0x2a3a2a }) },
   kangaroo: { id: 'kangaroo', body: 'quad', habitat: ['grass', 'wood', 'park', 'farmland'], group: [2, 6], walk: 0.6, run: 7, flee: 14, hop: true, geo: () => quad({ L: 0.75, R: 0.27, leg: 0.5, neck: 0.25, tilt: 0.3, head: 0.12, snout: 0.12, tail: 'roo', ears: 'up', upright: true, c: 0xb07a50, belly: 0xe8d0b0 }) },
+};
+
+/** more of what lives around each family of places, on top of the region's own list */
+const EXTRA: Record<string, string[]> = {
+  na: ['raccoon', 'heron', 'sparrow', 'turtle', 'horse'],
+  latam: ['iguana', 'coati', 'egret', 'llama', 'sparrow', 'donkey', 'pig', 'flamingo'],
+  uk: ['hedgehog', 'heron', 'sparrow', 'horse', 'magpie'],
+  nordic: ['hedgehog', 'heron', 'sparrow', 'horse', 'boar'],
+  eu: ['hedgehog', 'boar', 'stork', 'heron', 'sparrow', 'horse', 'pig'],
+  med: ['sparrow', 'donkey', 'flamingo', 'heron', 'turtle'],
+  mena: ['sparrow', 'donkey', 'flamingo', 'egret'],
+  africa: ['baboon', 'warthog', 'egret', 'stork', 'donkey', 'flamingo', 'sparrow'],
+  south_asia: ['peacock', 'egret', 'donkey', 'sparrow', 'turtle', 'pig'],
+  se_asia: ['egret', 'pig', 'turtle', 'sparrow', 'heron'],
+  japan: ['tanuki', 'heron', 'egret', 'sparrow', 'turtle', 'boar'],
+  east_asia: ['sparrow', 'magpie', 'egret', 'heron', 'pig', 'turtle'],
+  oceania: ['emu', 'heron', 'turtle', 'horse'],
 };
 
 // ---- the actor ---------------------------------------------------------------
@@ -224,14 +265,14 @@ export class Fauna implements Actor {
     this.rnd = mulberry32(seed);
     this.group.name = 'fauna';
     // street cows and goats are part of town life in South Asia; elsewhere livestock stays in the fields
-    const species = region.fauna.map((id) => SPECIES[id]).filter(Boolean)
+    const species = [...new Set([...region.fauna, ...(EXTRA[region.id] ?? [])])].map((id) => SPECIES[id]).filter(Boolean)
       .map((sp) => region.id === 'south_asia' && sp.pasture ? { ...sp, pasture: false, habitat: [...sp.habitat, 'park', 'plaza'] as AreaKind[] } : sp);
     for (const a of md.areas) {
       if (!NATURAL.has(a.kind)) continue;
       const bb = bounds(a.outer);
       this.habitats.push({ area: a, kind: a.kind, b: { x0: bb.minX, z0: bb.minZ, x1: bb.maxX, z1: bb.maxZ } });
     }
-    // groups: about one per 5000 m² of green or blue (less on squares and in huge woods)
+    // groups: about one per 3000 m² of green or blue (less on squares and in huge woods)
     const plans: { h: Habitat; sp: Spec }[] = [];
     for (const h of this.habitats) {
       const area = Math.abs(ringArea(h.area.outer));
@@ -240,8 +281,8 @@ export class Fauna implements Actor {
         && (!s.pasture || h.kind === 'farmland' || h.kind === 'plaza' || (h.kind === 'grass' && area > 15000) || s.habitat.includes('park') && region.id === 'south_asia'));
       if (!fits.length) continue;
       const tw = fits.reduce((t, f) => t + (f.w ?? 1), 0);
-      const per = h.kind === 'plaza' ? 9000 : 5000;
-      const n = Math.min(6, Math.floor(area / per + this.rnd() * 0.8));
+      const per = h.kind === 'plaza' ? 6000 : 3000;
+      const n = Math.min(10, Math.floor(area / per + this.rnd() * 0.8));
       for (let i = 0; i < n; i++) {
         let x = this.rnd() * tw, sp = fits[0];
         for (const f of fits) { x -= f.w ?? 1; if (x <= 0) { sp = f; break; } }

@@ -99,6 +99,7 @@ export class PowerTrade implements Actor {
     this.points += n;
     this.earned += n;
     // a trade-in just came within reach: say so, and where it's sold (once per crossing)
+    if (this.free) return;
     const now = POWERS.filter((p) => !this.owned.has(p.id) && p.cost > before && p.cost <= this.points);
     const top = now[now.length - 1];
     if (top) {
@@ -112,14 +113,25 @@ export class PowerTrade implements Actor {
     const p = POWER_BY_ID.get(id)!;
     if (!this.canAfford(p)) return false;
     this.points -= p.cost;
+    this.grant(id);
+    this.announce(p.name, p.color, 'TRADED IN');
+    return true;
+  }
+
+  /** free skate: everything, from the start, nothing to earn */
+  free = false;
+  unlockAll() {
+    this.free = true;
+    for (const p of POWERS) this.grant(p.id);
+  }
+
+  private grant(id: PowerId) {
     this.owned.add(id);
     this.equipped.add(id);
     if (id === 'ladders') this.ladder.stock = (this.ladder.stock ?? 0) + 2;
     if (id === 'superjump') this.superCharge = SUPER_CHARGES;
     if (id === 'mag') this.magCharge = 1;
     if (id === 'rocket') this.rocketCharge = 1;
-    this.announce(p.name, p.color, 'TRADED IN');
-    return true;
   }
 
   /** equip or unequip one that's had */
@@ -255,7 +267,7 @@ export class PowerTrade implements Actor {
   private drawHud(magLeft: number) {
     const bar = (k: number, col: string) => `<b><i style="width:${Math.round(Math.max(0, Math.min(1, k)) * 100)}%;background:${col}"></i></b>`;
     const nx = this.next;
-    const rows: string[] = [`<div class="pts">◆ ${this.points} PTS${nx ? `<small>NEXT: ${nx.name} ${nx.cost}</small>` : ''}</div>`];
+    const rows: string[] = this.free ? [] : [`<div class="pts">◆ ${this.points} PTS${nx ? `<small>NEXT: ${nx.name} ${nx.cost}</small>` : ''}</div>`];
     for (const p of POWERS) {
       if (!this.owned.has(p.id)) continue;
       const off = !this.equipped.has(p.id);

@@ -5,6 +5,7 @@ import type { WallSeg } from '../world/collision';
 import { mulberry32 } from '../core/math';
 import { ringCentroid, pointInRing } from '../geo/geom';
 import { openGround } from '../world/props';
+import { toon } from '../render/toon';
 import { POWER_BY_ID, POWERS, type PowerId, type PowerTrade } from './powers';
 
 // The square's power-up shops (power-up trade-ins, see powers.ts). Real shops off the map sell what
@@ -236,16 +237,50 @@ export class Stores implements Actor {
       if (both) { const b = new THREE.Mesh(g, m.sign); b.position.set(0, y, z - 0.02); b.rotation.y = Math.PI; o.add(b); }
     };
     if (s.kind === 'van') {
-      // a box van parked along the kerb, its hatch open on the pavement side
-      box(2.1, 2.1, 4.6, m.body, 0, 1.45, 0).rotation.y = Math.PI / 2;
-      box(2.1, 1.3, 1.4, m.body, 2.9, 1.05, 0).rotation.y = Math.PI / 2;
-      for (const [x, z] of [[-1.6, 0.95], [1.6, 0.95], [-1.6, -0.95], [1.6, -0.95], [2.9, 0.95], [2.9, -0.95]]) box(0.75, 0.75, 0.3, dark, x, 0.38, z);
-      box(2.6, 1.0, 0.06, dark, 0, 1.7, 1.06);
-      box(2.8, 0.08, 1.0, m.glow, 0, 2.35, 1.5);
-      sign(3.2, 3.05, 0);
+      // a box van parked along the kerb (its length along x, cab at +x), serving hatch open on
+      // the pavement side (+z): shaded like the cars, with a stripe, wheels, lights and a menu board
+      const def = SHOP_KINDS[s.kind];
+      const paint = toon(def.col), white = toon(0xf6f2e8), tyre = toon(0x1c1828), chrome = toon(0xc9ccd6), glass = toon(0x2a3a5a, { rim: 0.6 });
+      const tb = (w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number) => box(w, h, d, mat, x, y, z);
+      // cargo box and cab
+      tb(4.0, 2.15, 2.1, paint, -0.4, 1.62, 0);
+      tb(1.5, 1.25, 2.0, paint, 2.3, 1.15, 0);
+      tb(1.2, 0.5, 1.96, paint, 2.15, 1.98, 0);                                  // cab roof
+      const ws = tb(0.08, 0.62, 1.8, glass, 2.86, 1.95, 0); ws.rotation.z = 0.35;   // windscreen
+      for (const sz of [-1, 1]) tb(0.9, 0.5, 0.04, glass, 2.15, 1.95, sz * 1.0);    // cab side windows
+      tb(4.04, 0.22, 2.14, white, -0.4, 1.1, 0);                                  // a stripe round the box
+      tb(0.1, 0.35, 1.7, chrome, 3.06, 0.85, 0);                                  // grille
+      for (const sz of [-0.72, 0.72]) tb(0.06, 0.16, 0.3, toon(0xfff6c0, { emissive: 0xfff2a0, emissiveIntensity: 0.8 }), 3.07, 1.05, sz); // headlights
+      for (const sz of [-0.85, 0.85]) tb(0.06, 0.28, 0.18, toon(0xff3040, { emissive: 0xff2030, emissiveIntensity: 0.6 }), -2.42, 1.0, sz); // tail lights
+      tb(0.18, 0.18, 2.2, tyre, 3.08, 0.55, 0);                                   // bumpers
+      tb(0.18, 0.18, 2.2, tyre, -2.45, 0.55, 0);
+      tb(5.4, 0.25, 1.9, tyre, 0.3, 0.52, 0);                                     // chassis
+      // wheels, with hubcaps
+      const wg = new THREE.CylinderGeometry(0.42, 0.42, 0.3, 14).rotateX(Math.PI / 2), hg = new THREE.CylinderGeometry(0.2, 0.2, 0.32, 10).rotateX(Math.PI / 2);
+      for (const wx of [-1.6, 2.25]) for (const sz of [-1, 1]) {
+        const w = new THREE.Mesh(wg, tyre); w.position.set(wx, 0.42, sz * 0.95); o.add(w);
+        const h = new THREE.Mesh(hg, chrome); h.position.set(wx, 0.42, sz * 0.95); o.add(h);
+      }
+      // the serving hatch: a dark opening, a lit inside, a counter with stock on it, the flap propped up
+      tb(2.6, 1.0, 0.06, dark, -0.5, 1.85, 1.04);
+      tb(2.5, 0.06, 0.9, m.glow, -0.5, 2.3, 0.6);                                 // strip light inside
+      tb(2.9, 0.08, 0.45, white, -0.5, 1.32, 1.25);                               // counter
+      const stock = [0xff2e88, 0x22e4ff, 0xffd400, 0xb4ff3a, 0xff8a1a, 0xc86bff];
+      for (let i = 0; i < 7; i++) tb(0.16, 0.26 + (i % 3) * 0.06, 0.16, toon(stock[i % stock.length]), -1.7 + i * 0.4, 1.5 + (i % 3) * 0.03, 1.2);
+      const flap = tb(2.9, 0.07, 1.25, paint, -0.5, 2.62, 1.55); flap.rotation.x = -0.32;
+      for (let i = 0; i < 5; i++) { const st = tb(0.56, 0.08, 0.2, i % 2 ? white : paint, -1.62 + i * 0.56, 2.38, 2.17); st.rotation.x = -0.32; } // scalloped edge
+      for (const sx of [-1.85, 0.85]) tb(0.05, 1.3, 0.05, chrome, sx, 1.95, 2.05);  // props
+      // a string of bulbs along the roof edge and a speaker on top
+      for (let i = 0; i < 9; i++) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 4), m.glow); b.position.set(-2.3 + i * 0.48, 2.72 - Math.abs(Math.sin(i * 1.1)) * 0.06, 1.08); o.add(b); }
+      tb(0.5, 0.35, 0.5, tyre, 1.0, 2.88, 0);
+      // a chalk menu board on the pavement
+      const board = new THREE.Group(); board.position.set(1.9, 0, 2.2); board.rotation.y = -0.5; o.add(board);
+      for (const sd of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.9, 0.04), dark); p.position.set(0, 0.45, sd * 0.14); p.rotation.x = sd * 0.16; board.add(p); }
+      { const h = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.14, 0.34), paint); h.position.set(0, 0.93, 0); board.add(h); }
+      sign(3.2, 3.35, 0);
       o.position.set(s.x, s.y, s.z);
       // the door is on the pavement side of the hatch
-      s.x += Math.sin(s.yaw) * 2.2; s.z += Math.cos(s.yaw) * 2.2;
+      s.x += Math.sin(s.yaw) * 2.4; s.z += Math.cos(s.yaw) * 2.4;
     } else if (s.kind === 'roof') {
       // a little stall on the roof: a counter and a striped awning on four poles
       box(2.4, 1.05, 0.8, m.body, 0, 0.52, -0.6);
