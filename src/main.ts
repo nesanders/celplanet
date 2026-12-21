@@ -1359,7 +1359,7 @@ function drawMenu() {
   const s = session;
   menu.querySelector<HTMLElement>('.mfoot')!.innerHTML = menuPage === 'settings'
     ? ''
-    : `${s ? `STYLE <b>${s.styleTotal.toLocaleString()}</b> · BEST COMBO <b>${s.bestCombo.toLocaleString()}</b>${graffiti ? ` · WALLS <b>${graffiti.done}/${graffiti.spots.length}</b>` : ''}` : ''}`;
+    : `${s ? `STYLE <b>${s.styleTotal.toLocaleString()}</b> · BEST COMBO <b>${s.bestCombo.toLocaleString()}</b>${graffiti ? ` · WALLS <b>${graffiti.done}/${graffiti.spots.length}</b>` : ''}${powers ? ` · PTS EARNED <b>${powers.earned}</b>` : ''}` : ''}`;
 }
 /** while parked, draw a single frame so a settings change (time of day, quality, resize) shows */
 function stillFrame() {
@@ -1378,17 +1378,16 @@ function buildMenu(page: 'main' | 'settings' | 'flair' | 'powers') {
   if (page === 'main') {
     items = [
       { label: 'RESUME', act: () => { autoFull(); setPaused(false); } },
-      { label: 'SKATE', head: true },
       { label: 'STREET MAP', act: () => showMap(true) },
       { label: "WHAT'S THIS?", act: () => startViewPick() },
+      ...(powers ? [{ label: 'POWER-UPS ▸', value: () => `${powers?.points ?? 0} PTS`, act: () => { powerMsg = ''; buildMenu('powers'); sel = 0; drawMenu(); } }] : []),
+      { label: 'YOU', head: true },
       { label: 'TAG MAKER', value: () => design.text, act: () => openMaker() },
-      { label: 'NEXT TUNE', value: () => walkman?.track.title ?? '—', act: () => { walkman?.next(); if (paused) { walkman?.seq?.hold(true); audio?.suspend(); } } },
-      { label: 'BACK TO START', act: () => { if (session && city) { session.player.spawn(city.spawn, startFacing ?? session.player.facing); session.camera.snapBehind(session.player); } setPaused(false); } },
+      { label: 'FLAIR ▸', value: () => `${flair.have.length}/${FLAIR.length}`, act: () => { buildMenu('flair'); sel = 0; drawMenu(); flairView(true); stillFrame(); } },
       { label: 'THIS SQUARE', head: true },
+      { label: 'BACK TO START', act: () => { if (session && city) { session.player.spawn(city.spawn, startFacing ?? session.player.facing); session.camera.snapBehind(session.player); } setPaused(false); } },
       { label: 'FAVORITE', value: () => (favorites.has(here.lat, here.lon) ? '★ YES' : '☆ NO'), change: () => { void toggleFavorite(here.lat, here.lon, here.name, (t) => hud.announce(t, '#ffd400')).then(() => drawMenu()); } },
       { label: 'COPY LINK', act: () => { void copyLink(); setPaused(false); } },
-      ...(powers ? [{ label: 'POWER-UPS ▸', value: () => `${powers?.points ?? 0} PTS`, act: () => { powerMsg = ''; buildMenu('powers'); sel = 0; drawMenu(); } }] : []),
-      { label: 'FLAIR ▸', value: () => `${flair.have.length}/${FLAIR.length}`, act: () => { buildMenu('flair'); sel = 0; drawMenu(); flairView(true); stillFrame(); } },
       { label: 'NEW SQUARE MILE', act: backToGlobe },
       { label: ' ', head: true },
       { label: 'SETTINGS ▸', act: () => { buildMenu('settings'); sel = 0; drawMenu(); } },
@@ -1425,26 +1424,27 @@ function buildMenu(page: 'main' | 'settings' | 'flair' | 'powers') {
       { label: 'POWER-UP TRADE-INS', note: 'earn power-ups by tagging (from the next square); off: find them lying about', value: () => (settings.trade ? 'ON' : 'OFF'), change: () => { settings.trade = !settings.trade; save(); } },
       { label: 'HELP TIPS', value: () => HELP_NAMES[settings.helpers] ?? 'ON', change: (d) => { settings.helpers = cycle(HELP_NAMES.length, settings.helpers, d); hud.helpers = settings.helpers; save(); } },
       ...(touchy() ? [] : [{ label: 'KEY HINTS', value: () => (settings.keyHints ? 'ON' : 'OFF'), change: () => { settings.keyHints = !settings.keyHints; save(); drawKeyHints(); } }]),
-      { label: 'VIEW', head: true },
-      { label: 'TIME OF DAY', value: () => (settings.time === 'live' ? 'LOCAL' : settings.time.toUpperCase()), change: (d) => { settings.time = TIMES[cycle(TIMES.length, TIMES.indexOf(settings.time), d)]; save(); applyTime(); setLink(here.lat, here.lon, here.name); } },
+      { label: 'NAME TAGS', value: () => (settings.sights ? 'ON' : 'OFF'), change: () => { settings.sights = !settings.sights; if (sights) sights.enabled = settings.sights; save(); } },
+      { label: 'CONTROLS', head: true },
+      { label: 'LAYOUT', value: () => input.layout.name, change: (d) => { settings.keys = cycle(LAYOUTS.length, settings.keys, d); input.layout = LAYOUTS[settings.keys]; save(); } },
+      { label: 'CAMERA', value: () => ['CLOSE', 'NORMAL', 'WIDE'][settings.cam], change: (d) => { settings.cam = cycle(3, settings.cam, d); save(); if (session) session.camera.zoom = [0.8, 1, 1.3][settings.cam]; } },
+      { label: 'INVERT CAMERA Y', value: () => (settings.invertY ? 'ON' : 'OFF'), change: () => { settings.invertY = !settings.invertY; input.invertY = settings.invertY; save(); } },
       ...(canFull() ? [{ label: 'FULLSCREEN', value: () => (isFull() ? 'ON' : 'OFF'), change: () => {
         const on = !isFull(); settings.full = on; save();
         if (on) enterFull(); else exitFull();
         setTimeout(drawMenu, 300);
       } }] : []),
-      { label: 'NAME TAGS', value: () => (settings.sights ? 'ON' : 'OFF'), change: () => { settings.sights = !settings.sights; if (sights) sights.enabled = settings.sights; save(); } },
-      { label: 'CAMERA', value: () => ['CLOSE', 'NORMAL', 'WIDE'][settings.cam], change: (d) => { settings.cam = cycle(3, settings.cam, d); save(); if (session) session.camera.zoom = [0.8, 1, 1.3][settings.cam]; } },
+      { label: 'GRAPHICS', head: true },
+      { label: 'QUALITY', value: () => (settings.quality ? 'HIGH' : 'LOW'), change: () => { settings.quality = settings.quality ? 0 : 1; save(); resetPR(); postFor(); post.setSize(); } },
       { label: 'VIEW DISTANCE', value: () => VIEW_NAMES[settings.view] ?? 'FAR', change: (d) => { settings.view = cycle(VIEW_NAMES.length, settings.view, d); save(); applyTime(); applyCull(); } },
       { label: 'DETAIL DISTANCE', value: () => DETAIL_NAMES[settings.detailDist] ?? 'ALL', change: (d) => { settings.detailDist = cycle(DETAIL_NAMES.length, settings.detailDist, d); save(); applyCull(); } },
       { label: 'MEMORY SAVER', note: 'next square', value: () => (settings.lean ? 'ON' : 'OFF'), change: () => { settings.lean = !settings.lean; save(); } },
-      { label: 'QUALITY', value: () => (settings.quality ? 'HIGH' : 'LOW'), change: () => { settings.quality = settings.quality ? 0 : 1; save(); resetPR(); postFor(); post.setSize(); } },
-      { label: 'CONTROLS', head: true },
-      { label: 'LAYOUT', value: () => input.layout.name, change: (d) => { settings.keys = cycle(LAYOUTS.length, settings.keys, d); input.layout = LAYOUTS[settings.keys]; save(); } },
-      { label: 'INVERT CAMERA Y', value: () => (settings.invertY ? 'ON' : 'OFF'), change: () => { settings.invertY = !settings.invertY; input.invertY = settings.invertY; save(); } },
+      { label: 'TIME OF DAY', value: () => (settings.time === 'live' ? 'LOCAL' : settings.time.toUpperCase()), change: (d) => { settings.time = TIMES[cycle(TIMES.length, TIMES.indexOf(settings.time), d)]; save(); applyTime(); setLink(here.lat, here.lon, here.name); } },
       { label: 'AUDIO', head: true },
       { label: 'SOUND', value: () => (settings.sound ? 'ON' : 'OFF'), change: () => { settings.sound = !settings.sound; save(); applyVolumes(); } },
       { label: 'MUSIC', value: () => bar(settings.music), change: vol('music') },
       { label: 'SFX', value: () => bar(settings.sfx), change: vol('sfx') },
+      { label: 'TUNE', value: () => walkman?.track.title ?? '—', change: (d) => { if (d < 0) walkman?.prev(); else walkman?.next(); if (paused) { walkman?.seq?.hold(true); audio?.suspend(); } } },
       { label: ' ', head: true },
       { label: '◂ BACK', act: () => menuBack() },
     ];

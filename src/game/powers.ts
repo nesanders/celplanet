@@ -113,7 +113,7 @@ export class PowerTrade implements Actor {
   /** for the pause menu */
   menuValue(p: PowerDef) {
     if (this.owned.has(p.id)) return this.equipped.has(p.id) ? 'ON' : 'OFF';
-    return this.points >= p.cost ? `TRADE ${p.cost}` : `${p.cost} PTS`;
+    return this.points >= p.cost ? `TRADE ${p.cost}` : `${p.cost - this.points} MORE PTS`;
   }
 
   update(dt: number, ses: Session) {

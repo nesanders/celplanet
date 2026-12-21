@@ -155,7 +155,7 @@ in them can turn up mirrored, so two windows with the same scene still differ. T
 camera right up to look at the towers.
 
 **On a phone or tablet** the game goes fullscreen when you tap SKATE IT (and again on RESUME if you
-left it); switch that off under pause menu › Settings › View › Fullscreen. Added to the home
+left it); switch that off under pause menu › Settings › Controls › Fullscreen. Added to the home
 screen it opens fullscreen too (`public/manifest.webmanifest`). iPhones don't let web pages go
 fullscreen, so there, add it to the home screen. The touch layout keeps the left side clear for the
 stick: the buttons sit in one cluster under the right thumb (JUMP in the corner, TRICK/SPRAY beside
@@ -228,6 +228,16 @@ over the edge onto the roof (WALL CLIMB); jump to kick off (MAG KICK); come back
 and you roll away. The glow stutters for the last four seconds, and when it runs out on a wall you
 let go.
 
+### Pause menu
+
+RESUME, STREET MAP, WHAT'S THIS? and POWER-UPS (when trade-ins are on) at the top; then **YOU**
+(TAG MAKER, FLAIR) and **THIS SQUARE** (BACK TO START, FAVORITE, COPY LINK, NEW SQUARE MILE); then
+SETTINGS, in four sections: GAMEPLAY (boost, trade-ins, help tips, key hints, name tags), CONTROLS
+(layout, camera, invert Y, fullscreen), GRAPHICS (quality, view and detail distance, memory saver,
+time of day) and AUDIO (sound, music, effects, and TUNE, which steps through the tape either way).
+The footer shows style, best combo, walls and points earned. BACK from a page lands on the row that
+opened it.
+
 ### Name tags, landmark cards and the peek map
 
 Rest the camera on something with a name for half a second (a named building, a station, a museum
@@ -236,7 +246,7 @@ or artwork, a shop or café up close) and a small tag appears over it with what 
 under the street name. Both are kept moderate so a dense old town doesn't chatter: one tag at a time
 and six quiet seconds after each, cards at least 25 s apart and only for landmarks of some size,
 nothing named again within a couple of minutes, and no tags while the camera's swinging round.
-Settings › View › NAME TAGS turns them off.
+Settings › Gameplay › NAME TAGS turns them off.
 
 Hold **Tab** or **M** (Back/Select on a gamepad; press and hold the minimap on touch or with the
 mouse) and the whole square's street map comes up over the live game, with the walls left to paint,
