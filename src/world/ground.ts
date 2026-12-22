@@ -677,7 +677,9 @@ export class NearGround {
     this.T = 120;
     this.S = quality ? 1200 : 600;
     const W = this.S * 3;
-    this.atlas = new THREE.DataTexture(new Uint8Array(W * W * 4), W, W, THREE.RGBAFormat);
+    this.atlas = new THREE.DataTexture(null, W, W, THREE.RGBAFormat);
+    // (starts blank: the GPU only sets the space aside, there's nothing to send)
+    this.atlas.source.dataReady = false;
     this.atlas.colorSpace = THREE.SRGBColorSpace;
     this.atlas.wrapS = this.atlas.wrapT = THREE.RepeatWrapping;
     this.atlas.magFilter = THREE.LinearFilter;
@@ -694,9 +696,7 @@ export class NearGround {
   update(renderer: THREE.WebGLRenderer, x: number, z: number) {
     const T = this.T;
     if (!this.ready) {
-      // upload the (blank) atlas once, then let go of its CPU copy
       renderer.initTexture(this.atlas);
-      (this.atlas.image as { data: Uint8Array | null }).data = null;
       this.ready = true;
     }
     const ci = Math.floor(x / T), cj = Math.floor(z / T);
@@ -737,6 +737,8 @@ export class NearGround {
   async fillAsync(renderer: THREE.WebGLRenderer, x: number, z: number, breathe: () => Promise<unknown>) {
     let t0 = performance.now();
     for (let i = 0; i < 9 * 8; i++) {
+      // the atlas's mipmaps are rebuilt once, with the last tile, not after each of the nine
+      if (this.ready) this.atlas.generateMipmaps = this.missing(x, z) <= 1;
       this.update(renderer, x, z);
       if (!this.job && this.missing(x, z) === 0) break;
       if (performance.now() - t0 > 25) { await breathe(); t0 = performance.now(); }

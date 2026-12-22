@@ -279,8 +279,26 @@ export class Post {
         if (performance.now() - t0 > 25) { await breathe(); t0 = performance.now(); }
       }
     }
+    // the picture effects' own shaders, each for the target it draws into
+    if (this.enabled) {
+      const prev = r.getRenderTarget(), was = this.quad.material, fxaa = this.settings.fxaa ?? true;
+      const own: [THREE.Material, THREE.WebGLRenderTarget | null][] = [[this.compMat, fxaa ? this.ldr : null]];
+      if (this.settings.bloom) own.push([this.brightMat, this.bloomA], [this.blurMat, this.bloomB]);
+      if (fxaa) own.push([this.fxaaMat, null]);
+      for (const [m, to] of own) { this.quad.material = m; r.setRenderTarget(to); r.compile(this.scene, this.camera); }
+      this.quad.material = was; r.setRenderTarget(prev);
+    }
     // (the programs are made at once; the promise only waits for the GPU to finish them)
     await into(() => r.compileAsync(scene, camera));
+  }
+
+  /** draw the scene once out of sight, for whatever the graphics driver leaves until the first draw */
+  warm(scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
+    if (!this.enabled) return;
+    const r = this.renderer, prev = r.getRenderTarget();
+    r.setRenderTarget(this.target);
+    r.render(scene, camera);
+    r.setRenderTarget(prev);
   }
 
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, t: number) {

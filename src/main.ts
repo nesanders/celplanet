@@ -1227,6 +1227,10 @@ async function startSkate(p0: Pick, bare = false) {
       }
     }
     prof.mark('upload textures');
+    await breathe(); if (signal.aborted) return;
+    post.warm(scene, session.camera.cam);
+    await breathe(); if (signal.aborted) return;
+    prof.mark('first draw');
     if (q.has('bot')) {
       // test fingerprint: the generated city and the street life it starts with
       let h = 0;
@@ -1636,6 +1640,7 @@ function park() {
   if (pads.length) padPoll = window.setTimeout(wake, 120);
 }
 
+const globeDrawn = { at: -1e9, cam: new THREE.Vector3(), w: 0, h: 0 };
 function frame(now: number) {
   const raw = (now - last) / 1000, dt = Math.min(0.1, raw);
   last = now;
@@ -1645,8 +1650,13 @@ function frame(now: number) {
     requestAnimationFrame(frame);
     globe.update(dt, innerWidth, innerHeight);
     dmap.draw();
-    renderer.setRenderTarget(null);
-    renderer.render(globe.scene, globe.cam);
+    // (behind the loading screen it's drawn again only when it has moved, or twice a second in case
+    // something else changed: loading needs the time)
+    if (mode !== 'loading' || now - globeDrawn.at > 500 || !globeDrawn.cam.equals(globe.cam.position) || globeDrawn.w !== innerWidth || globeDrawn.h !== innerHeight) {
+      renderer.setRenderTarget(null);
+      renderer.render(globe.scene, globe.cam);
+      globeDrawn.at = now; globeDrawn.cam.copy(globe.cam.position); globeDrawn.w = innerWidth; globeDrawn.h = innerHeight;
+    }
     // the crew preview draws only while the pick panel is showing
     if (mode === 'globe' && !pickBox.classList.contains('hidden')) crewView.update(dt);
     if (mode === 'globe') {
