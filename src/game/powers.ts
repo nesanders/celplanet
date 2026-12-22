@@ -150,6 +150,21 @@ export class PowerTrade implements Actor {
     if (id === 'rocket') this.rocketCharge = 1;
   }
 
+  /** everything earned and traded for, to hand to a rebuilt copy of the same square */
+  pack() {
+    return {
+      points: this.points, earned: this.earned, owned: [...this.owned], equipped: [...this.equipped],
+      ladders: (this.ladder.stock ?? 0) + this.ladder.placed.length, superCharge: this.superCharge, magCharge: this.magCharge, rocketCharge: this.rocketCharge,
+    };
+  }
+  unpack(p: ReturnType<PowerTrade['pack']>) {
+    this.points = p.points; this.earned = p.earned;
+    this.owned.clear(); this.equipped.clear();
+    p.owned.forEach((id) => this.owned.add(id)); p.equipped.forEach((id) => this.equipped.add(id));
+    if (this.ladder.stock !== null) this.ladder.stock = p.ladders;
+    this.superCharge = p.superCharge; this.magCharge = p.magCharge; this.rocketCharge = p.rocketCharge;
+  }
+
   /** equip or unequip one that's had */
   toggle(id: PowerId) {
     if (!this.owned.has(id)) return;

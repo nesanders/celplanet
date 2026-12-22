@@ -7,7 +7,9 @@ import { Input, LAYOUTS, keysFor } from './core/input';
 import { AudioEngine, samplesNeedWav } from './audio/engine';
 import { EDGE_MARGIN, pastEdge } from './world/sketchring';
 import { HALF, TERRAIN_HALF, TERRAIN_STEP, GAME_TITLE, TUNE, BOOST_LEVELS } from './config';
-import { fetchOsm, osmSource, type OsmData } from './geo/overpass';
+import { fetchOsm, MapError, osmSource, type OsmData } from './geo/overpass';
+import { MapWait } from './geo/mapwait';
+import { BusyPanel, FullMapWatch } from './ui/mapbusy';
 import { parseOsm } from './geo/mapdata';
 import { fetchTerrain, type Terrain } from './geo/elevation';
 import { bareEarth } from './geo/bareearth';
@@ -52,7 +54,7 @@ import { breathe, drawn } from './core/breathe';
 import { GPU, onGpuLost } from './core/gpu';
 import { paintAhead } from './world/buildings';
 import { GlobeView, DetailMap, type Pick } from './ui/globe';
-import { favorites, favSaved, storeFav, MAX_FAVS } from './geo/favorites';
+import { favSimple, favorites, favSaved, storeFav, MAX_FAVS } from './geo/favorites';
 import { PLACES, PLACE_TYPES, REGION_LABELS, presetAt, type Place } from './ui/places';
 import { startView } from './game/startview';
 import { Overlay } from './render/fx';
@@ -185,7 +187,7 @@ const gscreen = h(`<div class="gscreen hidden">
     <div class="opts"><span>MORE</span><div class="chip gset">⚙ SETTINGS · GRAPHICS</div></div>
     <button class="go">SKATE IT!</button>
   </div>
-  <div class="gload hidden"><div class="bar"><div class="fill"></div></div><div class="bmsg"></div><div class="gerr"></div><button class="chip cancel">✕ CANCEL</button></div>
+  <div class="gload hidden"><div class="bar"><div class="fill"></div></div><div class="bmsg"></div><div class="gbusyslot"></div><div class="gerr"></div><button class="chip cancel">✕ CANCEL</button></div>
 </div>`);
 app.appendChild(gscreen);
 // the exploded diagram of the square while it's built (under the rest of the select screen)
@@ -711,13 +713,21 @@ async function saveFavorite(lat: number, lon: number): Promise<boolean> {
     return await favSaved(lat, lon);
   } catch { return false; }
 }
+const savedText = async (lat: number, lon: number) => (await favSimple(round5(lat), round5(lon))) ? '✓ SAVED FOR OFFLINE (SIMPLE MAP)' : '✓ SAVED FOR OFFLINE PLAY';
+/** mark the favourites saved from the simple map */
+function badgeFavs() {
+  for (const c of presets.querySelectorAll<HTMLElement>('.chip.fav')) void favSimple(+c.dataset.lat!, +c.dataset.lon!).then((is) => {
+    c.querySelector('i')?.remove();
+    if (is) { c.appendChild(h('<i>SIMPLE</i>')); c.title = 'Saved from the simpler backup map: skate it online to get the full one'; } else c.removeAttribute('title');
+  });
+}
 function syncFav() {
   const p = globe.pick, on = !!p && favorites.has(p.lat, p.lon);
   favBtn.textContent = on ? '★' : '☆';
   favBtn.classList.toggle('on', on);
   favBtn.title = on ? 'Remove from favourites' : `Save to favourites (${favorites.list().length}/${MAX_FAVS})`;
   favMsg.textContent = '';
-  if (on && p) void favSaved(p.lat, p.lon).then((ok) => { if (globe.pick === p && ok) favMsg.textContent = '✓ SAVED FOR OFFLINE PLAY'; });
+  if (on && p) void favSaved(p.lat, p.lon).then(async (ok) => { const t = ok ? await savedText(p.lat, p.lon) : ''; if (globe.pick === p && ok) favMsg.textContent = t; });
 }
 /** star or unstar a square; saves it for offline play when starred. Returns whether it is now a favourite */
 async function toggleFavorite(lat: number, lon: number, name: string, msg: (t: string) => void): Promise<boolean> {
@@ -726,7 +736,8 @@ async function toggleFavorite(lat: number, lon: number, name: string, msg: (t: s
   renderPresets();
   msg('SAVING FOR OFFLINE…');
   const ok = await saveFavorite(lat, lon);
-  msg(ok ? '✓ SAVED FOR OFFLINE PLAY' : 'NOT SAVED FOR OFFLINE YET: it will be when you skate it');
+  if (ok) badgeFavs();
+  msg(ok ? await savedText(lat, lon) : 'NOT SAVED FOR OFFLINE YET: it will be when you skate it');
   return true;
 }
 favBtn.addEventListener('click', async () => {
@@ -754,11 +765,12 @@ function renderPresets() {
     const chips = g.querySelector('.gp-chips')!;
     for (const f of favs) {
       const c = h('<div class="chip fav"></div>');
-      c.textContent = f.name;
+      c.textContent = f.name; c.dataset.lat = String(f.lat); c.dataset.lon = String(f.lon);
       c.addEventListener('click', () => { pickName = f.name; globe.select(f.lat, f.lon, f.name, true); });
       chips.appendChild(c);
     }
     presets.appendChild(g);
+    badgeFavs();
   }
   const groups: [string, Place[]][] = groupBy === 'type'
     ? PLACE_TYPES.map((t) => [t.label, PLACES.filter((p) => p.types.includes(t.id))])
@@ -911,6 +923,11 @@ let here = { lat: 0, lon: 0, name: '' };
 const loadBox = gscreen.querySelector<HTMLElement>('.gload')!;
 const loadCancel = loadBox.querySelector<HTMLElement>('.cancel')!;
 const loadMsg = loadBox.querySelector<HTMLElement>('.bmsg')!, loadFill = loadBox.querySelector<HTMLElement>('.fill')!, loadErr = loadBox.querySelector<HTMLElement>('.gerr')!;
+/** the map servers are busy: what's happening, and SKATE THE SIMPLE MAP / KEEP WAITING */
+const busy = new BusyPanel((on) => loadBox.classList.toggle('isbusy', on));
+loadBox.querySelector('.gbusyslot')!.replaceWith(busy.el);
+/** skating on the simple map: the tries for the full one (null on a full map) */
+let fullMap: FullMapWatch | null = null;
 const status = (m: string, p?: number) => { loadMsg.textContent = m.toUpperCase(); if (p !== undefined) loadFill.style.transform = `scaleX(${p})`; };
 
 function localHour(lon: number) {
@@ -957,6 +974,8 @@ function teardown() {
   sights?.dispose(); sights = null;
   showPeek(false);
   route?.save(); route = null; gangs = null;
+  fullMap?.dispose(); fullMap = null;
+  busy.stop();
   document.body.classList.remove('has-mag', 'has-ladder', 'has-rocket');
   audio?.loop('roll', 0);
   scene = null; city = null; session = null; traffic = null; crowd = null; locals = null; fauna = null; clutter = null; graffiti = null; hud.graffiti = null; sky = null;
@@ -1018,7 +1037,31 @@ function skateableRelief(t: Terrain) {
   return land[Math.floor(land.length * 0.95)] - land[Math.floor(land.length * 0.05)] > 12;
 }
 
-async function startSkate(p0: Pick, bare = false) {
+/** what a skater takes along when the same square is rebuilt on the full map */
+interface Carry {
+  pos: THREE.Vector3; facing: number; free: boolean;
+  power: ReturnType<PowerTrade['pack']> | null; cans: number;
+  style: number; best: number; route: RouteRecorder | null; waypoint: { x: number; z: number } | null;
+}
+/** swap the simple map for the full one, just downloaded: the same square again, with you where you were */
+function switchToFullMap() {
+  if (mode !== 'play' || !session || !city) return;
+  const P = session.player, w = city.world;
+  P.bankCombo(session);
+  // in the air, on a wall or a rail: the ground underneath; in the water: the last dry spot
+  const pos = w.inWater(P.pos.x, P.pos.z, P.pos.y) ? P.safe.clone() : P.pos.clone();
+  if (!P.grounded) pos.y = w.groundAt(pos.x, pos.z, pos.y);
+  const carry: Carry = {
+    pos, facing: P.facing, free: !!powers?.free, power: powers && !powers.free ? powers.pack() : null, cans: graffiti?.held ?? 3,
+    style: session.styleTotal, best: session.bestCombo, route, waypoint: hud.waypoint ? { ...hud.waypoint } : null,
+  };
+  const { lat, lon, name } = here;
+  backToGlobe();
+  pickName = name;
+  void startSkate({ lat, lon, name }, false, carry);
+}
+
+async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
   if (mode === 'loading') return;
   if (setup) showSetup(false);
   GPU.safe = settings.safe;
@@ -1056,7 +1099,12 @@ async function startSkate(p0: Pick, bare = false) {
     // test fixtures only: a shared link can't point the game at someone else's map file
     const fixture = /^dev\/[\w-]+\.json$/.test(q.get('osm') ?? '') ? q.get('osm') : null;
     if (fixture) osm = await (await fetch(fixture, { signal })).json();
-    else osm = await fetchOsm(p.lat, p.lon, (m) => status(m), signal, q.get('src') === 'tiles' ? 'tiles' : 'auto');
+    else {
+      const wait = new MapWait();
+      busy.watch(wait);
+      osm = await fetchOsm(p.lat, p.lon, (m) => status(m), signal, q.get('src') === 'tiles' && !carry ? 'tiles' : 'auto', wait);
+      busy.stop();
+    }
     // a favourite keeps the map it was played with (not again when that is the saved copy)
     if (!fixture && favorites.has(p.lat, p.lon) && osmSource.get(osm) !== 'fav') void storeFav('osm', p.lat, p.lon, JSON.stringify(osm));
     prof.mark('fetch map');
@@ -1171,7 +1219,7 @@ async function startSkate(p0: Pick, bare = false) {
     // power-ups traded for with tagging points (Settings, or ?trade=0 / ?trade=1), or found lying about
     // (?trade=0 is the old game, with MAG and ladders lying about; GAME / FREE SKATE from the select screen)
     const trade = !q.has('trade') || q.get('trade') !== '0';
-    const free = settings.free;
+    const free = carry ? carry.free : settings.free;
     mag = new MagPower(c, seedFor(p.lat, p.lon) ^ 0x6a91, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4), !trade);
     sights = new Sights(c, hud.root);
     sights.enabled = settings.sights;
@@ -1179,6 +1227,7 @@ async function startSkate(p0: Pick, bare = false) {
     powers = trade ? new PowerTrade(mag, ladder, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4)) : null;
     { const pw = powers; graffiti.onTagged = (s) => pw?.earn(TAG_POINTS[s.kind]); }
     if (powers && free) powers.unlockAll();
+    if (powers && carry?.power) powers.unpack(carry.power);
     stores = powers && !free ? new Stores(c, powers, seedFor(p.lat, p.lon), hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4),
       [...graffiti.cans.map((o) => ({ x: o.pos.x, z: o.pos.z })), ...graffiti.spots.map((o) => ({ x: o.stand.x, z: o.stand.z })), ...clutter.items.map((o) => ({ x: o.x, z: o.z }))]) : null;
     // the mouse is free at a counter (to click, and so Esc reaches the game), and taken back after
@@ -1187,7 +1236,7 @@ async function startSkate(p0: Pick, bare = false) {
     // (the skater may carry over from the last square: back to plain jumps and an open glider)
     session.player.canGlide = true; session.player.jumpScale = null;
     // your GPS track: always on when you start skating
-    route = new RouteRecorder(md.proj, terrain.ok ? terrain.base : 0, here.name, p.lat, p.lon);
+    route = carry?.route ?? new RouteRecorder(md.proj, terrain.ok ? terrain.base : 0, here.name, p.lat, p.lon);
     // other skaters: none on bare land, a pair in quiet streets, a few crews downtown
     gangs = new Gangs(md, c.world, c.el, dens, seedFor(p.lat, p.lon) ^ 0x5a7e, c.spawn, settings.quality ? 1 : 0.6,
       (crew) => hud.announce(crew.name.toUpperCase(), crew.css, crew.motto, 2.4));
@@ -1207,6 +1256,13 @@ async function startSkate(p0: Pick, bare = false) {
     if (!settings.quality) lightFiltering(renderer, c.group);
     // MEMORY SAVER: everything to the GPU now, so the city's vertex arrays are let go at once
     if (settings.lean) { uploadAll(renderer, scene, session.camera.cam, c.group); prof.mark('upload city'); }
+    // (rebuilt on the full map: back to where you were, with what you had)
+    if (carry) {
+      session.player.spawn(session.standNear(carry.pos), carry.facing);
+      session.camera.snapBehind(session.player);
+      session.styleTotal = carry.style; session.bestCombo = carry.best;
+      graffiti.held = carry.cans;
+    }
     // warm up shaders and the first few frames of street life
     for (let i = 0; i < 20; i++) session.update(1 / 60, null);
     prof.mark('warm-up sim');
@@ -1272,7 +1328,7 @@ async function startSkate(p0: Pick, bare = false) {
     }
     document.querySelectorAll('.lgpark').forEach((e) => e.classList.toggle('hidden', !md.coasters.length && !md.rides.length && !md.slides.length));
     hud.setMap(md, (x, z) => c.world.groundAt(x, z));
-    setWaypoint(null);
+    setWaypoint(carry?.waypoint ?? null);
     prof.mark('minimap');
     if (q.has('prof')) console.log(prof.report());
     hud.setPlace(here.name, p.lat, p.lon);
@@ -1284,20 +1340,23 @@ async function startSkate(p0: Pick, bare = false) {
     hud.show(true);
     touch.show(input.lastDevice === 'touch');
     walkman?.show(true);
-    if (walkman) { const was = walkman.playing; walkman.shuffleFor(region.id); if (!was) walkman.play(); }
-    if (empty) hud.announce(here.name.split(',')[0].toUpperCase(), '#ffd400');
+    if (walkman) { const was = walkman.playing; if (!carry) walkman.shuffleFor(region.id); if (!was) walkman.play(); }
+    if (carry && !osm.fromTiles) hud.announce('FULL MAP', '#b4ff3a', here.name.split(',')[0]);
     else hud.announce(here.name.split(',')[0].toUpperCase(), '#ffd400');
+    // on the simple map: say so, and keep trying for the full one (?src=tiles asked for it: don't)
+    if (osm.fromTiles) fullMap = new FullMapWatch(p.lat, p.lon, hud.root, q.get('src') !== 'tiles', () => input.lastDevice === 'touch', switchToFullMap, () => { if (paused && menuPage === 'main') { buildMenu('main'); drawMenu(); } });
   } catch (e) {
     if (signal.aborted) return;
     console.error(e);
     viz.stop();
+    busy.stop();
     mode = 'globe';
     loadCancel.classList.add('hidden');
-    loadMsg.textContent = 'COULD NOT BUILD THIS SQUARE';
+    loadMsg.textContent = e instanceof MapError ? e.title : 'COULD NOT BUILD THIS SQUARE';
     loadFill.style.transform = 'scaleX(0)';
     loadErr.innerHTML = `${(e as Error).message || 'Something went wrong loading this square.'}<br/><button class="chip retry">TRY AGAIN</button><button class="chip back">BACK TO THE GLOBE</button>`;
     loadErr.querySelector('.back')!.addEventListener('click', backToGlobe);
-    loadErr.querySelector('.retry')!.addEventListener('click', () => void startSkate(p, bare));
+    loadErr.querySelector('.retry')!.addEventListener('click', () => void startSkate(p, bare, carry));
     if (e instanceof BareLand) {
       loadMsg.textContent = 'NO STREETS HERE';
       const go = document.createElement('button');
@@ -1337,6 +1396,7 @@ function backToGlobe() {
   if (globe.pick) showPick(true);
   renderWalls();
   renderRoutes();
+  badgeFavs();
   globe.show(true);
   globe.zoomTo(1.6);
   input.exitPointerLock();
@@ -1463,6 +1523,7 @@ function buildMenu(page: 'main' | 'settings' | 'flair' | 'powers') {
       { label: 'TAG MAKER', value: () => design.text, act: () => openMaker() },
       { label: 'FLAIR ▸', value: () => `${flair.have.length}/${FLAIR.length}`, act: () => { buildMenu('flair'); sel = 0; drawMenu(); flairView(true); stillFrame(); } },
       { label: 'THIS SQUARE', head: true },
+      ...(fullMap ? [{ label: fullMap.label, value: () => fullMap?.value ?? '', act: () => fullMap?.act() }] : []),
       { label: 'BACK TO START', act: () => { if (session && city) { session.player.spawn(city.spawn, startFacing ?? session.player.facing); session.camera.snapBehind(session.player); } setPaused(false); } },
       { label: 'FAVORITE', value: () => (favorites.has(here.lat, here.lon) ? '★ YES' : '☆ NO'), change: () => { void toggleFavorite(here.lat, here.lon, here.name, (t) => hud.announce(t, '#ffd400')).then(() => drawMenu()); } },
       { label: 'COPY LINK', act: () => { void copyLink(); setPaused(false); } },
@@ -1835,4 +1896,4 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };
+(window as unknown as Record<string, unknown>).cel = { get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };

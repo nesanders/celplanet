@@ -44,6 +44,7 @@ export async function storeFav(kind: 'osm' | 'elev', lat: number, lon: number, b
   try {
     if (!('caches' in window)) return false;
     const c = await caches.open(CACHE);
+    if (kind === 'osm') simple.delete(url(kind, lat, lon));
     await c.put(url(kind, lat, lon), new Response(body, { headers: { 'content-type': kind === 'osm' ? 'application/json' : 'application/octet-stream' } }));
     return true;
   } catch { return false; /* storage full or private mode */ }
@@ -56,9 +57,24 @@ export async function readFav(kind: 'osm' | 'elev', lat: number, lon: number): P
   } catch { return null; }
 }
 
+const simple = new Map<string, boolean>();
+/** was this favourite saved from the simpler backup map? (that map ends with a mark saying so: src/geo/vectortiles.ts) */
+export async function favSimple(lat: number, lon: number): Promise<boolean> {
+  const k = url('osm', lat, lon), was = simple.get(k);
+  if (was !== undefined) return was;
+  try {
+    const r = await (await caches.open(CACHE)).match(k);
+    if (!r) return false;
+    const is = (await (await r.blob()).slice(-60).text()).includes('"fromTiles":true');
+    simple.set(k, is);
+    return is;
+  } catch { return false; }
+}
+
 async function dropFav(lat: number, lon: number) {
   try {
     const c = await caches.open(CACHE);
+    simple.delete(url('osm', lat, lon));
     await Promise.all([c.delete(url('osm', lat, lon)), c.delete(url('elev', lat, lon))]);
   } catch { /* nothing to drop */ }
 }

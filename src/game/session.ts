@@ -128,6 +128,29 @@ export class Session implements SkateCtx {
     return best;
   }
 
+  /**
+   * Somewhere to stand by `p` (a spot from before the square was rebuilt with more on it): the same
+   * place if it's still clear at that height, or the nearest that is; failing that, on top of
+   * whatever is there now.
+   */
+  standNear(p: THREE.Vector3) {
+    const w = this.world, n = new THREE.Vector3(), lim = w.half - 3;
+    const at = (x: number, z: number, near: boolean) => {
+      if (Math.abs(x) > lim || Math.abs(z) > lim) return null;
+      const y = w.groundAt(x, z, p.y + 0.5);
+      if (near && Math.abs(y - p.y) > 1.5) return null;
+      if (w.inWater(x, z, y) || w.insideBuilding(x, y, z) || w.normalAt(x, z, n, y).y < 0.8) return null;
+      // (room to stand: not in a wall, or a gap between two)
+      for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; if (w.groundAt(x + Math.cos(a) * 0.7, z + Math.sin(a) * 0.7, y + 0.5) > y + 0.8) return null; }
+      return new THREE.Vector3(x, y, z);
+    };
+    for (const near of [true, false]) for (let r = 0; r <= 40; r += 2) for (let k = 0; k < (r ? 16 : 1); k++) {
+      const a = (k / 16) * Math.PI * 2, s = at(p.x + Math.cos(a) * r, p.z + Math.sin(a) * r, near);
+      if (s) return s;
+    }
+    return this.city.spawn.clone();
+  }
+
   splash(at: THREE.Vector3) {
     if (this.respawnT > 0) return;
     this.respawnT = 1.1;

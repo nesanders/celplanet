@@ -4,9 +4,10 @@
 import { Proj } from './project';
 import { HALF } from '../config';
 import { fetchVectorOsm } from './vectortiles';
-import { readFav } from './favorites';
+import { favorites, readFav, storeFav } from './favorites';
 import { presetAt } from '../ui/places';
 import { ATTRACTIONS } from './parks';
+import { MapWait } from './mapwait';
 
 export interface OsmNode { type: 'node'; id: number; lat: number; lon: number; tags?: Record<string, string> }
 export interface OsmWay { type: 'way'; id: number; nodes?: number[]; geometry?: ({ lat: number; lon: number } | null)[]; tags?: Record<string, string> }
@@ -95,7 +96,11 @@ out qt;`;
 const CACHE = 'celplanet-osm-v4';
 const cacheKey = (lat: number, lon: number) => `https://cache.celplanet.local/osm/${lat.toFixed(5)},${lon.toFixed(5)}.json`;
 
+/** a map the browser wouldn't store (private mode, no room), kept until it's played */
+let unsaved: { key: string; text: string } | null = null;
+
 async function fromCache(lat: number, lon: number): Promise<OsmData | null> {
+  if (unsaved?.key === cacheKey(lat, lon)) { const t = unsaved.text; unsaved = null; return JSON.parse(t) as OsmData; }
   try {
     if (!('caches' in window)) return null;
     const c = await caches.open(CACHE);
@@ -104,15 +109,16 @@ async function fromCache(lat: number, lon: number): Promise<OsmData | null> {
   } catch { return null; }
 }
 
-async function toCache(lat: number, lon: number, text: string) {
+async function toCache(lat: number, lon: number, text: string): Promise<boolean> {
   try {
-    if (!('caches' in window)) return;
+    if (!('caches' in window)) return false;
     const c = await caches.open(CACHE);
     // keep the cache from growing forever: drop the oldest squares past a dozen
     const keys = await c.keys();
     for (const k of keys.slice(0, Math.max(0, keys.length - 11))) await c.delete(k);
     await c.put(cacheKey(lat, lon), new Response(text, { headers: { 'content-type': 'application/json' } }));
-  } catch { /* storage full or private mode */ }
+    return true;
+  } catch { return false; /* storage full or private mode */ }
 }
 
 /** The menu's presets ship with their maps (public/presets, made by tools/fetch_presets.ts). */
@@ -134,97 +140,150 @@ async function fromPreset(lat: number, lon: number, signal?: AbortSignal): Promi
   }
 }
 
-/** how long to wait for a live Overpass answer before the tile map may take over */
-const PATIENCE = 25_000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** a pause that ends early when the signal aborts */
+const nap = (ms: number, signal: AbortSignal) => new Promise<void>((r) => { if (signal.aborted) return r(); const t = setTimeout(r, ms); signal.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true }); });
 
-export async function fetchOsm(lat: number, lon: number, status: (msg: string) => void, signal?: AbortSignal, source: 'auto' | 'tiles' = 'auto'): Promise<OsmData> {
+/** no map to be had, and why (the title and the text of the error screen) */
+export class MapError extends Error { constructor(public title: string, text: string) { super(text); } }
+
+/**
+ * A square's map: the player's saved copy, the browser's, the one bundled with a preset, or live.
+ * Live, the Overpass servers (full detail) and the simpler tile map run side by side: the full map is
+ * preferred, and `wait` says how long for. Pass one to let the player see the wait and decide it;
+ * without it the simple map takes over by itself.
+ */
+export async function fetchOsm(lat: number, lon: number, status: (msg: string) => void, signal?: AbortSignal, source: 'auto' | 'tiles' = 'auto', wait?: MapWait): Promise<OsmData> {
   if (source === 'tiles') return from(await fetchVectorOsm(lat, lon, HALF + MARGIN, status, signal), 'tiles');
   // a favourite square keeps its own copy (nothing trims it)
   const fav = await readFav('osm', lat, lon);
   let favData: OsmData | null = null;
   if (fav) { try { const d = (await fav.json()) as OsmData; if (Array.isArray(d.elements)) favData = d; } catch { /* damaged: fetch it again */ } }
   if (favData && !favData.fromTiles) { status('map data saved on this device'); return from(favData, 'fav'); }
-  if (favData && !navigator.onLine) { status('map data saved on this device'); return from(favData, 'fav'); }
-  if (favData) {
-    // saved from the simpler tile map: give the full map one short chance to replace it
-    const ctl = new AbortController(), stop = () => ctl.abort();
-    signal?.addEventListener('abort', stop);
-    const t = setTimeout(stop, 15_000);
-    try {
-      const live = await overpassLoop(lat, lon, status, ctl.signal, []);
-      if (live) return from(live, 'live');
-    } finally { clearTimeout(t); signal?.removeEventListener('abort', stop); }
-    if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
-    status('map data saved on this device');
-    return from(favData, 'fav');
-  }
   const cached = await fromCache(lat, lon);
   if (cached) { status('map data from cache'); return from(cached, 'cache'); }
+  if (favData && !navigator.onLine) { status('map data saved on this device'); return from(favData, 'fav'); }
   const bundled = await fromPreset(lat, lon, signal);
   if (bundled) { status('map data bundled with the game'); return from(bundled, 'preset'); }
+
+  const w = wait ?? new MapWait();
+  // (a favourite saved from the simple map: the full one gets a shorter chance to replace it)
+  if (favData) { w.saved = true; w.deadline = w.start + 15_000; }
   const errors: string[] = [];
-  // Overpass and the tile map run side by side: the live query (full detail) is preferred, but
-  // once it has kept us waiting PATIENCE ms, whichever arrives first wins.
   const live = new AbortController();
   const stop = () => live.abort();
   signal?.addEventListener('abort', stop);
-  let tilesP: Promise<OsmData | null> | undefined;
-  const tiles = () => (tilesP ??= fetchVectorOsm(lat, lon, HALF + MARGIN, () => {}, live.signal).catch((e) => { errors.push(`tiles: ${(e as Error).message}`); return null; }));
-  const early = setTimeout(tiles, 3000); // a head start, so the fallback is ready when it's needed
-  const overpassP = overpassLoop(lat, lon, status, live.signal, errors);
+  let full: OsmData | null = null, simple = favData, asked = !!favData;
+  if (simple) w.simple = 'ready';
+  const tiles = () => {
+    if (asked) return;
+    asked = true;
+    void Promise.race([fetchVectorOsm(lat, lon, HALF + MARGIN, () => {}, live.signal), sleep(60_000).then(() => { throw new Error('no answer'); })])
+      .then((d) => { simple = d; w.simple = 'ready'; }, (e) => { errors.push(`tiles: ${(e as Error).message}`); w.simple = 'failed'; w.wantsSimple = false; });
+  };
+  void askServers(lat, lon, status, live.signal, errors, w).then((d) => { full = d; });
   try {
-    const first = await Promise.race([overpassP, sleep(PATIENCE).then(() => undefined)]);
-    if (first) return from(first, 'live');
-    if (first === undefined) status('map servers are slow — using the tile map if it is ready first…');
-    else status('map servers are busy — using the simpler tile map…');
-    const fb = tiles();
-    const win = await Promise.race([fb.then((d) => d ?? overpassP), overpassP.then((d) => d ?? fb)]);
-    if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
-    if (win) return from(win, win.fromTiles ? 'tiles' : 'live');
+    for (;;) {
+      if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
+      if (full) return from(full, 'live');
+      // the simple map gets a head start, so it's ready when it's needed
+      if (w.elapsed > 3000 || w.refused >= OVERPASS_SERVERS.length || !navigator.onLine) tiles();
+      // (nobody to ask: no reason to hold the simple map back)
+      if (w.exhausted && !wait) w.deadline = 0;
+      if (w.settle()) {
+        tiles();
+        if (simple) { status(favData ? 'map data saved on this device' : 'using the simpler map…'); return from(simple, favData ? 'fav' : 'tiles'); }
+      }
+      if (w.exhausted && !w.waiting && w.simple === 'failed') break;
+      await sleep(100);
+    }
   } finally {
-    clearTimeout(early);
+    w.done = true;
     signal?.removeEventListener('abort', stop);
     live.abort(); // stop whichever source lost
   }
   console.warn('map sources failed:', errors);
-  throw new Error(`The OpenStreetMap servers are busy right now (${errors.length} attempts). Try again in a minute, or pick another spot.`);
+  if (!navigator.onLine) throw new MapError("YOU'RE OFFLINE", "This square isn't saved on this device. Your ★ favorites and the squares you skated last still play offline.");
+  throw new MapError('THE MAP SERVERS ARE BUSY', 'None of the free OpenStreetMap servers could send this square just now, and neither could the backup. Try again in a minute, or pick another spot: the presets come with the game.');
 }
 
-/** Ask the Overpass servers in turn; the full-detail result, cached for next time, or null. */
-async function overpassLoop(lat: number, lon: number, status: (msg: string) => void, signal: AbortSignal, errors: string[]): Promise<OsmData | null> {
+/** one server's answer to a query, as text, checked as far as it can be without parsing it */
+async function ask(url: string, q: string, signal: AbortSignal, answered?: () => void): Promise<string> {
+  const ctl = new AbortController();
+  let timer = setTimeout(() => ctl.abort(), 60_000);
+  const abort = () => ctl.abort();
+  signal.addEventListener('abort', abort);
+  try {
+    const res = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: q }), signal: ctl.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    // the server has answered: give the download itself its own allowance
+    clearTimeout(timer); timer = setTimeout(() => ctl.abort(), 90_000);
+    answered?.();
+    const text = await res.text();
+    if (!text.trimStart().startsWith('{')) throw new Error('server busy');
+    return text;
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', abort);
+  }
+}
+
+/**
+ * Ask the Overpass servers in turn; the full-detail result, cached for next time, or null once
+ * aborted. Two rounds (busy public servers often free up within seconds), then more, spaced out,
+ * for as long as the player keeps waiting.
+ */
+async function askServers(lat: number, lon: number, status: (msg: string) => void, signal: AbortSignal, errors: string[], w: MapWait): Promise<OsmData | null> {
   const q = overpassQuery(lat, lon);
-  // two passes: busy public servers often free up within a few seconds
-  for (let pass = 0; pass < 2; pass++) for (const url of OVERPASS_SERVERS) {
-    const host = new URL(url).host;
-    if (pass && errors.some((e) => e.startsWith(host) && /CORS|Failed to fetch|NetworkError|service ?worker/i.test(e))) continue;
-    if (pass && url === OVERPASS_SERVERS[0]) await sleep(4000);
-    if (signal.aborted) return null;
-    status(`asking ${host} for the map…`);
-    const ctl = new AbortController();
-    let timer = setTimeout(() => ctl.abort(), 60_000);
-    const abort = () => ctl.abort();
-    signal.addEventListener('abort', abort);
-    try {
-      const res = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: q }), signal: ctl.signal });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      // the server has answered: give the download itself its own allowance
-      clearTimeout(timer); timer = setTimeout(() => ctl.abort(), 90_000);
-      status(`downloading from ${host}…`);
-      const text = await res.text();
-      if (!text.trimStart().startsWith('{')) throw new Error('server busy');
-      const data = JSON.parse(text) as OsmData & { remark?: string };
-      if (!Array.isArray(data.elements)) throw new Error('bad response');
-      if (data.remark && /runtime error/i.test(data.remark) && data.elements.length === 0) throw new Error(data.remark.slice(0, 80));
-      void toCache(lat, lon, text);
-      return data;
-    } catch (e) {
+  w.of = OVERPASS_SERVERS.length;
+  for (let round = 0; ; round++) {
+    if (round === 1 && navigator.onLine) await nap(4000, signal);
+    if (round >= 2) {
+      w.server = 0;
+      w.outOfServers();
+      while (!w.waiting && !signal.aborted) await nap(200, signal);
+      if (round > 2) await nap(15_000, signal);
+      w.exhausted = false;
+    }
+    for (const [i, url] of OVERPASS_SERVERS.entries()) {
       if (signal.aborted) return null;
-      errors.push(`${host}: ${(e as Error).message}`);
-    } finally {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', abort);
+      const host = new URL(url).host;
+      if (round === 1 && errors.some((e) => e.startsWith(host) && /CORS|Failed to fetch|NetworkError|service ?worker/i.test(e))) continue;
+      status(`asking ${host} for the map…`);
+      w.server = i + 1;
+      try {
+        const text = await ask(url, q, signal, () => status(`downloading from ${host}…`));
+        const data = JSON.parse(text) as OsmData & { remark?: string };
+        if (!Array.isArray(data.elements)) throw new Error('bad response');
+        if (data.remark && /runtime error/i.test(data.remark) && data.elements.length === 0) throw new Error(data.remark.slice(0, 80));
+        void toCache(lat, lon, text);
+        return data;
+      } catch (e) {
+        if (signal.aborted) return null;
+        errors.push(`${host}: ${(e as Error).message}`);
+        w.refused++;
+      }
     }
   }
-  return null;
+}
+
+/**
+ * While a square is being skated on the simple map: one quiet round of the servers for the full one.
+ * It's saved for the next load (and with the favourite, if it is one), not parsed: that would hold up
+ * the game. True once it's there.
+ */
+export async function fetchFullMap(lat: number, lon: number, signal: AbortSignal): Promise<boolean> {
+  const q = overpassQuery(lat, lon);
+  for (const url of OVERPASS_SERVERS) {
+    if (signal.aborted) return false;
+    try {
+      const text = await ask(url, q, signal);
+      const end = text.slice(-600);
+      if (!end.trimEnd().endsWith('}') || /runtime error/i.test(end) || !/"elements":\s*\[\s*\{/.test(text.slice(0, 2000))) continue;
+      if (!(await toCache(lat, lon, text))) unsaved = { key: cacheKey(lat, lon), text };
+      if (favorites.has(lat, lon)) await storeFav('osm', lat, lon, text);
+      return true;
+    } catch { /* busy: on to the next */ }
+  }
+  return false;
 }

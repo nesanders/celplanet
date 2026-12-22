@@ -399,9 +399,9 @@ an icon. Every wall you've hit shows your current tag.
   too (the last 160), beside their maps (the last dozen), so recent squares replay offline. Search
   and place names need the network. Without an install nothing is cached and the worker passes
   every request through.
-  If every Overpass server is busy, the square is built from OpenFreeMap's vector tiles instead
+  If every Overpass server is busy, the square can be built from OpenFreeMap's vector tiles instead
   (`src/geo/vectortiles.ts`): the same streets and buildings, with less detail (no trees, lamps or
-  crossings, simplified shapes).
+  crossings, simplified shapes). See *When the map servers are busy* below.
 - **Terrain** (`src/geo/elevation.ts`): Terrarium-encoded elevation tiles (AWS Open Data) sampled
   onto a 4 m grid, smoothed; rivers and lakes are carved in and filled with animated water. Where
   the tiles carry a dense city's towers rather than the ground (`src/geo/bareearth.ts`: radar
@@ -937,6 +937,24 @@ you can skate over and under, so courtyards are no longer sealed pits
 (`src/world/courtyards.ts`). **Stadiums** get a bowl: the mapped pitch (or the middle of the
 footprint) is the field, ringed by stepped seating that climbs to a roof, with floodlight masts at
 the corners and a gate through the stands to the pitch.
+
+### When the map servers are busy
+
+The full map comes from free public servers, which are sometimes slow or turn requests away.
+
+- **On the loading screen** (`src/geo/mapwait.ts`, `src/ui/mapbusy.ts`): after 8 seconds without an
+  answer, or as soon as all four servers have refused once, a panel says what's happening and offers
+  **SKATE THE SIMPLE MAP** or **KEEP WAITING**. Left alone, the simple map starts at 25 seconds (or 8
+  seconds after the servers have been round twice for nothing), counted down on the button. KEEP
+  WAITING goes on trying for two minutes, then asks again. Offline, it says so.
+- **While skating on the simple map**, a note says so, and the pause menu has **TRY FOR THE FULL MAP**.
+  The game also tries by itself after 1, 3 and 7 minutes, one round of the servers each time, then
+  stops. When the full map arrives it's saved on the device and a banner offers **SWITCH NOW** (`1`) or
+  **LATER** (`2`); later, it's in the pause menu, and it's used the next time the square loads.
+- **Switching** rebuilds the square with you in the same place (or the nearest clear spot, if the full
+  map has something there), with your points, power-ups, paint, style, route and waypoint.
+- **Favourites** saved from the simple map are marked **SIMPLE** on the globe screen until the full
+  one replaces it.
 
 ### Amusement parks
 
