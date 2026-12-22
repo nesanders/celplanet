@@ -1042,8 +1042,8 @@ async function startSkate(p0: Pick, bare = false) {
     await breathe(); if (signal.aborted) return;
     const md = parseOsm(osm, p.lat, p.lon, HALF);
     prof.mark('parse');
-    // past the edge, the rest of the download is drawn as a sketch (?edge=off: open sky, for comparing)
-    const ring = q.get('edge') !== 'off' ? parseOsm(pastEdge(osm, md.proj, HALF), p.lat, p.lon, HALF + EDGE_MARGIN) : null;
+    // ?edge=sketch: past the edge, the rest of the download is drawn as a sketch (off by default: it costs about 5% of a frame)
+    const ring = q.get('edge') === 'sketch' ? parseOsm(pastEdge(osm, md.proj, HALF), p.lat, p.lon, HALF + EDGE_MARGIN) : null;
     post.paperEdge = ring ? HALF : 0;
     prof.mark('parse past the edge');
     await breathe(); if (signal.aborted) return;

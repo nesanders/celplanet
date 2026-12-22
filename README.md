@@ -821,11 +821,12 @@ an icon. Every wall you've hit shows your current tag.
   the square are fetched as tags only: where most are run by an operator whose livery is part of
   the city's look (London Buses red, RATP white and green, BVG yellow, Mumbai's BEST red, KMB,
   Toei, SL…), the buses wear it.
-- **Past the edge, as a sketch** (`src/world/sketchring.ts`): the map and the topography already
+- **Past the edge, as a sketch** (`src/world/sketchring.ts`, off unless the link has `edge=sketch`,
+  as it costs about 5% of a frame everywhere): the map and the topography already
   reach 40 m past the square, so that strip is drawn as paper-toned blocks and ink lines breaking up
   into strokes (a blueprint at night), and the last 7 m of the square turn to paper to meet it
   (`src/render/post.ts`); you keep your colours. It is 60,000 to 100,000 triangles in four meshes,
-  one a side, adds 0.1-0.2 s to a load, and nothing in it collides. `?edge=off` leaves open sky.
+  one a side, adds 0.1-0.2 s to a load, and nothing in it collides.
 - **Wildlife** (`src/sim/fauna.ts`): groups of local animals in parks, woods, fields, beaches and
   ponds, about one group per 3000 m² of green or blue, up to 260 animals (130 on low quality): geese,
   raccoons and turtles in New York, hedgehogs and herons in London, sika deer and tanuki in Japan,
