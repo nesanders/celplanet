@@ -262,92 +262,101 @@ const INK = 0x1a1030, WHITE = 0xfaf8ff;
  * Pivots: head at the neck base, torso at the hips, upper arms at the shoulders, forearms at the
  * elbows, hands at the wrists, thighs at the hips, shins at the knees, shoes at the ankles.
  */
-export function personParts(): PersonParts {
+export function personParts(coarse = false): PersonParts {
+  // coarse, for people far enough off: half the segments, and no features a couple of pixels wide
+  const seg = (n: number) => (coarse ? Math.max(5, Math.round(n * 0.5)) : n);
+  const ball = (r: number, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1, n = 10) =>
+    coarse ? new THREE.SphereGeometry(r, seg(n), 4).scale(sx, sy, sz).translate(x, y, z) : sphere(r, x, y, z, sx, sy, sz, n);
+  const cyl = (a: number, b: number, h: number, n: number, rows = 1, open = false) => new THREE.CylinderGeometry(a, b, h, seg(n), rows, open);
+  const cap = (r: number, l: number, n: number) => new THREE.CapsuleGeometry(r, l, coarse ? 1 : 3, seg(n));
+  const tiny = new Set<Part>();
+  const small = (part: Part) => { tiny.add(part); return part; };
+  const make = (ps: Part[]) => bake(coarse ? ps.filter((q) => !tiny.has(q)) : ps);
   const fixed = (g: THREE.BufferGeometry, c: number): Part => ({ g, c, paint: false });
-  const head = bake([
-    { g: sphere(0.13, 0, 0.17, 0.0, 0.92, 1.08, 1, 12), c: 0xffffff },   // skull, a little egg-shaped
-    { g: sphere(0.09, 0, 0.1, 0.035, 0.95, 0.75, 1, 10), c: 0xffffff },  // jaw
-    { g: new THREE.CylinderGeometry(0.05, 0.06, 0.12, 8).translate(0, 0.02, 0), c: 0xffffff }, // neck
-    { g: sphere(0.03, 0.12, 0.17, 0, 0.5, 1, 1, 6), c: 0xffffff },
-    { g: sphere(0.03, -0.12, 0.17, 0, 0.5, 1, 1, 6), c: 0xffffff },
-    fixed(sphere(0.022, 0.048, 0.19, 0.118, 0.8, 1.4, 0.5, 6), INK),       // eyes
-    fixed(sphere(0.022, -0.048, 0.19, 0.118, 0.8, 1.4, 0.5, 6), INK),
-    fixed(box(0.05, 0.012, 0.01, 0, 0.09, 0.118), 0x8a3a4a),              // mouth
+  const head = make([
+    { g: ball(0.13, 0, 0.17, 0.0, 0.92, 1.08, 1, 12), c: 0xffffff },   // skull, a little egg-shaped
+    { g: ball(0.09, 0, 0.1, 0.035, 0.95, 0.75, 1, 10), c: 0xffffff },  // jaw
+    { g: cyl(0.05, 0.06, 0.12, 8).translate(0, 0.02, 0), c: 0xffffff }, // neck
+    small({ g: ball(0.03, 0.12, 0.17, 0, 0.5, 1, 1, 6), c: 0xffffff }),
+    small({ g: ball(0.03, -0.12, 0.17, 0, 0.5, 1, 1, 6), c: 0xffffff }),
+    small(fixed(ball(0.022, 0.048, 0.19, 0.118, 0.8, 1.4, 0.5, 6), INK)),       // eyes
+    small(fixed(ball(0.022, -0.048, 0.19, 0.118, 0.8, 1.4, 0.5, 6), INK)),
+    small(fixed(box(0.05, 0.012, 0.01, 0, 0.09, 0.118), 0x8a3a4a)),              // mouth
   ]);
   const cone = (r: number, h: number, x: number, y: number, z: number, rx: number, rz: number) => new THREE.ConeGeometry(r, h, 6).rotateX(rx).rotateZ(rz).translate(x, y, z);
   const hair = [
     // spiky
-    bake([
-      { g: sphere(0.14, 0, 0.21, -0.01, 1, 0.7, 1.02, 10), c: 0xffffff },
+    make([
+      { g: ball(0.14, 0, 0.21, -0.01, 1, 0.7, 1.02, 10), c: 0xffffff },
       ...[[-0.06, 0.4, 0.04, -0.4, 0.5], [0.06, 0.4, 0.04, -0.4, -0.5], [0, 0.42, -0.02, -0.7, 0], [-0.1, 0.33, -0.06, -0.9, 0.9], [0.1, 0.33, -0.06, -0.9, -0.9], [0, 0.33, -0.12, -1.3, 0]].map(([x, y, z, rx, rz]) => ({ g: cone(0.06, 0.22, x, y, z, rx, rz), c: 0xffffff })),
     ]),
     // bob with a fringe
-    bake([
-      { g: sphere(0.15, 0, 0.2, -0.01, 1.02, 0.85, 1.02, 12), c: 0xffffff },
-      { g: taper(new THREE.CylinderGeometry(0.15, 0.17, 0.2, 12, 1, true).translate(0, 0.12, -0.015), () => 1), c: 0xffffff },
+    make([
+      { g: ball(0.15, 0, 0.2, -0.01, 1.02, 0.85, 1.02, 12), c: 0xffffff },
+      { g: taper(cyl(0.15, 0.17, 0.2, 12, 1, true).translate(0, 0.12, -0.015), () => 1), c: 0xffffff },
       { g: box(0.22, 0.06, 0.05, 0, 0.27, 0.12), c: 0xffffff },
     ]),
     // cap, sometimes worn backwards in the crowd's own rotation
-    bake([
-      { g: sphere(0.145, 0, 0.22, 0, 1, 0.62, 1, 12), c: 0xffffff },
-      { g: new THREE.CylinderGeometry(0.11, 0.12, 0.02, 12).scale(1, 1, 1.2).translate(0, 0.21, 0.15), c: 0xffffff },
-      fixed(sphere(0.02, 0, 0.31, 0, 1, 0.6, 1, 6), WHITE),
+    make([
+      { g: ball(0.145, 0, 0.22, 0, 1, 0.62, 1, 12), c: 0xffffff },
+      { g: cyl(0.11, 0.12, 0.02, 12).scale(1, 1, 1.2).translate(0, 0.21, 0.15), c: 0xffffff },
+      small(fixed(ball(0.02, 0, 0.31, 0, 1, 0.6, 1, 6), WHITE)),
     ]),
     // afro
-    bake([{ g: sphere(0.22, 0, 0.25, -0.03, 1, 0.9, 1, 12), c: 0xffffff }]),
+    make([{ g: ball(0.22, 0, 0.25, -0.03, 1, 0.9, 1, 12), c: 0xffffff }]),
     // ponytail
-    bake([
-      { g: sphere(0.14, 0, 0.2, -0.01, 1, 0.78, 1.02, 10), c: 0xffffff },
-      { g: taper(new THREE.CapsuleGeometry(0.05, 0.22, 3, 8), (y) => 1 - (0.11 - y) * 1.6).rotateX(0.5).translate(0, 0.1, -0.2), c: 0xffffff },
-      fixed(sphere(0.03, 0, 0.21, -0.15, 1, 1, 0.6, 6), 0xff4f8a),
+    make([
+      { g: ball(0.14, 0, 0.2, -0.01, 1, 0.78, 1.02, 10), c: 0xffffff },
+      { g: taper(cap(0.05, 0.22, 8), (y) => 1 - (0.11 - y) * 1.6).rotateX(0.5).translate(0, 0.1, -0.2), c: 0xffffff },
+      fixed(ball(0.03, 0, 0.21, -0.15, 1, 1, 0.6, 6), 0xff4f8a),
     ]),
     // beanie with a bobble
-    bake([
-      { g: sphere(0.15, 0, 0.21, -0.005, 1, 0.85, 1, 12), c: 0xffffff },
+    make([
+      { g: ball(0.15, 0, 0.21, -0.005, 1, 0.85, 1, 12), c: 0xffffff },
       { g: new THREE.TorusGeometry(0.135, 0.03, 6, 14).rotateX(Math.PI / 2).translate(0, 0.17, 0), c: 0xffffff },
-      fixed(sphere(0.05, 0, 0.36, -0.02), WHITE),
+      fixed(ball(0.05, 0, 0.36, -0.02), WHITE),
     ]),
     // mohawk
-    bake([
-      { g: sphere(0.135, 0, 0.19, -0.01, 0.95, 0.6, 1, 10), c: 0xffffff },
+    make([
+      { g: ball(0.135, 0, 0.19, -0.01, 0.95, 0.6, 1, 10), c: 0xffffff },
       ...[0.1, 0.03, -0.04, -0.11].map((z, i) => ({ g: cone(0.045, 0.2 - i * 0.02, 0, 0.36 - i * 0.02, z, -0.3 - i * 0.25, 0).scale(0.6, 1, 1.4), c: 0xffffff })),
     ]),
   ];
   // jacket: broad shoulders tapering to the waist, slightly flattened front to back
-  const torso = bake([
-    { g: taper(new THREE.CylinderGeometry(0.22, 0.18, 0.5, 10).translate(0, 0.31, 0), (y) => 1 + Math.max(0, y - 0.42) * 0.3, () => 0.68), c: 0xffffff },
-    { g: sphere(0.22, 0, 0.52, 0, 1.12, 0.42, 0.7, 10), c: 0xffffff },            // shoulder line
-    { g: taper(new THREE.CylinderGeometry(0.19, 0.2, 0.12, 10).translate(0, 0.04, 0), () => 1, () => 0.72), c: 0xffffff }, // hips (pants colour comes from the legs; this is the jacket hem)
-    fixed(taper(new THREE.CylinderGeometry(0.195, 0.195, 0.035, 10).translate(0, 0.08, 0), () => 1, () => 0.72), WHITE),    // hem stripe
-    fixed(new THREE.TorusGeometry(0.07, 0.022, 5, 10).rotateX(Math.PI / 2).translate(0, 0.57, 0), WHITE),                     // collar
-    fixed(box(0.02, 0.4, 0.01, 0, 0.32, 0.128), 0xd8d4e8),                                                                     // zip
+  const torso = make([
+    { g: taper(cyl(0.22, 0.18, 0.5, 10).translate(0, 0.31, 0), (y) => 1 + Math.max(0, y - 0.42) * 0.3, () => 0.68), c: 0xffffff },
+    { g: ball(0.22, 0, 0.52, 0, 1.12, 0.42, 0.7, 10), c: 0xffffff },            // shoulder line
+    { g: taper(cyl(0.19, 0.2, 0.12, 10).translate(0, 0.04, 0), () => 1, () => 0.72), c: 0xffffff }, // hips (pants colour comes from the legs; this is the jacket hem)
+    small(fixed(taper(cyl(0.195, 0.195, 0.035, 10).translate(0, 0.08, 0), () => 1, () => 0.72), WHITE)),    // hem stripe
+    small(fixed(new THREE.TorusGeometry(0.07, 0.022, 5, 10).rotateX(Math.PI / 2).translate(0, 0.57, 0), WHITE)),                     // collar
+    small(fixed(box(0.02, 0.4, 0.01, 0, 0.32, 0.128), 0xd8d4e8)),                                                                     // zip
   ]);
   // sleeves taper from shoulder to wrist with a white cuff, in two pieces that meet at the elbow
-  const upperArm = bake([{ g: taper(new THREE.CapsuleGeometry(0.07, 0.22, 3, 8).translate(0, -0.14, 0), (y) => 0.92 + (y + 0.25) * 0.3), c: 0xffffff }]);
-  const forearm = bake([
-    { g: taper(new THREE.CapsuleGeometry(0.062, 0.2, 3, 8).translate(0, -0.12, 0), (y) => 0.85 + (y + 0.25) * 0.3), c: 0xffffff },
-    fixed(new THREE.CylinderGeometry(0.06, 0.06, 0.05, 8).translate(0, -0.23, 0), WHITE),
+  const upperArm = make([{ g: taper(cap(0.07, 0.22, 8).translate(0, -0.14, 0), (y) => 0.92 + (y + 0.25) * 0.3), c: 0xffffff }]);
+  const forearm = make([
+    { g: taper(cap(0.062, 0.2, 8).translate(0, -0.12, 0), (y) => 0.85 + (y + 0.25) * 0.3), c: 0xffffff },
+    small(fixed(cyl(0.06, 0.06, 0.05, 8).translate(0, -0.23, 0), WHITE)),
   ]);
-  const hand = bake([{ g: sphere(0.052, 0, -0.06, 0.005, 0.9, 1.25, 0.75, 8), c: 0xffffff }]);
+  const hand = make([{ g: ball(0.052, 0, -0.06, 0.005, 0.9, 1.25, 0.75, 8), c: 0xffffff }]);
   // legs: baggy trousers that flare a little at the ankle and bunch over the shoes
-  const thigh = bake([{ g: taper(new THREE.CapsuleGeometry(0.095, 0.34, 3, 10).translate(0, -0.21, 0), (y) => 1 - (y + 0.2) * 0.05), c: 0xffffff }]);
-  const shin = bake([
-    { g: taper(new THREE.CapsuleGeometry(0.085, 0.28, 3, 10).translate(0, -0.16, 0), (y) => 0.92 + Math.max(0, -y - 0.2) * 0.5), c: 0xffffff },
-    { g: new THREE.TorusGeometry(0.075, 0.03, 5, 10).rotateX(Math.PI / 2).translate(0, -0.28, 0.005), c: 0xffffff },
+  const thigh = make([{ g: taper(cap(0.095, 0.34, 10).translate(0, -0.21, 0), (y) => 1 - (y + 0.2) * 0.05), c: 0xffffff }]);
+  const shin = make([
+    { g: taper(cap(0.085, 0.28, 10).translate(0, -0.16, 0), (y) => 0.92 + Math.max(0, -y - 0.2) * 0.5), c: 0xffffff },
+    small({ g: new THREE.TorusGeometry(0.075, 0.03, 5, 10).rotateX(Math.PI / 2).translate(0, -0.28, 0.005), c: 0xffffff }),
   ]);
   // chunky sneakers: coloured upper, thick white sole, a toe cap (ankle at the origin)
-  const shoe = bake([
-    { g: sphere(0.08, 0, 0, 0.045, 1.05, 0.62, 1.75, 10), c: 0xffffff },
+  const shoe = make([
+    { g: ball(0.08, 0, 0, 0.045, 1.05, 0.62, 1.75, 10), c: 0xffffff },
     fixed(box(0.15, 0.05, 0.3, 0, -0.05, 0.045), WHITE),
-    fixed(sphere(0.074, 0, -0.04, 0.165, 1, 0.45, 0.6, 8), WHITE),
-    fixed(box(0.155, 0.012, 0.3, 0, -0.026, 0.045), INK),
+    fixed(ball(0.074, 0, -0.04, 0.165, 1, 0.45, 0.6, 8), WHITE),
+    small(fixed(box(0.155, 0.012, 0.3, 0, -0.026, 0.045), INK)),
   ]);
   // a backpack with a flap and two straps (sits on the torso's back)
-  const bag = bake([
+  const bag = make([
     { g: box(0.28, 0.34, 0.13, 0, 0.36, -0.2), c: 0xffffff },
     { g: box(0.29, 0.1, 0.15, 0, 0.5, -0.2), c: 0xffffff },
-    fixed(box(0.05, 0.3, 0.02, 0.09, 0.38, -0.12), INK),
-    fixed(box(0.05, 0.3, 0.02, -0.09, 0.38, -0.12), INK),
+    small(fixed(box(0.05, 0.3, 0.02, 0.09, 0.38, -0.12), INK)),
+    small(fixed(box(0.05, 0.3, 0.02, -0.09, 0.38, -0.12), INK)),
   ]);
   return { head, hair, torso, upperArm, forearm, hand, thigh, shin, shoe, bag };
 }

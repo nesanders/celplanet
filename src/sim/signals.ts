@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { nearOnly } from '../render/nearinst';
 import { mulberry32 } from '../core/math';
 import type { MapData, Road, RoadClass } from '../geo/mapdata';
 import { Oriented, type World } from '../world/collision';
@@ -152,7 +153,7 @@ export class Signals {
       this.heads.push({ ctrl: s.ctrl, phase: s.phase, i, last: null });
       world.add(new Oriented(s.x, s.z, 0, s.y, -0.12, 0.12, -0.12, 0.12, () => 3.3, 'traffic light'));
     });
-    for (const im of [poles, boxes, visors, lamps]) { im.computeBoundingSphere(); this.group.add(im); }
+    for (const im of [poles, boxes, visors, lamps]) { im.computeBoundingSphere(); this.group.add(im); if (im !== lamps) nearOnly(im, 350); }
     this.lamps = lamps;
   }
 

@@ -194,7 +194,7 @@ export function makeSky(theme: SkyTheme): THREE.Mesh {
       }`,
   });
   const m = new THREE.Mesh(geo, mat);
-  m.renderOrder = -10;
+  m.renderOrder = 1000; // last of the solid things: only where nothing else was drawn
   m.frustumCulled = false;
   m.name = 'sky';
   return m;

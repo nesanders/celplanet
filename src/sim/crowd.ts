@@ -30,6 +30,9 @@ type PedState = 'walk' | 'idle' | 'dive' | 'down' | 'getup' | 'return' | 'gather
 
 /** people further off than this aren't drawn */
 const DRAW_DIST = 120;
+/** and further than this they're drawn with coarser bodies */
+const COARSE = 30;
+type Body = Record<'head' | 'torso' | 'upperArm' | 'forearm' | 'hand' | 'thigh' | 'shin' | 'shoe', THREE.InstancedMesh>;
 
 class Ped {
   active = false;
@@ -132,6 +135,8 @@ export class Crowd implements Actor {
   private recount = 0;
   private mesh: Record<'head' | 'torso' | 'upperArm' | 'forearm' | 'hand' | 'thigh' | 'shin' | 'shoe' | 'bag', THREE.InstancedMesh>;
   private hairMesh: THREE.InstancedMesh[];
+  private farMesh: Body;
+  private farHair: THREE.InstancedMesh[];
   /** groups doing something together (cyphers, speeches, marches…) */
   gatherings: GState[] = [];
   private time = 0;
@@ -162,6 +167,12 @@ export class Crowd implements Actor {
       thigh: im(parts.thigh, max * 2), shin: im(parts.shin, max * 2), shoe: im(parts.shoe, max * 2),
     };
     this.hairMesh = parts.hair.map((g) => im(g, max));
+    const cp = personParts(true);
+    this.farMesh = {
+      head: im(cp.head, max), torso: im(cp.torso, max), upperArm: im(cp.upperArm, max * 2), forearm: im(cp.forearm, max * 2),
+      hand: im(cp.hand, max * 2), thigh: im(cp.thigh, max * 2), shin: im(cp.shin, max * 2), shoe: im(cp.shoe, max * 2),
+    };
+    this.farHair = cp.hair.map((g) => im(g, max));
     const op = outfitParts();
     this.wear = {
       armBare: im(op.armBare, max * 2), shinBare: im(op.shinBare, max * 2), coat: im(op.coat, max), skirt: im(op.skirt, max), scarf: im(op.scarf, max),
@@ -170,7 +181,7 @@ export class Crowd implements Actor {
       shopbag: im(op.shopbag, walkers * 2), stroller: im(op.stroller, walkers), dog: im(op.dog, walkers), leash: im(op.leash, walkers), camera: im(op.camera, walkers),
     };
     const white = new THREE.Color(1, 1, 1);
-    for (const m of [...Object.values(this.mesh), ...this.hairMesh, ...Object.values(this.wear)]) m.setColorAt(0, white);
+    for (const m of [...Object.values(this.mesh), ...this.hairMesh, ...Object.values(this.farMesh), ...this.farHair, ...Object.values(this.wear)]) m.setColorAt(0, white);
     // the dice for who's out and what they wear are their own, so the rest of the street stays as it was
     const wr = mulberry32(seed ^ 0x2545f491);
     const cl = this.climate, hot = cl.temp > 26, cold = cl.temp < 5;
@@ -1138,11 +1149,10 @@ export class Crowd implements Actor {
   }
 
   private draw(ses: Session) {
-    let n = 0, nb = 0;
+    let nNear = 0, nFar = 0, nb = 0;
     // nobody outside the picture or too far off to make out gets drawn (they still walk about)
     const cp = ses.camera.cam.position, view = this.view.look(ses.camera.cam);
-    const hairUsed = this.hairMesh.map(() => 0);
-    const M = this.mesh;
+    const nearHair = this.hairMesh.map(() => 0), farHair = nearHair.slice();
     const put = (m: THREE.InstancedMesh, i: number, mat: THREE.Matrix4, col: THREE.Color) => { m.setMatrixAt(i, mat); m.setColorAt(i, col); };
     /** parent * translate(x, y, z) * rotate(rx, ry, rz) into out */
     const joint = (out: THREE.Matrix4, parent: THREE.Matrix4, x: number, y: number, z: number, rx: number, ry: number, rz: number) => {
@@ -1160,6 +1170,8 @@ export class Crowd implements Actor {
       if (!p.active) continue;
       const dx = p.x - cp.x, dz = p.z - cp.z;
       if (dx * dx + dz * dz > this.drawDist * this.drawDist || !view.sees(p.x, p.y + 1, p.z, p.carry === 'leash' || p.carry === 'stroller' ? 3.4 : 2)) continue;
+      const far = dx * dx + dz * dz + (p.y - cp.y) ** 2 > COARSE * COARSE;
+      const M: Body = far ? this.farMesh : this.mesh, n = far ? nFar++ : nNear++;
       const rp = this.rolePose(p);
       const walking = p.state === 'walk' || p.state === 'return' || !!rp?.walk;
       const g = walking ? 1 - p.still : 0; // how much gait shows
@@ -1195,7 +1207,7 @@ export class Crowd implements Actor {
       // the torso pivots at the waist (just under the hip joints)
       joint(mChest, mHip, 0, CHEST_Y - RIG.hip, 0, lean + (rp ? rp.lean : 0), -sn * 0.22 * g + (rp ? rp.twist : 0), -sway * 0.6 + shift);
       put(M.torso, n, mChest, p.shirt);
-      if (p.bag) put(M.bag, nb++, mChest, p.arch === 'kid' || p.arch === 'tourist' ? p.propC.equals(p.shirt) ? p.pants : p.propC : p.pants);
+      if (p.bag) put(this.mesh.bag, nb++, mChest, p.arch === 'kid' || p.arch === 'tourist' ? p.propC.equals(p.shirt) ? p.pants : p.propC : p.pants);
       const fit = p.fit;
       if (fit?.coat) wput('coat', mHip, p.coatC);
       else if (fit?.skirt) wput('skirt', mHip, p.pants);
@@ -1217,7 +1229,7 @@ export class Crowd implements Actor {
       const neck = joint(mNeck, mChest, 0, NECK_Y - CHEST_Y, 0, hx, hy, 0);
       put(M.head, n, neck, p.skin);
       if (fit?.hood) wput('hood', neck, p.coatC);
-      else put(this.hairMesh[p.hair], hairUsed[p.hair]++, neck, p.hairC);
+      else put((far ? this.farHair : this.hairMesh)[p.hair], (far ? farHair : nearHair)[p.hair]++, neck, p.hairC);
       if (fit?.sunhat) wput('sunhat', neck, p.hatC);
       // arms: swing opposite the legs, elbows bend more on the forward swing; idle poses override
       for (const side of [1, -1] as const) {
@@ -1353,7 +1365,6 @@ export class Crowd implements Actor {
         mTmp.compose(v.set(p.x + Math.sin(p.yaw) * 0.42, p.y, p.z + Math.cos(p.yaw) * 0.42), q.setFromAxisAngle(UP, p.yaw), sc.setScalar(1));
         PR.drum.setMatrixAt(nDrum, mTmp); PR.drum.setColorAt(nDrum, tmpC.setHex(DRUMS[nDrum % DRUMS.length])); nDrum++;
       }
-      n++;
     }
     PR.board.count = PR.pole.count = nBoard; PR.crate.count = nCrate; PR.drum.count = nDrum;
     this.rodMesh.count = nRod; uploadUsed(this.rodMesh);
@@ -1382,13 +1393,20 @@ export class Crowd implements Actor {
     }
     this.ballMesh.count = nBall; uploadUsed(this.ballMesh);
     for (const m of Object.values(PR)) uploadUsed(m);
-    M.torso.count = M.head.count = n;
-    M.bag.count = nb;
-    M.upperArm.count = M.forearm.count = M.hand.count = M.thigh.count = M.shin.count = M.shoe.count = n * 2;
-    this.hairMesh.forEach((m, i) => { m.count = hairUsed[i]; });
+    this.mesh.bag.count = nb;
+    for (const [B, k] of [[this.mesh as Body, nNear], [this.farMesh, nFar]] as const) {
+      B.torso.count = B.head.count = k;
+      B.upperArm.count = B.forearm.count = B.hand.count = B.thigh.count = B.shin.count = B.shoe.count = k * 2;
+    }
+    this.hairMesh.forEach((m, i) => { m.count = nearHair[i]; });
+    this.farHair.forEach((m, i) => { m.count = farHair[i]; });
     for (const k in WR) WR[k as keyof typeof WR].count = wn[k];
-    for (const m of Object.values(M)) uploadUsed(m);
-    for (const m of this.hairMesh) uploadUsed(m);
+    for (const o of this.group.children) {
+      const m = o as THREE.InstancedMesh;
+      m.visible = m.count > 0; // (an empty one still costs a draw call's set-up)
+    }
+    for (const B of [this.mesh, this.farMesh]) for (const m of Object.values(B)) uploadUsed(m);
+    for (const l of [this.hairMesh, this.farHair]) for (const m of l) uploadUsed(m);
     for (const k in WR) uploadUsed(WR[k as keyof typeof WR]);
   }
 

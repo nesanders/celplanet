@@ -63,6 +63,23 @@ export class DistanceCull {
 }
 
 /**
+ * LOW quality: at most 2x anisotropic filtering, which reads every texel several times over.
+ * Before the textures first go to the GPU (many let go of their canvas then, so can't go twice).
+ */
+export function lightFiltering(renderer: THREE.WebGLRenderer, root: THREE.Object3D) {
+  root.traverse((o) => {
+    const mm = (o as THREE.Mesh).material;
+    if (!mm) return;
+    for (const m of Array.isArray(mm) ? mm : [mm]) {
+      const t = m as THREE.MeshToonMaterial;
+      for (const x of [t.map, t.emissiveMap, ...((m.userData.textures ?? []) as THREE.Texture[])]) {
+        if (x && x.anisotropy > 2 && !(renderer.properties.get(x) as { __webglTexture?: unknown }).__webglTexture) x.anisotropy = 2;
+      }
+    }
+  });
+}
+
+/**
  * Let go of a static mesh's vertex arrays once they're on the GPU (three.js keeps a copy in JS
  * otherwise: for a city that's well over 100 MB). Bounds are computed first; a mesh let go can't
  * be raycast or rebuilt, so this is only for geometry that never changes.

@@ -42,7 +42,7 @@ import { Stores } from './game/stores';
 import { Sights } from './game/sights';
 import { cullNear, clearNear } from './render/nearinst';
 import { nearestFirst } from './render/view';
-import { uploadAll } from './render/cull';
+import { lightFiltering, uploadAll } from './render/cull';
 import { fontReady, loadDesign, saveDesign, type TagDesign } from './game/tagdesign';
 import { TagMaker } from './ui/tagmaker';
 import { regionOf } from './geo/region';
@@ -1178,6 +1178,7 @@ async function startSkate(p0: Pick, bare = false) {
     prof.mark('tag design');
     applyTime();
     applyCull();
+    if (!settings.quality) lightFiltering(renderer, c.group);
     // MEMORY SAVER: everything to the GPU now, so the city's vertex arrays are let go at once
     if (settings.lean) { uploadAll(renderer, scene, session.camera.cam, c.group); prof.mark('upload city'); }
     // warm up shaders and the first few frames of street life

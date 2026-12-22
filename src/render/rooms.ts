@@ -605,9 +605,12 @@ vec2 wUv = vec2(0.0), tuv = vec2(0.0), tgx = vec2(0.0), tgy = vec2(0.0); bool at
 `;
 const ATLAS_EMISSIVE = `
 #ifdef USE_EMISSIVEMAP
-vec4 emTexel = texture2D(emissiveMap, tuv);
-if (atlasSeam) emTexel = textureGrad(emissiveMap, tuv, tgx, tgy);
-totalEmissiveRadiance *= emTexel.rgb;
+// (by day the windows' glow is turned right down: nothing to look up)
+if (emissive.r > 0.0) {
+  vec4 emTexel = texture2D(emissiveMap, tuv);
+  if (atlasSeam) emTexel = textureGrad(emissiveMap, tuv, tgx, tgy);
+  totalEmissiveRadiance *= emTexel.rgb;
+}
 #endif
 `;
 

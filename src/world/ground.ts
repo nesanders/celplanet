@@ -683,7 +683,7 @@ export class NearGround {
     this.atlas.magFilter = THREE.LinearFilter;
     this.atlas.minFilter = THREE.LinearMipmapLinearFilter;
     this.atlas.generateMipmaps = true;
-    this.atlas.anisotropy = 8;
+    this.atlas.anisotropy = quality ? 8 : 2;
     this.atlas.needsUpdate = true;
     this.uniforms.uNear.value = this.atlas;
     this.uniforms.uNearT.value = this.T;
