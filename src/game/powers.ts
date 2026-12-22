@@ -4,7 +4,7 @@ import type { MagPower } from './magnet';
 import type { LadderPower } from './ladder';
 
 // Power-up trade-ins: instead of finding power-ups lying about the square, you earn points by
-// tagging (a tag is 1, a piece or a rooftop piece 3) and trade them in at the square's shops
+// tagging (a tag is 1, a piece or a rooftop piece 3; twice or three times that up high) and trade them in at the square's shops
 // (src/game/stores.ts: real shops off the map, rooftop stalls and vendor vans, each selling its own
 // line). What you trade for lasts as long as you stay in this square; the pause menu equips and
 // unequips it, and says where each is sold. Turned off (Settings > POWER-UP TRADE-INS, or
@@ -15,16 +15,16 @@ export type PowerId = 'glider' | 'radar' | 'ladders' | 'hitch' | 'airdash' | 'su
 
 export interface PowerDef { id: PowerId; name: string; cost: number; blurb: string; color: string }
 
-/** what each costs, in tagging points; the order they're listed in (93 points for the lot) */
+/** what each costs, in tagging points; the order they're listed in (115 points for the lot) */
 export const POWERS: PowerDef[] = [
   { id: 'glider', name: 'GLIDER', cost: 3, blurb: 'jump again in the air to open a hang glider', color: '#ff2e88' },
   { id: 'radar', name: 'PAINT RADAR', cost: 4, blurb: 'the nearest walls and cans, wherever they are, round the minimap', color: '#c86bff' },
   { id: 'ladders', name: 'LADDERS ×2', cost: 6, blurb: 'a pack of two ladders to put up against walls', color: '#f2b632' },
   { id: 'hitch', name: 'HITCH', cost: 8, blurb: 'trick right behind a moving car to grab on; jump to let go', color: '#ffd400' },
   { id: 'airdash', name: 'AIR DASH', cost: 10, blurb: 'boost in the air for one dash; back when you land', color: '#3dd6ff' },
-  { id: 'superjump', name: 'SUPER JUMP', cost: 12, blurb: 'jumps and wall jumps twice as high: 3 charges, 30 s to refill', color: '#7dff5a' },
-  { id: 'mag', name: 'MAG SKATES', cost: 20, blurb: '5 s of magnetic wheels that climb walls; recharges over 30 s', color: '#5ff6ff' },
-  { id: 'rocket', name: 'ROCKET JUMP', cost: 30, blurb: 'from the ground, 20× as high as a jump; recharges over 30 s', color: '#ff8a3d' },
+  { id: 'superjump', name: 'SUPER JUMP', cost: 16, blurb: 'jumps and wall jumps twice as high: 3 charges, 30 s to refill', color: '#7dff5a' },
+  { id: 'mag', name: 'MAG SKATES', cost: 28, blurb: '5 s of magnetic wheels that climb walls; recharges over 30 s', color: '#5ff6ff' },
+  { id: 'rocket', name: 'ROCKET JUMP', cost: 40, blurb: 'from the ground, 20× as high as a jump; recharges over 30 s', color: '#ff8a3d' },
 ];
 export const POWER_BY_ID = new Map(POWERS.map((p) => [p.id, p]));
 

@@ -61,7 +61,7 @@ import { Overlay } from './render/fx';
 import { CrewPreview } from './ui/crewpreview';
 import { HUD, MAP_COLS, HELP_NAMES } from './ui/hud';
 import { BuildViz } from './ui/buildviz';
-import { MARK, markIcon, drawYou, drawCan, drawPin, drawSkater, strokeRoute, drawFlag, drawShop } from './ui/mapmarks';
+import { MARK, markIcon, drawYou, drawCan, drawPin, drawSkater, strokeRoute, drawFlag, drawShop, drawLift, drawDraft } from './ui/mapmarks';
 import { Gangs } from './sim/gangs';
 import { climateAt } from './sim/outfits';
 import { RouteRecorder, ROUTES_KEPT, fmtDist, fmtTime, type SavedRoute } from './game/route';
@@ -230,6 +230,9 @@ hud.extras.route = () => route?.path ?? [];
 hud.extras.skaters = () => gangs?.dots() ?? [];
 hud.extras.shops = () => stores?.dots() ?? [];
 hud.extras.radar = () => !!powers?.on('radar');
+hud.extras.high = () => city?.high.route.links ?? [];
+hud.extras.lifts = () => city?.high.hoists.list ?? [];
+hud.extras.drafts = () => city?.high.drafts.list ?? [];
 hud.extras.lines = () => (city?.kit.lines.lines ?? []).map((l) => ({ path: l.path, col: l.colour, name: l.name }));
 const speedFx = new Overlay();
 app.appendChild(speedFx.canvas);
@@ -253,9 +256,14 @@ const bigMap = h(`<div class="bigmap hidden"><div class="bmwrap">
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'tag')), 'TAG SPOT', '', 'tag')}
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'piece')), 'PIECE', '', 'piece')}
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'roof')), 'ROOFTOP PIECE', '', 'roof')}
+      ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 29 * s, s * 0.8, 'tag', false, 3)), 'UP HIGH', '★ PAYS ×2, ★★ ×3', 'high')}
+      ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 29 * s, s * 0.78, 'roof', false, 5)), 'CROWN PIECE', 'TOP ROOF, PAYS ×5', 'crown')}
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'tag', true)), 'PAINTED', '', 'done')}
       ${legendRow(markIcon((g, s) => drawSkater(g, 15 * s, 15 * s, s * 1.3, MARK.skater)), 'SKATERS', '', 'skaters')}
       ${legendRow(markIcon((g, s) => drawShop(g, 15 * s, 26 * s, s * 1.2, '#ff2e88', 'S')), 'POWER-UP SHOP', 'STOP AT ITS DOOR TO TRADE', 'shops')}
+      ${legendRow(markIcon((g, s) => drawLift(g, 15 * s, 15 * s, s * 1.25)), 'LIFT', 'RIDE IT UP TO THE ROOF', 'lifts')}
+      ${legendRow(markIcon((g, s) => drawDraft(g, 15 * s, 15 * s, s * 1.25)), 'UPDRAFT', 'THE GLIDER CLIMBS IN IT', 'drafts')}
+      ${legendRow(markIcon((g, s) => { g.lineCap = 'round'; for (const [w, c] of [[8, '#14082b'], [4, '#ffc21a']] as [number, string][]) { g.strokeStyle = c; g.lineWidth = w * s * 0.8; g.beginPath(); g.moveTo(5 * s, 23 * s); g.lineTo(25 * s, 7 * s); g.stroke(); } }), 'HIGH ROUTE', 'WIRES AND BRIDGES', 'highway')}
       ${legendRow(markIcon((g, s) => drawFlag(g, 11 * s, 26 * s, s * 1.05)), 'WAYPOINT')}
       ${legendRow(markIcon((g, s) => { g.lineCap = 'round'; for (const [w, c, d] of [[7, '#14082b', []], [3.6, '#22e4ff', [6, 5]]] as [number, string, number[]][]) { g.strokeStyle = c; g.lineWidth = w * s * 0.8; g.setLineDash(d.map((v) => v * s)); g.beginPath(); g.moveTo(7 * s, 22 * s); g.lineTo(16 * s, 12 * s); g.lineTo(27 * s, 9 * s); g.stroke(); } g.setLineDash([]); g.fillStyle = '#22e4ff'; g.strokeStyle = '#14082b'; g.lineWidth = 2 * s; g.beginPath(); g.arc(7 * s, 22 * s, 4.5 * s, 0, 7); g.fill(); g.stroke(); }), 'SKATE LINE')}
       ${legendRow(markIcon((g, s) => strokeRoute(g, [[3 * s, 22 * s], [12 * s, 8 * s], [19 * s, 20 * s], [28 * s, 7 * s]], s * 0.7)), 'YOUR ROUTE', '', 'route')}
@@ -311,6 +319,12 @@ function updateLegend() {
   set('tag', gr?.spots.length ? `${open('tag')} LEFT` : null);
   set('piece', gr?.spots.length ? `${open('piece')} LEFT` : null);
   set('roof', gr?.spots.length ? `${open('roof')} LEFT` : null);
+  const up = gr?.spots.filter((sp) => sp.mult > 1 && !sp.crown) ?? [], hi = city?.high;
+  set('high', up.length ? `${up.filter((sp) => !sp.tagged).length} LEFT` : null);
+  set('crown', gr?.crown ? (gr.crown.tagged ? 'YOURS' : `${Math.round(gr.crown.c.y - (city?.world.terrainAt(gr.crown.c.x, gr.crown.c.z) ?? 0))} M UP`) : null);
+  set('lifts', hi?.hoists.list.length ? `${hi.hoists.list.length}` : null);
+  set('drafts', hi?.drafts.list.length ? `${hi.drafts.list.length}` : null);
+  set('highway', hi?.route.links.length ? `${hi.route.links.length}` : null);
   set('done', gr?.spots.length ? `${gr.done}/${gr.spots.length}` : null);
   const sk = hud.extras.skaters?.().length ?? 0;
   set('skaters', sk ? `${sk}` : null);
@@ -1225,7 +1239,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     sights.enabled = settings.sights;
     ladder = new LadderPower(c, dens, seedFor(p.lat, p.lon) ^ 0x1add, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4), !trade);
     powers = trade ? new PowerTrade(mag, ladder, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4)) : null;
-    { const pw = powers; graffiti.onTagged = (s) => pw?.earn(TAG_POINTS[s.kind]); }
+    { const pw = powers; graffiti.onTagged = (s) => pw?.earn(TAG_POINTS[s.kind] * s.mult); }
     if (powers && free) powers.unlockAll();
     if (powers && carry?.power) powers.unpack(carry.power);
     stores = powers && !free ? new Stores(c, powers, seedFor(p.lat, p.lon), hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4),
@@ -1245,7 +1259,9 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     await breathe(); if (signal.aborted) return;
     // named gaps and lines over the roofs (lines.ts builds them with the skate kit)
     const gapScorer = new GapScorer(c.kit.lines, c.world, (name, col, n, of) => hud.announce(name, col, `${n}/${of} gaps linked`, 2.6));
-    session.actors.push(traffic, crowd, fauna, graffiti, clutter, locals, districts, ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, sights, gapScorer);
+    // (right after the traffic, which starts the list of moving surfaces afresh each frame)
+    c.high.hoists.onRide = () => hud.announce('GOING UP', MARK.lift, 'jump off wherever you like', 2.6);
+    session.actors.push(traffic, c.high.hoists, crowd, fauna, graffiti, clutter, locals, districts, ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, sights, gapScorer);
     { const cr = crowd, gg = gangs, ss = session; ss.witnesses.push((at, k) => { cr.witness(at, k, ss); gg.witness(at, k); }); }
     scene.add(session.group, traffic.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group, mag.group, ladder.group, gangs.group);
     if (stores) scene.add(stores.group);

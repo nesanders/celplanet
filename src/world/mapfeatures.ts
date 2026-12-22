@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { CraneMast } from './hoists';
 import type { MapData, Structure } from '../geo/mapdata';
 import { World, Oriented, Rail } from './collision';
 import type { Batcher } from './batcher';
@@ -23,6 +24,8 @@ export interface Features {
   /** what turns (beams, rotors) */
   movers: THREE.Object3D[];
   murals: Mural[];
+  /** tower cranes, for the hoists up their masts */
+  cranes: CraneMast[];
   counts: Record<string, number>;
 }
 
@@ -43,7 +46,7 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
   const rnd = mulberry32(seed ^ 0x51c0);
   const counts: Record<string, number> = {};
   const count = (k: string) => { counts[k] = (counts[k] ?? 0) + 1; };
-  const murals: Mural[] = [];
+  const murals: Mural[] = [], cranes: CraneMast[] = [];
   const spinners: { obj: THREE.Object3D; speed: number }[] = [];
   const lamps: THREE.MeshToonMaterial[] = [];
 
@@ -205,6 +208,7 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
       world.addRail(new Rail(a, b, 'pendant wire', 'wire'));
       bar(a, b, 0.035, mats.grey);
     }
+    cranes.push({ x: s.x, z: s.z, yaw, base, deck: top + deckY, half: jw });
     // counterweights, trolley, hook
     add(new THREE.BoxGeometry(2.4, 2.4, jw * 2 - 0.2), mats.concrete, at(s.x - c * (CJ - 1.6), top + deckY - 1.4, s.z - sn * (CJ - 1.6), -yaw));
     const tu = L * (0.35 + rnd() * 0.4), hookY = clamp(H * (0.25 + rnd() * 0.4), 4, H - 4);
@@ -675,7 +679,7 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
 
   return {
     movers: spinners.map((s) => s.obj),
-    group, murals, counts,
+    group, murals, cranes, counts,
     update(dt) { for (const s of spinners) if (!s.obj.userData.beam || s.obj.visible) s.obj.rotation[s.obj.userData.beam ? 'y' : 'z'] += dt * s.speed; },
     setNight(k) {
       mats.glow.emissiveIntensity = 0.2 + k * 1.6;

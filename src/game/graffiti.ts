@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../core/math';
-import { pointInRing, ringCentroid } from '../geo/geom';
+import { bounds, pointInRing, ringCentroid } from '../geo/geom';
 import { GRADIENT_3, toon } from '../render/toon';
 import { nearOnly, type NearInstances } from '../render/nearinst';
 import { bake, type Part } from '../sim/meshes';
 import type { City } from '../world/city';
+import type { BuildingInfo } from '../world/buildings';
 import type { Actor, Session } from './session';
 import { drawTag, fontReady, type TagDesign } from './tagdesign';
 import { MONUMENT } from '../render/streetart';
@@ -15,7 +16,8 @@ import { Oriented } from '../world/collision';
 // from its real walls and roofs: blank walls on busy streets take a quick TAG (one can, sprayed
 // on the move); big walls and flat roofs take a PIECE (three cans, sprayed to the beat of
 // whatever's on the Walkman: four presses, judged on timing). Cans sit on rails, roofs and
-// street corners and come back after a while. What you've tagged is saved per square mile.
+// street corners and come back after a while. Paint pays more the higher up it is, and the highest
+// roof there's a way up to takes the CROWN PIECE. What you've tagged is saved per square mile.
 
 export type SpotKind = 'tag' | 'piece' | 'roof';
 
@@ -27,6 +29,12 @@ export interface Spot {
   /** where you stand to spray it */
   stand: THREE.Vector3;
   tagged: boolean;
+  /** what it pays, times over: more the higher up it is */
+  mult: number;
+  /** it's on a plain panel put up over whatever the wall has there (windows, mostly) */
+  panel?: boolean;
+  /** the one at the top of the square */
+  crown?: boolean;
   art: THREE.Mesh | null;
   reveal: { value: number };
   /** its blank frame is showing */
@@ -43,6 +51,8 @@ interface Can { pos: THREE.Vector3; away: number; where: CanSpot }
 export interface Ahead { key: string; what: SpotKind; dist: number; dir: number; need: number }
 
 export const CAN_MAX = 10;
+/** metres up that a spot pays double and triple from, and what the crown piece pays */
+export const HIGH = 12, HIGHER = 35, CROWN_PAYS = 5;
 const COST: Record<SpotKind, number> = { tag: 1, piece: 3, roof: 3 };
 const NOTES = 4;
 
@@ -51,7 +61,7 @@ export interface Rhythm { notes: { d: number; j: number }[]; label: string; spot
 
 const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
 
-function spriteCanvas(kind: SpotKind) {
+function spriteCanvas(kind: SpotKind, mult = 1) {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
   const g = c.getContext('2d')!;
@@ -63,6 +73,15 @@ function spriteCanvas(kind: SpotKind) {
   g.fillStyle = '#fffbe0'; g.strokeStyle = '#14082b'; g.lineWidth = 4;
   g.beginPath(); g.roundRect(-13, -18, 26, 40, 5); g.fill(); g.stroke();
   g.fillStyle = '#14082b'; g.fillRect(-6, -28, 12, 10); g.fillRect(-13, -4, 26, 6);
+  if (mult > 1) {
+    // up high: a gold star for each time over it pays
+    for (let k = 0; k < mult; k++) {
+      const x = (k - (mult - 1) / 2) * 34, y = mult > 2 && k === 1 ? -50 : -40;
+      g.beginPath();
+      for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, q = i % 2 ? 8 : 18; g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); }
+      g.closePath(); g.fillStyle = '#ffd400'; g.strokeStyle = '#14082b'; g.lineWidth = 6; g.stroke(); g.fill();
+    }
+  }
   if (kind !== 'tag') { g.fillStyle = '#14082b'; g.font = 'bold 18px Bungee, sans-serif'; g.textAlign = 'center'; g.fillText('×3', 0, 44); }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -164,11 +183,25 @@ export class Graffiti implements Actor {
   private pickSpots() {
     const { world, roads, buildings } = this.city;
     const r = mulberry32(this.place.seed ^ 0x7a6);
-    type Cand = { kind: SpotKind; score: number; extra?: boolean; make: () => Omit<Spot, 'id' | 'tagged' | 'art' | 'reveal' | 'framed' | 'marker'> };
+    type Cand = { kind: SpotKind; score: number; extra?: boolean; make: () => Omit<Spot, 'id' | 'tagged' | 'mult' | 'art' | 'reveal' | 'framed' | 'marker'> };
     // the extra single-can walls draw from their own dice, so the original walls (and the progress
     // saved against them) come out exactly as before
     const r2 = mulberry32(this.place.seed ^ 0x51a7);
     const cands: Cand[] = [];
+    /** where a piece fits in the middle of a flat roof, along its longest edge */
+    const roofPlace = (info: BuildingInfo, most: number) => {
+      const ring = info.b.outer, n = ring.length / 2, [cx, cz] = ringCentroid(ring);
+      if (!pointInRing(cx, cz, ring) || Math.abs(world.groundAt(cx, cz) - info.top) > 0.3) return null;
+      let best = 0, ux = 1, uz = 0;
+      for (let e = 0; e < n; e++) { const f = (e + 1) % n, dx = ring[f * 2] - ring[e * 2], dz = ring[f * 2 + 1] - ring[e * 2 + 1], l = Math.hypot(dx, dz); if (l > best) { best = l; ux = dx / l; uz = dz / l; } }
+      let w = Math.min(most, Math.sqrt(info.b.area) * 0.6);
+      // shrink until the corners sit on the roof
+      for (let k = 0; k < 4; k++) {
+        if ([[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([a, c]) => pointInRing(cx + ux * a * w / 2 - uz * c * w / 4, cz + uz * a * w / 2 + ux * c * w / 4, ring))) break;
+        w *= 0.75;
+      }
+      return w < 4 ? null : { cx, cz, ux, uz, w };
+    };
     const solid = (x: number, z: number) => { const t = world.terrainAt(x, z); return world.groundAt(x, z, t + 1) - t > 0.5; };
     for (const info of buildings.infos) {
       const b = info.b;
@@ -237,20 +270,9 @@ export class Graffiti implements Actor {
       }
       // flat roofs big enough for a piece seen from above
       if (!info.pitched && height >= 5 && height < 45 && b.area >= 220 && !b.holes.length) {
-        const [cx, cz] = ringCentroid(b.outer);
-        if (!pointInRing(cx, cz, b.outer) || Math.abs(world.groundAt(cx, cz) - info.top) > 0.3) continue;
-        // along the longest edge
-        let best = 0, ux = 1, uz = 0;
-        const ring = b.outer, n = ring.length / 2;
-        for (let e = 0; e < n; e++) { const f = (e + 1) % n, dx = ring[f * 2] - ring[e * 2], dz = ring[f * 2 + 1] - ring[e * 2 + 1], l = Math.hypot(dx, dz); if (l > best) { best = l; ux = dx / l; uz = dz / l; } }
-        let w = Math.min(10, Math.sqrt(b.area) * 0.6);
-        // shrink until the corners sit on the roof
-        for (let k = 0; k < 4; k++) {
-          const ok = [[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([a, c]) => pointInRing(cx + ux * a * w / 2 - uz * c * w / 4, cz + uz * a * w / 2 + ux * c * w / 4, ring));
-          if (ok) break;
-          w *= 0.75;
-        }
-        if (w < 4) continue;
+        const at = roofPlace(info, 10);
+        if (!at) continue;
+        const { cx, cz, ux, uz, w } = at;
         cands.push({
           kind: 'roof', score: r() * 0.8 + 0.4, make: () => ({
             kind: 'roof', w, h: w / 2,
@@ -267,7 +289,7 @@ export class Graffiti implements Actor {
     const gap: Record<SpotKind, number> = { piece: 70 / Math.sqrt(m), roof: 90 / Math.sqrt(m), tag: 38 / Math.sqrt(m) };
     const taken: Record<SpotKind, number> = { piece: 0, roof: 0, tag: 0 };
     const chosen: Spot[] = [];
-    const add = (s: ReturnType<Cand['make']>) => chosen.push({ ...s, id: 0, tagged: false, art: null, reveal: { value: 0 }, framed: true, marker: null as unknown as THREE.Sprite });
+    const add = (s: ReturnType<Cand['make']>) => chosen.push({ ...s, id: 0, mult: 1, tagged: false, art: null, reveal: { value: 0 }, framed: true, marker: null as unknown as THREE.Sprite });
     for (const kind of ['piece', 'roof', 'tag'] as SpotKind[]) {
       for (const cd of cands) {
         if (cd.extra || cd.kind !== kind || taken[kind] >= want[kind]) continue;
@@ -290,15 +312,19 @@ export class Graffiti implements Actor {
       extras++;
       add(s);
     }
+    this.highSpots(chosen, add, roofPlace);
     // stable ids: by position, so the same square gives the same numbering
     chosen.sort((a, b) => a.c.x - b.c.x || a.c.z - b.c.z);
     const buffMat = new THREE.MeshToonMaterial({ map: frameTexture(), gradientMap: GRADIENT_3, alphaTest: 0.4, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-    const markers: Record<SpotKind, THREE.SpriteMaterial> = {
-      tag: new THREE.SpriteMaterial({ map: spriteCanvas('tag'), alphaTest: 0.5 }), piece: new THREE.SpriteMaterial({ map: spriteCanvas('piece'), alphaTest: 0.5 }), roof: new THREE.SpriteMaterial({ map: spriteCanvas('roof'), alphaTest: 0.5 }),
+    const pins = new Map<string, THREE.SpriteMaterial>();
+    const pin = (k: SpotKind, mult: number) => {
+      const id = k + mult; let m = pins.get(id);
+      if (!m) pins.set(id, (m = new THREE.SpriteMaterial({ map: spriteCanvas(k, mult), alphaTest: 0.5 })));
+      return m;
     };
     chosen.forEach((s, i) => {
       s.id = i;
-      s.marker = new THREE.Sprite(markers[s.kind]);
+      s.marker = new THREE.Sprite(pin(s.kind, Math.min(3, s.mult)));
       s.marker.scale.setScalar(s.kind === 'tag' ? 1.3 : 1.8);
       s.marker.position.copy(s.kind === 'roof' ? s.c : s.stand).add(tmp.set(0, s.kind === 'roof' ? 2.5 : 2.9, 0));
       this.group.add(s.marker);
@@ -309,6 +335,112 @@ export class Graffiti implements Actor {
     for (const s of chosen) this.showBuff(s, true);
     this.buffs.computeBoundingSphere();
     this.group.add(this.buffs);
+  }
+
+  /** how far up a spot is over the street below */
+  private heightOf(s: { c: THREE.Vector3; n: THREE.Vector3; stand: THREE.Vector3 }) { return s.stand.y - this.city.world.terrainAt(s.stand.x, s.stand.z); }
+
+  /**
+   * Paint up high: about a third of a built-up square's spots go 12 m up or more, on roofs and on
+   * the walls that stand over them, first where there's a lift, a line, a wire or warm air to get
+   * there by. They pay double, and triple from 35 m. The highest roof there's a way up to gets the
+   * crown piece. (They have dice of their own, so the walls below stay where they were.)
+   */
+  private highSpots(chosen: Spot[], add: (s: Omit<Spot, 'id' | 'tagged' | 'mult' | 'art' | 'reveal' | 'framed' | 'marker'>) => void, roofPlace: (i: BuildingInfo, most: number) => { cx: number; cz: number; ux: number; uz: number; w: number } | null) {
+    const { world, buildings, high } = this.city, r = mulberry32(this.place.seed ^ 0x3b1e), UP = new THREE.Vector3(0, 1, 0);
+    const over = (i: BuildingInfo) => i.top - world.terrainAt(i.cx, i.cz);
+    const byAir = (x: number, z: number, y: number) => high.drafts.list.some((u) => u.y1 > y + 4 && Math.hypot(u.x - x, u.z - z) < 150);
+    const roofs = [...high.reach].map((i) => { const b = bounds(i.b.outer); return { i, ...b }; });
+    const reach = (x: number, z: number, y: number) => roofs.some((q) => Math.abs(q.i.top - y) < 0.4 && x > q.minX && x < q.maxX && z > q.minZ && z < q.maxZ && pointInRing(x, z, q.i.b.outer));
+    type Pick = { kind: SpotKind; score: number; x: number; z: number; make: () => Parameters<typeof add>[0] | null };
+    const picks: Pick[] = [];
+    const roofSpot = (i: BuildingInfo, most: number) => {
+      const p = roofPlace(i, most);
+      return p && { kind: 'roof' as const, w: p.w, h: p.w / 2, c: new THREE.Vector3(p.cx, i.top + 0.03, p.cz), n: UP.clone(), u: new THREE.Vector3(p.ux, 0, p.uz), stand: new THREE.Vector3(p.cx, i.top, p.cz) };
+    };
+    for (const info of buildings.infos) {
+      const up = over(info);
+      if (up < HIGH) continue;
+      if (!info.pitched && !info.crowned && info.b.area >= 150 && (up < 175 || high.reach.has(info)) && !info.b.holes.length) {
+        const s = r() * 0.9 + (high.reach.has(info) ? 1.2 : byAir(info.cx, info.cz, info.top) ? 0.7 : 0);
+        picks.push({ kind: 'roof', score: s, x: info.cx, z: info.cz, make: () => roofSpot(info, 10) });
+      }
+      // a wall that stands over a roof next to it
+      if (up < HIGH + 3 || MONUMENT.has(info.facade)) continue;
+      const ring = info.b.outer, n = ring.length / 2;
+      for (let e = 0; e < n; e++) {
+        const f = (e + 1) % n, ax = ring[e * 2], az = ring[e * 2 + 1], ex = ring[f * 2] - ax, ez = ring[f * 2 + 1] - az, len = Math.hypot(ex, ez);
+        if (len < 3.4) continue;
+        const dx = ex / len, dz = ez / len, mx = ax + ex / 2, mz = az + ez / 2, out = pointInRing(mx - dz * 0.05, mz + dx * 0.05, ring) ? -1 : 1, nx = -dz * out, nz = dx * out;
+        const sx = mx + nx * 2.2, sz = mz + nz * 2.2, g = world.groundAt(sx, sz);
+        if (g - world.terrainAt(sx, sz) < HIGH || info.top - g < 2.8 || Math.abs(sx) > world.half - 10 || Math.abs(sz) > world.half - 10) continue;
+        if (![[0.4, 0], [4, 0], [2.2, 1.4], [2.2, -1.4]].every(([o, u]) => Math.abs(world.groundAt(mx + nx * o + dx * u, mz + nz * o + dz * u) - g) < 0.15)) continue;
+        // it's this building's own wall you'd face, bare
+        const room = info.top - g - 0.3, piece = len >= 9 && room >= 4.4 && r() < 0.5, kind: SpotKind = piece ? 'piece' : 'tag';
+        let w = piece ? Math.min(len * 0.85, 8) : Math.min(len * 0.8, 3.4), h = w / 2;
+        const bottom = piece ? 0.5 : 1.1;
+        if (bottom + h > room) { h = room - bottom; w = h * 2; }
+        if (h < 0.9 || world.facadeClash(mx, mz, dx, dz, nx, nz, w, 0.3, g + bottom, g + bottom + h, 0.1)) continue;
+        const s = r() * 0.9 + (reach(sx, sz, g) ? 1.3 : byAir(sx, sz, g) ? 0.7 : 0);
+        picks.push({ kind, score: s, x: mx, z: mz, make: () => ({ kind, w, h, panel: true, c: new THREE.Vector3(mx + nx * 0.14, g + bottom + h / 2, mz + nz * 0.14), n: new THREE.Vector3(nx, 0, nz), u: new THREE.Vector3(nz, 0, -nx), stand: new THREE.Vector3(sx, g, sz) }) });
+      }
+    }
+    picks.sort((a, b) => b.score - a.score);
+    const have = chosen.filter((s) => this.heightOf(s) >= HIGH).length, want = Math.round((chosen.length - have) / 2) - have;
+    const most: Record<SpotKind, number> = { roof: want * 0.4, piece: want * 0.35, tag: want }, n: Record<SpotKind, number> = { roof: 0, piece: 0, tag: 0 };
+    let k = 0;
+    for (const p of picks) {
+      if (k >= want) break;
+      if (n[p.kind] >= most[p.kind]) continue;
+      const s = p.make();
+      if (!s || chosen.some((o) => o.c.distanceTo(s.c) < (o.kind === 'tag' && s.kind === 'tag' ? 14 : 17))) continue;
+      add(s); n[p.kind]++; k++;
+    }
+    for (const s of chosen) { const up = this.heightOf(s); s.mult = up >= HIGHER ? 3 : up >= HIGH ? 2 : 1; }
+    // the crown: the highest roof with a way up, else the highest a glider could reach
+    let crown: Spot | null = null;
+    for (const list of [[...high.reach], buildings.infos.filter((i) => !i.pitched && !i.crowned && i.b.area >= 150 && over(i) >= HIGH && byAir(i.cx, i.cz, i.top))]) {
+      for (const i of list.sort((a, b) => over(b) - over(a))) {
+        if (over(i) < 8) break;
+        const was = chosen.find((s) => s.kind === 'roof' && Math.abs(s.c.y - i.top) < 0.4 && pointInRing(s.c.x, s.c.z, i.b.outer));
+        if (was) { crown = was; break; }
+        const s = roofSpot(i, 14);
+        if (s) { add(s); crown = chosen[chosen.length - 1]; break; }
+      }
+      if (crown) break;
+    }
+    const on = chosen.filter((s) => s.panel);
+    if (on.length) {
+      const m = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 0.1), toon(0xffffff, { bands: 3 }), on.length), col = new THREE.Color();
+      on.forEach((s, i) => {
+        this.orient(this.dummy, s, -0.09); this.dummy.scale.set(s.w * 1.16, s.h * 1.2, 1); this.dummy.updateMatrix(); m.setMatrixAt(i, this.dummy.matrix);
+        m.setColorAt(i, col.setHex([0xe8dcc8, 0xb8a8cc, 0xa8c0c0, 0xd8a488][i % 4]));
+      });
+      m.computeBoundingSphere(); this.group.add(m);
+    }
+    if (crown) { crown.crown = true; crown.mult = CROWN_PAYS; this.crown = crown; this.raiseCrown(crown); }
+  }
+
+  /** the crown piece, and the gold crown turning over it with a light you can see from the street */
+  crown: Spot | null = null;
+  private crownObj: THREE.Group | null = null;
+  private crownBeam: THREE.Mesh | null = null;
+  private raiseCrown(s: Spot) {
+    const pts: Part[] = [{ g: new THREE.CylinderGeometry(1.7, 1.5, 0.8, 20, 1, true), c: 0xffd400 }, { g: new THREE.TorusGeometry(1.55, 0.14, 6, 24).rotateX(Math.PI / 2).translate(0, -0.4, 0), c: 0xff8a2e }];
+    for (let k = 0; k < 5; k++) {
+      const a = (k / 5) * Math.PI * 2, x = Math.cos(a) * 1.75, z = Math.sin(a) * 1.75;
+      pts.push({ g: new THREE.ConeGeometry(0.72, 1.7, 4).scale(1, 1, 0.35).rotateY(-a + Math.PI / 2).translate(x, 1.1, z), c: 0xffd400 }, { g: new THREE.SphereGeometry(0.26, 8, 6).translate(x, 2.05, z), c: [0xff2e88, 0x1ee3ff, 0x5cff6a, 0xff2e88, 0x1ee3ff][k] });
+    }
+    const o = this.crownObj = new THREE.Group();
+    o.add(new THREE.Mesh(bake(pts), toon(0xffffff, { vertexColors: true, detail: false, rim: 0.6, side: THREE.DoubleSide, emissive: 0x6a4a00, emissiveIntensity: 0.8 })));
+    o.position.copy(s.c).add(tmp.set(0, 6, 0)); o.scale.setScalar(1.5);
+    const c = document.createElement('canvas'); c.width = 4; c.height = 64;
+    const g = c.getContext('2d')!, gr = g.createLinearGradient(0, 64, 0, 0);
+    gr.addColorStop(0, 'rgba(255,255,255,0.75)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 4, 64);
+    this.crownBeam = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.6, 90, 14, 1, true).translate(0, 45, 0), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), color: 0xffd95a, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }));
+    this.crownBeam.position.copy(s.c);
+    this.group.add(o, this.crownBeam);
   }
 
   /** the blank frame on a wall nobody has painted yet (all of them are one mesh) */
@@ -377,7 +509,7 @@ export class Graffiti implements Actor {
       if (s.tagged) continue;
       const tx = s.kind === 'roof' ? s.c.x : s.stand.x, tz = s.kind === 'roof' ? s.c.z : s.stand.z;
       const d = Math.hypot(P.pos.x - tx, P.pos.z - tz);
-      if (d > 28 || (best && d >= best.dist)) continue;
+      if (d > 28 || (best && d >= best.dist) || (s.mult > 1 && Math.abs(P.pos.y - s.stand.y) > 14)) continue;
       const need = Math.max(0, COST[s.kind] - this.held);
       best = { key: need ? 'broke' : s.kind, what: s.kind, dist: d, dir: dirTo(tx, tz), need };
     }
@@ -473,6 +605,14 @@ export class Graffiti implements Actor {
           if (add(list.shift()!, 18)) { added++; break; }
         }
       }
+    }
+    // and up on the roofs there's a way to, for the paint spots there
+    const r3 = mulberry32(this.place.seed ^ 0xca9), most = Math.round(12 * this.richness);
+    where = 'roof'; n = 0;
+    for (const i of [...this.city.high.reach].filter((q) => q.top - q.base >= HIGH).map((i) => ({ i, k: r3() })).sort((a, b) => a.k - b.k)) {
+      if (n >= most) break;
+      const [cx, cz] = ringCentroid(i.i.b.outer);
+      if (Math.abs(world.groundAt(cx + 3, cz) - i.i.top) < 0.3 && add(new THREE.Vector3(cx + 3, i.i.top + 0.9, cz), 14)) n++;
     }
     this.cans = out.map((pos, i) => ({ pos, away: 0, where: wh[i] }));
   }
@@ -652,9 +792,13 @@ export class Graffiti implements Actor {
     this.poseCans();
     for (const s of this.spots) if (!s.tagged) {
       s.marker.position.y += Math.sin(this.time * 2.5 + s.id) * 0.004;
-      s.marker.visible = Math.abs(s.c.x - P.pos.x) < 140 && Math.abs(s.c.z - P.pos.z) < 140;
+      s.marker.visible = Math.abs(s.c.y - P.pos.y) < 90 && Math.abs(s.c.x - P.pos.x) < 140 && Math.abs(s.c.z - P.pos.z) < 140;
     }
 
+    if (this.crownObj && this.crown) {
+      this.crownObj.rotation.y = this.time * 0.7; this.crownObj.position.y = this.crown.c.y + 6 + Math.sin(this.time * 1.3) * 0.4;
+      this.crownBeam!.visible = !this.crown.tagged;
+    }
     // a quick tag being sprayed on
     if (this.quick) {
       const q = this.quick;
@@ -694,7 +838,7 @@ export class Graffiti implements Actor {
         s.tagged = true;
         this.quick = { spot: s, t: 0 };
         this.hiss(ses, 0.6, 0.5);
-        P.addTrick(ses, 'TAG', 300);
+        P.addTrick(ses, s.mult > 1 ? `HIGH TAG ×${s.mult}` : 'TAG', 300 * s.mult);
         this.afterTag(ses);
         this.onTagged(s);
       } else this.startPiece(ses, s);
@@ -764,9 +908,10 @@ export class Graffiti implements Actor {
       s.tagged = true;
       this.paint(s, 1);
       const base = s.kind === 'roof' ? 900 : 600;
-      const pts = Math.round((base + fresh * 350 + ok * 180) * (fresh === NOTES ? 1.5 : 1));
-      const name = fresh === NOTES ? 'BURNER!' : hits >= 3 ? (s.kind === 'roof' ? 'ROOFTOP PIECE' : 'PIECE') : 'THROW-UP';
-      P.addTrick(ses, name, pts);
+      const pts = Math.round((base + fresh * 350 + ok * 180) * (fresh === NOTES ? 1.5 : 1) * s.mult);
+      const name = s.crown ? 'CROWN PIECE' : fresh === NOTES ? 'BURNER!' : hits >= 3 ? (s.kind === 'roof' ? 'ROOFTOP PIECE' : 'PIECE') : 'THROW-UP';
+      P.addTrick(ses, s.mult > 1 && !s.crown ? `${name} ×${s.mult}` : name, pts);
+      if (s.crown) { this.announce('CROWNED!', '#ffd400', 'the top of the square is yours'); ses.audio?.fx('ahh', 0.8, 1.1); }
       ses.camera.punch(0.4);
       ses.puffs.ring(s.c, 14, 3, 0.9, 0.7);
       this.afterTag(ses);

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { PHYS, STYLE, TUNE } from '../config';
 import { clamp, closestT, damp, dampAngle, hLen, wrapAngle } from '../core/math';
-import { Rail, WallSeg } from '../world/collision';
+import { Rail, WallSeg, type Updraft } from '../world/collision';
 import { CharacterModel, Look } from './character';
 import type { AnimInput, GrindStyle } from './anim';
 import { SkateCtx, Intent, emptyIntent } from './types';
@@ -138,6 +138,8 @@ export class Skater {
   gliding = false;
   /** seconds glided this flight (for tests and the HUD) */
   glideT = 0;
+  /** the rising air the glider is in */
+  updraft: Updraft | null = null;
   private glideBank = 0;
   private glideOpen = 0;
   readonly glider = makeGlider();
@@ -184,7 +186,7 @@ export class Skater {
 
   private setGlide(on: boolean, ctx: SkateCtx) {
     if (on === this.gliding) return;
-    this.gliding = on;
+    this.gliding = on; this.updraft = null;
     if (on) { this.glideT = 0; this.airTricks.push('GLIDE'); ctx.sfx('boost', this.pos, 0.5); }
     else ctx.sfx('stroke', this.pos, 0.6);
   }
@@ -215,7 +217,7 @@ export class Skater {
 
   /** in the water: everything stops till you're fished out */
   dunk() {
-    if (this.gliding) this.gliding = false;
+    if (this.gliding) this.gliding = false; this.updraft = null;
     this.rail = null; this.wall = null;
     this.state = 'air'; this.grounded = false; this.stun = 0;
     this.vel.set(0, 0, 0);
@@ -484,11 +486,25 @@ export class Skater {
         turn = clamp(diff, -1, 1);
         yaw += clamp(diff, -1.7 * dt, 1.7 * dt);
       }
+      // warm air: it carries the glider up, and with the stick let go the glider circles in it
+      const up = w.updraftAt(this.pos.x, this.pos.y, this.pos.z);
+      if (up && !this.updraft) { if (!this.airTricks.includes('UPDRAFT')) this.airTricks.push('UPDRAFT'); ctx.sfx('spray', this.pos, 0.5); }
+      this.updraft = up;
+      let sink = this.boosting ? -4 : -1.6;
+      if (up) {
+        const rx = this.pos.x - up.x, rz = this.pos.z - up.z, d = Math.hypot(rx, rz), R = up.r * 0.55;
+        if (!this.boosting) sink += (up.climb + 1.6) * clamp((up.y1 - this.pos.y) / 6, 0, 1) * clamp((up.r - d) / (up.r * 0.25), 0.35, 1);
+        if (mag <= 0.1 && d > 0.3) {
+          const way = Math.sin(yaw) * rz - Math.cos(yaw) * rx >= 0 ? 1 : -1, pull = clamp((d - R) / R, -1, 1) * 1.1;
+          turn = clamp(wrapAngle(Math.atan2((way * rz) / d - (rx / d) * pull, (-way * rx) / d - (rz / d) * pull) - yaw), -1, 1);
+          yaw += clamp(turn * 3, -2, 2) * dt;
+        }
+      }
       this.glideBank = damp(this.glideBank, turn, 4, dt);
-      const sp = damp(hs, this.boosting ? 16 : 10.5, this.boosting ? 1.5 : 0.8, dt);
+      const sp = damp(hs, this.boosting ? 16 : up ? 8.5 : 10.5, this.boosting ? 1.5 : up ? 1.6 : 0.8, dt);
       this.vel.x = Math.sin(yaw) * sp; this.vel.z = Math.cos(yaw) * sp;
       // gravity still pulls in step(): add it back, easing the fall to a gentle sink
-      this.vel.y = damp(this.vel.y, this.boosting ? -4 : -1.6, 2.5, dt) + PHYS.gravity * dt;
+      this.vel.y = damp(this.vel.y, sink, 2.5, dt) + PHYS.gravity * dt;
       this.facing = dampAngle(this.facing, yaw, 8, dt);
     } else if (!this.grounded) {
       if (mag > 0.1) {

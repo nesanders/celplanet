@@ -5,12 +5,12 @@
 
 export const INK = '#14082b';
 export const MARK = {
-  you: '#ffd400', tag: '#ff2e88', piece: '#ff8a1a', roof: '#1ee3ff', done: '#9b93b8', can: '#5cff6a', route: '#ff2e88', skater: '#fffbe0', flag: '#b06aff',
+  you: '#ffd400', tag: '#ff2e88', piece: '#ff8a1a', roof: '#1ee3ff', done: '#9b93b8', can: '#5cff6a', route: '#ff2e88', skater: '#fffbe0', flag: '#b06aff', lift: '#5cff6a', draft: '#ff8a2e', high: '#ffc21a',
 };
 export type SpotKind = 'tag' | 'piece' | 'roof';
 
 /** a map pin whose point sits on (x, y); s = pixels per unit (a pin is about 30 units tall) */
-export function drawPin(g: CanvasRenderingContext2D, x: number, y: number, s: number, kind: SpotKind, done = false) {
+export function drawPin(g: CanvasRenderingContext2D, x: number, y: number, s: number, kind: SpotKind, done = false, mult = 1) {
   const col = done ? MARK.done : MARK[kind], r = 9 * s, cy = y - 19 * s;
   g.save();
   g.lineJoin = 'round';
@@ -24,6 +24,17 @@ export function drawPin(g: CanvasRenderingContext2D, x: number, y: number, s: nu
   g.closePath();
   g.fillStyle = col; g.fill();
   g.strokeStyle = INK; g.lineWidth = 2.6 * s; g.stroke();
+  // a gold crown on the crown piece; a gold star or two on the ones up high, for what they pay
+  if (!done && mult > 3) {
+    const t = cy - r - 1 * s;
+    g.beginPath(); g.moveTo(x - 8 * s, t + 3 * s); g.lineTo(x - 9.5 * s, t - 7 * s); g.lineTo(x - 4 * s, t - 3 * s); g.lineTo(x, t - 10 * s); g.lineTo(x + 4 * s, t - 3 * s); g.lineTo(x + 9.5 * s, t - 7 * s); g.lineTo(x + 8 * s, t + 3 * s); g.closePath();
+    g.fillStyle = MARK.high; g.fill(); g.lineWidth = 2.2 * s; g.stroke();
+  } else if (!done && mult > 1) for (let k = 1; k < mult; k++) {
+    const sx = x + (k - mult / 2) * 9 * s, sy = cy - r - 1.5 * s;
+    g.beginPath();
+    for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, q = (i % 2 ? 2.2 : 5) * s; g.lineTo(sx + Math.cos(a) * q, sy + Math.sin(a) * q); }
+    g.closePath(); g.lineWidth = 2.4 * s; g.stroke(); g.fillStyle = MARK.high; g.fill();
+  }
   // what's inside: the cost, a roof, or a tick
   g.fillStyle = INK; g.strokeStyle = INK;
   if (done) {
@@ -117,6 +128,32 @@ export function drawArrow(g: CanvasRenderingContext2D, x: number, y: number, s: 
   g.save(); g.translate(x, y); g.rotate(angle);
   g.beginPath(); g.moveTo(0, 0); g.lineTo(-14 * s, -10 * s); g.lineTo(-10 * s, 0); g.lineTo(-14 * s, 10 * s); g.closePath();
   g.fillStyle = col; g.fill(); g.lineJoin = 'round'; g.strokeStyle = INK; g.lineWidth = 2.5 * s; g.stroke();
+  g.restore();
+}
+
+/** a lift up a building or a crane: a green tile with an arrow up and an arrow down, centred on (x, y) */
+export function drawLift(g: CanvasRenderingContext2D, x: number, y: number, s: number) {
+  g.save();
+  g.lineJoin = 'round'; g.strokeStyle = INK; g.lineWidth = 2.4 * s; g.fillStyle = MARK.lift;
+  g.beginPath(); g.roundRect(x - 8 * s, y - 8 * s, 16 * s, 16 * s, 3.5 * s); g.fill(); g.stroke();
+  g.fillStyle = INK;
+  for (const [dx, d] of [[-3.4, -1], [3.4, 1]]) {
+    g.beginPath(); g.moveTo(x + dx * s, y + 5.6 * d * s); g.lineTo(x + (dx - 3.1) * s, y + 0.8 * d * s); g.lineTo(x + (dx + 3.1) * s, y + 0.8 * d * s); g.closePath(); g.fill();
+    g.fillRect(x + (dx - 1.1) * s, y - 4.8 * s + (d < 0 ? 4.4 * s : 0), 2.2 * s, 5.2 * s);
+  }
+  g.restore();
+}
+
+/** an updraft: warm air spiralling up, in an orange ring centred on (x, y) */
+export function drawDraft(g: CanvasRenderingContext2D, x: number, y: number, s: number) {
+  g.save();
+  g.lineCap = g.lineJoin = 'round';
+  g.fillStyle = '#fffbe0'; g.strokeStyle = INK; g.lineWidth = 2.2 * s;
+  g.beginPath(); g.arc(x, y, 8.4 * s, 0, 7); g.fill(); g.stroke();
+  g.strokeStyle = MARK.draft; g.lineWidth = 2.8 * s;
+  g.beginPath();
+  for (let i = 0; i <= 26; i++) { const a = i * 0.42, q = (0.6 + i * 0.21) * s; g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); }
+  g.stroke();
   g.restore();
 }
 

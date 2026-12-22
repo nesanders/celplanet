@@ -348,6 +348,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .sprayprompt kbd { font-family: var(--mono); font-size: .7em; background: var(--yel); color: var(--ink); -webkit-text-stroke: 0; text-shadow: none; border: 3px solid var(--ink); border-radius: 6px; padding: 0 8px; margin-right: 6px; }
 .sprayprompt small { display: block; text-align: center; font-family: var(--mono); font-size: 11px; -webkit-text-stroke: 0; text-shadow: 2px 2px 0 var(--ink); letter-spacing: 1px; }
 .sprayprompt small.short { color: #ff6a50; }
+.sprayprompt small.pays { color: #ffd400; margin-left: 8px; }
 /* contextual tips as you approach cans and spots */
 .helper { position: absolute; left: 50%; top: 58px; transform: translate(-50%, -8px) skewX(-8deg); opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none;
   background: rgba(20, 11, 51, 0.82); border: 3px solid var(--ink); border-left: 8px solid #5cff6a; border-radius: 8px; padding: 6px 14px 7px; box-shadow: 4px 4px 0 var(--ink);

@@ -2,7 +2,7 @@ import { esc } from '../core/html';
 import type { MapData } from '../geo/mapdata';
 import type { Session } from '../game/session';
 import { CAN_MAX, type Graffiti, type Ahead } from '../game/graffiti';
-import { MARK, INK, drawPin, drawCan, drawYou, drawSkater, strokeRoute, drawFlag, drawArrow, drawShop } from './mapmarks';
+import { MARK, INK, drawPin, drawCan, drawYou, drawSkater, strokeRoute, drawFlag, drawArrow, drawShop, drawLift, drawDraft } from './mapmarks';
 
 /** HELP TIPS setting: 0 always, 1 each kind of tip a few times then quiet, 2 never */
 export const HELP_NAMES = ['ON', 'LESS', 'OFF'];
@@ -19,6 +19,10 @@ export interface MapExtras {
   route?: () => number[]; skaters?: () => { x: number; z: number; col: string }[];
   /** skate lines over the roofs: x, z pairs from the start */
   lines?: () => { path: number[]; col: string; name: string }[];
+  /** the high route's links, the lifts and the updrafts */
+  high?: () => { a: { x: number; z: number }; b: { x: number; z: number }; kind: string }[];
+  lifts?: () => { x: number; z: number }[];
+  drafts?: () => { x: number; z: number }[];
   /** power-up shops (trade-ins) */
   shops?: () => { x: number; z: number; col: string; glyph: string }[];
   /** PAINT RADAR is on: the nearest walls and cans out of the minimap's reach point in from its rim */
@@ -292,6 +296,14 @@ export class HUD {
         g.lineWidth = 4 * f; g.strokeStyle = INK; g.strokeText(ln.name, sx, sy - 9 * ms); g.fillStyle = ln.col; g.fillText(ln.name, sx, sy - 9 * ms);
       }
     }
+    // the high route's wires and bridges, the lifts and the updrafts
+    for (const l of this.extras.high?.() ?? []) {
+      const [ax, ay] = P(l.a.x, l.a.z), [bx, by] = P(l.b.x, l.b.z);
+      g.lineCap = 'round';
+      for (const [w, col] of [[(l.kind === 'bridge' ? 9 : 5.5) * ms, INK], [(l.kind === 'bridge' ? 5 : 2.4) * ms, MARK.high]] as [number, string][]) { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); }
+    }
+    for (const o of this.extras.drafts?.() ?? []) if (inView(o.x, o.z)) { const [x, y] = P(o.x, o.z); drawDraft(g, x, y, ms * 1.1); }
+    for (const o of this.extras.lifts?.() ?? []) if (inView(o.x, o.z)) { const [x, y] = P(o.x, o.z); drawLift(g, x, y, ms * 1.1); }
     // your route, if you're recording one
     const rt = this.extras.route?.();
     if (rt && rt.length >= 4) {
@@ -312,7 +324,7 @@ export class HUD {
         if (dots) { g.beginPath(); g.arc(x, y, 4.5 * f, 0, 7); g.fill(); g.stroke(); } else drawCan(g, x, y, ms * 0.9);
       }
       const spots = gr.spots.filter((sp) => inView(sp.c.x, sp.c.z)).sort((a, b) => (+b.tagged - +a.tagged) || a.c.z - b.c.z);
-      for (const sp of spots) { const [x, y] = P(sp.c.x, sp.c.z); drawPin(g, x, y, ms * (sp.tagged ? 0.85 : sp.kind === 'tag' ? 1 : 1.15), sp.kind, sp.tagged); }
+      for (const sp of spots) { const [x, y] = P(sp.c.x, sp.c.z); drawPin(g, x, y, ms * (sp.tagged ? 0.85 : sp.kind === 'tag' ? 1 : 1.15) * (sp.crown && !sp.tagged ? 1.35 : 1), sp.kind, sp.tagged, sp.mult); }
     }
     // other skaters
     for (const o of this.extras.skaters?.() ?? []) { if (!inView(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawSkater(g, x, y, ms, o.col); }
@@ -395,7 +407,7 @@ export class HUD {
     const n = gr.near;
     if (n && !gr.rhythm) {
       const cost = n.kind === 'tag' ? 1 : 3, ok = gr.held >= cost;
-      this.promptEl.innerHTML = `<kbd>${this.sprayKey}</kbd> ${n.kind === 'tag' ? 'TAG IT' : n.kind === 'roof' ? 'ROOFTOP PIECE' : 'PIECE'} <small class="${ok ? '' : 'short'}">${cost} CAN${cost > 1 ? 'S' : ''}${ok ? '' : ' · NEED MORE PAINT'}</small>`;
+      this.promptEl.innerHTML = `<kbd>${this.sprayKey}</kbd> ${n.kind === 'tag' ? 'TAG IT' : n.kind === 'roof' ? 'ROOFTOP PIECE' : 'PIECE'} <small class="${ok ? '' : 'short'}">${cost} CAN${cost > 1 ? 'S' : ''}${ok ? '' : ' · NEED MORE PAINT'}</small>${n.mult > 1 ? `<small class="pays">${n.crown ? 'CROWN PIECE' : 'UP HIGH'} · PAYS ×${n.mult}</small>` : ''}`;
       this.promptEl.classList.add('show');
     } else this.promptEl.classList.remove('show');
     // the beat bar while spraying a piece: notes slide in from the right to the line
@@ -502,6 +514,17 @@ export class HUD {
         g.fillStyle = ln.col; g.strokeStyle = INK; g.lineWidth = 2 / scale;
         g.beginPath(); g.arc((q[0] - p.pos.x) * k, (q[1] - p.pos.z) * k, 5 / scale, 0, 7); g.fill(); g.stroke();
       }
+      for (const l of this.extras.high?.() ?? []) {
+        if (Math.abs(l.a.x - p.pos.x) > 260 || Math.abs(l.a.z - p.pos.z) > 260) continue;
+        for (const [w, col] of [[l.kind === 'bridge' ? 9 : 6, INK], [l.kind === 'bridge' ? 5 : 2.6, MARK.high]] as [number, string][]) {
+          g.strokeStyle = col; g.lineWidth = w / scale;
+          g.beginPath(); g.moveTo((l.a.x - p.pos.x) * k, (l.a.z - p.pos.z) * k); g.lineTo((l.b.x - p.pos.x) * k, (l.b.z - p.pos.z) * k); g.stroke();
+        }
+      }
+      for (const [list, draw] of [[this.extras.drafts?.() ?? [], drawDraft], [this.extras.lifts?.() ?? [], drawLift]] as const) for (const o of list) {
+        if (Math.abs(o.x - p.pos.x) > span * 0.6 || Math.abs(o.z - p.pos.z) > span * 0.6) continue;
+        this.upright(g, (o.x - p.pos.x) * k, (o.z - p.pos.z) * k, s.camera.yaw, 1 / scale, (x, y) => draw(g, x, y, 1.35));
+      }
       const gr = this.graffiti;
       if (gr) {
         const u = 1 / scale, lim = span * 0.6;
@@ -511,7 +534,7 @@ export class HUD {
         }
         for (const sp of gr.spots) {
           if (sp.tagged || Math.abs(sp.c.x - p.pos.x) > lim || Math.abs(sp.c.z - p.pos.z) > lim) continue;
-          this.upright(g, (sp.c.x - p.pos.x) * k, (sp.c.z - p.pos.z) * k, s.camera.yaw, u, (x, y) => drawPin(g, x, y, sp.kind === 'tag' ? 1.05 : 1.2, sp.kind));
+          this.upright(g, (sp.c.x - p.pos.x) * k, (sp.c.z - p.pos.z) * k, s.camera.yaw, u, (x, y) => drawPin(g, x, y, sp.kind === 'tag' ? 1.05 : 1.2, sp.kind, false, sp.mult));
         }
       }
       for (const o of this.extras.skaters?.() ?? []) {

@@ -150,7 +150,16 @@ export class Grid<T> {
  * for hv either side of the centre, from y0 to y1 */
 export interface FacadePiece { x: number; z: number; ux: number; uz: number; hu: number; hv: number; y0: number; y1: number; what: string }
 
+/** a column of rising air: the glider climbs in it, up to y1 */
+export interface Updraft { x: number; z: number; r: number; y0: number; y1: number; climb: number }
+
 export class World {
+  updrafts: Updraft[] = [];
+  /** the updraft round a point, if any */
+  updraftAt(x: number, y: number, z: number): Updraft | null {
+    for (const u of this.updrafts) { const dx = x - u.x, dz = z - u.z; if (y > u.y0 && y < u.y1 + 3 && dx * dx + dz * dz < u.r * u.r) return u; }
+    return null;
+  }
   /** what stands out from the walls, so later pieces keep off earlier ones */
   readonly facade: Grid<FacadePiece>;
   /** record a piece on a wall: from the wall point (wx, wz) along (ux, uz), w wide, standing out
@@ -222,6 +231,20 @@ export class World {
     this.railGrid.remove(r, Math.min(r.a.x, r.b.x), Math.min(r.a.z, r.b.z), Math.max(r.a.x, r.b.x), Math.max(r.a.z, r.b.z));
     const k = this.allRails.indexOf(r);
     if (k >= 0) this.allRails.splice(k, 1);
+  }
+
+  /** open a way through a roof's edge: its grind rail stops short of the point (x, y, z) by r either side */
+  openEdge(x: number, y: number, z: number, r: number) {
+    for (const e of this.railGrid.query(x - r, z - r, x + r, z + r)) {
+      if ((e.name !== 'roof edge' && e.name !== 'gutter') || Math.abs(e.a.y - y) > 1.5) continue;
+      const t = (x - e.a.x) * e.dir.x + (z - e.a.z) * e.dir.z, off = Math.abs((x - e.a.x) * e.dir.z - (z - e.a.z) * e.dir.x);
+      if (off >= r || t < -r || t > e.len + r) continue;
+      const h = Math.sqrt(r * r - off * off);
+      if (t + h <= 0 || t - h >= e.len) continue;
+      this.removeRail(e);
+      if (t - h > 1) this.addRail(new Rail(e.a.clone(), e.pointAt((t - h) / e.len, new THREE.Vector3()), e.name, e.kind));
+      if (e.len - t - h > 1) this.addRail(new Rail(e.pointAt((t + h) / e.len, new THREE.Vector3()), e.b.clone(), e.name, e.kind));
+    }
   }
 
   /** where the straight a-b passes through a wall at that wall's height: fractions along it, sorted */
