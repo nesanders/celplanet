@@ -72,6 +72,8 @@ export class Session implements SkateCtx {
     const sp = city.spawn;
     this.player.spawn(sp, Math.atan2(-sp.x, -sp.z));
     this.camera.snapBehind(this.player);
+    // a coaster train thundering by: the rush of it, wheels clattering, hands-up riders
+    if (city.parks.trains) city.parks.trains.onPass = (at, speed) => this.sfx('train', at, Math.min(1, speed / 18));
   }
 
   get world() { return this.city.world; }
@@ -229,6 +231,7 @@ export class Session implements SkateCtx {
       pan = clamp(tmp.x / 12, -0.8, 0.8);
     }
     switch (name) {
+      case 'train': a.fx('whoosh', 0.7 * v, 0.55, pan); a.fx('sfxRattle', 0.5 * v, 0.6, pan); a.fx('ahh', 0.35 * v, 1.25, pan); break;
       case 'jump': a.fx('sfxPop', 0.6 * v, 1, pan); a.fx('thump', 0.15 * v, 1.4, pan); break;
       case 'land': a.fx('sfxWheels', 0.75 * v, 1.1 - vol * 0.2, pan); a.fx('land', 0.3 * v, 1, pan); break;
       case 'bonk': a.fx('clank', 0.35 * v, 0.7, pan); a.fx('thump', 0.5 * v, 0.8, pan); break;

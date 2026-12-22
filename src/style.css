@@ -626,3 +626,4 @@ body.has-rocket .b-rocket { display: flex; }
 .gpulost p { margin: 0; max-width: 460px; font-family: sans-serif; font-size: 16px; line-height: 1.4; }
 .gpulost button { font-family: var(--block); font-size: 20px; padding: 10px 26px; color: var(--ink); background: var(--yel); border: 3px solid var(--ink); border-radius: 10px; box-shadow: 4px 4px 0 var(--mag); }
 .gpulost small { font-family: sans-serif; font-size: 12px; opacity: .7; }
+.lgpark { display: contents; }

@@ -11,7 +11,7 @@ export const HELP_NAMES = ['ON', 'LESS', 'OFF'];
 // the base map stays calm (muted violets, cream streets) so the markers on top are the only loud things
 export const MAP_COLS = {
   ground: '#251a4d', water: '#2f9ee8', park: '#356f55', grass: '#356f55', wood: '#356f55', scrub: '#356f55', wetland: '#356f55', rock: '#4c4766', snow: '#b8c2e0',
-  sand: '#7a6c52', pitch: '#356f55', plaza: '#372a66', parking: '#372a66', building: '#5d4aa6', major: '#f2d79a', street: '#e9e2cf', path: 'rgba(233,226,207,0.42)',
+  sand: '#7a6c52', pitch: '#356f55', plaza: '#372a66', parking: '#372a66', building: '#5d4aa6', major: '#f2d79a', street: '#e9e2cf', path: 'rgba(233,226,207,0.42)', coaster: '#ff7ac0',
 };
 export const SPOT_COLS = { tag: MARK.tag, piece: MARK.piece, roof: MARK.roof };
 /** what else the street map shows: your recorded route and the other skaters (set by the game) */
@@ -138,6 +138,16 @@ export class HUD {
     }
     g.fillStyle = MAP_COLS.building;
     for (const b of md.buildings) { if (!near(b.outer)) continue; poly(b.outer); g.fill(); }
+    // coaster track over the top of everything, as in life, with the rides as dots
+    for (const [w, over] of [[4.4, false], [2, true]] as [number, boolean][]) {
+      const t = Math.max(1, Math.min(2.2, k * 0.8));
+      g.lineWidth = w * t; g.strokeStyle = over ? MAP_COLS.coaster : '#1a0f38';
+      for (const c of md.coasters) if (near(c.pts)) { line(c.pts); g.stroke(); }
+      g.lineWidth = w * t * 0.7; if (over) g.strokeStyle = MAP_COLS.water;
+      for (const s of md.slides) if (near(s.pts)) { line(s.pts); g.stroke(); }
+      g.fillStyle = over ? MAP_COLS.coaster : '#1a0f38';
+      for (const r of md.rides) { const [x, y] = P(r.x, r.z); g.beginPath(); g.arc(x, y, (over ? 3 : 4.4) * t, 0, 7); g.fill(); }
+    }
   }
 
   /** draw the whole square once: water, parks, roads, buildings */

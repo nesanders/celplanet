@@ -291,6 +291,9 @@ export class BuildViz {
       g.strokeStyle = '#9a8fc0'; g.lineWidth = 1; g.setLineDash([3, 2]);
       g.beginPath(); this.ring(g, rw.pts); g.stroke(); g.setLineDash([]);
     });
+    for (const c of md.coasters) items.push((g) => {
+      for (const [w, col] of [[2.6, INK], [1.3, '#ff7ac0']] as [number, string][]) { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); this.ring(g, c.pts, 9); g.stroke(); }
+    });
     l.items = items;
   }
 

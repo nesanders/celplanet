@@ -262,6 +262,7 @@ const bigMap = h(`<div class="bigmap hidden"><div class="bmwrap">
       ${legendRow(swatch(MAP_COLS.major, 'lgline'), 'MAJOR ROAD')}${legendRow(swatch(MAP_COLS.building), 'BUILDING')}
       ${legendRow(swatch(MAP_COLS.street, 'lgline'), 'STREET')}${legendRow(swatch(MAP_COLS.park), 'PARK')}
       ${legendRow(swatch(MAP_COLS.path, 'lgline thin'), 'PATH')}${legendRow(swatch(MAP_COLS.water), 'WATER')}
+      <span class="lgpark hidden">${legendRow(swatch(MAP_COLS.coaster, 'lgline'), 'COASTER, RIDE')}</span>
       ${legendRow(swatch(MAP_COLS.plaza), 'PLAZA')}${legendRow('<i class="lg lgedge"></i>', 'EDGE')}
     </div></div>
     <div class="lgsec lgtrack"><div class="lgtitle">GPS TRACK</div>
@@ -1269,6 +1270,7 @@ async function startSkate(p0: Pick, bare = false) {
       dyn.hold(3);
       (window as unknown as Record<string, unknown>).fp = { hash: h.toString(16), view: view?.target, spawn: c.spawn.toArray().map((v) => +v.toFixed(2)), stats: c.stats, cars: traffic.activeCount, peds: crowd.activeCount, region: region.id, regionSub: region.sub, regionLabel: region.label, animals: fauna.species, walls: graffiti.spots.length, cans: graffiti.cans.length, clutter: clutter.items.length + clutter.fixed.length, signals: traffic.signals.count, gatherings: crowd.gatherings.map((g) => g.g.kind), locals: locals.ids, skaters: gangs.count, ladders: ladder.count, lines: c.kit.lines.lines.map((l) => [l.name, l.gaps.length]), urban: +dens.urban.toFixed(2), get pr() { return renderer.getPixelRatio(); } };
     }
+    document.querySelectorAll('.lgpark').forEach((e) => e.classList.toggle('hidden', !md.coasters.length && !md.rides.length && !md.slides.length));
     hud.setMap(md, (x, z) => c.world.groundAt(x, z));
     setWaypoint(null);
     prof.mark('minimap');

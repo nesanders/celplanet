@@ -222,7 +222,7 @@ export function buildTracks(tracks: Track[], world: World, roads: RoadIndex, P: 
       P.bar(v().set(x, fy - 0.4, z), p, r, t.posts, 6, r * 0.85);
       world.add(new Oriented(x, z, 0, fy, -r, r, -r, r, () => Math.min(3.5, p.y - fy - 1), 'coaster support'));
     };
-    const step = t.wood ? 3 : 6;
+    const step = t.wood ? 3 : 7;
     for (let k = 2; k < last - 1; k += step) {
       let m = -1;
       for (const e of [0, 1, -1, 2, -2]) {
