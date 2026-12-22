@@ -43,7 +43,8 @@ class NearOrder {
     const { cx, cz, tris: n } = this, at = this.mesh.geometry.index!, ix = at.array as Uint16Array | Uint32Array;
     room(n);
     let lo = Infinity, hi = 0;
-    for (let t = 0; t < n; t++) { const d = Math.hypot(cx[t] - x, cz[t] - z); D[t] = d; if (d < lo) lo = d; if (d > hi) hi = d; }
+    // (the nearest and furthest as D rounds them, or the nearest could come out in ring -1 and be lost)
+    for (let t = 0; t < n; t++) { D[t] = Math.hypot(cx[t] - x, cz[t] - z); if (D[t] < lo) lo = D[t]; if (D[t] > hi) hi = D[t]; }
     const k = 255.99 / Math.max(hi - lo, 1e-3);
     COUNT.fill(0);
     for (let t = 0; t < n; t++) COUNT[1 + (D[t] = Math.floor((D[t] - lo) * k))]++;
