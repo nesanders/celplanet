@@ -158,7 +158,7 @@ export function settleParks(md: MapData) {
     const bb = md.parks.map((p) => bounds(p.outer));
     for (const b of md.buildings) {
       // (a castle or a chapel mapped as one stays what it is)
-      if (b.use || b.solid || b.part || b.landmark && /^(castle|church|chapel|temple|palace|monument)$/.test(b.kind) || NOT_PARK.test(b.kind) || b.arena || /hotel/.test(b.inside ?? '')) continue;
+      if (b.use || b.solid || b.landmark && (/^(castle|church|chapel|temple|palace|monument)$/.test(b.kind) || b.part && /^(castle|gothic)$/.test(b.lstyle ?? '')) || NOT_PARK.test(b.kind) || b.arena || /hotel/.test(b.inside ?? '')) continue;
       const [x, z] = ringCentroid(b.outer);
       if (!md.parks.some((p, i) => x > bb[i].minX && x < bb[i].maxX && z > bb[i].minZ && z < bb[i].maxZ && pointInRing(x, z, p.outer) && !p.holes.some((h) => pointInRing(x, z, h)))) continue;
       b.use = 'park';
@@ -168,8 +168,54 @@ export function settleParks(md: MapData) {
       if (b.height > 28 && !b.name) b.height = 11;
     }
   }
+  if (md.parks.length) openWalks(md);
   // the same ride is often a point inside its own outline, or two outlines on one spot
   const rides: Ride[] = [];
   for (const r of md.rides.sort((a, b) => b.hl - a.hl)) if (!rides.some((q) => Math.hypot(q.x - r.x, q.z - r.z) < Math.max(6, q.hl))) rides.push(r);
   md.rides = rides;
+}
+
+/** whether a tree can grow here: not up through a coaster, a slide or a ride */
+export function clearOfRides(md: MapData, ok: (x: number, z: number) => boolean): (x: number, z: number) => boolean {
+  if (!md.coasters.length && !md.slides.length && !md.rides.length) return ok;
+  const C = 3, taken = new Set<number>(), put = (x: number, z: number) => { const a = Math.floor(x / C), b = Math.floor(z / C); for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) taken.add((a + i) * 10007 + b + k); };
+  const line = (p: Pts, skip?: boolean[]) => { for (let k = 0; k + 3 < p.length; k += 2) { if (skip?.[k / 2] && skip[k / 2 + 1]) continue; const dx = p[k + 2] - p[k], dz = p[k + 3] - p[k + 1], n = Math.ceil(Math.hypot(dx, dz) / C) || 1; for (let e = 0; e <= n; e++) put(p[k] + dx * e / n, p[k + 1] + dz * e / n); } };
+  for (const c of md.coasters) line(c.pts, c.hidden);
+  for (const s of md.slides) line(s.pts);
+  return (x, z) => !taken.has(Math.floor(x / C) * 10007 + Math.floor(z / C)) && !md.rides.some((r) => (r.x - x) ** 2 + (r.z - z) ** 2 < (rideRoom(r) + 2) ** 2) && ok(x, z);
+}
+/** how far a ride's ground reaches from its middle */
+export const rideRoom = (r: Ride) => (r.hl > 0 ? Math.min(20, Math.max(r.hl, r.hw)) : 9);
+
+/** in a park, a wall or fence with a walk through it has a gap there (the map rarely says "gate") */
+function openWalks(md: MapData) {
+  const bb = md.parks.map((p) => bounds(p.outer)), near = (x: number, z: number) => bb.some((b) => x > b.minX - 8 && x < b.maxX + 8 && z > b.minZ - 8 && z < b.maxZ + 8);
+  const walks: { ax: number; az: number; bx: number; bz: number; w: number }[] = [];
+  for (const r of md.roads) if (!r.car && !r.bridge) for (let k = 0; k + 3 < r.pts.length; k += 2) if (near(r.pts[k], r.pts[k + 1])) walks.push({ ax: r.pts[k], az: r.pts[k + 1], bx: r.pts[k + 2], bz: r.pts[k + 3], w: r.width });
+  md.barriers = md.barriers.flatMap((b) => {
+    const p = b.pts;
+    if (!near(p[0], p[1])) return [b];
+    const out: Pts[] = []; let cur: Pts = [p[0], p[1]], cut = false;
+    for (let k = 0; k + 3 < p.length; k += 2) {
+      const ax = p[k], az = p[k + 1], dx = p[k + 2] - ax, dz = p[k + 3] - az, l = Math.hypot(dx, dz);
+      if (l < 0.01) continue;
+      const gaps: [number, number][] = [];
+      for (const w of walks) {
+        const ex = w.bx - w.ax, ez = w.bz - w.az, den = dx * ez - dz * ex;
+        if (Math.abs(den) < 1e-6) continue;
+        const t = ((w.ax - ax) * ez - (w.az - az) * ex) / den, u = ((w.ax - ax) * dz - (w.az - az) * dx) / den;
+        if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+        // (a walk along the wall, brushing it, isn't going through)
+        const across = Math.abs(den) / (l * (Math.hypot(ex, ez) || 1));
+        if (across > 0.5) { const h = (w.w / 2 + 1.2) / l; gaps.push([Math.max(0, t - h), Math.min(1, t + h)]); }
+      }
+      gaps.sort((a, c) => a[0] - c[0]);
+      for (const [g0, g1] of gaps) { cut = true; if (g0 > 0.01) cur.push(ax + dx * g0, az + dz * g0); if (cur.length >= 4) out.push(cur); cur = [ax + dx * g1, az + dz * g1]; }
+      if (!gaps.length || gaps[gaps.length - 1][1] < 0.99) cur.push(p[k + 2], p[k + 3]);
+      else cur = [p[k + 2], p[k + 3]];
+    }
+    if (!cut) return [b];
+    if (cur.length >= 4) out.push(cur);
+    return out.map((pts) => ({ ...b, pts }));
+  });
 }

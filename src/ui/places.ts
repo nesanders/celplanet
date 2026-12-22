@@ -31,7 +31,7 @@ export const PLACES: Place[] = [
   { slug: 'shibuya', name: 'Shibuya', sub: 'Tokyo, Japan', lat: 35.6595, lon: 139.7005, types: ['downtown'], at: [35.65844, 139.70213], dir: 300, d: 190 },
   { slug: 'times-square', name: 'Times Square', sub: 'New York, USA', lat: 40.758, lon: -73.9855, types: ['downtown', 'landmark'], at: [40.75645, -73.98625], dir: 20, d: 240 },
   { slug: 'macba', name: 'MACBA', sub: 'Barcelona, Spain', lat: 41.3833, lon: 2.1667, types: ['skate', 'landmark'], at: [41.38325, 2.16665], dir: 185, d: 75 },
-  { slug: 'universal-orlando', name: 'Universal Orlando', sub: 'Orlando, USA', lat: 28.4733, lon: -81.4697, types: ['landmark', 'water'], at: [28.4725, -81.4690], dir: 200, d: 420 },
+  { slug: 'universal-orlando', name: 'Universal Orlando', sub: 'Orlando, USA', lat: 28.4733, lon: -81.4697, types: ['landmark', 'water'], at: [28.47285, -81.4698], dir: 160, d: 112, h: 18 },
   { slug: 'southbank', name: 'Southbank', sub: 'London, UK', lat: 51.5065, lon: -0.1165, types: ['skate', 'water'], at: [51.50071, -0.12456], dir: 95, d: 260 },
   { slug: 'venice-beach', name: 'Venice Beach', sub: 'Los Angeles, USA', lat: 33.985, lon: -118.4695, types: ['skate', 'water'] },
   { slug: 'embarcadero', name: 'Embarcadero', sub: 'San Francisco, USA', lat: 37.7955, lon: -122.3937, types: ['skate', 'water'], at: [37.79545, -122.39362], dir: 205, d: 130, h: 75 },

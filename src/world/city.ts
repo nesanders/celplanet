@@ -4,8 +4,9 @@ import { gameFonts } from '../core/fonts';
 import { dropSourceAfterUpload } from '../render/dispose';
 import * as THREE from 'three';
 import type { MapData } from '../geo/mapdata';
+import { clearOfRides, rideRoom } from '../geo/parks';
 import type { Terrain } from '../geo/elevation';
-import { World } from './collision';
+import { World, Oriented, type Surface } from './collision';
 import { Batcher } from './batcher';
 import { landCover } from './landcover';
 import { mendNetwork } from '../geo/mend';
@@ -141,7 +142,9 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   progress(0.7, 'planting trees…');
   const roads = new RoadIndex(md.roads);
   prof.mark('edge+clouds+roadindex');
-  const props = buildProps(md, world, roads, groundRoads, B, opts.detail, cover.treeOk);
+  // ground kept for the rides: no ramp, bench or can goes there (moving things pass through)
+  for (const r of md.rides) { const R = rideRoom(r), s = new Oriented(r.x, r.z, 0, world.terrainAt(r.x, r.z), -R, R, -R, R, (u, v) => (u * u + v * v < R * R ? 1 : -Infinity), 'ride ground'); (s as Surface).soft = true; world.add(s); }
+  const props = buildProps(md, world, roads, groundRoads, B, opts.detail, clearOfRides(md, cover.treeOk));
   group.add(props.group);
   prof.mark('props');
   await pause();

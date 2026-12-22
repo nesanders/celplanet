@@ -272,15 +272,18 @@ export function buildParks(md: MapData, world: World, roads: RoadIndex, pads: Sp
     const G = c.getContext('2d')!, hexs = (h: number) => '#' + h.toString(16).padStart(6, '0');
     G.fillStyle = hexs(c1); G.fillRect(0, 0, 1024, 256);
     G.textAlign = 'center'; G.textBaseline = 'alphabetic'; G.lineJoin = 'round';
-    let px = 170; const face = '"Bungee", "Impact", sans-serif';
-    do { G.font = `900 ${px}px ${face}`; px -= 6; } while (G.measureText(text).width > 920 && px > 40);
-    const y = 128 + px * 0.36;
-    G.strokeStyle = '#2a1650'; G.lineWidth = 26; G.strokeText(text, 512, y); G.strokeStyle = '#ffffff'; G.lineWidth = 12; G.strokeText(text, 512, y); G.fillStyle = hexs(c0); G.fillText(text, 512, y);
+    // a long name goes on two lines, broken at the space nearest its middle
+    const cut = text.length > 13 ? [...text].reduce((b, ch, k) => (ch === ' ' && Math.abs(k - text.length / 2) < Math.abs(b - text.length / 2) ? k : b), -99) : -99;
+    const rows = cut > 0 ? [text.slice(0, cut), text.slice(cut + 1)] : [text];
+    let px = rows.length > 1 ? 124 : 190; const face = '"Bungee", "Impact", sans-serif';
+    do { G.font = `900 ${px}px ${face}`; px -= 5; } while (Math.max(...rows.map((r) => G.measureText(r).width)) > 940 && px > 36);
+    G.strokeStyle = '#2a1650'; G.lineWidth = px * 0.2; G.fillStyle = '#ffffff';
+    rows.forEach((r, k) => { const y = 128 + px * 0.36 + (k - (rows.length - 1) / 2) * px * 1.04; G.strokeText(r, 512, y); G.fillText(r, 512, y); });
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
     const m = toon(0xffffff, { map: tex, detail: false });
     for (const s of [-1, 1]) {
       // laid along the curve of the board, readable from outside and in
-      const seg = 10, pg = new THREE.PlaneGeometry(w * 1.7, 1.45, seg, 1), pos = pg.getAttribute('position');
+      const seg = 10, pg = new THREE.PlaneGeometry(w * 1.86, 1.6, seg, 1), pos = pg.getAttribute('position');
       for (let i = 0; i < pos.count; i++) { const u = pos.getX(i) / w; pos.setY(i, pos.getY(i) + (1 - u * u) * half * 0.22); }
       const mesh = new THREE.Mesh(pg, m);
       mesh.position.set(x + dx * s * 0.29, y0 + 0.85, z + dz * s * 0.29);

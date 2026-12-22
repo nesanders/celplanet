@@ -387,7 +387,7 @@ an icon. Every wall you've hit shows your current tag.
   issue, which the next clean run closes. Mount Everest is flagged as bare land and goes straight to the bare hills.
   Presets ship their topography too: `tools/bake_elevation.ts` samples the elevation tiles through
   the game's own code (`sampleTerrain` in `src/geo/elevation.ts`) and writes the height grid as
-  `public/presets/<slug>.elev.gz` (decimetre steps, gzipped: 30–110 KB each, 1.9 MB for all 37,
+  `public/presets/<slug>.elev.gz` (decimetre steps, gzipped: 30–110 KB each, 1.9 MB for all 39,
   against 15–20 MB of raw tiles), identical to a live load to within 5 cm. A preset then needs no
   network at all; the monthly workflow bakes any preset that has no grid yet.
 - **Offline, as an installed app.** Installed to a home screen or desktop (or `?offline=1` in a
@@ -938,6 +938,35 @@ you can skate over and under, so courtyards are no longer sealed pits
 footprint) is the field, ringed by stepped seating that climbs to a roof, with floodlight masts at
 the corners and a gate through the stands to the pitch.
 
+### Amusement parks
+
+Parks everywhere come from the map (`src/geo/parks.ts`): the grounds (`tourism=theme_park`,
+`leisure=water_park`), every piece of coaster track, slides, and rides by kind.
+
+- **Roller coasters** (`src/world/coasters.ts`): the map has the real route from above, in dozens of
+  short pieces, but not its height, only which piece passes over which (`layer=`). The pieces are
+  joined into circuits and the heights made up to fit: a lift hill, falling hills, at least 4.6 m
+  between track that crosses, clear of roofs and streets, level through the station, nothing steeper
+  than about 50 degrees, banked into the turns. Both rails can be ground, uphill too (a full lap is
+  over a kilometre at Cedar Point), and spring pads beside the low stretches lob you on. Trains run
+  the circuits at speeds worked out from the drop; they stop at the station and hold back while
+  you're on the track ahead. Track in tunnels or indoors isn't drawn.
+- **Rides** (`src/world/rides.ts`): big wheels, carousels, drop towers, chair swings, pirate ships,
+  pendulums, spinning cups, little planes, dodgems, water slides and log flumes (their lips grind).
+- **Buildings** in a park get their own painted walls (picture-book fronts, striped big tops, show
+  halls with painted bands, rockwork), modest heights and bright roofs; coaster stations are open
+  canopies. Hotels, car parks and homes keep their ordinary look.
+- **Dressing** (`src/world/parklife.ts`): a gate with the park's name where its main walks come in,
+  stalls, balloons, strings of flags, queue rails, and after dark coloured bulbs, pools of light and
+  floodlit rides. Walls and fences get an opening where a walk goes through.
+
+Everything is painted into shared vertex-coloured meshes (`src/world/paint.ts`), one per block of
+ground, so on phone settings Universal Orlando's two parks add about 25 draw calls and 6 to 10% more
+triangles, and moving the rides takes well under 0.1 ms a frame. Thin track would be all ink line
+from afar, so it's marked in the picture's alpha and the line pass lets go of it sooner. A square
+with no park in it is built exactly as before. The backup tile map has no tracks or rides, only the
+grounds, so there a park gets its painted buildings, gates and stalls.
+
 ### Performance
 
 Profiled with a dense square (République, Paris) in software GL, where the cost of each part is easy
@@ -1113,7 +1142,7 @@ voices); the game's tape is unchanged until a review is approved.
 
 ```
 src/geo/      Overpass fetch + cache + bundled presets, OSM parsing, projection, elevation, geometry helpers
-src/world/    collision world, ground painter, buildings, courtyard gates and stadium bowls, bridges, props, skate kit, city builder
+src/world/    collision world, ground painter, buildings, courtyard gates and stadium bowls, amusement parks, bridges, props, skate kit, city builder
 src/sim/      density estimate, traffic, crowds, vehicle and people meshes
 src/game/     skater, chase camera, crew, play session
 src/audio/    synth engine, sequencer, Walkman tape
