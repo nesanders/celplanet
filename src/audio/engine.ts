@@ -16,7 +16,7 @@ export const SAMPLE_ROOT: Record<string, number> = {
   ...SIDE_D_ROOTS,
 };
 
-const CHANNELS: Record<string, { gain: number; pan: number; delay: number; verb: number }> = {
+export const CHANNELS: Record<string, { gain: number; pan: number; delay: number; verb: number }> = {
   drums: { gain: 0.9, pan: 0, delay: 0, verb: 0.08 },
   perc: { gain: 0.55, pan: 0.25, delay: 0.05, verb: 0.12 },
   bass: { gain: 0.85, pan: 0, delay: 0, verb: 0 },
@@ -48,6 +48,10 @@ export class AudioEngine {
   sfx: GainNode;
   musicFilter: BiquadFilterNode;
   private duckNode: GainNode;
+  /** how far your own tape stands back while someone else's music is loud beside you (boombox.ts) */
+  private besideNode: GainNode;
+  /** music that isn't the Walkman's: same volume setting and muffling, none of its ducking or echo */
+  street: GainNode;
   /** tap on the master bus (jukebox visualiser) */
   analyser: AnalyserNode;
   channels: Record<string, Channel> = {};
@@ -80,7 +84,10 @@ export class AudioEngine {
     sat.curve = curve;
     // a duck stage lets big on-court moments (dunks, blocks) cut through for an instant
     this.duckNode = c.createGain();
-    this.music.connect(this.duckNode).connect(this.musicFilter).connect(sat).connect(this.master);
+    this.besideNode = c.createGain();
+    this.street = c.createGain(); this.street.gain.value = this.musicVolume;
+    this.street.connect(this.musicFilter);
+    this.music.connect(this.duckNode).connect(this.besideNode).connect(this.musicFilter).connect(sat).connect(this.master);
     this.sfx = c.createGain(); this.sfx.gain.value = this.sfxVolume;
     // effects stay out of the bass and kick: the music owns the low end
     const sfxHp = stereo(c.createBiquadFilter()); sfxHp.type = 'highpass'; sfxHp.frequency.value = 120; sfxHp.Q.value = 0.6;
@@ -184,8 +191,8 @@ export class AudioEngine {
   /** stop the audio clock entirely (true pause: no sound, no audio thread work) */
   suspend() { if (this.ctx.state === 'running') void this.ctx.suspend(); }
 
-  /** Schedule a sample on a music channel (or the sfx bus when channel === 'sfx'). */
-  play(name: string, when: number, o: PlayOpts = {}) {
+  /** Schedule a sample on a music channel (or the sfx bus when channel === 'sfx'); `mixer`: another deck's channels. */
+  play(name: string, when: number, o: PlayOpts = {}, mixer: Record<string, { gain: GainNode }> = this.channels) {
     const buf = this.bank[name];
     if (!buf) return;
     const c = this.ctx;
@@ -198,7 +205,7 @@ export class AudioEngine {
     if (o.pan !== undefined && o.pan !== 0) {
       const p = c.createStereoPanner(); p.pan.value = o.pan; g.connect(p); tail = p;
     }
-    const dest = o.channel === 'sfx' || !o.channel ? this.sfx : this.channels[o.channel]?.gain ?? this.music;
+    const dest = o.channel === 'sfx' || !o.channel ? this.sfx : mixer[o.channel]?.gain ?? this.music;
     src.connect(g);
     tail.connect(dest);
     const t = Math.max(when, c.currentTime);
@@ -248,7 +255,10 @@ export class AudioEngine {
     g.setTargetAtTime(1, t + 0.06, dur / 3);
   }
 
-  setMusicVolume(v: number) { this.musicVolume = v; this.music.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05); }
+  /** turn your own tape down by `k` (0..1) for as long as it's asked for */
+  standBack(k: number) { this.besideNode.gain.setTargetAtTime(1 - k, this.ctx.currentTime, 0.12); }
+
+  setMusicVolume(v: number) { this.musicVolume = v; for (const g of [this.music, this.street]) g.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05); }
   setSfxVolume(v: number) { this.sfxVolume = v; this.sfx.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05); }
   /** Muffle music (pause menus, replays). 0 = clear, 1 = fully muffled */
   muffle(amount: number) {

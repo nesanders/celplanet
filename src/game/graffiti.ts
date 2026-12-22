@@ -148,6 +148,8 @@ export class Graffiti implements Actor {
   private canMesh: THREE.InstancedMesh;
   private canNear: NearInstances;
   private piece: { spot: Spot; first: number; judged: number[]; bpm: number; clock: 'music' | 'own'; t0: number; ticks: number } | null = null;
+  /** busy with a piece */
+  get painting() { return !!this.piece; }
   private quick: { spot: Spot; t: number } | null = null;
   private sprayT = 0;
   private time = 0;

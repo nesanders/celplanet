@@ -61,8 +61,9 @@ import { Overlay } from './render/fx';
 import { CrewPreview } from './ui/crewpreview';
 import { HUD, MAP_COLS, HELP_NAMES } from './ui/hud';
 import { BuildViz } from './ui/buildviz';
-import { MARK, markIcon, drawYou, drawCan, drawPin, drawSkater, strokeRoute, drawFlag, drawShop, drawLift, drawDraft } from './ui/mapmarks';
+import { MARK, markIcon, drawYou, drawCan, drawPin, drawSkater, strokeRoute, drawFlag, drawShop, drawLift, drawDraft, drawRadio } from './ui/mapmarks';
 import { Gangs } from './sim/gangs';
+import { Boomboxes } from './sim/boomboxes';
 import { climateAt } from './sim/outfits';
 import { RouteRecorder, ROUTES_KEPT, fmtDist, fmtTime, type SavedRoute } from './game/route';
 import { Walkman } from './ui/walkman';
@@ -228,6 +229,7 @@ function drawKeyHints() {
 }
 hud.extras.route = () => route?.path ?? [];
 hud.extras.skaters = () => gangs?.dots() ?? [];
+hud.extras.radios = () => boomboxes?.dots() ?? [];
 hud.extras.shops = () => stores?.dots() ?? [];
 hud.extras.radar = () => !!powers?.on('radar');
 hud.extras.high = () => city?.high.route.links ?? [];
@@ -260,6 +262,7 @@ const bigMap = h(`<div class="bigmap hidden"><div class="bmwrap">
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 29 * s, s * 0.78, 'roof', false, 5)), 'CROWN PIECE', 'TOP ROOF, PAYS ×5', 'crown')}
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'tag', true)), 'PAINTED', '', 'done')}
       ${legendRow(markIcon((g, s) => drawSkater(g, 15 * s, 15 * s, s * 1.3, MARK.skater)), 'SKATERS', '', 'skaters')}
+      ${legendRow(markIcon((g, s) => drawRadio(g, 15 * s, 15 * s, s * 1.3, MARK.radio)), 'BOOM BOX', 'WITH ITS OWN TUNE', 'radios')}
       ${legendRow(markIcon((g, s) => drawShop(g, 15 * s, 26 * s, s * 1.2, '#ff2e88', 'S')), 'POWER-UP SHOP', 'STOP AT ITS DOOR TO TRADE', 'shops')}
       ${legendRow(markIcon((g, s) => drawLift(g, 15 * s, 15 * s, s * 1.25)), 'LIFT', 'RIDE IT UP TO THE ROOF', 'lifts')}
       ${legendRow(markIcon((g, s) => drawDraft(g, 15 * s, 15 * s, s * 1.25)), 'UPDRAFT', 'THE GLIDER CLIMBS IN IT', 'drafts')}
@@ -328,6 +331,8 @@ function updateLegend() {
   set('done', gr?.spots.length ? `${gr.done}/${gr.spots.length}` : null);
   const sk = hud.extras.skaters?.().length ?? 0;
   set('skaters', sk ? `${sk}` : null);
+  const bx = hud.extras.radios?.().length ?? 0;
+  set('radios', bx ? `${bx}` : null);
   set('route', route && route.points > 1 ? fmtDist(route.dist) : null);
   const rec = bigMap.querySelector<HTMLElement>('.trec')!;
   rec.classList.toggle('on', !!route?.recording);
@@ -926,6 +931,7 @@ let sights: Sights | null = null;
 /** your GPS track in this square */
 let route: RouteRecorder | null = null;
 let gangs: Gangs | null = null;
+let boomboxes: Boomboxes | null = null;
 addEventListener('pagehide', () => route?.save());
 let design: TagDesign = loadDesign();
 let sky: THREE.Mesh | null = null;
@@ -988,6 +994,7 @@ function teardown() {
   sights?.dispose(); sights = null;
   showPeek(false);
   route?.save(); route = null; gangs = null;
+  boomboxes?.dispose(); boomboxes = null;
   fullMap?.dispose(); fullMap = null;
   busy.stop();
   document.body.classList.remove('has-mag', 'has-ladder', 'has-rocket');
@@ -1256,14 +1263,22 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       (crew) => hud.announce(crew.name.toUpperCase(), crew.css, crew.motto, 2.4));
     await gangs.populate(breathe); if (signal.aborted) return;
     prof.mark('gangs');
+    // and people out with a boom box, each with a tune of their own
+    boomboxes = new Boomboxes(c.world, gangs.streets, crowd, audio, region.id, Boomboxes.howMany(dens.urban, gangs.streets.total, settings.quality ? 1 : 0.6), seedFor(p.lat, p.lon) ^ 0xb00b,
+      (b) => hud.announce(`♪ ${b.track.title}`, '#' + b.kind.glow.toString(16).padStart(6, '0'), b.track.artist, 2.4));
+    if (!settings.quality) boomboxes.maxVisible = 2;
+    boomboxes.mine = () => (walkman?.playing ? walkman.track.id : null);
+    boomboxes.hush = () => !!graffiti?.painting;
+    await boomboxes.populate(c.spawn, breathe); if (signal.aborted) return;
+    prof.mark('boom boxes');
     await breathe(); if (signal.aborted) return;
     // named gaps and lines over the roofs (lines.ts builds them with the skate kit)
     const gapScorer = new GapScorer(c.kit.lines, c.world, (name, col, n, of) => hud.announce(name, col, `${n}/${of} gaps linked`, 2.6));
     // (right after the traffic, which starts the list of moving surfaces afresh each frame)
     c.high.hoists.onRide = () => hud.announce('GOING UP', MARK.lift, 'jump off wherever you like', 2.6);
-    session.actors.push(traffic, c.high.hoists, crowd, fauna, graffiti, clutter, locals, districts, ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, sights, gapScorer);
+    session.actors.push(traffic, c.high.hoists, crowd, fauna, graffiti, clutter, locals, districts, ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, boomboxes, sights, gapScorer);
     { const cr = crowd, gg = gangs, ss = session; ss.witnesses.push((at, k) => { cr.witness(at, k, ss); gg.witness(at, k); }); }
-    scene.add(session.group, traffic.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group, mag.group, ladder.group, gangs.group);
+    scene.add(session.group, traffic.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group, mag.group, ladder.group, gangs.group, boomboxes.group);
     if (stores) scene.add(stores.group);
     await fontReady(design); await graffiti.setDesign(design);
     prof.mark('tag design');
@@ -1849,6 +1864,8 @@ function frame(now: number) {
     // the skater's idle groove and dances follow the Walkman's beat, or a steady 112 bpm when it's off
     if (walkman?.playing && walkman.seq) beatClock.beats = walkman.seq.beats;
     else beatClock.beats += dt * 112 / 60;
+    // (or whoever's boom box is drowning it out)
+    if (boomboxes?.playing && boomboxes.near > 0.6) beatClock.beats = boomboxes.beats;
     // two half steps when the frame was long, so fast skaters don't tunnel
     const steps = dt > 1 / 40 ? 2 : 1;
     for (let i = 0; i < steps; i++) {
@@ -1912,4 +1929,4 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };
+(window as unknown as Record<string, unknown>).cel = { get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };

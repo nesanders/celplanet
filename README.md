@@ -126,6 +126,16 @@ Concrete Kites, Paper Tigers, Bubblegum Bandits, Static Heads), each in its own 
 a big city's centre. They're friendly: ride past and they wave, and you wave back. They show on the
 street map in their crew's colour.
 
+**Boom boxes:** people out with their music, each playing a tune off the same tape as your Walkman
+but never the one you're on. It comes up as you go by, on the side they're on and through a small
+speaker, while your own tape stands back; the first time, the title pops up. Five kinds: strutting
+along with a silver box on the shoulder, holding a red one up in the air on the corner, lugging a big
+two-tone by its handle, and, on skates, a bazooka tube on the shoulder or a sound system worn as a
+backpack. The walkers step on the beat, and everyone moves to their own tune. Stop beside one and
+they stop too, so you can hear it out. A big city has six about (three on phone settings), a quiet
+town two, the wilds none; ones you leave behind turn up again further on. They're on the minimap and
+the street map as little pink boxes.
+
 **Street map and GPS track:** the pause menu's STREET MAP has a legend of everything on it (each
 marker drawn in the legend just as on the map, with counts: cans, walls left by kind, painted,
 skaters), and a GPS TRACK panel. Your route is recorded by default every time you skate (pause it and
@@ -914,6 +924,12 @@ an icon. Every wall you've hit shows your current tag.
   off there is remembered; a shared link that drops you straight into a square skips the menu music. Sound effects never reuse a sample the tunes play (horns,
   claps, crowd, shouts and scratches each have an effect-only version), so a trick never sounds like
   part of the song.
+- **Boom boxes** (`src/sim/boomboxes.ts`, `src/audio/boombox.ts`): a second sequencer with a mixer of
+  its own plays the nearest one, joining its tune part way through; a band-pass, some grit, distance
+  and the camera's side of it shape the sound, and `standBack` turns the Walkman down to match. Only
+  one plays at a time, it keeps quiet while you spray a piece, and it follows the music volume. On
+  foot they use the crowd's pavements, on skates the crews' streets (`src/sim/streets.ts`, which
+  leaves out paths mapped through buildings).
 - **Other skaters** (`src/sim/gangs.ts`): the rideable ways (no motorways, steps or rough surfaces)
   are split at shared OSM nodes into a graph; each crew's leader rides it keeping right, choosing
   turns weighted towards straight on and busy streets, and the others follow its trail at their own

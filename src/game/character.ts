@@ -23,6 +23,8 @@ export interface Look {
   outfit?: Outfit;
   /** overall size (1 = standard) and torso bulk */
   build?: number; bulk?: number;
+  /** sneakers instead of skates */
+  onFoot?: boolean;
   /** costume flair worn on top (ids from flair.ts, one per slot) */
   flair?: string[];
 }
@@ -221,6 +223,9 @@ export class CharacterModel {
     this.root.add(this.body);
     this.body.position.y = this.hipH;
 
+    // (without the frame and wheels under the boot the hips sit that much lower)
+    if (L.onFoot) this.body.position.y = this.hipH = 0.865;
+
     // --- hips
     P(this.body, rbox(0.36, 0.2, 0.24, 0.07), L.pants);
     P(this.body, rbox(0.37, 0.05, 0.25, 0.02), DARK, 0, 0.08, 0);
@@ -328,6 +333,7 @@ export class CharacterModel {
       P(foot, rbox(0.18, 0.045, 0.2, 0.02), DARK, 0, 0.05, 0.0);
       P(foot, rbox(0.06, 0.1, 0.06, 0.02), L.jacketAlt, 0, 0.02, 0.15, 0.4);
       P(foot, rbox(0.16, 0.035, 0.32, 0.015), DARK, 0, -0.145, 0.03);
+      if (L.onFoot) continue;
       P(foot, new THREE.BoxGeometry(0.035, 0.06, 0.36), 0xd8f6ff, 0, -0.185, 0.03);
       const wheel = new THREE.CylinderGeometry(0.048, 0.048, 0.045, 8);
       wheel.rotateZ(Math.PI / 2);

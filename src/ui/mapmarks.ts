@@ -5,7 +5,7 @@
 
 export const INK = '#14082b';
 export const MARK = {
-  you: '#ffd400', tag: '#ff2e88', piece: '#ff8a1a', roof: '#1ee3ff', done: '#9b93b8', can: '#5cff6a', route: '#ff2e88', skater: '#fffbe0', flag: '#b06aff', lift: '#5cff6a', draft: '#ff8a2e', high: '#ffc21a',
+  you: '#ffd400', tag: '#ff2e88', piece: '#ff8a1a', roof: '#1ee3ff', done: '#9b93b8', can: '#5cff6a', route: '#ff2e88', skater: '#fffbe0', flag: '#b06aff', lift: '#5cff6a', draft: '#ff8a2e', high: '#ffc21a', radio: '#ff9ec9',
 };
 export type SpotKind = 'tag' | 'piece' | 'roof';
 
@@ -154,6 +154,20 @@ export function drawDraft(g: CanvasRenderingContext2D, x: number, y: number, s: 
   g.beginPath();
   for (let i = 0; i <= 26; i++) { const a = i * 0.42, q = (0.6 + i * 0.21) * s; g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); }
   g.stroke();
+  g.restore();
+}
+
+/** someone with a boom box: the box itself, two speakers and a handle, centred on (x, y) */
+export function drawRadio(g: CanvasRenderingContext2D, x: number, y: number, s: number, col: string) {
+  g.save();
+  g.lineJoin = 'round'; g.strokeStyle = INK; g.fillStyle = col; g.lineWidth = 2.6 * s;
+  g.beginPath(); g.roundRect(x - 5.4 * s, y - 7.6 * s, 10.8 * s, 6 * s, 2 * s); g.stroke();
+  g.lineWidth = 2.2 * s;
+  g.beginPath(); g.roundRect(x - 9 * s, y - 4.6 * s, 18 * s, 11 * s, 2.4 * s); g.fill(); g.stroke();
+  for (const d of [-4.6, 4.6]) {
+    g.fillStyle = INK; g.beginPath(); g.arc(x + d * s, y + 1.2 * s, 3.5 * s, 0, 7); g.fill();
+    g.fillStyle = '#fffbe0'; g.beginPath(); g.arc(x + d * s, y + 1.2 * s, 1.4 * s, 0, 7); g.fill();
+  }
   g.restore();
 }
 

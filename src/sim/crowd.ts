@@ -19,7 +19,7 @@ import { BUSY, CARRY, PAL, dressFor, outfitParts, pickArchetype, type Archetype,
 // neighbourhood suggests. Skate at them and they throw themselves out of the way, land in a heap,
 // pick themselves up and carry on. Only people near the player exist; the rest are recycled.
 
-interface Walk {
+export interface Walk {
   p: Float32Array; cum: Float32Array; len: number; rho: number;
   mx: number; mz: number;
   /** walks touching each end */
@@ -884,7 +884,7 @@ export class Crowd implements Actor {
     }
   }
 
-  private at(w: Walk, s: number, out: { x: number; y: number; z: number; dx: number; dz: number }) {
+  at(w: Walk, s: number, out: { x: number; y: number; z: number; dx: number; dz: number }) {
     const cum = w.cum, p = w.p;
     let lo = 0, hi = cum.length - 1;
     while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (cum[mid] <= s) lo = mid; else hi = mid; }
@@ -1132,20 +1132,21 @@ export class Crowd implements Actor {
   }
 
   private turnAtEnd(p: Ped) {
-    const atEnd = p.s > p.walk.len ? 1 : 0;
-    const opts = p.walk.ends[atEnd];
-    if (opts.length && this.rnd() < 0.85) {
-      const o = opts[Math.floor(this.rnd() * opts.length)];
-      // enter from whichever of its ends is here
-      const ex = p.walk.p[(atEnd ? p.walk.p.length / 3 - 1 : 0) * 3], ez = p.walk.p[(atEnd ? p.walk.p.length / 3 - 1 : 0) * 3 + 2];
-      const d0 = Math.hypot(o.p[0] - ex, o.p[2] - ez), m = o.p.length / 3;
-      const d1 = Math.hypot(o.p[(m - 1) * 3] - ex, o.p[(m - 1) * 3 + 2] - ez);
-      p.walk = o;
-      if (d0 <= d1) { p.s = 0.01; p.dir = 1; } else { p.s = o.len - 0.01; p.dir = -1; }
-    } else {
+    const n = this.onward(p.walk, p.s > p.walk.len ? 1 : 0, this.rnd);
+    if (n) { p.walk = n.walk; p.s = n.s; p.dir = n.dir; } else {
       p.dir = p.dir === 1 ? -1 : 1;
       p.s = Math.max(0, Math.min(p.walk.len, p.s));
     }
+  }
+  /** the pavement that carries on from one end of this one, and where to start on it (null: turn back) */
+  onward(w: Walk, atEnd: 0 | 1, rnd: () => number): { walk: Walk; s: number; dir: 1 | -1 } | null {
+    const opts = w.ends[atEnd];
+    if (!opts.length || rnd() >= 0.85) return null;
+    const o = opts[Math.floor(rnd() * opts.length)];
+    // enter from whichever of its ends is here
+    const i = (atEnd ? w.p.length / 3 - 1 : 0) * 3, ex = w.p[i], ez = w.p[i + 2], m = o.p.length / 3;
+    const d0 = Math.hypot(o.p[0] - ex, o.p[2] - ez), d1 = Math.hypot(o.p[(m - 1) * 3] - ex, o.p[(m - 1) * 3 + 2] - ez);
+    return d0 <= d1 ? { walk: o, s: 0.01, dir: 1 } : { walk: o, s: o.len - 0.01, dir: -1 };
   }
 
   private draw(ses: Session) {

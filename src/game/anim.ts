@@ -54,6 +54,8 @@ export interface AnimInput {
   roll?: number;
   /** a chosen trick pose is being held */
   posing?: boolean;
+  /** walking rather than skating: where in the stride (radians, a step every π) */
+  walk?: number;
 }
 
 const _ka = new THREE.Vector3(), _kb = new THREE.Vector3(), _kc = new THREE.Vector3(), _kd = new THREE.Vector3();
@@ -104,6 +106,8 @@ export class Animator {
   private dribbleCount = 0;
   private celebrateKind = 0;
   private idleSeed = Math.random() * 10;
+  /** something big carried: on the right shoulder, hanging from the right hand, or held up overhead */
+  carry: 'shoulder' | 'hand' | 'overhead' | null = null;
   /** this character's idle dances */
   dances: Dance[] = [];
   /** seconds standing still */
@@ -198,6 +202,7 @@ export class Animator {
 
     // ---------------- upper body actions
     this.actions(dt, a, speedK);
+    if (this.carry) this.carrying(this.carry);
 
     // ---------------- head: look at the play, nod to the beat when cruising
     const torsoX = this.tgt.torso[0];
@@ -351,7 +356,41 @@ export class Animator {
   }
 
   // -------------------------------------------------------------------------
+  /** a walk with a bit of a strut: heel out in front, knee through, shoulders against the hips */
+  private walking(ph: number) {
+    const s = Math.sin(ph), c = Math.cos(ph);
+    this.set('legL', -0.06 - s * 0.46, 0.1, 0.04); this.set('legR', -0.06 + s * 0.46, -0.1, -0.04);
+    // the knee folds while the leg swings through
+    this.set('shinL', 0.14 + Math.max(0, c) * 0.8, 0, 0); this.set('shinR', 0.14 + Math.max(0, -c) * 0.8, 0, 0);
+    this.hipT[0] = -c * 0.03; this.hipT[1] = -0.02 - s * s * 0.055;
+    this.set('body', 0, -s * 0.1, c * 0.03);
+    this.set('torso', 0.05, s * 0.24, -c * 0.05);
+    this.set('armL', 0.05 + s * 0.6, 0, 0.16); this.set('armR', 0.05 - s * 0.6, 0, -0.16);
+    this.set('foreL', -0.45 + Math.min(0, s) * 0.4, 0, 0); this.set('foreR', -0.45 - Math.max(0, s) * 0.4, 0, 0);
+  }
+
+  /** the arms are taken up by what's being carried, whatever the legs do */
+  private carrying(how: 'shoulder' | 'hand' | 'overhead') {
+    const t = this.tgt;
+    if (how === 'shoulder') {
+      // upper arm out in front, forearm straight up, the hand round the front corner; back kept straight
+      this.set('armR', -1.5 - t.torso[0] * 0.3, 0.05, -0.12); this.set('foreR', -1.5, 0, 0); this.set('handR', 0.2, 0, 0);
+      t.torso[0] *= 0.45; t.torso[2] *= 0.5;
+      this.add('head', 0, 0, -0.1);
+    } else if (how === 'hand') {
+      // a straight arm held clear of the leg, leaning away from the weight
+      const sw = clamp(t.armR[0], -0.6, 0.6) * 0.15;
+      t.torso[0] *= 0.5; t.torso[2] += 0.07;
+      this.set('armR', sw - t.torso[0], 0, -0.3); this.set('foreR', -0.06, 0, 0); this.set('handR', 0.06 - sw, 0, 0.23);
+    } else {
+      t.torso[0] *= 0.3;
+      this.set('armL', -2.95, 0, 0.1); this.set('armR', -2.95, 0, -0.1);
+      this.set('foreL', -0.12, 0, 0); this.set('foreR', -0.12, 0, 0); this.set('handL', 0, 0, 0); this.set('handR', 0, 0, 0);
+    }
+  }
+
   private locomotion(dt: number, a: AnimInput, speedK: number, beat: number, beatPh: number) {
+    if (a.walk !== undefined && a.speed > 0.25) { this.walking(a.walk); return; }
     if (a.guard) {
       // defensive stance: hips low, feet wide, chest up, arms out and active, a little shuffle
       const sh = Math.sin(this.t * 9) * clamp(a.speed / 4, 0, 1);

@@ -2,7 +2,7 @@ import { esc } from '../core/html';
 import type { MapData } from '../geo/mapdata';
 import type { Session } from '../game/session';
 import { CAN_MAX, type Graffiti, type Ahead } from '../game/graffiti';
-import { MARK, INK, drawPin, drawCan, drawYou, drawSkater, strokeRoute, drawFlag, drawArrow, drawShop, drawLift, drawDraft } from './mapmarks';
+import { MARK, INK, drawPin, drawCan, drawYou, drawSkater, strokeRoute, drawFlag, drawArrow, drawShop, drawLift, drawDraft, drawRadio } from './mapmarks';
 
 /** HELP TIPS setting: 0 always, 1 each kind of tip a few times then quiet, 2 never */
 export const HELP_NAMES = ['ON', 'LESS', 'OFF'];
@@ -23,6 +23,8 @@ export interface MapExtras {
   high?: () => { a: { x: number; z: number }; b: { x: number; z: number }; kind: string }[];
   lifts?: () => { x: number; z: number }[];
   drafts?: () => { x: number; z: number }[];
+  /** people carrying boom boxes */
+  radios?: () => { x: number; z: number }[];
   /** power-up shops (trade-ins) */
   shops?: () => { x: number; z: number; col: string; glyph: string }[];
   /** PAINT RADAR is on: the nearest walls and cans out of the minimap's reach point in from its rim */
@@ -328,6 +330,7 @@ export class HUD {
     }
     // other skaters
     for (const o of this.extras.skaters?.() ?? []) { if (!inView(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawSkater(g, x, y, ms, o.col); }
+    for (const o of this.extras.radios?.() ?? []) { if (!inView(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawRadio(g, x, y, ms * 1.1, MARK.radio); }
     for (const o of this.extras.shops?.() ?? []) { if (!inView(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawShop(g, x, y, ms * 1.15, o.col, o.glyph); }
     // your waypoint, and a dotted line to it
     const p = s.player, [px, py] = P(p.pos.x, p.pos.z);
@@ -540,6 +543,10 @@ export class HUD {
       for (const o of this.extras.skaters?.() ?? []) {
         if (Math.abs(o.x - p.pos.x) > span * 0.6 || Math.abs(o.z - p.pos.z) > span * 0.6) continue;
         this.upright(g, (o.x - p.pos.x) * k, (o.z - p.pos.z) * k, s.camera.yaw, 1 / scale, (x, y) => drawSkater(g, x, y, 1.1, o.col));
+      }
+      for (const o of this.extras.radios?.() ?? []) {
+        if (Math.abs(o.x - p.pos.x) > span * 0.6 || Math.abs(o.z - p.pos.z) > span * 0.6) continue;
+        this.upright(g, (o.x - p.pos.x) * k, (o.z - p.pos.z) * k, s.camera.yaw, 1 / scale, (x, y) => drawRadio(g, x, y, 1.35, MARK.radio));
       }
       for (const o of this.extras.shops?.() ?? []) {
         if (Math.abs(o.x - p.pos.x) > span * 0.6 || Math.abs(o.z - p.pos.z) > span * 0.6) continue;

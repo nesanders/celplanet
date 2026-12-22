@@ -1,4 +1,7 @@
-import { AudioEngine, SAMPLE_ROOT } from './engine';
+import { SAMPLE_ROOT, type AudioEngine } from './engine';
+
+/** what a sequencer plays through: the engine itself, or another deck's mixer on top of it */
+export type Deck = Pick<AudioEngine, 'ctx' | 'bank' | 'play' | 'setTempo'>;
 
 // A tiny step sequencer / tracker. Songs are written by hand in a compact grid notation
 // (see tracks.ts) — composed, not generated.
@@ -140,7 +143,7 @@ export class Sequencer {
   /** optional per-channel mutes (dynamic layering) */
   mutes = new Set<string>();
 
-  constructor(private eng: AudioEngine) {}
+  constructor(private eng: Deck) {}
 
   load(track: Track) {
     this.track = track;
@@ -211,6 +214,15 @@ export class Sequencer {
     if (!this.track) return;
     const i = this.track.song.findIndex((s) => s.name === sectionName);
     if (i >= 0) { this.section = i; this.bar = 0; this.step = 0; }
+  }
+
+  /** wind on to the start of a bar, counted from the top of the song (past the end, it goes round its loop) */
+  seek(bar: number) {
+    const t = this.track;
+    if (!t) return;
+    let i = 0;
+    while (bar >= t.song[i].bars) { bar -= t.song[i].bars; i = i + 1 < t.song.length ? i + 1 : t.loopTo; }
+    this.section = i; this.bar = bar; this.step = 0;
   }
 
   private tick() {

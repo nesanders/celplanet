@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { mulberry32, wrapAngle, dampAngle } from '../core/math';
-import type { MapData, Road, RoadClass } from '../geo/mapdata';
+import type { MapData } from '../geo/mapdata';
 import type { World } from '../world/collision';
 import type { Elevation } from '../world/bridges';
 import type { Actor, Session } from '../game/session';
 import type { DensityMap } from './density';
+import { Streets, type Seg } from './streets';
 import { CharacterModel, type Look, type Outfit } from '../game/character';
 import type { AnimInput } from '../game/anim';
 import { blobShadowMaterial } from '../render/fx';
@@ -33,25 +34,9 @@ export const CREWS: Crew[] = [
   { name: 'STATIC HEADS', motto: 'tuned in, dropped out', css: '#e8ff4a', main: 0x2b2b2b, accent: 0xe8ff4a, dark: 0x111111, skate: 0xe8ff4a, outfit: 'track', hair: ['mohawk', 'spikes', 'cap'] },
 ];
 
-const SKINS = [0xffdcc0, 0xf0c098, 0xd9a273, 0xb37a4f, 0x8a5636, 0x5e3a22];
-const HAIRS = [0x14082b, 0x3a2414, 0x7a4a22, 0xf2d27a, 0xff3d8b, 0x22e4ff, 0xb4ff3a, 0xfff1d6, 0xc8331c];
-const EYES = [0x3a2414, 0x22e4ff, 0x5a3a1a, 0x2b6b3a, 0x7a2cff];
-
-/** roads a skater would cruise (no motorways, no steps, nothing too rough) */
-const RIDE: Partial<Record<RoadClass, number>> = {
-  pedestrian: 2.2, living_street: 2, footway: 1.4, cycleway: 1.6, residential: 1.5, unclassified: 1.1, tertiary: 1, secondary: 0.8, primary: 0.6, service: 0.4,
-};
-
-interface Seg {
-  road: Road;
-  /** x, z pairs, the points' heights and their cumulative length */
-  p: number[]; y: number[]; cum: number[]; len: number;
-  a: number; b: number;
-  /** how far to the right of the line to ride (beside the kerb on a street, middle of a path) */
-  off: number;
-  /** how much the streets round here draw a crowd */
-  busy: number;
-}
+export const SKINS = [0xffdcc0, 0xf0c098, 0xd9a273, 0xb37a4f, 0x8a5636, 0x5e3a22];
+export const HAIRS = [0x14082b, 0x3a2414, 0x7a4a22, 0xf2d27a, 0xff3d8b, 0x22e4ff, 0xb4ff3a, 0xfff1d6, 0xc8331c];
+export const EYES = [0x3a2414, 0x22e4ff, 0x5a3a1a, 0x2b6b3a, 0x7a2cff];
 
 interface Rider {
   model: CharacterModel; shadow: THREE.Mesh;
@@ -79,8 +64,7 @@ const _v = new THREE.Vector3();
 
 export class Gangs implements Actor {
   readonly group = new THREE.Group();
-  private segs: Seg[] = [];
-  private at = new Map<number, Seg[]>();
+  readonly streets: Streets;
   readonly gangs: Gang[] = [];
   private rnd: () => number;
   /** how many riders are drawn at once (the nearest), and how far they can be */
@@ -89,8 +73,8 @@ export class Gangs implements Actor {
   constructor(md: MapData, private world: World, el: Elevation, dens: DensityMap, seed: number, spawn: { x: number; z: number }, quality = 1,
     private onMeet?: (c: Crew) => void) {
     this.rnd = mulberry32(seed);
-    this.build(md, el, dens);
-    const total = this.segs.reduce((n, s) => n + s.len, 0);
+    this.streets = new Streets(md, world, el, dens);
+    const total = this.streets.total;
     const u = dens.urban;
     // a bare square or a hamlet: nobody; quiet streets: a pair; a city: a few crews
     let gangs = 0, size: [number, number] = [1, 2];
@@ -111,7 +95,7 @@ export class Gangs implements Actor {
     if (!p) return;
     this.pending = null;
     for (let g = 0; g < p.gangs; g++) {
-      const seg = this.pickSeg(p.spawn);
+      const seg = this.streets.pick(this.rnd, (x, z) => (Math.hypot(x - p.spawn.x, z - p.spawn.z) < 50 ? 0 : 1));
       if (!seg) break;
       const n = p.size[0] + Math.floor(this.rnd() * (p.size[1] - p.size[0] + 1));
       this.gangs.push(this.makeGang(p.crews[g % p.crews.length], n, seg));
@@ -126,48 +110,6 @@ export class Gangs implements Actor {
     const out: { x: number; z: number; col: string }[] = [];
     for (const g of this.gangs) for (const r of g.riders) out.push({ x: r.x, z: r.z, col: g.crew.css });
     return out;
-  }
-
-  // ---- the street network ------------------------------------------------------
-
-  private build(md: MapData, el: Elevation, dens: DensityMap) {
-    const roads = md.roads.filter((r) => RIDE[r.cls] !== undefined && r.pts.length >= 4 && (r.surface ?? 0) <= 2);
-    const use = new Map<number, number>();
-    for (const r of roads) for (const n of r.nodes) if (n) use.set(n, (use.get(n) ?? 0) + 1);
-    for (const r of roads) {
-      const ys = el.roadY.get(r);
-      const N = r.pts.length / 2;
-      const cuts = [0];
-      for (let i = 1; i < N - 1; i++) if (r.nodes[i] && (use.get(r.nodes[i]) ?? 0) >= 2) cuts.push(i);
-      cuts.push(N - 1);
-      const off = r.car ? Math.max(0.6, r.width / 2 - 1.3) : Math.min(0.7, r.width / 4);
-      for (let c = 0; c < cuts.length - 1; c++) {
-        const p: number[] = [], y: number[] = [], cum: number[] = [];
-        for (let i = cuts[c]; i <= cuts[c + 1]; i++) {
-          const x = r.pts[i * 2], z = r.pts[i * 2 + 1];
-          if (p.length) cum.push(cum[cum.length - 1] + Math.hypot(x - p[p.length - 2], z - p[p.length - 1])); else cum.push(0);
-          p.push(x, z); y.push(ys ? ys[i] : this.world.terrainAt(x, z));
-        }
-        const len = cum[cum.length - 1];
-        if (len < 3) continue;
-        const mx = (p[0] + p[p.length - 2]) / 2, mz = (p[1] + p[p.length - 1]) / 2, k = dens.idx(mx, mz);
-        const seg: Seg = { road: r, p, y, cum, len, a: r.nodes[cuts[c]], b: r.nodes[cuts[c + 1]], off, busy: 0.3 + Math.min(3, dens.far[k] + dens.poi[k] * 0.15) * (RIDE[r.cls] ?? 1) };
-        this.segs.push(seg);
-        for (const n of [seg.a, seg.b]) if (n) { let l = this.at.get(n); if (!l) this.at.set(n, l = []); l.push(seg); }
-      }
-    }
-  }
-
-  private pickSeg(spawn: { x: number; z: number }) {
-    let tot = 0;
-    const w = this.segs.map((s) => {
-      const d = Math.hypot(s.p[0] - spawn.x, s.p[1] - spawn.z);
-      const k = d < 50 ? 0 : s.len * s.busy;
-      tot += k; return k;
-    });
-    let r = this.rnd() * tot;
-    for (let i = 0; i < w.length; i++) { r -= w[i]; if (r <= 0 && w[i] > 0) return this.segs[i]; }
-    return null;
   }
 
   private makeGang(crew: Crew, n: number, seg: Seg): Gang {
@@ -201,54 +143,17 @@ export class Gangs implements Actor {
     return g;
   }
 
-  /** where along a segment, riding in direction dir, s metres from where we came in */
-  private pos(seg: Seg, dir: 1 | -1, s: number, out: { x: number; y: number; z: number; yaw: number }) {
-    const t = dir === 1 ? s : seg.len - s;
-    const c = seg.cum;
-    let i = 0;
-    while (i < c.length - 2 && c[i + 1] < t) i++;
-    const u = Math.min(1, Math.max(0, (t - c[i]) / Math.max(1e-6, c[i + 1] - c[i])));
-    const ax = seg.p[i * 2], az = seg.p[i * 2 + 1], bx = seg.p[i * 2 + 2], bz = seg.p[i * 2 + 3];
-    let dx = (bx - ax) * dir, dz = (bz - az) * dir;
-    const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
-    // keep to the right: (dx, dz) turned a quarter to the right is (-dz, dx)
-    out.x = ax + (bx - ax) * u - dz * seg.off;
-    out.z = az + (bz - az) * u + dx * seg.off;
-    out.y = seg.y[i] + (seg.y[i + 1] - seg.y[i]) * u;
-    out.yaw = Math.atan2(dx, dz);
-  }
-
-  private nextSeg(g: Gang): [Seg, 1 | -1] {
-    const node = g.dir === 1 ? g.seg.b : g.seg.a;
-    const here = { x: 0, y: 0, z: 0, yaw: 0 };
-    this.pos(g.seg, g.dir, g.seg.len - 0.01, here);
-    const opts = (node ? this.at.get(node) ?? [] : []).filter((s) => s !== g.seg);
-    if (!opts.length) return [g.seg, (-g.dir) as 1 | -1];
-    let tot = 0;
-    const o = { x: 0, y: 0, z: 0, yaw: 0 };
-    const w = opts.map((s) => {
-      const d: 1 | -1 = s.a === node ? 1 : -1;
-      this.pos(s, d, 0.01, o);
-      const turn = Math.abs(wrapAngle(o.yaw - here.yaw));
-      const k = s.busy * (turn < 0.5 ? 2.5 : turn < 1.9 ? 1 : 0.25);
-      tot += k; return k;
-    });
-    let r = this.rnd() * tot;
-    for (let i = 0; i < opts.length; i++) { r -= w[i]; if (r <= 0) return [opts[i], opts[i].a === node ? 1 : -1]; }
-    return [opts[0], opts[0].a === node ? 1 : -1];
-  }
-
   private _p = { x: 0, y: 0, z: 0, yaw: 0 };
   /** move a crew's leader on by d metres, dropping trail points as it goes */
   private advance(g: Gang, d: number, keep = true) {
     g.s += d;
     while (g.s > g.seg.len) {
       g.s -= g.seg.len;
-      const [s, dir] = this.nextSeg(g);
+      const [s, dir] = this.streets.next(this.rnd, g);
       g.seg = s; g.dir = dir;
     }
     const p = this._p;
-    this.pos(g.seg, g.dir, g.s, p);
+    this.streets.pos(g.seg, g.dir, g.s, p);
     const t = g.trail, n = t.length;
     if (!n || Math.hypot(p.x - t[n - 4], p.z - t[n - 2]) >= TRAIL) {
       t.push(p.x, p.y, p.z, p.yaw);
@@ -278,7 +183,7 @@ export class Gangs implements Actor {
     for (const g of this.gangs) {
       // the leader eases off for sharp corners and when you're right in its way
       const look = this._p;
-      this.pos(g.seg, g.dir, Math.min(g.seg.len, g.s + 6), look);
+      this.streets.pos(g.seg, g.dir, Math.min(g.seg.len, g.s + 6), look);
       let vt = g.vt;
       if (g.seg.len - g.s < 8) vt *= 0.75;
       if (Math.hypot(pp.x - look.x, pp.z - look.z) < 3) vt *= 0.4;
