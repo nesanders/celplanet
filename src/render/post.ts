@@ -17,6 +17,28 @@ const FS_VERT = /* glsl */ `
  */
 export interface PostSettings { msaa: number; bloom: boolean; edges: boolean; fxaa?: boolean; lite?: boolean }
 
+/**
+ * three.js's FXAA looks at all eight neighbours of every pixel and then, from only four of them,
+ * finds that most pixels are nowhere near an edge. Decide first, and read the neighbours as the
+ * plain texels they are rather than through the filter; the picture comes out the same.
+ */
+function quickFxaa(src: string) {
+  const corners = src.match(/l\.ne = [^;]+;\s*l\.nw = [^;]+;\s*l\.se = [^;]+;\s*l\.sw = [^;]+;/)?.[0];
+  const parts: [string | RegExp, string][] = [
+    [corners ?? 'missing', ''],
+    [/l\.contrast = l\.highest - l\.lowest;/, `l.contrast = l.highest - l.lowest;
+      if (l.contrast < max(_ContrastThreshold, _RelativeThreshold * l.highest)) return l;
+      ${corners}`],
+    [/uv \+= texSize \* vec2\(\s*uOffset, vOffset\s*\);\s*return SampleLuminance\(\s*tex2D, uv\s*\);/,
+      'return dot(texelFetch(tex2D, clamp(ivec2(gl_FragCoord.xy) + ivec2(uOffset, vOffset), ivec2(0), textureSize(tex2D, 0) - 1), 0).rgb, vec3(0.3, 0.59, 0.11));'],
+    [/l\.m = SampleLuminance\(\s*tex2D, uv\s*\);/, 'l.m = SampleLuminance(tex2D, texSize, uv, 0.0, 0.0);'],
+    [/return Sample\(\s*tex2D, uv\s*\);/, 'return texelFetch(tex2D, ivec2(gl_FragCoord.xy), 0);'],
+  ];
+  // (if a new three.js words it differently, use theirs as it is)
+  if (!parts.every(([a]) => (typeof a === 'string' ? src.includes(a) : a.test(src)))) { console.warn('FXAA: shader changed, not sped up'); return src; }
+  return parts.reduce((s, [a, b]) => s.replace(a, () => b), src);
+}
+
 export class Post {
   private target: THREE.WebGLRenderTarget;
   private bloomA: THREE.WebGLRenderTarget;
@@ -41,14 +63,14 @@ export class Post {
   constructor(private renderer: THREE.WebGLRenderer) {
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
     this.target = this.makeTarget(size.x, size.y, 0, false);
-    this.bloomA = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
-    this.bloomB = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
-    this.ldr = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }); // linear values: half float avoids banding (sRGB bytes when lite)
+    this.bloomA = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+    this.bloomB = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+    this.ldr = this.makeLdr();
     this.fxaaMat = new THREE.ShaderMaterial({
       uniforms: THREE.UniformsUtils.clone(FXAAShader.uniforms),
       vertexShader: FXAAShader.vertexShader,
       // the composite writes linear values into the LDR target; encode to the screen's colour space here
-      fragmentShader: FXAAShader.fragmentShader.replace(/gl_FragColor = ApplyFXAA\( tDiffuse, resolution.xy, vUv \);/, 'gl_FragColor = ApplyFXAA( tDiffuse, resolution.xy, vUv );\n#include <colorspace_fragment>'),
+      fragmentShader: quickFxaa(FXAAShader.fragmentShader).replace(/gl_FragColor = ApplyFXAA\( tDiffuse, resolution.xy, vUv \);/, 'gl_FragColor = ApplyFXAA( tDiffuse, resolution.xy, vUv );\n#include <colorspace_fragment>'),
       depthTest: false, depthWrite: false,
     });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
@@ -191,6 +213,13 @@ export class Post {
     });
   }
 
+  /** the finished picture before FXAA: sRGB bytes, exactly what the screen will hold, at half the memory traffic of half floats */
+  private makeLdr() {
+    const t = new THREE.WebGLRenderTarget(1, 1, { type: THREE.UnsignedByteType, depthBuffer: false });
+    t.texture.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+
   private makeTarget(w: number, h: number, samples: number, lite: boolean) {
     const depth = new THREE.DepthTexture(w, h);
     depth.type = THREE.UnsignedIntType;
@@ -206,10 +235,9 @@ export class Post {
       const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
       this.target.dispose();
       this.target = this.makeTarget(size.x, size.y, s.msaa, !!s.lite);
-      for (const k of ['bloomA', 'bloomB', 'ldr'] as const) {
+      for (const k of ['bloomA', 'bloomB'] as const) {
         this[k].dispose();
-        this[k] = new THREE.WebGLRenderTarget(1, 1, { type: s.lite ? THREE.UnsignedByteType : THREE.HalfFloatType });
-        if (s.lite && k === 'ldr') this[k].texture.colorSpace = THREE.SRGBColorSpace;
+        this[k] = new THREE.WebGLRenderTarget(1, 1, { type: s.lite ? THREE.UnsignedByteType : THREE.HalfFloatType, depthBuffer: false });
       }
       this.setSize();
     }

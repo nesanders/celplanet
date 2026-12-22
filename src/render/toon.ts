@@ -178,7 +178,8 @@ export function toon(color: THREE.ColorRepresentation, opts: ToonOpts = {}): THR
           #include <opaque_fragment>`,
         );
     };
-    m.customProgramCacheKey = () => `toon|rim${rim}|d${detail ? 1 : 0}|v${volume ? 1 : 0}|m${mask ? 1 : 0}`;
+    // (the rim's strength is a uniform: the same program does them all)
+    m.customProgramCacheKey = () => `toon|d${detail ? 1 : 0}|v${volume ? 1 : 0}|m${mask ? 1 : 0}`;
   }
   if (key) matCache.set(key, keepAlive(m));
   return m;

@@ -1,5 +1,6 @@
 import { uploadUsed } from '../render/instdirty';
 import * as THREE from 'three';
+import { View } from '../render/view';
 import { mulberry32 } from '../core/math';
 import type { MapData, Road, RoadClass } from '../geo/mapdata';
 import { drivesOnLeft } from '../geo/project';
@@ -518,7 +519,7 @@ export class Traffic implements Actor {
         else P.addTrick(ses, 'CAR SURF', 150);
       }
     }
-    this.draw();
+    this.draw(ses);
   }
 
   private recycle(c: Car, px: number, pz: number, fx: number, fz: number) {
@@ -527,10 +528,12 @@ export class Traffic implements Actor {
     else this.remove(c);
   }
 
-  private draw() {
+  private view = new View();
+  private draw(ses: Session) {
     for (const m of this.meshes) m.used = 0;
+    const view = this.view.look(ses.camera.cam);
     for (const c of this.cars) {
-      if (!c.active) continue;
+      if (!c.active || !view.sees(c.vx, c.vy + 1, c.vz, c.type.len * 0.5 + 1.5)) continue;
       const m = this.meshes.find((mm) => mm.type === c.type)!;
       tmpQ.setFromAxisAngle(UPV, c.vyaw);
       tmpQ2.setFromAxisAngle(XAX, -c.pitch);

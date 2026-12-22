@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../core/math';
+import { View } from '../render/view';
+import { uploadUsed } from '../render/instdirty';
 import type { MapData, Area, AreaKind } from '../geo/mapdata';
 import { pointInRing, ringArea, bounds } from '../geo/geom';
 import type { World } from '../world/collision';
@@ -305,7 +307,8 @@ interface Kind {
 }
 /** roundness [near, far] on LOW and HIGH quality */
 export const ANIMAL_DETAIL: [number, number][] = [[1, 0.7], [1.8, 1]];
-const GONE = new THREE.Matrix4().makeScale(0, 0, 0);
+/** an animal isn't drawn past this many times the distance at which it turns coarse (about 3 pixels tall) */
+const SPECK = 9;
 
 export class Fauna implements Actor {
   readonly group = new THREE.Group();
@@ -398,6 +401,7 @@ export class Fauna implements Actor {
     }
   }
 
+  private view = new View();
   get count() { return this.animals.length; }
   /** species present, for the HUD/tests */
   get species() { return this.kinds.map((k) => `${k.sp.id}×${k.list.length}`); }
@@ -521,26 +525,22 @@ export class Fauna implements Actor {
       } else a.speed = 0;
       a.y = this.groundY(a) + a.alt;
     }
+    // only the ones in the picture, and not once they're a speck
+    const view = this.view.look(ses.camera.cam), eye = ses.camera.cam.position;
     for (const k of this.kinds) {
-      let dirty = false, near = 0;
-      const L = k.mounts.length;
+      let far = 0, near = 0;
+      const L = k.mounts.length, r = k.reach / 12, speck = k.reach * SPECK;
       k.list.forEach((a, i) => {
-        const dx = Math.abs(a.x - px), dz = Math.abs(a.z - pz), seen = dx < 200 && dz < 200;
-        // one that was near has to go back to the coarse mesh even if you were whisked off across the map
-        if (!seen && !a.near) return;
-        dirty = true;
-        a.near = Math.hypot(dx, a.y - py, dz) < k.reach * (a.near ? 1.1 : 1);
-        if (a.near) {
-          this.pose(k, a, i, k.nearBody, k.nearLimbs, near++);
-          k.body.setMatrixAt(i, GONE);
-          for (let m = 0; m < L; m++) k.limbs.setMatrixAt(i * L + m, GONE);
-        } else this.pose(k, a, i, k.body, k.limbs, i);
+        a.near = Math.hypot(a.x - px, a.y - py, a.z - pz) < k.reach * (a.near ? 1.1 : 1);
+        if (Math.abs(a.x - eye.x) > speck || Math.abs(a.z - eye.z) > speck || !view.sees(a.x, a.y + r * 0.5, a.z, r)) return;
+        if (a.near) this.pose(k, a, i, k.nearBody, k.nearLimbs, near++);
+        else this.pose(k, a, i, k.body, k.limbs, far++);
       });
-      if (!dirty) continue;
-      k.nearBody.count = near; k.nearLimbs.count = near * L;
-      k.nearBody.visible = k.nearLimbs.visible = near > 0;
-      k.body.instanceMatrix.needsUpdate = k.limbs.instanceMatrix.needsUpdate = true;
-      if (near) k.nearBody.instanceMatrix.needsUpdate = k.nearLimbs.instanceMatrix.needsUpdate = true;
+      for (const [b, l, n] of [[k.body, k.limbs, far], [k.nearBody, k.nearLimbs, near]] as const) {
+        b.count = n; l.count = n * L;
+        b.visible = l.visible = n > 0;
+        uploadUsed(b); uploadUsed(l);
+      }
     }
   }
 

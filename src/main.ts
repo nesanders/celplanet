@@ -41,6 +41,7 @@ import { PowerTrade, POWERS, TAG_POINTS } from './game/powers';
 import { Stores } from './game/stores';
 import { Sights } from './game/sights';
 import { cullNear, clearNear } from './render/nearinst';
+import { nearestFirst } from './render/view';
 import { uploadAll } from './render/cull';
 import { fontReady, loadDesign, saveDesign, type TagDesign } from './game/tagdesign';
 import { TagMaker } from './ui/tagmaker';
@@ -129,6 +130,7 @@ if (['live', 'day', 'sunset', 'night'].includes(q.get('time') ?? '')) settings.t
 const app = document.getElementById('app')!;
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false, preserveDrawingBuffer: q.has('bot') });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.setOpaqueSort(nearestFirst);
 const basePR = () => Math.min(devicePixelRatio || 1, settings.quality ? 1.5 : 1);
 // the ratio actually used: adapts to the frame rate while skating (not in headless test runs,
 // whose software GL would sink it to the floor, unless ?dynres=1)
@@ -1185,7 +1187,7 @@ async function startSkate(p0: Pick, bare = false) {
     // paint the sharp ground around the start before the curtain goes up
     await c.near.fillAsync(renderer, session.player.pos.x, session.player.pos.z, breathe);
     if (signal.aborted) return;
-    cullNear(session.player.pos.x, session.player.pos.z, 0, true);
+    cullNear(session.player.pos.x, session.player.pos.z, 0, true, session.camera.cam);
     prof.mark('near ground');
     await breathe(); if (signal.aborted) return;
     // (where the GPU can compile in the background, wait for it here with the loading screen still
@@ -1405,6 +1407,7 @@ function stillFrame() {
   if (!paused || !scene || !session) return;
   if (sky) sky.position.copy(session.camera.cam.position);
   city?.cull.update(session.camera.cam.position);
+  cullNear(session.player.pos.x, session.player.pos.z, session.time, true, session.camera.cam);
   post.keepColour(session.player.pos);
   post.render(scene, session.camera.cam, session.time);
 }
@@ -1761,7 +1764,7 @@ function frame(now: number) {
   if (sky) sky.position.copy(session.camera.cam.position);
   if (dynOn && dyn.update(raw)) renderer.setPixelRatio(dyn.pr);
   city?.near.update(renderer, session.player.pos.x, session.player.pos.z);
-  cullNear(session.player.pos.x, session.player.pos.z, session.time);
+  cullNear(session.player.pos.x, session.player.pos.z, session.time, false, session.camera.cam);
   city?.cull.update(session.camera.cam.position);
   post.keepColour(session.player.pos);
   post.render(scene, session.camera.cam, session.time);
@@ -1771,4 +1774,4 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };
+(window as unknown as Record<string, unknown>).cel = { cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };

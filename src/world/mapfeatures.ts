@@ -69,7 +69,6 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
   };
   lamps.push(mats.glow, mats.beacon);
   const art = [0xff2e88, 0x22e4ff, 0xffd400, 0x5cff6a, 0x9a5cff, 0xff8a2e].map((c) => toon(c, { bands: 3 }));
-  const padMats = [toon(0xffd400, { emissive: 0xffd400, emissiveIntensity: 0.8 }), toon(0xffffff, { emissive: 0xffffff, emissiveIntensity: 0.6 }), toon(0x5cff6a, { emissive: 0x5cff6a, emissiveIntensity: 0.45 })];
 
   const add = (geo: THREE.BufferGeometry, mat: THREE.Material, m?: THREE.Matrix4, outline = 0.03) => B.add(geo, mat, m, outline);
   const at = (x: number, y: number, z: number, yaw = 0) => new THREE.Matrix4().makeRotationY(yaw).setPosition(x, y, z);
@@ -80,16 +79,6 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
   /** a spring pad straight up under a deck at height `top` */
   const pad = (px: number, pz: number, top: number, yaw: number, aim?: { x: number; z: number; r: number }) => {
     const py = world.terrainAt(px, pz);
-    const g = new THREE.Group();
-    const plate = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.25, 0.25, 16), padMats[2]);
-    plate.position.y = 0.12;
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.08, 6, 20), padMats[0]);
-    ring.rotation.x = Math.PI / 2; ring.position.y = 0.28;
-    const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.6, 4), padMats[1]);
-    arrow.position.y = 1.2;
-    g.add(plate, ring, arrow);
-    g.position.set(px, py, pz);
-    group.add(g);
     world.add(new Oriented(px, pz, 0, py, -1.1, 1.1, -1.1, 1.1, () => 0.22, 'pad'));
     const vy = Math.sqrt(2 * G * (top - py + 2.4));
     let h = 0;
@@ -98,7 +87,7 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
       yaw = Math.atan2(aim.x - px, aim.z - pz);
       h = Math.max(0, Math.hypot(aim.x - px, aim.z - pz) - aim.r) / (vy / G * 1.25);
     }
-    pads.push({ x: px, z: pz, y: py + 0.22, yaw, vy, r: 1.25, mesh: g, cd: 0, h });
+    pads.push({ x: px, z: pz, y: py + 0.22, yaw, vy, r: 1.25, base: py, cd: 0, h });
     count('structure pads');
   };
   /** spots round a structure at distance d */

@@ -1,5 +1,6 @@
 import { uploadUsed } from '../render/instdirty';
 import * as THREE from 'three';
+import { View } from '../render/view';
 import { mulberry32 } from '../core/math';
 import type { MapData, Road } from '../geo/mapdata';
 import { offsetLine } from '../geo/geom';
@@ -1138,9 +1139,8 @@ export class Crowd implements Actor {
 
   private draw(ses: Session) {
     let n = 0, nb = 0;
-    // nobody behind the camera or too far off to make out gets drawn (they still walk about)
-    const cp = ses.camera.cam.position, cd = ses.camera.cam.getWorldDirection(this.look);
-    const fl = Math.hypot(cd.x, cd.z) || 1, fx = cd.x / fl, fz = cd.z / fl;
+    // nobody outside the picture or too far off to make out gets drawn (they still walk about)
+    const cp = ses.camera.cam.position, view = this.view.look(ses.camera.cam);
     const hairUsed = this.hairMesh.map(() => 0);
     const M = this.mesh;
     const put = (m: THREE.InstancedMesh, i: number, mat: THREE.Matrix4, col: THREE.Color) => { m.setMatrixAt(i, mat); m.setColorAt(i, col); };
@@ -1159,7 +1159,7 @@ export class Crowd implements Actor {
     for (const p of this.peds) {
       if (!p.active) continue;
       const dx = p.x - cp.x, dz = p.z - cp.z;
-      if (dx * dx + dz * dz > this.drawDist * this.drawDist || dx * fx + dz * fz < -4) continue;
+      if (dx * dx + dz * dz > this.drawDist * this.drawDist || !view.sees(p.x, p.y + 1, p.z, p.carry === 'leash' || p.carry === 'stroller' ? 3.4 : 2)) continue;
       const rp = this.rolePose(p);
       const walking = p.state === 'walk' || p.state === 'return' || !!rp?.walk;
       const g = walking ? 1 - p.still : 0; // how much gait shows
@@ -1392,7 +1392,7 @@ export class Crowd implements Actor {
     for (const k in WR) uploadUsed(WR[k as keyof typeof WR]);
   }
 
-  private look = new THREE.Vector3();
+  private view = new View();
   private handR = new THREE.Vector3(); private handL = new THREE.Vector3();
   get activeCount() { return this.peds.filter((p) => p.active).length; }
 }

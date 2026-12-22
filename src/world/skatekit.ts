@@ -1,5 +1,6 @@
 import { localeAt } from '../geo/locale';
 import * as THREE from 'three';
+import { nearOnly, type NearInstances } from '../render/nearinst';
 import type { MapData, Road } from '../geo/mapdata';
 import type { BuildingInfo } from './buildings';
 import type { Elevation } from './bridges';
@@ -20,7 +21,7 @@ import { buildLines, type Lines } from './lines';
 // strung across the street, and train tracks become pairs of very long rails.
 
 export interface SpringPad {
-  x: number; z: number; y: number; yaw: number; vy: number; r: number; mesh: THREE.Object3D; cd: number;
+  x: number; z: number; y: number; yaw: number; vy: number; r: number; /** height of the ground it stands on */ base: number; cd: number;
   /** exact horizontal launch speed (escape pads aim at a landing spot); otherwise at least 3 m/s */
   h?: number;
 }
@@ -33,6 +34,8 @@ export interface SkateKit {
   spots: THREE.Vector3[];
   /** linked runs over the roofs (lines.ts): their gaps are scored as you hit them */
   lines: Lines;
+  /** draw the pads, once every builder that adds some is done */
+  showPads(): void;
   update(dt: number, t: number): void;
 }
 
@@ -173,18 +176,8 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
   // one geometry for every pad (there can be hundreds of escape pads in a courtyard-dense city)
   const padGeo = { plate: new THREE.CylinderGeometry(1.1, 1.25, 0.25, 16), ring: new THREE.TorusGeometry(0.85, 0.08, 6, 20), arrow: new THREE.ConeGeometry(0.35, 0.6, 4) };
   const addPad = (px: number, pz: number, py: number, yaw: number, vy: number, h?: number) => {
-    const pad = new THREE.Group();
-    const plate = new THREE.Mesh(padGeo.plate, h !== undefined ? padMats[3] : padMats[0]);
-    plate.position.y = 0.12;
-    const ring2 = new THREE.Mesh(padGeo.ring, padMats[1]);
-    ring2.rotation.x = Math.PI / 2; ring2.position.y = 0.28;
-    const arrow = new THREE.Mesh(padGeo.arrow, padMats[2]);
-    arrow.position.y = 1.2;
-    pad.add(plate, ring2, arrow);
-    pad.position.set(px, py, pz);
-    group.add(pad);
-    world.add(new Oriented(px, pz, 0, py, -1.1, 1.1, -1.1, 1.1, () => 0.22, 'pad'));
-    pads.push({ x: px, z: pz, y: py + 0.22, yaw, vy, r: 1.25, mesh: pad, cd: 0, h });
+     world.add(new Oriented(px, pz, 0, py, -1.1, 1.1, -1.1, 1.1, () => 0.22, 'pad'));
+    pads.push({ x: px, z: pz, y: py + 0.22, yaw, vy, r: 1.25, base: py, cd: 0, h });
   };
   const addLedge = (cx: number, cz: number, ang: number, len: number, H = 0.5, wd = 0.7) => {
     const base = world.terrainAt(cx, cz);
@@ -553,15 +546,36 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
     for (const a of md.areas) if (a.kind === 'plaza' || a.kind === 'park') { const [x, z] = ringCentroid(a.outer); if (openGround(world, x, z)) spots.push(new THREE.Vector3(x, world.terrainAt(x, z), z)); }
   }
   void sleeper;
+
+  // the pads: a mesh per part for all of them (each its own mesh came to half the frame's draw calls)
+  const at = new THREE.Matrix4(), turn = new THREE.Quaternion(), pos = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), UPW = new THREE.Vector3(0, 1, 0);
+  const padMesh = (geo: THREE.BufferGeometry, mat: THREE.Material, of: SpringPad[], y: number) => {
+    if (!of.length) return null;
+    const m = new THREE.InstancedMesh(geo, mat, of.length);
+    m.name = 'pads';
+    of.forEach((p, i) => m.setMatrixAt(i, at.makeTranslation(p.x, p.base + y, p.z)));
+    m.computeBoundingSphere();
+    group.add(m);
+    return nearOnly(m, 320);
+  };
+  let arrows: NearInstances | null = null;
+  let spin = 0;
   return {
     group, pads, counts, spots, lines,
+    showPads() {
+      padGeo.ring.rotateX(Math.PI / 2);
+      padMesh(padGeo.plate, padMats[0], pads.filter((p) => p.h === undefined), 0.12);
+      padMesh(padGeo.plate, padMats[3], pads.filter((p) => p.h !== undefined), 0.12);
+      padMesh(padGeo.ring, padMats[1], pads, 0.28);
+      arrows = padMesh(padGeo.arrow, padMats[2], pads, 1.2);
+    },
     update(dt, t) {
-      for (const p of pads) {
+      spin = (spin + dt * 2) % (Math.PI * 2);
+      turn.setFromAxisAngle(UPW, spin);
+      pads.forEach((p, i) => {
         p.cd -= dt;
-        const arrow = p.mesh.children[2];
-        arrow.position.y = 1.2 + Math.sin(t * 4 + p.x) * 0.2;
-        arrow.rotation.y += dt * 2;
-      }
+        if (arrows && arrows.slot[i] >= 0) arrows.setMatrix(i, at.compose(pos.set(p.x, p.base + 1.2 + Math.sin(t * 4 + p.x) * 0.2, p.z), turn, one));
+      });
     },
   };
 }

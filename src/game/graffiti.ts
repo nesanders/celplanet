@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mulberry32 } from '../core/math';
 import { pointInRing, ringCentroid } from '../geo/geom';
 import { GRADIENT_3, toon } from '../render/toon';
+import { nearOnly, type NearInstances } from '../render/nearinst';
 import { bake, type Part } from '../sim/meshes';
 import type { City } from '../world/city';
 import type { Actor, Session } from './session';
@@ -28,7 +29,8 @@ export interface Spot {
   tagged: boolean;
   art: THREE.Mesh | null;
   reveal: { value: number };
-  buff: THREE.Mesh;
+  /** its blank frame is showing */
+  framed: boolean;
   marker: THREE.Sprite;
 }
 
@@ -125,6 +127,7 @@ export class Graffiti implements Actor {
   private texTag: THREE.CanvasTexture;
   private texPiece: THREE.CanvasTexture;
   private canMesh: THREE.InstancedMesh;
+  private canNear: NearInstances;
   private piece: { spot: Spot; first: number; judged: number[]; bpm: number; clock: 'music' | 'own'; t0: number; ticks: number } | null = null;
   private quick: { spot: Spot; t: number } | null = null;
   private sprayT = 0;
@@ -152,6 +155,7 @@ export class Graffiti implements Actor {
     const col = new THREE.Color();
     this.cans.forEach((_, i) => this.canMesh.setColorAt(i, col.setHex(cols[i % cols.length])));
     this.group.add(this.canMesh);
+    this.canNear = nearOnly(this.canMesh, 160);
     this.poseCans();
   }
 
@@ -160,7 +164,7 @@ export class Graffiti implements Actor {
   private pickSpots() {
     const { world, roads, buildings } = this.city;
     const r = mulberry32(this.place.seed ^ 0x7a6);
-    type Cand = { kind: SpotKind; score: number; extra?: boolean; make: () => Omit<Spot, 'id' | 'tagged' | 'art' | 'reveal' | 'buff' | 'marker'> };
+    type Cand = { kind: SpotKind; score: number; extra?: boolean; make: () => Omit<Spot, 'id' | 'tagged' | 'art' | 'reveal' | 'framed' | 'marker'> };
     // the extra single-can walls draw from their own dice, so the original walls (and the progress
     // saved against them) come out exactly as before
     const r2 = mulberry32(this.place.seed ^ 0x51a7);
@@ -263,7 +267,7 @@ export class Graffiti implements Actor {
     const gap: Record<SpotKind, number> = { piece: 70 / Math.sqrt(m), roof: 90 / Math.sqrt(m), tag: 38 / Math.sqrt(m) };
     const taken: Record<SpotKind, number> = { piece: 0, roof: 0, tag: 0 };
     const chosen: Spot[] = [];
-    const add = (s: ReturnType<Cand['make']>) => chosen.push({ ...s, id: 0, tagged: false, art: null, reveal: { value: 0 }, buff: null as unknown as THREE.Mesh, marker: null as unknown as THREE.Sprite });
+    const add = (s: ReturnType<Cand['make']>) => chosen.push({ ...s, id: 0, tagged: false, art: null, reveal: { value: 0 }, framed: true, marker: null as unknown as THREE.Sprite });
     for (const kind of ['piece', 'roof', 'tag'] as SpotKind[]) {
       for (const cd of cands) {
         if (cd.extra || cd.kind !== kind || taken[kind] >= want[kind]) continue;
@@ -294,16 +298,29 @@ export class Graffiti implements Actor {
     };
     chosen.forEach((s, i) => {
       s.id = i;
-      s.buff = new THREE.Mesh(new THREE.PlaneGeometry(s.w * 1.08, s.h * 1.12), buffMat);
-      this.orient(s.buff, s, -0.02);
-      this.group.add(s.buff);
       s.marker = new THREE.Sprite(markers[s.kind]);
       s.marker.scale.setScalar(s.kind === 'tag' ? 1.3 : 1.8);
       s.marker.position.copy(s.kind === 'roof' ? s.c : s.stand).add(tmp.set(0, s.kind === 'roof' ? 2.5 : 2.9, 0));
       this.group.add(s.marker);
     });
     this.spots = chosen;
+    this.buffs = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), buffMat, Math.max(1, chosen.length));
+    this.buffs.count = chosen.length;
+    for (const s of chosen) this.showBuff(s, true);
+    this.buffs.computeBoundingSphere();
+    this.group.add(this.buffs);
   }
+
+  /** the blank frame on a wall nobody has painted yet (all of them are one mesh) */
+  private showBuff(s: Spot, on: boolean) {
+    this.orient(this.dummy, s, -0.02);
+    this.dummy.scale.set(on ? s.w * 1.08 : 0, on ? s.h * 1.12 : 0, on ? 1 : 0);
+    this.dummy.updateMatrix();
+    this.buffs.setMatrixAt(s.id, this.dummy.matrix);
+    this.buffs.instanceMatrix.needsUpdate = true;
+  }
+  private dummy = new THREE.Object3D();
+  private buffs!: THREE.InstancedMesh;
 
   /** place a plane on the spot: on the wall facing out, or flat on the roof */
   private orient(m: THREE.Object3D, s: Spot, lift: number) {
@@ -337,7 +354,7 @@ export class Graffiti implements Actor {
     }
     s.reveal.value = reveal;
     s.marker.visible = false;
-    s.buff.visible = false;
+    if (s.framed) this.showBuff(s, s.framed = false);
   }
 
   /** swap in a new design: every tagged spot shows it */
@@ -467,9 +484,8 @@ export class Graffiti implements Actor {
       q.setFromAxisAngle(tmp.set(0, 1, 0), this.time * 2.4 + i);
       p.copy(c.pos); p.y += Math.sin(this.time * 2.2 + i) * 0.12;
       m.compose(p, q, s.setScalar(k * 1.25));
-      this.canMesh.setMatrixAt(i, m);
+      this.canNear.setMatrix(i, m);
     });
-    this.canMesh.instanceMatrix.needsUpdate = true;
   }
 
   // ---- saving ----------------------------------------------------------------
@@ -707,7 +723,7 @@ export class Graffiti implements Actor {
     if (cancel) {
       // bail out of it: keep the paint
       this.held = Math.min(CAN_MAX, this.held + COST[s.kind]);
-      s.art!.removeFromParent(); s.art = null; s.marker.visible = true; s.buff.visible = true;
+      s.art!.removeFromParent(); s.art = null; s.marker.visible = true; this.showBuff(s, s.framed = true);
       this.piece = null; this.rhythm = null; ses.lock = false;
       return;
     }
@@ -740,7 +756,7 @@ export class Graffiti implements Actor {
       this.piece = null; this.rhythm = null; ses.lock = false;
       if (!hits) {
         // a mess: it gets buffed
-        s.art!.removeFromParent(); s.art = null; s.marker.visible = true; s.buff.visible = true;
+        s.art!.removeFromParent(); s.art = null; s.marker.visible = true; this.showBuff(s, s.framed = true);
         this.held = Math.min(CAN_MAX, this.held + COST[s.kind] - 1);
         this.announce('BUFFED', '#ff4d2e');
         return;

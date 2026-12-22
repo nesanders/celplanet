@@ -146,6 +146,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   prof.mark('skate kit');
   await frame();
   const features = buildFeatures(md, world, buildings.infos, roads, BF, kit.pads, Math.round(md.proj.lat0 * 1e4) ^ Math.round(md.proj.lon0 * 1e4) * 31);
+  kit.showPads();
   group.add(features.group);
   prof.mark('map features');
   await frame();
@@ -193,8 +194,8 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   const stats: Record<string, number> = {
     buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, ...features.counts, signs: signs.count, blades: signs.blades, billboards: boards.count, screens: boards.screens, scaffolds: scaffolds.count, works: street.works, foodTrucks: street.foodTrucks, movers: street.movers, docks: street.docks, banners: banners.count, quays: quays.count, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined, crossings, overRoads,
   };
-  // the pads' arrows bob and the beacons turn; everything else stays put
-  freezeStatic(group, [...kit.pads.map((p) => p.mesh.children[2]), ...features.movers]);
+  // the beacons turn; everything else stays put
+  freezeStatic(group, features.movers);
   const cull = new DistanceCull();
   for (const g of [buildings.group, quays.group, bigs, features.group, boards.group, signs.group, props.group]) cull.add(g, false);
   for (const g of group.children) if (g.name === 'terrain') cull.add(g, false);
