@@ -189,13 +189,43 @@ No rail goes through a building: every rail the kit, the lines, the bridges and 
 place is checked against the buildings' walls (and against sitting inside one), and the buildings'
 own grind edges are trimmed where they meet a taller neighbour.
 
+### Up high
+
+Four things that make the height of a city worth using (`src/world/heights.ts` puts them together,
+last of all the pieces of a square, so nothing placed before them moves):
+
+- **Paint pays more up there** (`highSpots` in `src/game/graffiti.ts`). About a third of a built-up
+  square's paint spots are 12 m up or more, on roofs and on the walls that stand over them, first of
+  all where there's a way up. They pay double, and triple from 35 m, in points and in style; their
+  pins have a gold star for it. The highest roof with a way up takes the **CROWN PIECE** (×5): a gold
+  crown turns over it with a light above. There are cans on the roofs too. The spots have dice of
+  their own, so the older walls, and what's saved about them, stay put.
+- **Lifts** (`src/world/hoists.ts`): up to 16 window-cleaning platforms on the fronts of tall
+  buildings, and a hoist beside each tower crane. Green arrows run up the wall. Skate on, and it
+  goes; jump off wherever you like (a jump from a rising one goes higher). It comes to the end you're
+  waiting at, and runs up and down by itself when nobody's near. They need open pavement at the foot
+  and open roof at the top, and keep off balconies, billboards, hanging signs and wires.
+- **Updrafts** (`src/world/updrafts.ts`): up to 18 columns of warm air, over vents in streets,
+  squares and car parks and over chimneys, drawn as orange ribbons swirling up. The glider climbs at
+  8 m/s in one, to a little over the roofs around it, and circles by itself when you let go of the
+  stick. The vent puffs you up high enough to open the glider. Flat towns and open country have
+  them too.
+- **The high route** (`src/world/highroute.ts`): chains of three to nine flat roofs, 28 m up and
+  more, joined by long gold wires with lanterns and by skybridges you can roll over or grind. Wires
+  carry you uphill as well. Each chain has a lift where one fits. It needs tall flat roofs close
+  together, so low towns have none.
+
+Lifts, updrafts, the route and the starred pins are on the minimap and the street map, with counts in
+its legend. On phone settings there are fewer of each, and together they add about 4% to the draw
+calls.
+
 ### Power-up trade-ins
 
 Two modes, picked on the select screen under TIME (or Settings > MODE, from the next square;
 `?mode=free` or `?mode=game` in the URL): **GAME**, below, and **FREE SKATE**, where every power-up is
 yours from the start, there are no shops, and the POWER-UPS page just switches them on and off.
 `?trade=0` in the URL gives the older game, with MAG and ladders lying about. In GAME, instead of finding power-ups lying about, you earn them by
-tagging this square: a tag is 1 point, a piece (wall or rooftop) 3. Points are spent at the
+tagging this square: a tag is 1 point, a piece (wall or rooftop) 3, and twice, three or five times that up high. Points are spent at the
 square's **shops**, in any order you can afford, and what you trade for lasts until you leave the
 square. All of it lives in `src/game/powers.ts` (costs, charges and refill times are constants at
 the top) and `src/game/stores.ts`; the skater, MAG and ladder code only expose small hooks, so
@@ -209,12 +239,13 @@ glider always there).
 | 6 | LADDERS ×2 | two ladders in the pack; one left standing comes back to the pack after its five minutes |
 | 8 | HITCH | skate up behind a moving car and press trick to grab its bumper; trick again (or jump) lets go, keeping its speed |
 | 10 | AIR DASH | boost in the air for one burst of speed toward the stick; it comes back when you land |
-| 12 | SUPER JUMP | jumps, rail jumps and wall jumps twice as high; 3 charges, empty to full in 30 s, then plain jumps while empty |
-| 20 | MAG SKATES | MAG traction in 5 s bursts (the power-up key), recharging over 30 s after each |
-| 30 | ROCKET JUMP | from the ground, 20× as high as a jump (about 40 m; never off a wall); recharges over 30 s. **C** (Y on two-hand, D on arrows, d-pad up on a gamepad, ROCKET on touch) |
+| 16 | SUPER JUMP | jumps, rail jumps and wall jumps twice as high; 3 charges, empty to full in 30 s, then plain jumps while empty |
+| 28 | MAG SKATES | MAG traction in 5 s bursts (the power-up key), recharging over 30 s after each |
+| 40 | ROCKET JUMP | from the ground, 20× as high as a jump (about 40 m; never off a wall); recharges over 30 s. **C** (Y on two-hand, D on arrows, d-pad up on a gamepad, ROCKET on touch) |
 
-Everything together costs 93 points. A dense downtown square (Times Square, Paris, Shibuya) has
-about 312 points of walls, a small city (Burlington, VT) about 124, and a quiet suburb about 76.
+Everything together costs 115 points. A dense downtown square (Times Square, Paris, Shibuya) has
+700 to 900 points of walls (about 310 of them at street level), a small city (Burlington, VT) about
+260, and a quiet suburb with nothing tall about 76.
 
 **Shops.** Each kind of shop sells its own line, set up in front of a real mapped shop of that
 type: SKATE & SPORT (sports, bicycle, shoe and outdoor shops) sells GLIDER, AIR DASH and SUPER
@@ -922,7 +953,7 @@ Spring pads throw you the way you were going when you hit them (escape pads in c
 their aim at a landing spot).
 
 **Hang glider:** in the air with room below (2.5 m or more), press jump again to open a hang
-glider. Steer with the stick; it sinks about 1.6 m/s at 10 m/s, and boost dives it faster. Jump
+glider. Steer with the stick; it sinks about 1.6 m/s at 10 m/s, climbs in an updraft (see Up high), and boost dives it faster. Jump
 again to let go; it folds away when you touch ground, a rail or a wall.
 
 **Your location:** the ⌖ ME button by the search box asks the browser for your position and drops

@@ -191,7 +191,9 @@ export class Graffiti implements Actor {
     /** where a piece fits in the middle of a flat roof, along its longest edge */
     const roofPlace = (info: BuildingInfo, most: number) => {
       const ring = info.b.outer, n = ring.length / 2, [cx, cz] = ringCentroid(ring);
-      if (!pointInRing(cx, cz, ring) || Math.abs(world.groundAt(cx, cz) - info.top) > 0.3) return null;
+      // (a skybridge passing over doesn't count)
+      const under = world.surfaceAt(cx, cz)?.name === 'skybridge' ? info.top + 0.5 : Infinity;
+      if (!pointInRing(cx, cz, ring) || Math.abs(world.groundAt(cx, cz, under) - info.top) > 0.3) return null;
       let best = 0, ux = 1, uz = 0;
       for (let e = 0; e < n; e++) { const f = (e + 1) % n, dx = ring[f * 2] - ring[e * 2], dz = ring[f * 2 + 1] - ring[e * 2 + 1], l = Math.hypot(dx, dz); if (l > best) { best = l; ux = dx / l; uz = dz / l; } }
       let w = Math.min(most, Math.sqrt(info.b.area) * 0.6);

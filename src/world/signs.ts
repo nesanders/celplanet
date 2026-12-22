@@ -34,7 +34,9 @@ const SHOP = ['#1ee3ff', '#7a2cff', '#5cff6a', '#00b3ff', '#2a2a6a', '#ff6a00', 
 // mask levels
 const OUT = 0, BOARD = 85, LINE = 170, TEXT = 255;
 
-export interface Signs { group: THREE.Group; setNight(k: number): void; count: number; blades: number }
+export interface Signs { group: THREE.Group; setNight(k: number): void; count: number; blades: number;
+  /** where the signs hung out over the pavement are */
+  hung: { x: number; z: number }[] }
 
 /** a stable small hash, so a chain's colour is the same everywhere */
 function hash(s: string) { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; }
@@ -256,7 +258,7 @@ export function buildSigns(md: MapData, world: World, infos: BuildingInfo[], see
     g.computeBoundingSphere();
     group.add(new THREE.Mesh(g, m));
   }
-  return { group, count: placed.length, blades: nBlades, setNight(k) { for (const m of mats) m.emissiveIntensity = 0.05 + k * 0.85; } };
+  return { group, hung: [...bladeGrid.values()].flat(), count: placed.length, blades: nBlades, setNight(k) { for (const m of mats) m.emissiveIntensity = 0.05 + k * 0.85; } };
 }
 
 /** the sign's lettering as mask levels: board, an ink outline and drop shadow, the letters */

@@ -166,26 +166,27 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   // buildings' own grind edges stop where they meet a taller neighbour
   world.trimEdgesAtWalls();
   prof.mark('trim edges');
-  // the way up: roofs joined high over the street, lifts up to them, and warm air to glide up in
-  const high = buildHeights(md, world, buildings.infos, features, kit, roads, opts.detail, hseed);
-  group.add(high.group);
-  prof.mark('high route');
-  await pause();
   const boards = buildBillboards(md, world, buildings.infos, roads, Math.round(md.proj.lat0 * 1e4));
   group.add(boards.group);
   prof.mark('billboards');
   await pause();
-  const signs = buildSigns(md, world, buildings.infos, Math.round(md.proj.lon0 * 1e4), [...boards.rects, ...high.hoists.rects]);
+  const signs = buildSigns(md, world, buildings.infos, Math.round(md.proj.lon0 * 1e4), boards.rects);
   group.add(signs.group);
   prof.mark('shop signs');
   await pause();
-  const scaffolds = buildScaffolds(md, world, buildings.infos, roads, B, Math.round(md.proj.lat0 * 1e4) ^ Math.round(md.proj.lon0 * 1e4), [...boards.rects, ...high.hoists.rects]);
+  const scaffolds = buildScaffolds(md, world, buildings.infos, roads, B, Math.round(md.proj.lat0 * 1e4) ^ Math.round(md.proj.lon0 * 1e4), boards.rects);
   prof.mark('scaffolding');
   const street = buildStreetWorks(md, world, buildings.infos, roads, B, Math.round(md.proj.lat0 * 1e4) * 7 ^ Math.round(md.proj.lon0 * 1e4));
   prof.mark('street works');
   await pause();
   const banners = buildBanners(md, world, buildings.infos, roads, B, Math.round(md.proj.lat0 * 1e4) ^ 0x51);
   prof.mark('banners');
+  // the way up: roofs joined high over the street, lifts up to them, and warm air to glide up in
+  // (last of all, so what's placed before it, and the walls picked for paint, stay where they were)
+  const high = buildHeights(md, world, buildings.infos, features, kit, roads, signs.hung, opts.detail, hseed);
+  group.add(high.group);
+  prof.mark('high route');
+  await pause();
   const smalls = new THREE.Group(), bigs = new THREE.Group();
   smalls.name = 'small'; bigs.name = 'big';
   B.build(smalls); BF.build(bigs);

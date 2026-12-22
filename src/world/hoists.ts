@@ -3,7 +3,6 @@ import type { MapData } from '../geo/mapdata';
 import { pointInRing } from '../geo/geom';
 import { World, Oriented } from './collision';
 import type { BuildingInfo } from './buildings';
-import type { BillboardRect } from './billboards';
 import { openGround, type RoadIndex } from './props';
 import { Paint } from './paint';
 import { roofOpen, roofClear } from './highroute';
@@ -37,8 +36,6 @@ export interface Hoist {
 export class Hoists implements Actor {
   readonly group = new THREE.Group();
   readonly list: Hoist[] = [];
-  /** the strips of wall they use, for signs and scaffolding to keep off */
-  readonly rects: BillboardRect[] = [];
   /** the platforms, and the lamps on them */
   movers: THREE.InstancedMesh[] = [];
   private m4 = new THREE.Matrix4();
@@ -46,7 +43,7 @@ export class Hoists implements Actor {
   onRide: () => void = () => {};
   private told = false;
 
-  constructor(private md: MapData, private world: World, infos: BuildingInfo[], groups: BuildingInfo[][], cranes: CraneMast[], private roads: RoadIndex, private P: Paint, private L: Paint, detail: number, seed: number) {
+  constructor(private md: MapData, private world: World, infos: BuildingInfo[], groups: BuildingInfo[][], cranes: CraneMast[], private roads: RoadIndex, private P: Paint, private L: Paint, private avoid: { x: number; z: number }[], detail: number, seed: number) {
     this.group.name = 'hoists';
     const rnd = mulberry32(seed ^ 0x401f7), want = Math.round(16 * detail);
     for (const c of cranes) if (this.list.length < want) this.atCrane(c);
@@ -75,6 +72,8 @@ export class Hoists implements Actor {
       for (const t of [0.5, 0.28, 0.72]) {
         const s = clamp(len * t, HU + 0.6, len - HU - 0.6), wx = ax + ux * s, wz = az + uz * s;
         if (Math.abs(wx) > lim || Math.abs(wz) > lim || !this.far(wx, wz, apart)) continue;
+        // (nor through a sign hung out over the pavement)
+        if (this.avoid.some((q) => Math.hypot(q.x - wx, q.z - wz) < HU + 1.2)) continue;
         const at = (u: number, o: number): [number, number] => [wx + ux * u + nx * o, wz + uz * u + nz * o];
         let lo = Infinity, g = -Infinity, clear = true;
         for (const o of [0.4, 1.5, 2.6, 3.8, 5.5]) {
@@ -96,7 +95,6 @@ export class Hoists implements Actor {
     if (!best) return false;
     const { x, z, ux, uz, nx, nz, g } = best, y0 = g + 0.16, y1 = info.top;
     world.addFacade(x, z, ux, uz, nx, nz, HU * 2 + 0.4, OUT, y0, y1 + 3, 'hoist');
-    this.rects.push({ x, z, ux, uz, w: HU * 2 + 0.6, y0: y0 - 1, y1: y1 + 2 });
     this.add(x, z, ux, uz, nx, nz, y0, y1, info);
     world.openEdge(x, y1, z, HU + 0.4);
     // the beams over the edge of the roof, and the ropes down to the street
