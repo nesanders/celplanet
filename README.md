@@ -229,6 +229,34 @@ Lifts, updrafts, the route and the starred pins are on the minimap and the stree
 its legend. On phone settings there are fewer of each, and together they add about 4% to the draw
 calls.
 
+### Rooms inside (trial)
+
+Turn on **ROOMS INSIDE** in the settings (or open the game with `?interiors=1`) and the next square
+you load has two rooms cut into its real buildings, with open doorways you skate straight through:
+
+- **An arcade**: a glass-vaulted walk through a block from one street to the next, shop fronts down
+  both sides, benches to grind and planters to dodge down the middle.
+- **A hall**: one big room with two or three ways in. A station gets a clock, departure boards and
+  rows of benches; a market gets stalls with counters to grind; a museum or library gets a gallery;
+  a warehouse gets crates, ledges and ramps. High ones have a balcony with stairs and rails.
+
+The doorways have lit signs, and the street map marks them (WAY IN). See `src/world/interiors.ts`:
+
+- *Which buildings.* Any big enough footprint will do; what the map says about it (a station, a
+  market, a mall, a covered way mapped through it) only makes it likelier, so squares where nothing
+  is labelled still get both. Nothing is cut where a doorway would open onto a wall, water, a steep
+  bank or nowhere near a street. A square with no big buildings gets no rooms.
+- *How it's cut.* The footprint stays as it was. The solid building gets a hole the shape of the room,
+  a slab goes over it from the ceiling to the roof, and the facade is drawn with the doorways cut
+  out. Whatever later stands on the roof stops at the roof.
+- *The camera* stays under ceilings and lintels, and treats a balcony as a floor from above and a
+  ceiling from below.
+- *Light.* What's inside has its light painted in, so it glows onto the street at night; whoever's
+  inside is lit to match.
+- *Paint.* A spot on a wall where a doorway goes moves along to the wall beside it, and keeps its
+  saved tag.
+- *Cost.* A few draw calls and about 3,500 triangles a room, drawn only within 75 m.
+
 ### Power-up trade-ins
 
 Two modes, picked on the select screen under TIME (or Settings > MODE, from the next square;
@@ -1220,7 +1248,7 @@ tools/        fetch_presets.ts: bundles the menu presets' map data into public/p
 
 - Overpass servers can be slow or busy; the loader retries other servers, and fetched squares are
   cached for the next visit. The bundled preset maps are a snapshot from when they were fetched. Very dense squares (central Tokyo, Manhattan) take longer to build.
-- Building interiors, tunnels and underground roads are skipped. Untagged building heights are
+- Building interiors are skipped apart from the trial rooms (see Rooms inside), and so are tunnels and underground roads. Untagged building heights are
   estimates.
 - Turning traffic doesn't yield to oncoming cars on green; unsignalised junctions are
   first-come, first-served.

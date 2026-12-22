@@ -179,7 +179,7 @@ export function buildSigns(md: MapData, world: World, infos: BuildingInfo[], see
     const w = Math.min(wantW, wall.len * 0.85);
     if (w < 1.6) { if (blades && nBlades < BLADES && cells.get(cellOf(p))!.length >= BLADE_CROWD) blade(p.kind, p.brand, name, wall); continue; }
     // not on top of another board on the same wall
-    let clash = false;
+    let clash = !!world.doorwayAt(wall.mx, wall.mz, wall.nx, wall.nz, w);
     for (let a = -1; a <= 1 && !clash; a++) for (let b = -1; b <= 1 && !clash; b++) {
       for (const q of pgrid.get(pkey(wall.mx + a * 10, wall.mz + b * 10)) ?? []) {
         if (q.nx * wall.nx + q.nz * wall.nz > 0.7 && Math.hypot(q.x - wall.mx, q.z - wall.mz) < (q.w + w) / 2 + 0.3) { clash = true; break; }

@@ -940,6 +940,9 @@ let boomboxes: Boomboxes | null = null;
 addEventListener('pagehide', () => route?.save());
 let design: TagDesign = loadDesign();
 let sky: THREE.Mesh | null = null;
+/** how bright the sky's fill is out of doors, and how far into a lit room you are (0..1) */
+let skyLight = 1.6, lampLight = 0;
+const skyCol = new THREE.Color(), skyGround = new THREE.Color(), LAMP = new THREE.Color(0xfff0dc), LAMP_FLOOR = new THREE.Color(0xa890a0);
 let hemi: THREE.HemisphereLight | null = null, sun: THREE.DirectionalLight | null = null;
 let abort: AbortController | null = null;
 let lostGpu = false;
@@ -979,7 +982,8 @@ function applyTime() {
   // warm sun, cool sky fill: shaded sides read blue-violet like painted cels
   hemi!.color.set(th.name === 'night' ? 0x8f96ff : th.name === 'sunset' ? 0xe0c8ff : 0xdce2ff);
   hemi!.groundColor.set(th.name === 'night' ? 0x2a2050 : 0x7a68b0);
-  hemi!.intensity = th.name === 'night' ? 0.9 : th.name === 'sunset' ? 1.3 : 1.6;
+  skyCol.copy(hemi!.color); skyGround.copy(hemi!.groundColor);
+  hemi!.intensity = skyLight = th.name === 'night' ? 0.9 : th.name === 'sunset' ? 1.3 : 1.6;
   sun!.color.set(th.name === 'night' ? 0x9fb4ff : th.name === 'sunset' ? 0xffc890 : 0xfff4e2);
   sun!.intensity = th.name === 'night' ? 0.55 : th.name === 'sunset' ? 1.5 : 1.8;
   sun!.position.copy(DAYSKY.sunDir).multiplyScalar(100);
@@ -1874,6 +1878,13 @@ function frame(now: number) {
     if (boomboxes?.playing && boomboxes.near > 0.6) beatClock.beats = boomboxes.beats;
     // two half steps when the frame was long, so fast skaters don't tunnel
     const steps = dt > 1 / 40 ? 2 : 1;
+    // under the lamps of a room at night, whoever's in it is lit up too
+    if (city && hemi && city.world.rooms.length) {
+      const p = session.player.pos, r = city.world.roomAt(p.x, p.y + 0.3, p.z);
+      const deep = r ? Math.min(1, Math.min(...r.doors.map((d) => Math.hypot(p.x - d.x, p.z - d.z))) / 9) : 0;
+      lampLight += (deep - lampLight) * Math.min(1, dt * 5);
+      if (lampLight > 0.002) { hemi.intensity = skyLight + Math.max(0, 2.3 - skyLight) * lampLight; hemi.color.copy(skyCol).lerp(LAMP, lampLight * 0.85); hemi.groundColor.copy(skyGround).lerp(LAMP_FLOOR, lampLight * 0.85); }
+    }
     for (let i = 0; i < steps; i++) {
       session.update(dt / steps, f);
       if (i === 0) input.consumeEdges();

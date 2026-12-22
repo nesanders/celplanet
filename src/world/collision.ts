@@ -195,6 +195,14 @@ export class World {
     for (const r of this.rooms) if (x > r.minX - pad && x < r.maxX + pad && z > r.minZ - pad && z < r.maxZ + pad && y > r.y0 - 2 && y < r.y1 && (pad > 0 || r.polys.some((p) => pointInRing(x, z, p)))) return r;
     return null;
   }
+  /** the doorway into a room that something w wide on a wall facing (nx, nz) would hang across, from y0 up to y1 */
+  doorwayAt(x: number, z: number, nx: number, nz: number, w: number, y0 = -Infinity, y1 = Infinity) {
+    for (const r of this.rooms) for (const d of r.doors) {
+      const dx = x - d.x, dz = z - d.z;
+      if (Math.abs(dx * nx + dz * nz) < 1 && Math.abs(-dx * nz + dz * nx) < (w + d.w) / 2 + 0.75 && y0 < d.top + 1.8 && y1 > d.y) return d;
+    }
+    return null;
+  }
   readonly surfaces: Grid<Surface>;
   readonly railGrid: Grid<Rail>;
   readonly wallGrid: Grid<WallSeg>;

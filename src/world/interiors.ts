@@ -420,7 +420,7 @@ export class Interiors {
   constructor(readonly wish: InteriorWish) { this.group.name = 'interiors'; }
 
   /** hollow the building out (its solid roof and the slab over the room), then furnish it */
-  build(p: RoomPlan, ctx: RoomCtx) {
+  build(p: RoomPlan, ctx: RoomCtx): THREE.Group {
     const { world, top } = ctx, polys = roomPolys(p), all = polys.flat(), bb = bounds(all);
     const ceil = Math.min(p.floor + p.clear, top - 0.9);
     for (const d of p.doors) d.top = Math.min(d.top, ceil - 0.4);
@@ -453,6 +453,7 @@ export class Interiors {
     this.voids.push({ polys, top, mine });
     const room: Room = { ...box, polys, kind: p.kind, name: p.name, doors: p.doors.map((d) => ({ x: d.x, z: d.z, nx: d.nx, nz: d.nz, y: d.y, w: d.s1 - d.s0, top: d.top })), y0: Math.min(p.floor, ...p.doors.map((d) => d.y)), y1: ceil, group: g };
     this.rooms.push(room); world.rooms.push(room);
+    return g;
   }
 
   /**

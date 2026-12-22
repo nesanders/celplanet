@@ -407,6 +407,8 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
   dropAhead();
   const storeMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRADIENT_3, vertexColors: true, emissive: 0xffffff, emissiveIntensity: 0 });
   addRooms(storeMat, store, 4, [0, 0], store);
+  /** the shop fronts along an arcade */
+  let innerMat: THREE.MeshToonMaterial | null = null;
   const decorQ: (() => void)[] = [];
   const stores: Acc[] = Array.from({ length: chunks * chunks }, () => acc());
   const C = chunks, cs = (half * 2) / C;
@@ -869,15 +871,26 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
       }
     }
     if (room) {
-      const sa = stores[ci];
+      const sa = acc();
       info.room = true;
-      interiors!.build(room, { world, top, shops(px, pz, qx, qz, nx, nz, y, off) {
+      const inside = interiors!.build(room, { world, top, shops(px, pz, qx, qz, nx, nz, y, off) {
         // shop fronts along an arcade: the same strip as the street's, read left to right from inside
         if (-(qz - pz) * nx + (qx - px) * nz < 0) [px, pz, qx, qz] = [qx, qz, px, pz];
         const len = Math.hypot(qx - px, qz - pz), s0 = (off + shopOff) / STORE.bayW / STORE.bays, s1 = s0 + len / STORE.bayW / STORE.bays;
         const Q = [[px, y, pz, s0, shopV(0)], [qx, y, qz, s1, shopV(0)], [qx, y + STORE.height, qz, s1, shopV(1)], [px, y + STORE.height, pz, s0, shopV(1)]];
         for (const t of [0, 1, 2, 0, 2, 3]) { const q = Q[t]; sa.pos.push(q[0], q[1], q[2]); sa.nor.push(nx, 0, nz); sa.uv.push(q[3], q[4]); sa.col.push(1, 1, 1); }
       } });
+      // (lit from inside, whatever the hour: never darker than the paint itself)
+      if (sa.pos.length) {
+        if (!innerMat) {
+          innerMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRADIENT_3, vertexColors: true, emissive: 0xffffff, emissiveIntensity: 0 });
+          addRooms(innerMat, store, 4, [0, 0], store);
+          const was = innerMat.onBeforeCompile, key = innerMat.customProgramCacheKey();
+          innerMat.onBeforeCompile = (sh, r) => { was.call(innerMat, sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight = max(outgoingLight, diffuseColor.rgb * 0.92);\n#include <opaque_fragment>'); };
+          innerMat.customProgramCacheKey = () => key + '|in';
+        }
+        inside.add(new THREE.Mesh(weld([sa])!, innerMat));
+      }
     }
     if (court) buildCourt(court, { ra: roofs[ci], wa, world, base, top, vo, wall: [wr, wg, wb], rnd, b });
     // what stands out from the walls (balconies, bays, turrets, fins, canopies): after every
@@ -1086,7 +1099,7 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
     await pause();
   }
   return {
-    infos, group, materials: [wallMat, storeMat],
+    infos, group, materials: innerMat ? [wallMat, storeMat, innerMat] : [wallMat, storeMat],
     setNight(k: number) { ROOMS.uRoomNight.value = k; wallMat.emissiveIntensity = k * 0.6; storeMat.emissiveIntensity = k * 0.9; },
   };
 }

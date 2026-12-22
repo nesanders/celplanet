@@ -348,11 +348,7 @@ export class Graffiti implements Actor {
 
   /** the doorway into a room (interiors.ts) that a picture on a wall would hang across, if any */
   private doorAt(c: THREE.Vector3, n: THREE.Vector3, w: number, h: number) {
-    for (const r of this.city.world.rooms) for (const d of r.doors) {
-      const dx = c.x - d.x, dz = c.z - d.z;
-      if (Math.abs(dx * n.x + dz * n.z) < 1 && Math.abs(-dx * n.z + dz * n.x) < (w + d.w) / 2 + 0.75 && c.y - h / 2 < d.top + 1.8 && c.y + h / 2 > d.y) return d;
-    }
-    return null;
+    return this.city.world.doorwayAt(c.x, c.z, n.x, n.z, w, c.y - h / 2, c.y + h / 2);
   }
 
   /** spots where a doorway has been cut move along to the wall beside it, or go if there's no room */
@@ -567,6 +563,8 @@ export class Graffiti implements Actor {
     const add = (p: THREE.Vector3, gap: number) => {
       if (Math.abs(p.x) > world.half - 6 || Math.abs(p.z) > world.half - 6) return false;
       if (out.some((o) => o.distanceTo(p) < gap)) return false;
+      // (indoors: under the ceiling, where you can jump to it)
+      if (world.roomAt(p.x, p.y - 1, p.z)) p.y = Math.min(p.y, world.ceilingAt(p.x, p.z, p.y - 2) - 1.2);
       out.push(p); wh.push(where); return true;
     };
     const shuffle = <T,>(a: T[]) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
