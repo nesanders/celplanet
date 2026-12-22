@@ -581,6 +581,25 @@ body.has-rocket .b-rocket { display: flex; }
 .powerbox .pts { color: var(--cream); background: var(--ink); border: 2px solid var(--ink); border-radius: 4px; padding: 1px 6px; transform: skewX(-8deg); display: flex; gap: 8px; align-items: baseline; }
 .powerbox .pts small { color: #b9a9e0; font-size: 9px; }
 
+/* what SUPER JUMP, MAG and ROCKET have left: slim bars over the boost bar, for the ones you have on */
+.charges { display: flex; gap: 5px; margin-left: 68px; transform: skewX(-14deg); }
+.charge { display: none; position: relative; flex: 1; max-width: 64px; height: 12px; border: 2px solid var(--ink); background: rgba(20,8,43,.6); overflow: hidden; }
+.charge.show { display: block; }
+.charge i { position: absolute; inset: 0; background: var(--c); opacity: .5; transform-origin: 0 50%; }
+.charge.ready i { opacity: 1; }
+/* (one third per jump) */
+.charge.superjump::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent 32.5%, var(--ink) 32.5% 34.5%, transparent 34.5% 65.5%, var(--ink) 65.5% 67.5%, transparent 67.5%); }
+.charge span { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center; font-family: var(--mono); font-size: 8px; line-height: 1; letter-spacing: .5px; color: var(--cream); -webkit-text-stroke: 2px var(--ink); paint-order: stroke fill; }
+.charge:not(.ready) span { opacity: .75; }
+/* a phone held upright: the bars stop short of TRICK */
+@media (max-width: 480px) {
+  .touch-on .meters { left: 14px; }
+  .touch-on .meters .mlabel { display: none; }
+  .touch-on .meters .mtrack { width: calc(100vw - 226px); }
+  .touch-on .charges { margin-left: 0; gap: 3px; }
+  .touch-on .charge span { font-size: 7px; letter-spacing: 0; }
+}
+
 /* power-up shop counter */
 .shoppanel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(-1deg); width: min(420px, 92vw); pointer-events: auto; background: var(--cream); border: 4px solid var(--ink); border-radius: 10px; box-shadow: 7px 7px 0 var(--ink); font-family: var(--mono); color: var(--ink); overflow: hidden; z-index: 30; }
 .shoppanel.hidden { display: none; }

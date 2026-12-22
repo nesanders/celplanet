@@ -79,6 +79,8 @@ export class PowerTrade implements Actor {
   cars: () => Hitchable[] = () => [];
   private el: HTMLElement;
   private html = '';
+  private bars = document.createElement('div');
+  private charges: { id: PowerId; box: HTMLElement; fill: HTMLElement; was: string }[] = [];
 
   constructor(private mag: MagPower, private ladder: LadderPower, hudRoot: HTMLElement, private announce: (text: string, color: string, sub?: string) => void) {
     mag.fireSecs = MAG_BURST;
@@ -86,9 +88,21 @@ export class PowerTrade implements Actor {
     this.el = document.createElement('div');
     this.el.className = 'powerbox';
     hudRoot.appendChild(this.el);
+    // the charges, in a row over the boost bar
+    this.bars.className = 'charges';
+    (hudRoot.querySelector('.meters') ?? hudRoot).prepend(this.bars);
+    for (const [id, label] of [['superjump', 'JUMP'], ['mag', 'MAG'], ['rocket', 'ROCKET']] as const) {
+      const box = document.createElement('div'), fill = document.createElement('i'), name = document.createElement('span');
+      box.className = `charge ${id}`;
+      box.style.setProperty('--c', POWER_BY_ID.get(id)!.color);
+      name.textContent = label;
+      box.append(fill, name);
+      this.bars.appendChild(box);
+      this.charges.push({ id, box, fill, was: '' });
+    }
   }
 
-  dispose() { this.el.remove(); }
+  dispose() { this.el.remove(); this.bars.remove(); }
 
   on(id: PowerId) { return this.owned.has(id) && this.equipped.has(id); }
   canAfford(p: PowerDef) { return !this.owned.has(p.id) && this.points >= p.cost; }
@@ -192,7 +206,7 @@ export class PowerTrade implements Actor {
     if (f?.pressed.boost && this.on('airdash') && this.dashReady && P.state === 'air' && !P.gliding && ses.canAct()) this.dash(ses);
 
     this.updateHitch(dt, ses);
-    this.drawHud();
+    this.drawHud(P.mag);
   }
 
   private dash(ses: Session) {
@@ -275,10 +289,21 @@ export class PowerTrade implements Actor {
     if (c.v > 6 && Math.random() < dt * 20) { tmp2.set((Math.random() - 0.5) * 2, 1 + Math.random(), (Math.random() - 0.5) * 2); ses.particles.emit(P.pos, tmp2, 0.6, YELLOW, 0.25, 3); }
   }
 
-  /** points to spend and what's next (what you own is in the pause menu) */
-  private drawHud() {
+  /** points to spend and what's next (what you own is in the pause menu), and the charges */
+  private drawHud(magLeft: number) {
     const nx = this.next;
     const html = this.free ? '' : `<div class="pts">◆ ${this.points} PTS${nx ? `<small>NEXT: ${nx.name} ${nx.cost}</small>` : ''}</div>`;
     if (html !== this.html) { this.html = html; this.el.innerHTML = html; }
+    for (const c of this.charges) {
+      const on = this.on(c.id);
+      // (MAG runs down while it's on, then fills up again)
+      const k = c.id === 'superjump' ? this.superCharge / SUPER_CHARGES : c.id === 'rocket' ? this.rocketCharge : magLeft > 0 ? magLeft / MAG_BURST : this.magCharge;
+      const ready = c.id === 'superjump' ? this.superCharge >= 1 : k >= 1 || (c.id === 'mag' && magLeft > 0);
+      const now = on ? `${ready} ${Math.max(0, Math.min(1, k)).toFixed(2)}` : '';
+      if (now === c.was) continue;
+      c.was = now;
+      c.box.className = `charge ${c.id}${on ? ' show' : ''}${ready ? ' ready' : ''}`;
+      c.fill.style.transform = `scaleX(${now.split(' ')[1] ?? 0})`;
+    }
   }
 }

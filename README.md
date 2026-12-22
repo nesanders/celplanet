@@ -233,7 +233,8 @@ The pause menu's **POWER-UPS** page is for switching what you own on and off and
 each power-up you don't own says what it costs and which shops sell it, and selecting it sets a
 waypoint to the nearest one. When a trade-in comes within reach a banner names the nearest shop
 that sells it. In game mode a line under the district name shows your points and the next
-trade-in.
+trade-in. Slim bars over the boost bar show what SUPER JUMP (a third per jump), MAG and ROCKET
+have left, for whichever you have on: bright when there's enough to use, dim while they refill.
 
 ### MAG traction
 
