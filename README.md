@@ -232,8 +232,8 @@ The vans are solid, and power-ups don't fire while a counter is up.
 The pause menu's **POWER-UPS** page is for switching what you own on and off and for reading up:
 each power-up you don't own says what it costs and which shops sell it, and selecting it sets a
 waypoint to the nearest one. When a trade-in comes within reach a banner names the nearest shop
-that sells it. A panel under the district name shows your points, the next trade-in, and each
-power-up with its charge.
+that sells it. In game mode a line under the district name shows your points and the next
+trade-in.
 
 ### MAG traction
 

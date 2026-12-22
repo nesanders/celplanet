@@ -364,6 +364,8 @@ body.has-mag .b-mag { display: flex; }
 body.has-ladder .b-ladder { display: flex; }
 .b-rocket { right: 184px; bottom: 172px; width: 56px; height: 56px; background: #ff8a3d; color: var(--ink); font-size: 10px; display: none; }
 body.has-rocket .b-rocket { display: flex; }
+/* a phone on its side: beside TRICK, clear of the score and the wall count above */
+@media (max-height: 520px) { .b-rocket { right: 206px; bottom: 30px; } }
 
 /* MAG traction: ready in the pocket, then a draining bar while it runs */
 .magslot { position: absolute; right: 18px; top: calc(12px + clamp(24px, 3.6vw, 40px) * 1.2 + 84px); display: none; flex-direction: column; align-items: flex-end; gap: 3px; }
@@ -574,17 +576,10 @@ body.has-rocket .b-rocket { display: flex; }
 @keyframes khPulse { 50% { transform: translateY(-1px) scale(1.06); } }
 @media (max-height: 560px) { .keyhints { display: none !important; } }
 
-/* power-up trade-ins: points and what's equipped, with their charge */
+/* power-up trade-ins: points to spend */
 .powerbox { position: absolute; left: 18px; top: calc(12px + clamp(24px, 3.6vw, 40px) * 1.2 + 70px); display: flex; flex-direction: column; align-items: flex-start; gap: 3px; pointer-events: none; font-family: var(--mono); font-size: 11px; letter-spacing: 1px; }
 .powerbox .pts { color: var(--cream); background: var(--ink); border: 2px solid var(--ink); border-radius: 4px; padding: 1px 6px; transform: skewX(-8deg); display: flex; gap: 8px; align-items: baseline; }
 .powerbox .pts small { color: #b9a9e0; font-size: 9px; }
-.powerbox .pw { display: flex; align-items: center; gap: 6px; color: var(--ink); background: var(--c); border: 2px solid var(--ink); border-radius: 4px; padding: 0 6px; box-shadow: 2px 2px 0 var(--ink); transform: skewX(-8deg); }
-.powerbox .pw.off { background: rgba(20,8,43,.55); color: #b9a9e0; box-shadow: none; }
-.powerbox .pw em { font-style: normal; font-size: 9px; }
-.powerbox .pw b { display: block; width: 46px; height: 6px; border: 1px solid var(--ink); background: rgba(20,8,43,.45); }
-.powerbox .pw b i { display: block; height: 100%; filter: brightness(.7); }
-.powerbox .pw u { display: inline-block; width: 7px; height: 7px; border: 1px solid var(--ink); border-radius: 50%; background: rgba(20,8,43,.35); }
-.powerbox .pw u.full { background: var(--ink); }
 
 /* power-up shop counter */
 .shoppanel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(-1deg); width: min(420px, 92vw); pointer-events: auto; background: var(--cream); border: 4px solid var(--ink); border-radius: 10px; box-shadow: 7px 7px 0 var(--ink); font-family: var(--mono); color: var(--ink); overflow: hidden; z-index: 30; }

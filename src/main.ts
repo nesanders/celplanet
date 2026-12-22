@@ -1751,10 +1751,7 @@ function frame(now: number) {
     hitchTipAt = performance.now() + 4000;
     hud.hint(`<kbd>${input.lastDevice === 'touch' ? 'TRICK' : input.lastDevice === 'gamepad' ? 'X' : (keysFor(input.layout, 'trick')[0] ?? 'Q')}</kbd> grab the car`, 1.5);
   }
-  if (powers) {
-    powers.rocketKey = input.lastDevice === 'touch' ? 'ROCKET' : input.lastDevice === 'gamepad' ? 'D-PAD ↑' : (keysFor(input.layout, 'rocket')[0] ?? 'C');
-    document.body.classList.toggle('has-rocket', powers.on('rocket'));
-  }
+  if (powers) document.body.classList.toggle('has-rocket', powers.on('rocket'));
   if (ladder) {
     ladder.keyLabel = input.lastDevice === 'touch' ? 'LADDER' : input.lastDevice === 'gamepad' ? 'L3' : (keysFor(input.layout, 'ladder')[0] ?? 'G');
     document.body.classList.toggle('has-ladder', ladder.held);

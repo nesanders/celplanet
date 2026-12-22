@@ -73,8 +73,6 @@ export class PowerTrade implements Actor {
   /** the car you're holding on to */
   hitched: Hitchable | null = null;
   private hitchT = 0;
-  /** key labels for the HUD */
-  rocketKey = 'C';
   /** where a power-up is sold nearest you (the shops fill this in), for banners */
   nearestShop: (id: PowerId) => { name: string; d: number } | null = () => null;
   /** the cars HITCH can grab */
@@ -194,7 +192,7 @@ export class PowerTrade implements Actor {
     if (f?.pressed.boost && this.on('airdash') && this.dashReady && P.state === 'air' && !P.gliding && ses.canAct()) this.dash(ses);
 
     this.updateHitch(dt, ses);
-    this.drawHud(P.mag);
+    this.drawHud();
   }
 
   private dash(ses: Session) {
@@ -277,24 +275,10 @@ export class PowerTrade implements Actor {
     if (c.v > 6 && Math.random() < dt * 20) { tmp2.set((Math.random() - 0.5) * 2, 1 + Math.random(), (Math.random() - 0.5) * 2); ses.particles.emit(P.pos, tmp2, 0.6, YELLOW, 0.25, 3); }
   }
 
-  private drawHud(magLeft: number) {
-    const bar = (k: number, col: string) => `<b><i style="width:${Math.round(Math.max(0, Math.min(1, k)) * 100)}%;background:${col}"></i></b>`;
+  /** points to spend and what's next (what you own is in the pause menu) */
+  private drawHud() {
     const nx = this.next;
-    const rows: string[] = this.free ? [] : [`<div class="pts">◆ ${this.points} PTS${nx ? `<small>NEXT: ${nx.name} ${nx.cost}</small>` : ''}</div>`];
-    for (const p of POWERS) {
-      if (!this.owned.has(p.id)) continue;
-      const off = !this.equipped.has(p.id);
-      let right = '';
-      if (off) right = '<em>OFF</em>';
-      else if (p.id === 'ladders') right = `<em>${this.ladder.stock ?? 0} LEFT</em>`;
-      else if (p.id === 'superjump') right = Array.from({ length: SUPER_CHARGES }, (_, i) => `<u class="${this.superCharge >= i + 1 ? 'full' : ''}"></u>`).join('');
-      else if (p.id === 'mag') right = magLeft > 0 ? '<em>ON</em>' : bar(this.magCharge, p.color);
-      else if (p.id === 'rocket') right = this.rocketCharge >= 1 ? `<em>${this.rocketKey}</em>` : bar(this.rocketCharge, p.color);
-      else if (p.id === 'airdash') right = `<u class="${this.dashReady ? 'full' : ''}"></u>`;
-      else if (p.id === 'hitch' && this.hitched) right = '<em>HOLDING ON</em>';
-      rows.push(`<div class="pw${off ? ' off' : ''}" style="--c:${p.color}"><span>${p.name.replace(' ×2', '')}</span>${right}</div>`);
-    }
-    const html = rows.join('');
+    const html = this.free ? '' : `<div class="pts">◆ ${this.points} PTS${nx ? `<small>NEXT: ${nx.name} ${nx.cost}</small>` : ''}</div>`;
     if (html !== this.html) { this.html = html; this.el.innerHTML = html; }
   }
 }
