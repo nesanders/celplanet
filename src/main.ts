@@ -61,7 +61,7 @@ import { Overlay } from './render/fx';
 import { CrewPreview } from './ui/crewpreview';
 import { HUD, MAP_COLS, HELP_NAMES } from './ui/hud';
 import { BuildViz } from './ui/buildviz';
-import { MARK, markIcon, drawYou, drawCan, drawPin, drawSkater, strokeRoute, drawFlag, drawShop, drawLift, drawDraft, drawRadio } from './ui/mapmarks';
+import { MARK, markIcon, drawYou, drawCan, drawPin, drawSkater, strokeRoute, drawFlag, drawShop, drawLift, drawDraft, drawRadio, drawDoor } from './ui/mapmarks';
 import { Gangs } from './sim/gangs';
 import { Boomboxes } from './sim/boomboxes';
 import { climateAt } from './sim/outfits';
@@ -79,9 +79,9 @@ prof.onMark = pumpMusic;
 // settings
 // ---------------------------------------------------------------------------
 type TimeOfDay = 'live' | 'day' | 'sunset' | 'night';
-interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; view: number; detailDist: number; lean: boolean; safe: number; keyHints: boolean; trade: boolean; free: boolean }
+interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; view: number; detailDist: number; lean: boolean; safe: number; keyHints: boolean; trade: boolean; free: boolean; interiors: boolean }
 const mobile = matchMedia('(pointer: coarse)').matches;
-const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile, safe: 0, keyHints: !mobile, trade: true, free: false };
+const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile, safe: 0, keyHints: !mobile, trade: true, free: false, interiors: false };
 const settings: Settings = (() => {
   try { return { ...defaults, ...JSON.parse(localStorage.getItem('celplanet-settings') ?? '{}') }; } catch { return { ...defaults }; }
 })();
@@ -130,6 +130,8 @@ if (q.has('lean')) settings.lean = q.get('lean') === '1';
 if (q.has('safe')) settings.safe = Number(q.get('safe'));
 GPU.safe = settings.safe;
 if (q.has('mode')) settings.free = q.get('mode') === 'free';
+// ?interiors=1 cuts rooms to skate into, whatever the setting; ?interiors=0 leaves them out
+if (q.has('interiors')) settings.interiors = q.get('interiors') !== '0';
 if (['live', 'day', 'sunset', 'night'].includes(q.get('time') ?? '')) settings.time = q.get('time') as TimeOfDay;
 
 // ---------------------------------------------------------------------------
@@ -233,6 +235,7 @@ hud.extras.radios = () => boomboxes?.dots() ?? [];
 hud.extras.shops = () => stores?.dots() ?? [];
 hud.extras.radar = () => !!powers?.on('radar');
 hud.extras.high = () => city?.high.route.links ?? [];
+hud.extras.doors = () => city?.world.rooms.flatMap((r) => r.doors) ?? [];
 hud.extras.lifts = () => city?.high.hoists.list ?? [];
 hud.extras.drafts = () => city?.high.drafts.list ?? [];
 hud.extras.lines = () => (city?.kit.lines.lines ?? []).map((l) => ({ path: l.path, col: l.colour, name: l.name }));
@@ -264,6 +267,7 @@ const bigMap = h(`<div class="bigmap hidden"><div class="bmwrap">
       ${legendRow(markIcon((g, s) => drawSkater(g, 15 * s, 15 * s, s * 1.3, MARK.skater)), 'SKATERS', '', 'skaters')}
       ${legendRow(markIcon((g, s) => drawRadio(g, 15 * s, 15 * s, s * 1.3, MARK.radio)), 'BOOM BOX', 'WITH ITS OWN TUNE', 'radios')}
       ${legendRow(markIcon((g, s) => drawShop(g, 15 * s, 26 * s, s * 1.2, '#ff2e88', 'S')), 'POWER-UP SHOP', 'STOP AT ITS DOOR TO TRADE', 'shops')}
+      ${legendRow(markIcon((g, s) => drawDoor(g, 15 * s, 15 * s, s * 1.25)), 'WAY IN', 'A ROOM TO SKATE THROUGH', 'doors')}
       ${legendRow(markIcon((g, s) => drawLift(g, 15 * s, 15 * s, s * 1.25)), 'LIFT', 'RIDE IT UP TO THE ROOF', 'lifts')}
       ${legendRow(markIcon((g, s) => drawDraft(g, 15 * s, 15 * s, s * 1.25)), 'UPDRAFT', 'THE GLIDER CLIMBS IN IT', 'drafts')}
       ${legendRow(markIcon((g, s) => { g.lineCap = 'round'; for (const [w, c] of [[8, '#14082b'], [4, '#ffc21a']] as [number, string][]) { g.strokeStyle = c; g.lineWidth = w * s * 0.8; g.beginPath(); g.moveTo(5 * s, 23 * s); g.lineTo(25 * s, 7 * s); g.stroke(); } }), 'HIGH ROUTE', 'WIRES AND BRIDGES', 'highway')}
@@ -325,6 +329,7 @@ function updateLegend() {
   const up = gr?.spots.filter((sp) => sp.mult > 1 && !sp.crown) ?? [], hi = city?.high;
   set('high', up.length ? `${up.filter((sp) => !sp.tagged).length} LEFT` : null);
   set('crown', gr?.crown ? (gr.crown.tagged ? 'YOURS' : `${Math.round(gr.crown.c.y - (city?.world.terrainAt(gr.crown.c.x, gr.crown.c.z) ?? 0))} M UP`) : null);
+  set('doors', city?.world.rooms.length ? `${city.world.rooms.length}` : null);
   set('lifts', hi?.hoists.list.length ? `${hi.hoists.list.length}` : null);
   set('drafts', hi?.drafts.list.length ? `${hi.drafts.list.length}` : null);
   set('highway', hi?.route.links.length ? `${hi.route.links.length}` : null);
@@ -1159,7 +1164,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     }
     // which country (and so which regional character): the grid is a chunk of its own, fetched once
     await loadCountries();
-    const c = await buildCity(md, terrain, { detail: settings.quality ? 1 : 0.6, texSize: settings.quality ? 4096 : GPU.safe ? 1024 : 2048, sunDir: DAYSKY.sunDir, split: detailDist() < Infinity, lean: settings.lean, ring }, (pp, m) => { status(m, 0.35 + pp * 0.55); viz.activate(pp < 0.1 ? 'water' : pp < 0.4 ? 'buildings' : pp < 0.65 ? 'streets' : pp < 0.75 ? 'trees' : 'skate'); });
+    const c = await buildCity(md, terrain, { detail: settings.quality ? 1 : 0.6, texSize: settings.quality ? 4096 : GPU.safe ? 1024 : 2048, sunDir: DAYSKY.sunDir, split: detailDist() < Infinity, lean: settings.lean, ring, interiors: settings.interiors ? { arcades: 1, halls: 1 } : null }, (pp, m) => { status(m, 0.35 + pp * 0.55); viz.activate(pp < 0.1 ? 'water' : pp < 0.4 ? 'buildings' : pp < 0.65 ? 'streets' : pp < 0.75 ? 'trees' : 'skate'); });
     viz.setSkate(c.world.allRails.filter((r) => r.name !== 'roof edge' && r.name !== 'train track'), c.kit.spots);
     if (!q.has('bot')) await viz.finish();
     if (signal.aborted) return;
@@ -1602,6 +1607,7 @@ function buildMenu(page: 'main' | 'settings' | 'flair' | 'powers') {
       { label: 'GAMEPLAY', head: true },
       { label: 'BOOST', value: () => (TUNE.boost === 1 ? 'CLASSIC' : `${TUNE.boost}× LONGER`), change: (d) => { settings.boost = cycle(BOOST_LEVELS.length, settings.boost, d); TUNE.boost = BOOST_LEVELS[settings.boost]; save(); } },
       { label: 'MODE', note: 'GAME: earn power-ups by tagging and trade at the shops; FREE SKATE: all of them from the start (from the next square)', value: () => (settings.free ? 'FREE SKATE' : 'GAME'), change: () => { settings.free = !settings.free; save(); drawModes(); } },
+      { label: 'ROOMS INSIDE (TRIAL)', note: 'an arcade and a big hall to skate into, cut into real buildings (from the next square)', value: () => (settings.interiors ? 'ON' : 'OFF'), change: () => { settings.interiors = !settings.interiors; save(); } },
       { label: 'HELP TIPS', value: () => HELP_NAMES[settings.helpers] ?? 'ON', change: (d) => { settings.helpers = cycle(HELP_NAMES.length, settings.helpers, d); hud.helpers = settings.helpers; save(); } },
       ...(touchy() ? [] : [{ label: 'KEY HINTS', value: () => (settings.keyHints ? 'ON' : 'OFF'), change: () => { settings.keyHints = !settings.keyHints; save(); drawKeyHints(); } }]),
       { label: 'NAME TAGS', value: () => (settings.sights ? 'ON' : 'OFF'), change: () => { settings.sights = !settings.sights; if (sights) sights.enabled = settings.sights; save(); } },

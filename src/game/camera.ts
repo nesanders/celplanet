@@ -93,8 +93,12 @@ export class ChaseCamera {
     const fy = this.look.y + sp * dist + 0.6;
     // how far out the boom can go before it meets something: march out, then narrow it down, so
     // the length changes smoothly as a wall slides in (not in twelfths)
+    // indoors there's a ceiling to stay under too, and a lintel over every doorway; and a balcony
+    // is a floor to a lens above it and a ceiling to one below (feet would step up onto it)
+    const room = world.rooms.length ? world.roomAt(s.pos.x, s.pos.y, s.pos.z, 9) : null;
     const blocked = (t: number) => {
       const x = this.look.x + (fx - this.look.x) * t, y = this.look.y + (fy - this.look.y) * t, z = this.look.z + (fz - this.look.z) * t;
+      if (room) return world.groundAt(x, z, y - 1.2) > y - 0.35 || y + 0.25 > world.ceilingAt(x, z, y - 1.2);
       return world.groundAt(x, z, y + 0.3) > y - 0.35;
     };
     let free = 1;
@@ -112,7 +116,7 @@ export class ChaseCamera {
     let px = this.look.x + (fx - this.look.x) * this.frac;
     let py = this.look.y + (fy - this.look.y) * this.frac + 0.25 * (1 - this.frac);
     let pz = this.look.z + (fz - this.look.z) * this.frac;
-    py = Math.max(py, world.groundAt(px, pz, py) + 0.45);
+    py = Math.max(py, world.groundAt(px, pz, room ? py - 1.2 : py) + 0.45);
     // walls squeezed the boom right up against the skater (a narrow slot, a tight corner): widen
     // the lens rather than swinging overhead, and only rise a little, smoothly, where the sky's open
     const boom = Math.hypot(px - s.pos.x, pz - s.pos.z);
@@ -121,6 +125,7 @@ export class ChaseCamera {
       const ny = py + this.squeeze * 1.1;
       if (world.groundAt(px, pz, ny + 0.3) < ny - 0.35 && world.groundAt(s.pos.x, s.pos.z, s.pos.y + 4) <= s.pos.y + 0.6) py = ny;
     }
+    if (room) py = Math.min(py, world.ceilingAt(px, pz, this.look.y - 1.2) - 0.3);
     // up a facade (MAG traction): hang back off the wall below the climber, looking up past them
     // (or above, looking down, on the way back down)
     if (s.state === 'climb' && s.wall && this.manualT > 0.9) {
@@ -132,6 +137,7 @@ export class ChaseCamera {
     }
     if (this.pos.lengthSq() === 0) this.pos.set(px, py, pz);
     this.pos.set(damp(this.pos.x, px, 18, dt), damp(this.pos.y, py, 10, dt), damp(this.pos.z, pz, 18, dt));
+    if (room) this.pos.y = Math.min(this.pos.y, world.ceilingAt(this.pos.x, this.pos.z, Math.min(this.look.y, this.pos.y) - 1.2) - 0.2);
     this.cam.position.copy(this.pos);
 
     if (this.shakeT > 0) {

@@ -26,6 +26,8 @@ export interface Spot {
   /** centre of the art, its facing, and the direction its text runs */
   c: THREE.Vector3; n: THREE.Vector3; u: THREE.Vector3;
   w: number; h: number;
+  /** where it would be if there weren't a doorway there (its saved tag goes by this) */
+  was?: THREE.Vector3;
   /** where you stand to spray it */
   stand: THREE.Vector3;
   tagged: boolean;
@@ -41,6 +43,8 @@ export interface Spot {
   framed: boolean;
   marker: THREE.Sprite;
 }
+
+const home = (s: Spot) => s.was ?? s.c;
 
 /** a tag saved by where it is on Earth (dy: height above the ground in front of it) */
 interface GeoTag { la: number; lo: number; dy: number; nx: number; ny: number; nz: number; ux: number; uz: number; w: number; h: number; k: SpotKind; t: number }
@@ -317,8 +321,9 @@ export class Graffiti implements Actor {
       add(s);
     }
     this.highSpots(chosen, add, roofPlace);
+    this.clearDoors(chosen);
     // stable ids: by position, so the same square gives the same numbering
-    chosen.sort((a, b) => a.c.x - b.c.x || a.c.z - b.c.z);
+    chosen.sort((a, b) => home(a).x - home(b).x || home(a).z - home(b).z);
     const buffMat = new THREE.MeshToonMaterial({ map: frameTexture(), gradientMap: GRADIENT_3, alphaTest: 0.4, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
     const pins = new Map<string, THREE.SpriteMaterial>();
     const pin = (k: SpotKind, mult: number) => {
@@ -339,6 +344,37 @@ export class Graffiti implements Actor {
     for (const s of chosen) this.showBuff(s, true);
     this.buffs.computeBoundingSphere();
     this.group.add(this.buffs);
+  }
+
+  /** the doorway into a room (interiors.ts) that a picture on a wall would hang across, if any */
+  private doorAt(c: THREE.Vector3, n: THREE.Vector3, w: number, h: number) {
+    for (const r of this.city.world.rooms) for (const d of r.doors) {
+      const dx = c.x - d.x, dz = c.z - d.z;
+      if (Math.abs(dx * n.x + dz * n.z) < 1 && Math.abs(-dx * n.z + dz * n.x) < (w + d.w) / 2 + 0.75 && c.y - h / 2 < d.top + 1.8 && c.y + h / 2 > d.y) return d;
+    }
+    return null;
+  }
+
+  /** spots where a doorway has been cut move along to the wall beside it, or go if there's no room */
+  private clearDoors(chosen: Spot[]) {
+    const w = this.city.world;
+    if (!w.rooms.length) return;
+    for (let i = chosen.length - 1; i >= 0; i--) {
+      const s = chosen[i], d = s.kind === 'roof' ? null : this.doorAt(s.c, s.n, s.w, s.h);
+      if (!d) continue;
+      const tx = s.n.z, tz = -s.n.x, o = (s.c.x - d.x) * tx + (s.c.z - d.z) * tz, reach = (s.w + d.w) / 2 + 0.85;
+      const segs = w.wallGrid.query(s.c.x - 30, s.c.z - 30, s.c.x + 30, s.c.z + 30).filter((q) => q.name === 'wall' && q.nx * s.n.x + q.nz * s.n.z > 0.98 && Math.abs(q.across(s.c)) < 0.5);
+      let to: THREE.Vector3 | null = null;
+      for (const g of o >= 0 ? [1, -1] : [-1, 1]) {
+        const k = g * reach - o, c = new THREE.Vector3(s.c.x + tx * k, s.c.y, s.c.z + tz * k), sx = s.stand.x + tx * k, sz = s.stand.z + tz * k, t = w.terrainAt(sx, sz);
+        if (this.doorAt(c, s.n, s.w, s.h) || Math.abs(t - s.stand.y) > 0.8 || w.groundAt(sx, sz, t + 1) - t > 0.5) continue;
+        if (!segs.some((q) => { const a = q.along(c); return a > s.w / 2 + 0.2 && a < q.len - s.w / 2 - 0.2 && q.base < c.y - s.h / 2 + 0.3 && q.top > c.y + s.h / 2; })) continue;
+        if (chosen.some((q) => q !== s && q.kind !== 'roof' && q.n.dot(s.n) > 0.9 && q.c.distanceTo(c) < (q.w + s.w) / 2 + 0.6)) continue;
+        to = c; s.stand.set(sx, t, sz); break;
+      }
+      if (!to) { chosen.splice(i, 1); continue; }
+      s.was = s.c.clone(); s.c.copy(to);
+    }
   }
 
   /** how far up a spot is over the street below */
@@ -635,13 +671,13 @@ export class Graffiti implements Actor {
   // ---- saving ----------------------------------------------------------------
 
   /** a fingerprint of where the spots are, so saved progress from a differently-mapped square isn't misapplied */
-  private get layout() { return this.spots.map((s) => `${Math.round(s.c.x)},${Math.round(s.c.z)}`).join(';').length + ':' + this.spots.length; }
+  private get layout() { return this.spots.map((s) => `${Math.round(home(s).x)},${Math.round(home(s).z)}`).join(';').length + ':' + this.spots.length; }
 
   private load() {
     try {
       const s = JSON.parse(localStorage.getItem(this.storeKey) ?? 'null');
       if (!s || !Array.isArray(s.tagged)) return;
-      const at = (sp: Spot) => `${Math.round(sp.c.x)},${Math.round(sp.c.z)}`;
+      const at = (sp: Spot) => `${Math.round(home(sp).x)},${Math.round(home(sp).z)}`;
       let done: Spot[] = [];
       if (Array.isArray(s.at)) {
         // saved by where they are: still right however many spots the square gets
@@ -675,7 +711,7 @@ export class Graffiti implements Actor {
     const { proj } = this.city.md, w = this.city.world;
     const gx = sp.c.x + sp.n.x * 0.6, gz = sp.c.z + sp.n.z * 0.6;
     return {
-      la: +proj.lat(sp.c.z).toFixed(7), lo: +proj.lon(sp.c.x).toFixed(7), dy: +(sp.c.y - w.terrainAt(gx, gz)).toFixed(2),
+      la: +proj.lat(home(sp).z).toFixed(7), lo: +proj.lon(home(sp).x).toFixed(7), dy: +(sp.c.y - w.terrainAt(gx, gz)).toFixed(2),
       nx: +sp.n.x.toFixed(3), ny: +sp.n.y.toFixed(3), nz: +sp.n.z.toFixed(3), ux: +sp.u.x.toFixed(3), uz: +sp.u.z.toFixed(3),
       w: +sp.w.toFixed(2), h: +sp.h.toFixed(2), k: sp.kind, t: Date.now(),
     };
@@ -688,7 +724,7 @@ export class Graffiti implements Actor {
       let changed = false;
       for (const sp of this.spots) {
         if (!sp.tagged) continue;
-        const dup = all.some((g) => Math.hypot(proj.x(g.lo) - sp.c.x, proj.z(g.la) - sp.c.z) < 1.5 && g.nx * sp.n.x + g.ny * sp.n.y + g.nz * sp.n.z > 0.8);
+        const dup = all.some((g) => Math.hypot(proj.x(g.lo) - home(sp).x, proj.z(g.la) - home(sp).z) < 1.5 && g.nx * sp.n.x + g.ny * sp.n.y + g.nz * sp.n.z > 0.8);
         if (!dup) { all.push(this.geoOf(sp)); changed = true; }
       }
       if (changed) localStorage.setItem(Graffiti.GEO_KEY, JSON.stringify({ v: 1, tags: all }));
@@ -702,7 +738,7 @@ export class Graffiti implements Actor {
       const x = proj.x(g.lo), z = proj.z(g.la);
       if (Math.abs(x) > w.half || Math.abs(z) > w.half) continue;
       // one of this square's own spots on the same wall (or roof): it counts as done here too
-      const sp = this.spots.find((o) => Math.hypot(o.c.x - x, o.c.z - z) < 3 && o.n.x * g.nx + o.n.y * g.ny + o.n.z * g.nz > 0.8);
+      const sp = this.spots.find((o) => Math.hypot(home(o).x - x, home(o).z - z) < 3 && o.n.x * g.nx + o.n.y * g.ny + o.n.z * g.nz > 0.8);
       if (sp) {
         if (!sp.tagged) { sp.tagged = true; this.paint(sp, 1); }
         mine = true;
@@ -712,6 +748,7 @@ export class Graffiti implements Actor {
       const n = new THREE.Vector3(g.nx, g.ny, g.nz), u = new THREE.Vector3(g.ux, 0, g.uz);
       const y = w.terrainAt(x + g.nx * 0.6, z + g.nz * 0.6) + g.dy;
       const ghost = { kind: g.k, c: new THREE.Vector3(x, y, z), n, u, w: g.w, h: g.h } as Spot;
+      if (g.k !== 'roof' && this.doorAt(ghost.c, n, g.w, g.h)) continue; // (there's a doorway there now)
       const m = new THREE.Mesh(new THREE.PlaneGeometry(g.w, g.h), new THREE.MeshToonMaterial({ map: g.k === 'tag' ? this.texTag : this.texPiece, gradientMap: GRADIENT_3, alphaTest: 0.35, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
       this.orient(m, ghost, 0.02);
       this.group.add(m);
@@ -724,7 +761,7 @@ export class Graffiti implements Actor {
   private save() {
     this.saveGeo();
     try {
-      localStorage.setItem(this.storeKey, JSON.stringify({ layout: this.layout, tagged: this.spots.filter((s) => s.tagged).map((s) => s.id), at: this.spots.filter((s) => s.tagged).map((s) => `${Math.round(s.c.x)},${Math.round(s.c.z)}`), held: this.held }));
+      localStorage.setItem(this.storeKey, JSON.stringify({ layout: this.layout, tagged: this.spots.filter((s) => s.tagged).map((s) => s.id), at: this.spots.filter((s) => s.tagged).map((s) => `${Math.round(home(s).x)},${Math.round(home(s).z)}`), held: this.held }));
       const all = JSON.parse(localStorage.getItem('celplanet.walls') ?? '{}');
       all[this.storeKey] = { name: this.place.name, lat: this.place.lat, lon: this.place.lon, done: this.done, total: this.spots.length, t: Date.now() };
       localStorage.setItem('celplanet.walls', JSON.stringify(all));

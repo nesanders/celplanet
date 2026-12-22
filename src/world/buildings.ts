@@ -17,6 +17,7 @@ import { bigIndex, roomKindFor, STREET_LEVEL } from '../render/bigrooms';
 import { FLATS_BY_REGION } from '../render/facades';
 import { facadeLayers, paintDesign, paintStorefronts, type Storefronts, roofTexture, shingleTexture, tinTexture, STORE, MONUMENT, type Facade } from '../render/streetart';
 import { dress, parkingDecks, USE_TINTS, face, obox } from './civic';
+import { planInteriors, type Interiors } from './interiors';
 import { carveCourts, buildCourt, insetRing } from './courtyards';
 import { segDist, minRect } from '../geo/geom';
 import { rooftop, shikhara } from './rooftop';
@@ -46,6 +47,8 @@ export interface BuildingInfo {
   sig?: string;
   /** things standing on the flat roof, [x, z, r] each */
   roofItems?: number[];
+  /** there's a room to skate into inside it (see interiors.ts) */
+  room?: boolean;
   /** the roof is a shape of its own (tiers, a mansard, a sawtooth): nothing else goes on it */
   crowned?: boolean;
 }
@@ -352,10 +355,12 @@ export function paintAhead(lat: number, lon: number, stop: AbortSignal) {
   })().catch((e) => console.warn('painting ahead', e));
 }
 
-export async function buildBuildings(md: MapData, world: World, chunks = 8, region: Region = localRegion(md), split = false): Promise<BuildingSet> {
+export async function buildBuildings(md: MapData, world: World, chunks = 8, region: Region = localRegion(md), split = false, interiors: Interiors | null = null): Promise<BuildingSet> {
   const half = md.half, rnd = mulberry32(99);
   // gates through courtyard blocks and bowls in stadiums: cut into the footprints before anything is built
   const courts = carveCourts(md);
+  // and rooms to skate into: chosen here, hollowed out as their building goes up
+  const rooms = interiors ? planInteriors(md, world, courts, interiors.wish) : null;
   // neighbourhood density: footprint coverage on a 50 m grid, smoothed
   const G = Math.ceil((half * 2) / 50), cov = new Float32Array(G * G);
   const cell = (x: number, z: number) => Math.min(G - 1, Math.max(0, Math.floor((x + half) / 50))) + Math.min(G - 1, Math.max(0, Math.floor((z + half) / 50))) * G;
@@ -671,6 +676,8 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
     // on a slope the roof sits above the uphill side, not the lowest corner
     if (!skylight) height = Math.max(height, hi - base + 2.6);
     const court = courts.get(b);
+    const room = rooms?.get(b);
+    if (room) height = Math.max(height, room.floor - base + room.need);
     // a stadium's stands stop at a believable height
     if (court?.stand) height = clamp(height, Math.max(14, hi - base + 6), Math.max(28, hi - base + 8));
     let top = base + height;
@@ -689,7 +696,7 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
       // a Hindu or Jain temple: the curved shikhara over the sanctum
       : facade === 'indic' && (!shapeTag || shapeTag === 'flat') && b.area < 2500 ? 'shikhara' as const : undefined;
     // pyramids, cones, domes and onions over (roughly convex) footprints, and how tall
-    const apexOk = !!apex && !b.holes.length && b.area > 6 && pointInRing(cx, cz, b.outer) && convexish(b.outer);
+    const apexOk = !!apex && !room && !b.holes.length && b.area > 6 && pointInRing(cx, cz, b.outer) && convexish(b.outer);
     const apexR = Math.sqrt(b.area / Math.PI);
     const apexRise = !apexOk ? 0 : b.roofHeight ? clamp(b.roofHeight, 1, apexR * 3) : apex === 'pyramid' ? apexR * 0.6 : apex === 'dome' ? apexR * 0.9 : apex === 'shikhara' ? clamp(apexR * 2.6, 4, 45) : apexR * 2;
     // a mapped height includes the roof: a pyramid tagged 138.8 m with a 138 m roof is all roof
@@ -719,6 +726,7 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
     // (a Dutch gable faces the street: on a narrow house that's the short side, so the ridge runs front to back)
     const dutch = gableFront && !!pitch && box!.hw <= 5.5;
     if (gableFront && pitch && !dutch) pitch = null;
+    if (room) pitch = null; // (a room needs the whole height, wall to wall)
     // the ridge runs along the long side, unless the map says it runs across or which way it points
     if (pitch && (b.across || (b.ridge !== undefined && Math.abs(Math.cos(b.ridge - pitch.ang)) < Math.SQRT1_2))) {
       pitch = { ...pitch, ang: pitch.ang + Math.PI / 2, hl: pitch.hw, hw: pitch.hl };
@@ -737,7 +745,7 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
     // (raised: passed under, never through; how deep it is from below is what's drawn there: a
     // filling station's canopy hangs its branded fascia a metre down, a cloth one its valance)
     const thinCanopy = raised && b.kind === 'roof' && b.minHeight < 8;
-    world.add(new PolySurface(b.outer, b.holes, top, 'roof', raised, raised ? Math.max(thinCanopy ? (b.use === 'fuel' ? 1.05 : 0.6) : 0.15, top - (base + b.minHeight)) : undefined));
+    if (!room) world.add(new PolySurface(b.outer, b.holes, top, 'roof', raised, raised ? Math.max(thinCanopy ? (b.use === 'fuel' ? 1.05 : 0.6) : 0.15, top - (base + b.minHeight)) : undefined));
 
     const ci = Math.min(C - 1, Math.max(0, Math.floor((cx + half) / cs))) + Math.min(C - 1, Math.max(0, Math.floor((cz + half) / cs))) * C;
     // masses with no floors in them (pyramids, tombs, canopy fascias) get plain walls: the roof material, no windows
@@ -828,9 +836,12 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
         const [ix, iz, jx, jz] = [R[e * 2], R[e * 2 + 1], R[f * 2], R[f * 2 + 1]];
         const P = [[ix, lo, iz, u0, v0], [jx, lo, jz, u1, v0], [jx, top, jz, u1, v1], [ix, top, iz, u0, v1]];
         const tri = out > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
+        // doorways into a room inside
+        const doors = room && ring === b.outer ? room.doors.filter((d) => d.edge === e).sort((p, q) => p.s0 - q.s0) : null;
         // a car park's walls are its open decks
         if (decks) parkingDecks(roofs[ci], ix, iz, jx, jz, nx, nz, Math.max(base, bottom + 1.5), top);
         else if (arena) { if (!onStand) arenaWall(roofs[ci], ix, iz, jx, jz, nx, nz, len, bottom, base, top, [wr, wg, wb]); }
+        else if (doors?.length) holed(wa, P, tri, nx, nz, wc, len, doors);
         else if (!onStand) for (const t of tri) { const q = P[t]; wa.pos.push(q[0], q[1], q[2]); wa.nor.push(nx, 0, nz); wa.uv.push(q[3], q[4]); wa.col.push(wc[0], wc[1], wc[2]); }
         if (shop) {
           // a random starting bay per building, so neighbours don't repeat the same shops
@@ -839,15 +850,34 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
           const lo2 = Math.max(bottom, base), w0 = (lo2 - base) / STORE.height;
           const Q = [[ix, lo2, iz, s0, shopV(w0)], [jx, lo2, jz, s1, shopV(w0)], [jx, shopTop, jz, s1, shopV(1)], [ix, shopTop, iz, s0, shopV(1)]];
           const sa = stores[ci];
-          for (const t of tri) { const q = Q[t]; sa.pos.push(q[0], q[1], q[2]); sa.nor.push(nx, 0, nz); sa.uv.push(q[3], q[4]); sa.col.push(sc[0], sc[1], sc[2]); }
+          if (doors?.length) holed(sa, Q, tri, nx, nz, sc, len, doors);
+          else for (const t of tri) { const q = Q[t]; sa.pos.push(q[0], q[1], q[2]); sa.nor.push(nx, 0, nz); sa.uv.push(q[3], q[4]); sa.col.push(sc[0], sc[1], sc[2]); }
           if (bottom < base - 0.01) {
             const K = [[ix, bottom, iz, s0, shopV(0)], [jx, bottom, jz, s1, shopV(0)], [jx, base, jz, s1, shopV(0)], [ix, base, iz, s0, shopV(0)]];
             for (const t of tri) { const q = K[t]; sa.pos.push(q[0], q[1], q[2]); sa.nor.push(nx, 0, nz); sa.uv.push(q[3], q[4]); sa.col.push(sc[0], sc[1], sc[2]); }
           }
         }
         u += len;
-        if (ring === b.outer && len >= 3.5 && top - Math.max(base, bottom) >= 3) world.addWall(new WallSeg(ax, az, bx, bz, Math.max(base, bottom), top, out, 'wall'));
+        if (doors?.length) {
+          // the wall either side of a doorway, and the wall over it
+          const g = Math.max(base, bottom), at = (s: number) => [ax + dx * s, az + dz * s];
+          let s = 0;
+          const seg = (s0: number, s1: number, y: number) => { if (s1 - s0 >= 3 && top - y >= 3) world.addWall(new WallSeg(at(s0)[0], at(s0)[1], at(s1)[0], at(s1)[1], y, top, out, 'wall')); };
+          for (const d of doors) { seg(s, d.s0, g); seg(d.s0, d.s1, d.top); s = d.s1; }
+          seg(s, len, g);
+        } else if (ring === b.outer && len >= 3.5 && top - Math.max(base, bottom) >= 3) world.addWall(new WallSeg(ax, az, bx, bz, Math.max(base, bottom), top, out, 'wall'));
       }
+    }
+    if (room) {
+      const sa = stores[ci];
+      info.room = true;
+      interiors!.build(room, { world, top, shops(px, pz, qx, qz, nx, nz, y, off) {
+        // shop fronts along an arcade: the same strip as the street's, read left to right from inside
+        if (-(qz - pz) * nx + (qx - px) * nz < 0) [px, pz, qx, qz] = [qx, qz, px, pz];
+        const len = Math.hypot(qx - px, qz - pz), s0 = (off + shopOff) / STORE.bayW / STORE.bays, s1 = s0 + len / STORE.bayW / STORE.bays;
+        const Q = [[px, y, pz, s0, shopV(0)], [qx, y, qz, s1, shopV(0)], [qx, y + STORE.height, qz, s1, shopV(1)], [px, y + STORE.height, pz, s0, shopV(1)]];
+        for (const t of [0, 1, 2, 0, 2, 3]) { const q = Q[t]; sa.pos.push(q[0], q[1], q[2]); sa.nor.push(nx, 0, nz); sa.uv.push(q[3], q[4]); sa.col.push(1, 1, 1); }
+      } });
     }
     if (court) buildCourt(court, { ra: roofs[ci], wa, world, base, top, vo, wall: [wr, wg, wb], rnd, b });
     // what stands out from the walls (balconies, bays, turrets, fins, canopies): after every
@@ -1096,6 +1126,20 @@ function postBox(a: Acc, x: number, z: number, y0: number, y1: number, r: number
     const P = [[x + x0, y0, z + z0], [x + x1, y0, z + z1], [x + x1, y1, z + z1], [x + x0, y1, z + z0]];
     for (const t of [0, 2, 1, 0, 3, 2]) { const q = P[t]; a.pos.push(q[0], q[1], q[2]); a.nor.push(nx, 0, nz); a.uv.push(0, 0); a.col.push(c[0], c[1], c[2]); }
   }
+}
+
+/** a wall panel (P: its corners with u and v, bottom left first) with doorways cut out of it, each from s0 to s1 along and up to `top` */
+function holed(a: Acc, P: number[][], tri: number[], nx: number, nz: number, c: number[], len: number, doors: { s0: number; s1: number; top: number }[]) {
+  const y0 = P[0][1], y1 = P[2][1];
+  const put = (s0: number, s1: number, lo: number, hi: number) => {
+    if (s1 - s0 < 0.005 || hi - lo < 0.005) return;
+    const at = (s: number, y: number) => { const f = s / len, g = (y - y0) / (y1 - y0); return [P[0][0] + (P[1][0] - P[0][0]) * f, y, P[0][2] + (P[1][2] - P[0][2]) * f, P[0][3] + (P[1][3] - P[0][3]) * f, P[0][4] + (P[3][4] - P[0][4]) * g]; };
+    const Q = [at(s0, lo), at(s1, lo), at(s1, hi), at(s0, hi)];
+    for (const t of tri) { const q = Q[t]; a.pos.push(q[0], q[1], q[2]); a.nor.push(nx, 0, nz); a.uv.push(q[3], q[4]); a.col.push(c[0], c[1], c[2]); }
+  };
+  let s = 0;
+  for (const d of doors) { put(s, d.s0, y0, y1); put(d.s0, d.s1, Math.max(y0, d.top), y1); s = d.s1; }
+  put(s, len, y0, y1);
 }
 
 /** the edge of a ring nearest a point, as the segment's end points (for segDist) */

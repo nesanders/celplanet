@@ -157,6 +157,16 @@ export function drawDraft(g: CanvasRenderingContext2D, x: number, y: number, s: 
   g.restore();
 }
 
+/** a way in to a room you can skate through: a lit archway */
+export function drawDoor(g: CanvasRenderingContext2D, x: number, y: number, s: number) {
+  g.save();
+  g.lineJoin = 'round'; g.strokeStyle = INK; g.lineWidth = 2.2 * s; g.fillStyle = '#4a2a78';
+  g.beginPath(); g.roundRect(x - 7.6 * s, y - 8 * s, 15.2 * s, 16 * s, 3 * s); g.fill(); g.stroke();
+  g.fillStyle = '#ffd84a';
+  g.beginPath(); g.moveTo(x - 4.2 * s, y + 6.4 * s); g.lineTo(x - 4.2 * s, y - 1.4 * s); g.arc(x, y - 1.4 * s, 4.2 * s, Math.PI, 0); g.lineTo(x + 4.2 * s, y + 6.4 * s); g.closePath(); g.fill(); g.stroke();
+  g.restore();
+}
+
 /** someone with a boom box: the box itself, two speakers and a handle, centred on (x, y) */
 export function drawRadio(g: CanvasRenderingContext2D, x: number, y: number, s: number, col: string) {
   g.save();

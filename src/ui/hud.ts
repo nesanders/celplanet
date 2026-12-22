@@ -2,7 +2,7 @@ import { esc } from '../core/html';
 import type { MapData } from '../geo/mapdata';
 import type { Session } from '../game/session';
 import { CAN_MAX, type Graffiti, type Ahead } from '../game/graffiti';
-import { MARK, INK, drawPin, drawCan, drawYou, drawSkater, strokeRoute, drawFlag, drawArrow, drawShop, drawLift, drawDraft, drawRadio } from './mapmarks';
+import { MARK, INK, drawPin, drawCan, drawYou, drawSkater, strokeRoute, drawFlag, drawArrow, drawShop, drawLift, drawDraft, drawRadio, drawDoor } from './mapmarks';
 
 /** HELP TIPS setting: 0 always, 1 each kind of tip a few times then quiet, 2 never */
 export const HELP_NAMES = ['ON', 'LESS', 'OFF'];
@@ -21,6 +21,8 @@ export interface MapExtras {
   lines?: () => { path: number[]; col: string; name: string }[];
   /** the high route's links, the lifts and the updrafts */
   high?: () => { a: { x: number; z: number }; b: { x: number; z: number }; kind: string }[];
+  /** doorways into the rooms you can skate through */
+  doors?: () => { x: number; z: number }[];
   lifts?: () => { x: number; z: number }[];
   drafts?: () => { x: number; z: number }[];
   /** people carrying boom boxes */
@@ -305,6 +307,7 @@ export class HUD {
       for (const [w, col] of [[(l.kind === 'bridge' ? 9 : 5.5) * ms, INK], [(l.kind === 'bridge' ? 5 : 2.4) * ms, MARK.high]] as [number, string][]) { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); }
     }
     for (const o of this.extras.drafts?.() ?? []) if (inView(o.x, o.z)) { const [x, y] = P(o.x, o.z); drawDraft(g, x, y, ms * 1.1); }
+    for (const o of this.extras.doors?.() ?? []) if (inView(o.x, o.z)) { const [x, y] = P(o.x, o.z); drawDoor(g, x, y, ms * 1.1); }
     for (const o of this.extras.lifts?.() ?? []) if (inView(o.x, o.z)) { const [x, y] = P(o.x, o.z); drawLift(g, x, y, ms * 1.1); }
     // your route, if you're recording one
     const rt = this.extras.route?.();
@@ -524,7 +527,7 @@ export class HUD {
           g.beginPath(); g.moveTo((l.a.x - p.pos.x) * k, (l.a.z - p.pos.z) * k); g.lineTo((l.b.x - p.pos.x) * k, (l.b.z - p.pos.z) * k); g.stroke();
         }
       }
-      for (const [list, draw] of [[this.extras.drafts?.() ?? [], drawDraft], [this.extras.lifts?.() ?? [], drawLift]] as const) for (const o of list) {
+      for (const [list, draw] of [[this.extras.drafts?.() ?? [], drawDraft], [this.extras.lifts?.() ?? [], drawLift], [this.extras.doors?.() ?? [], drawDoor]] as const) for (const o of list) {
         if (Math.abs(o.x - p.pos.x) > span * 0.6 || Math.abs(o.z - p.pos.z) > span * 0.6) continue;
         this.upright(g, (o.x - p.pos.x) * k, (o.z - p.pos.z) * k, s.camera.yaw, 1 / scale, (x, y) => draw(g, x, y, 1.35));
       }

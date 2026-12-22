@@ -1,4 +1,5 @@
 import { freezeStatic } from '../render/freeze';
+import { Interiors, type InteriorWish } from './interiors';
 import { pause } from '../core/breathe';
 import { gameFonts } from '../core/fonts';
 import { dropSourceAfterUpload } from '../render/dispose';
@@ -78,6 +79,8 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   lean?: boolean;
   /** the map read again with a margin, to draw past the edge as a sketch */
   ring?: MapData | null;
+  /** rooms to skate into, cut into buildings: how many of each kind */
+  interiors?: InteriorWish | null;
 }, progress: (p: number, msg: string) => void): Promise<City> {
   const world = new World(md.half, terrain.hf);
   const group = new THREE.Group();
@@ -93,7 +96,8 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   progress(0.15, 'raising the buildings…');
   prof.mark('fonts');
   const overRoads = liftOverRoads(md);
-  const buildings = await buildBuildings(md, world, 8, undefined, !!opts.split);
+  const interiors = opts.interiors ? new Interiors(opts.interiors) : null;
+  const buildings = await buildBuildings(md, world, 8, undefined, !!opts.split, interiors);
   prof.mark('buildings');
   group.add(buildings.group);
   // quay walls along city canals (after the buildings, so they stop where a house stands on the water)
@@ -185,6 +189,8 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   // (last of all, so what's placed before it, and the walls picked for paint, stay where they were)
   const high = buildHeights(md, world, buildings.infos, features, kit, roads, signs.hung, opts.detail, hseed);
   group.add(high.group);
+  // (whatever now stands on a roof with a room under it stops at the roof)
+  if (interiors) { interiors.propUp(world); group.add(interiors.group); }
   prof.mark('high route');
   await pause();
   const smalls = new THREE.Group(), bigs = new THREE.Group();
@@ -211,7 +217,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   spawn.y = world.groundAt(spawn.x, spawn.z);
   prof.mark('spawn');
   const stats: Record<string, number> = {
-    buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, ...features.counts, ...parks.counts, ...high.counts, signs: signs.count, blades: signs.blades, billboards: boards.count, screens: boards.screens, scaffolds: scaffolds.count, works: street.works, foodTrucks: street.foodTrucks, movers: street.movers, docks: street.docks, banners: banners.count, quays: quays.count, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined, crossings, overRoads,
+    buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, ...features.counts, ...parks.counts, ...high.counts, interiors: interiors?.rooms.length ?? 0, signs: signs.count, blades: signs.blades, billboards: boards.count, screens: boards.screens, scaffolds: scaffolds.count, works: street.works, foodTrucks: street.foodTrucks, movers: street.movers, docks: street.docks, banners: banners.count, quays: quays.count, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined, crossings, overRoads,
   };
   // the beacons turn; everything else stays put
   freezeStatic(group, [...features.movers, ...parks.movers, ...high.movers]);
@@ -225,7 +231,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   progress(0.9, 'ready');
   return {
     md, world, group, el, buildings, props, kit, features, parks, high, roads, spawn, stats, near: nearGround, extras: [...street.where, ...banners.where], cull,
-    update(dt, t, who) { props.update(dt, t); kit.update(dt, t); features.update(dt, t); parks.update(dt, t, who ?? null, cull.view); boards.update(t); high.update(dt); },
+    update(dt, t, who) { props.update(dt, t); kit.update(dt, t); features.update(dt, t); parks.update(dt, t, who ?? null, cull.view); boards.update(t); high.update(dt); if (who) interiors?.update(who); },
     setNight(k) { ring?.setNight(k); buildings.setNight(k); props.setNight(k); features.setNight(k); parks.setNight(k); signs.setNight(k); boards.setNight(k); },
   };
 }

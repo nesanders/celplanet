@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { clamp } from '../core/math';
 import { pointInRing, Pts, bounds } from '../geo/geom';
 import type { Heightfield } from '../geo/elevation';
+import type { Room } from './interiors';
 
 // The city is a height field, as in Tokyo Sky Riot: the ground at (x, z) is the highest surface
 // covering that point, and vertical jumps in it are walls. A square mile holds thousands of
@@ -185,6 +186,13 @@ export class World {
       }
       if (!apart) return q;
     }
+    return null;
+  }
+  /** rooms cut into buildings, to skate into (interiors.ts) */
+  rooms: Room[] = [];
+  /** the room a point is in, or within `pad` of */
+  roomAt(x: number, y: number, z: number, pad = 0): Room | null {
+    for (const r of this.rooms) if (x > r.minX - pad && x < r.maxX + pad && z > r.minZ - pad && z < r.maxZ + pad && y > r.y0 - 2 && y < r.y1 && (pad > 0 || r.polys.some((p) => pointInRing(x, z, p)))) return r;
     return null;
   }
   readonly surfaces: Grid<Surface>;

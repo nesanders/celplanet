@@ -178,6 +178,8 @@ export interface MapData {
   coast?: Pts[];
   railways: Railway[];
   pois: Poi[];
+  /** ways on foot mapped through buildings at street level (arcades, covered passages) */
+  passages?: Pts[];
   barriers: Barrier[];
   places: Place[];
   structures: Structure[];
@@ -616,6 +618,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
     }
     const hw = t.highway;
     if (hw && (CAR[hw] || FOOT[hw]) && t.area !== 'yes') {
+      if (!CAR[hw] && !(num(t.layer) < 0) && !t.level?.startsWith('-') && (t.tunnel === 'building_passage' || (t.covered === 'arcade' || t.covered === 'yes' || t.indoor === 'yes') && (!t.level || /^0\b/.test(t.level)))) (md.passages ??= []).push(pts);
       if (t.tunnel === 'yes' || t.tunnel === 'building_passage' || t.location === 'underground' || t.indoor === 'yes' || t.level?.startsWith('-') || num(t.layer) < 0) continue;
       if (t.access === 'private' && hw === 'service') continue;
       const cls = (CAR[hw] ?? FOOT[hw])!;
