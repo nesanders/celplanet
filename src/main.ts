@@ -166,7 +166,7 @@ app.appendChild(labels);
 const gscreen = h(`<div class="gscreen hidden">
   <div class="gtitle"><div class="l1">${GAME_TITLE}</div><div class="l2">pick your square mile</div></div>
   <div class="gside">
-    <form class="gsearch"><input type="search" placeholder="search…" aria-label="search places" /><button type="submit">GO</button><button type="button" class="gloc" title="skate where you are (asks for your location)" aria-label="use my location">⌖ ME</button></form>
+    <form class="gsearch"><input type="search" placeholder="search…" aria-label="search places" /><button type="submit">GO</button><button type="button" class="gloc" title="skate where you are (asks for your location)" aria-label="use my location">⌖ ME</button><button type="button" class="gset" title="settings: graphics, controls, sound" aria-label="settings">⚙</button></form>
     <div class="gresults hidden"></div>
     <div class="gpresets"></div>
     <div class="goffline hidden"></div>
@@ -182,6 +182,7 @@ const gscreen = h(`<div class="gscreen hidden">
     <div class="crewrow"><div class="cslot"></div><div class="crewblurb"></div></div>
     <div class="opts"><span>TIME</span></div>
     <div class="opts modes"><span>MODE</span></div>
+    <div class="opts"><span>MORE</span><div class="chip gset">⚙ SETTINGS · GRAPHICS</div></div>
     <button class="go">SKATE IT!</button>
   </div>
   <div class="gload hidden"><div class="bar"><div class="fill"></div></div><div class="bmsg"></div><div class="gerr"></div><button class="chip cancel">✕ CANCEL</button></div>
@@ -1018,6 +1019,8 @@ function skateableRelief(t: Terrain) {
 
 async function startSkate(p0: Pick, bare = false) {
   if (mode === 'loading') return;
+  if (setup) showSetup(false);
+  GPU.safe = settings.safe;
   // everything downstream uses the rounded point, exactly what a shared link carries
   const p: Pick = { ...p0, lat: round5(p0.lat), lon: round5(p0.lon) };
   // presets with nothing much mapped (Everest) go straight to the bare hills
@@ -1343,6 +1346,8 @@ interface Item { label: string; value?: () => string; act?: () => void; change?:
 let items: Item[] = [];
 let sel = 0;
 let menuPage: 'main' | 'settings' | 'flair' | 'powers' = 'main';
+/** the settings page is up over the select screen */
+let setup = false;
 
 // ---------------------------------------------------------------------------
 // costume flair: each piece sprayed in a square earns an item (that square's own order), kept for
@@ -1416,14 +1421,14 @@ function drawMenu() {
       if (it.act) it.act();
       // the arrows step down / up; anywhere else on the row steps forward
       else if (it.change) it.change(Number((e.target as HTMLElement).closest<HTMLElement>('.marr')?.dataset.d ?? 1));
-      if (paused) { drawMenu(); if (it.change) stillFrame(); }
+      if (paused || setup) { drawMenu(); if (it.change) stillFrame(); }
     });
     list.appendChild(d);
   });
   menu.querySelector<HTMLElement>('.mtitle')!.textContent = menuPage === 'settings' ? 'SETTINGS' : menuPage === 'flair' ? 'FLAIR' : menuPage === 'powers' ? 'POWER-UPS' : 'PAUSED';
   menu.classList.toggle('settings', menuPage !== 'main');
   menu.classList.toggle('flairpage', menuPage === 'flair');
-  menu.querySelector<HTMLElement>('.msub')!.textContent = here.name;
+  menu.querySelector<HTMLElement>('.msub')!.textContent = setup ? 'before you skate' : here.name;
   const s = session;
   menu.querySelector<HTMLElement>('.mfoot')!.innerHTML = menuPage === 'settings'
     ? ''
@@ -1519,8 +1524,8 @@ function buildMenu(page: 'main' | 'settings' | 'flair' | 'powers') {
       { label: 'VIEW DISTANCE', value: () => VIEW_NAMES[settings.view] ?? 'FAR', change: (d) => { settings.view = cycle(VIEW_NAMES.length, settings.view, d); save(); applyTime(); applyCull(); } },
       { label: 'DETAIL DISTANCE', value: () => DETAIL_NAMES[settings.detailDist] ?? 'ALL', change: (d) => { settings.detailDist = cycle(DETAIL_NAMES.length, settings.detailDist, d); save(); applyCull(); } },
       { label: 'MEMORY SAVER', note: 'next square', value: () => (settings.lean ? 'ON' : 'OFF'), change: () => { settings.lean = !settings.lean; save(); } },
-      { label: 'LIGHT GRAPHICS', note: 'after a reload', value: () => ['OFF', 'ON', 'LIGHTEST'][settings.safe] ?? 'OFF', change: (d) => { settings.safe = cycle(3, settings.safe, d); save(); } },
-      { label: 'TIME OF DAY', value: () => (settings.time === 'live' ? 'LOCAL' : settings.time.toUpperCase()), change: (d) => { settings.time = TIMES[cycle(TIMES.length, TIMES.indexOf(settings.time), d)]; save(); applyTime(); setLink(here.lat, here.lon, here.name); } },
+      { label: 'LIGHT GRAPHICS', note: 'for phones short of memory: smaller textures, then no rooms behind the windows (from the next square)', value: () => ['OFF', 'ON', 'LIGHTEST'][settings.safe] ?? 'OFF', change: (d) => { settings.safe = cycle(3, settings.safe, d); save(); } },
+      { label: 'TIME OF DAY', value: () => (settings.time === 'live' ? 'LOCAL' : settings.time.toUpperCase()), change: (d) => { settings.time = TIMES[cycle(TIMES.length, TIMES.indexOf(settings.time), d)]; save(); applyTime(); drawTimes(); if (session) setLink(here.lat, here.lon, here.name); } },
       { label: 'AUDIO', head: true },
       { label: 'SOUND', value: () => (settings.sound ? 'ON' : 'OFF'), change: () => { settings.sound = !settings.sound; save(); applyVolumes(); } },
       { label: 'MUSIC', value: () => bar(settings.music), change: vol('music') },
@@ -1529,10 +1534,32 @@ function buildMenu(page: 'main' | 'settings' | 'flair' | 'powers') {
       { label: ' ', head: true },
       { label: '◂ BACK', act: () => menuBack() },
     ];
+    // before a square is loaded it's the graphics that matter: those first
+    if (setup) {
+      const a = items.findIndex((i) => i.label === 'GRAPHICS'), b = items.findIndex((i) => i.label === 'AUDIO');
+      items.unshift(...items.splice(a, b - a));
+    }
   }
+}
+/** the settings page from the select screen */
+function showSetup(on: boolean) {
+  setup = on;
+  menu.classList.toggle('hidden', !on);
+  menu.classList.toggle('setup', on);
+  if (on) { (document.activeElement as HTMLElement | null)?.blur(); buildMenu('settings'); sel = 0; drawMenu(); menu.querySelector('.mpanel')!.scrollTop = 0; }
+  // (the key that picked BACK mustn't also start the skate)
+  else globeArmed = false;
+}
+gscreen.querySelectorAll('.gset').forEach((b) => b.addEventListener('click', () => showSetup(true)));
+/** the menu by keys or pad: up / down, left / right on a setting, confirm */
+function menuKeys(f: typeof input.frame) {
+  if (menuCd <= 0 && Math.abs(f.moveY) > 0.5) { stepSel(f.moveY > 0 ? -1 : 1); menuCd = 0.18; drawMenu(); menu.querySelector('.mitem.sel')?.scrollIntoView({ block: 'nearest' }); }
+  if (menuCd <= 0 && Math.abs(f.moveX) > 0.5 && items[sel].change) { items[sel].change!(f.moveX > 0 ? 1 : -1); menuCd = 0.2; drawMenu(); stillFrame(); }
+  if (f.pressed.confirm || f.pressed.jump) { const it = items[sel]; if (it.act) it.act(); else it.change?.(1); if (paused || setup) drawMenu(); }
 }
 /** back out of a sub-page, or resume from the main page */
 function menuBack() {
+  if (setup) { showSetup(false); return; }
   if (menuPage === 'settings' || menuPage === 'flair' || menuPage === 'powers') {
     const was = menuPage;
     if (was === 'flair') { flairView(false); stillFrame(); }
@@ -1686,6 +1713,7 @@ function frame(now: number) {
     if (mode === 'globe') {
       input.poll();
       const f = input.frame;
+      if (setup) { menuCd -= dt; if (f.pressed.pause || f.pressed.back) menuBack(); else menuKeys(f); input.consumeEdges(); walkman?.update(); deck?.update(); return; }
       if (Math.abs(f.moveX) + Math.abs(f.moveY) > 0.1) globe.rotate(f.moveX * dt * 40, f.moveY * dt * 30);
       if (!f.down.confirm) globeArmed = true;
       if (globeArmed && f.pressed.confirm && globe.pick && !maker.isOpen) void startSkate(globe.pick);
@@ -1723,9 +1751,7 @@ function frame(now: number) {
   } else if (f.pressed.pause) { if (paused && menuPage !== 'main') menuBack(); else setPaused(!paused); }
   if (paused && (wasMap || viewPick || whatsThis.isOpen)) { /* the map is up (or just closed): nothing else moves */ } else if (paused) {
     // keyboard / pad menu navigation
-    if (menuCd <= 0 && Math.abs(f.moveY) > 0.5) { stepSel(f.moveY > 0 ? -1 : 1); menuCd = 0.18; drawMenu(); }
-    if (menuCd <= 0 && Math.abs(f.moveX) > 0.5 && items[sel].change) { items[sel].change!(f.moveX > 0 ? 1 : -1); menuCd = 0.2; drawMenu(); stillFrame(); }
-    if (f.pressed.confirm || f.pressed.jump) { const it = items[sel]; if (it.act) it.act(); else it.change?.(1); if (paused) drawMenu(); }
+    menuKeys(f);
     if (f.pressed.back && !f.pressed.pause) menuBack();
   }
   if (paused) {

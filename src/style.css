@@ -46,6 +46,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .gsearch input { flex: 1; min-width: 0; font-family: var(--mono); font-size: 13px; padding: 9px 10px; border: 0; background: var(--cream); color: var(--ink); outline: none; user-select: text; -webkit-user-select: text; }
 .gsearch button { background: var(--mag); color: var(--yel); border: 0; padding: 0 12px; font-family: var(--block); }
 .gsearch .gloc { background: var(--cya); color: var(--ink); border-left: 3px solid var(--ink); white-space: nowrap; cursor: pointer; }
+.gsearch .gset { background: var(--yel); color: var(--ink); border-left: 3px solid var(--ink); font-size: 16px; cursor: pointer; }
 .gsearch .gloc.busy { opacity: .6; }
 .gresults { background: rgba(20,8,43,.92); border: 3px solid var(--ink); flex: 1 1 auto; min-height: 140px; overflow: auto; overscroll-behavior: contain; }
 .gresults .gres { padding: 8px 10px; font-family: sans-serif; font-size: 13px; cursor: pointer; border-bottom: 1px solid rgba(255,255,255,.08); display: flex; flex-direction: column; gap: 2px; }
@@ -168,6 +169,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .mitem .marr { font-weight: normal; display: inline-block; padding: 2px 8px; margin: -2px 2px; border-radius: 4px; cursor: pointer; }
 .mitem .marr:hover { background: var(--yel); color: var(--ink); }
 .mitem.opt { font-size: clamp(13px, 1.6vw, 18px); padding: 4px 18px; }
+/* (over the select screen) */
+.menu.setup { background: rgba(18,10,46,.93); }
 .menu.settings .mtitle { font-size: clamp(32px, 5vw, 60px); }
 .menu.settings .msub { margin-bottom: 8px; }
 .menu.settings .mlist { gap: 4px; }
@@ -239,7 +242,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .gtitle { left: 12px; top: 8px; }
   .gtitle .l1 { font-size: 26px; -webkit-text-stroke-width: 2px; text-shadow: 3px 3px 0 var(--mag), 5px 5px 0 var(--ink); }
   .gtitle .l2 { font-size: 13px; }
-  .gside { background: #170a33; border: 3px solid var(--ink); box-shadow: 4px 4px 0 var(--mag); padding: 8px; gap: 8px;
+  /* (not quite solid: Chrome takes the part scrolled out of sight for solid too, and leaves the globe out behind it) */
+  .gside { background: rgba(23,10,51,.985); border: 3px solid var(--ink); box-shadow: 4px 4px 0 var(--mag); padding: 8px; gap: 8px;
     overflow-y: auto; overscroll-behavior: contain; }
   .gside > * { flex: none; }
   .gside.searching .gresults { flex: 1 1 auto; min-height: 0; }

@@ -260,7 +260,9 @@ RESUME, STREET MAP, WHAT'S THIS? and POWER-UPS (when trade-ins are on) at the to
 (TAG MAKER, FLAIR) and **THIS SQUARE** (BACK TO START, FAVORITE, COPY LINK, NEW SQUARE MILE); then
 SETTINGS, in four sections: GAMEPLAY (mode, boost, help tips, key hints, name tags), CONTROLS
 (layout, camera, invert Y, fullscreen), GRAPHICS (quality, view and detail distance, memory saver,
-time of day) and AUDIO (sound, music, effects, and TUNE, which steps through the tape either way).
+light graphics, time of day) and AUDIO (sound, music, effects, and TUNE, which steps through the tape either way).
+The same settings open from the select screen, graphics first: ⚙ beside the search box, or ⚙ SETTINGS
+on the card of the place you've picked.
 The footer shows style, best combo, walls and points earned. BACK from a page lands on the row that
 opened it.
 
