@@ -3,6 +3,7 @@ import type { Building } from '../geo/mapdata';
 import { World, Oriented, WallSeg, Rail } from './collision';
 import { pointInRing, ringCentroid, bounds } from '../geo/geom';
 import { brandColours } from '../geo/brands';
+import type { Soup } from '../render/soup';
 
 // What a building is for, built onto it: a church's bell tower and spire, a mosque's dome and
 // minaret, a petrol station's branded canopy with its pumps and price sign, a school's flagpole and
@@ -10,7 +11,7 @@ import { brandColours } from '../geo/brands';
 // a supermarket's sign. All plain-coloured geometry in the roof material; the bits you can reach
 // are solid and skateable.
 
-export interface Acc { pos: number[]; nor: number[]; uv: number[]; col: number[] }
+export type Acc = Soup;
 type V = number[];
 
 /** a flat quad (or triangle), wound to face along n */

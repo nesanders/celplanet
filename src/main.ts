@@ -48,6 +48,8 @@ import { TagMaker } from './ui/tagmaker';
 import { regionOf } from './geo/region';
 import { localRegion } from './world/buildings';
 import { loadCountries } from './geo/country';
+import { breathe, drawn } from './core/breathe';
+import { paintAhead } from './world/buildings';
 import { GlobeView, DetailMap, type Pick } from './ui/globe';
 import { favorites, favSaved, storeFav, MAX_FAVS } from './geo/favorites';
 import { PLACES, PLACE_TYPES, REGION_LABELS, presetAt, type Place } from './ui/places';
@@ -994,9 +996,6 @@ function skateableRelief(t: Terrain) {
   return land[Math.floor(land.length * 0.95)] - land[Math.floor(land.length * 0.05)] > 12;
 }
 
-/** a frame for the loading screen to draw, between steps of the build */
-const breathe = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
-
 async function startSkate(p0: Pick, bare = false) {
   if (mode === 'loading') return;
   // everything downstream uses the rounded point, exactly what a shared link carries
@@ -1025,6 +1024,8 @@ async function startSkate(p0: Pick, bare = false) {
     const preset = presetAt(p.lat, p.lon);
     const terrainP = fetchTerrain(new Proj(p.lat, p.lon), TERRAIN_HALF, TERRAIN_STEP, () => {}, signal, preset && `presets/${preset.slug}.elev.gz`);
     terrainP.catch(() => {});
+    // and the walls' paint needs only the place: done while the map downloads
+    paintAhead(p.lat, p.lon, signal);
     status('fetching the streets from OpenStreetMap…', 0.05);
     await swReady;
     let osm: OsmData;
@@ -1229,7 +1230,8 @@ async function startSkate(p0: Pick, bare = false) {
     prof.mark('upload textures');
     await breathe(); if (signal.aborted) return;
     post.warm(scene, session.camera.cam);
-    await breathe(); if (signal.aborted) return;
+    // (some graphics drivers only finish a shader when it's first drawn with: wait that out here too)
+    await drawn(renderer, signal); if (signal.aborted) return;
     prof.mark('first draw');
     if (q.has('bot')) {
       // test fingerprint: the generated city and the street life it starts with

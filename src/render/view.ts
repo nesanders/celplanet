@@ -29,11 +29,13 @@ export class View {
   }
 }
 
-interface Item { groupOrder: number; renderOrder: number; z: number; id: number }
+interface Item { groupOrder: number; renderOrder: number; z: number; id: number; object: THREE.Object3D }
+/** a mesh kept in order says how near its nearest part is (see nearorder.ts); the rest go by their middle */
+const depth = (a: Item) => (a.object.userData.nearZ as number | undefined) ?? a.z;
 /**
  * Draw order for solid things: nearest first. three.js sorts by material before distance, so a
  * street hidden behind the building in front of you was often shaded in full and then painted over.
  */
 export function nearestFirst(a: Item, b: Item) {
-  return a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || a.z - b.z || a.id - b.id;
+  return a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || depth(a) - depth(b) || a.id - b.id;
 }

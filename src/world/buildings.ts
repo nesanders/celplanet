@@ -6,9 +6,16 @@ import { toon, GRADIENT_3 } from '../render/toon';
 import { mulberry32, clamp } from '../core/math';
 import { localeAt } from '../geo/locale';
 import { addRooms, ROOMS } from '../render/rooms';
+import { pour, soup, weld, type Soup } from '../render/soup';
+import { nearOrder } from '../render/nearorder';
+import type { Design } from '../render/layers';
+import { BoxGrid } from '../geo/boxgrid';
+import { loadCountries } from '../geo/country';
+import { pause } from '../core/breathe';
+import { gameFonts } from '../core/fonts';
 import { bigIndex, roomKindFor, STREET_LEVEL } from '../render/bigrooms';
 import { FLATS_BY_REGION } from '../render/facades';
-import { facadeTextures, storefrontTextures, roofTexture, shingleTexture, tinTexture, STORE, MONUMENT, type Facade } from '../render/streetart';
+import { facadeLayers, paintDesign, paintStorefronts, type Storefronts, roofTexture, shingleTexture, tinTexture, STORE, MONUMENT, type Facade } from '../render/streetart';
 import { dress, parkingDecks, USE_TINTS, face, obox } from './civic';
 import { carveCourts, buildCourt, insetRing } from './courtyards';
 import { segDist } from '../geo/geom';
@@ -181,8 +188,8 @@ function convexish(ring: number[]) {
   return Math.abs(area) / Math.max(1e-6, Math.abs(hullArea)) > 0.9;
 }
 
-interface Acc { pos: number[]; nor: number[]; uv: number[]; col: number[] }
-const acc = (): Acc => ({ pos: [], nor: [], uv: [], col: [] });
+type Acc = Soup;
+const acc = soup;
 
 export interface BuildingSet {
   infos: BuildingInfo[];
@@ -316,11 +323,58 @@ export function liftOverRoads(md: MapData) {
  * userData.detail), so they can be hidden past a detail distance; otherwise they're merged into
  * the walls and roofs (fewer draw calls when everything is drawn anyway).
  */
-export async function buildBuildings(md: MapData, world: World, chunks = 8, region: Region = localRegion(md), split = false, breathe?: () => Promise<unknown>): Promise<BuildingSet> {
+/** a facade family's designs */
+function familyDesigns(k: string, region: Region): string[] {
+  return k.startsWith('house:') ? ['v0', 'v1', 'v2', 'v3'] : k === 'glass' ? ['', 'ribbon', 'fins', 'diagrid']
+    : k === 'flats' ? (region.flats ?? FLATS_BY_REGION[region.id] ?? FLATS_BY_REGION.na).map((d) => d === 'modern' ? '' : d) : k === 'shed' ? ['', 'warehouse', 'tiltup', 'blockwork'] : [];
+}
+/** what it takes to paint design d of family k, the nth of the houses or of the rest */
+function designJob(k: string, d: number, nth: number, region: Region) {
+  const house = k.startsWith('house:'), seed = (house ? 34 : 31) + nth, design = familyDesigns(k, region)[d] ?? '';
+  return { key: [k, seed, d, design].join('|'), paint: () => paintDesign(house ? 'house' : (k as Facade), seed, d, house ? (k.slice(6) as HouseStyle) : undefined, design) };
+}
+/** the shop fronts, seeded by the square, so each city's walls carry their own posters and tags; in the local language (a little) */
+function storeJob(lat: number, lon: number) {
+  const seed = 53 + ((Math.round(lat * 100) * 7919 + Math.round(lon * 100) * 31) & 0xffff);
+  return { key: `${lat},${lon}`, paint: () => paintStorefronts(seed, localeAt(lat, lon)) };
+}
+async function slowly<T>(it: Generator<void, T>, stop?: AbortSignal): Promise<T | null> {
+  for (;;) { const r = it.next(); if (r.done) return r.value; await pause(); if (stop?.aborted) return null; }
+}
+
+interface Ahead { designs: Map<string, Design>; store: { key: string; set: Storefronts } | null; done: Promise<void> }
+let ahead: Ahead | null = null;
+function dropAhead() {
+  const s = ahead?.store?.set;
+  if (s) for (const t of [s.map.tex, s.lit.tex, s.glass.tex, s.signs]) t.dispose();
+  ahead = null;
+}
+/**
+ * Paint the walls and shop fronts this place is likely to need while its map is still downloading
+ * (they depend on where it is, not on what's mapped). buildBuildings paints whatever this didn't:
+ * a landmark's stone, or a wall finish only the map knew about.
+ */
+export function paintAhead(lat: number, lon: number, stop: AbortSignal) {
+  dropAhead();
+  const mine: Ahead = (ahead = { designs: new Map(), store: null, done: Promise.resolve() });
+  stop.addEventListener('abort', () => { if (ahead === mine) dropAhead(); }, { once: true });
+  mine.done = (async () => {
+    await Promise.all([loadCountries(), gameFonts()]);
+    const region = regionAt(lat, lon);
+    const houses = [...new Set(region.houseStyles.map(([st]) => 'house:' + st))];
+    for (const list of [['glass', 'flats', 'shed'], houses]) for (const [n, k] of list.entries()) for (let d = 0; d < Math.min(4, Math.max(1, familyDesigns(k, region).length)); d++) {
+      await pause();
+      if (stop.aborted) return;
+      const job = designJob(k, d, n, region);
+      mine.designs.set(job.key, job.paint());
+    }
+    const job = storeJob(lat, lon), set = await slowly(job.paint(), stop);
+    if (set && ahead === mine) mine.store = { key: job.key, set };
+  })().catch((e) => console.warn('painting ahead', e));
+}
+
+export async function buildBuildings(md: MapData, world: World, chunks = 8, region: Region = localRegion(md), split = false): Promise<BuildingSet> {
   const half = md.half, rnd = mulberry32(99);
-  // (a big square takes a second or more: let the loading screen draw a frame every ~20 ms)
-  let lastBreath = performance.now();
-  const pause = async () => { if (breathe && performance.now() - lastBreath > 20) { await breathe(); lastBreath = performance.now(); } };
   // gates through courtyard blocks and bowls in stadiums: cut into the footprints before anything is built
   const courts = carveCourts(md);
   // neighbourhood density: footprint coverage on a 50 m grid, smoothed
@@ -337,31 +391,38 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
   const kinds: string[] = [...new Set(['glass', 'flats', 'shed', ...md.buildings.filter((b) => b.landmark).map((b) => monumentStyle(b, region)),
     // (a town's stone tower that isn't a mapped landmark still dresses in stone)
     ...(md.buildings.some((b) => !b.landmark && b.area < 400 && (b.kind === 'tower' || TOWER_NAME.test(b.name ?? ''))) ? ['stone'] : []), ...region.houseStyles.map(([st]) => 'house:' + st)])];
-  // each family's texture holds four designs (an atlas: see facadeTextures), so the walls of one
-  // material still differ building to building; which design is said by the wall's v (k * 256 + v)
-  const designsOf = (k: string) => k.startsWith('house:') ? ['v0', 'v1', 'v2', 'v3'] : k === 'glass' ? ['', 'ribbon', 'fins', 'diagrid']
-    : k === 'flats' ? (region.flats ?? FLATS_BY_REGION[region.id] ?? FLATS_BY_REGION.na).map((d) => d === 'modern' ? '' : d) : k === 'shed' ? ['', 'warehouse', 'tiltup', 'blockwork'] : [];
-  const tex: ReturnType<typeof facadeTextures>[] = [];
-  for (const [i, k] of kinds.entries()) {
-    tex.push(k.startsWith('house:') ? facadeTextures('house', 31 + i, k.slice(6) as HouseStyle, designsOf(k)) : facadeTextures(k as Facade, 31 + i, undefined, designsOf(k)));
+  // a family has up to four designs, so its walls still differ building to building; which one is
+  // said by the wall's v (k * 256 + v)
+  const designsOf = (k: string) => familyDesigns(k, region);
+  // every design of every family is a layer of one texture array; family i's start at layer0[i]
+  const counts = kinds.map((k) => (designsOf(k).length > 1 ? 4 : 1)), layer0: number[] = [];
+  let layerN = 0;
+  for (const n of counts) { layer0.push(layerN); layerN += n; }
+  const wallSet = facadeLayers(layerN);
+  // (most of them were painted while the map downloaded: see paintAhead)
+  await ahead?.done;
+  for (const [i, k] of kinds.entries()) for (let d = 0; d < counts[i]; d++) {
+    const job = designJob(k, d, kinds.filter((x) => x.startsWith('house:') === k.startsWith('house:')).indexOf(k), region);
+    const px = ahead?.designs.get(job.key) ?? job.paint();
+    ahead?.designs.delete(job.key);
+    wallSet.map.set(layer0[i] + d, px.map); wallSet.lit.set(layer0[i] + d, px.lit); wallSet.glass.set(layer0[i] + d, px.glass);
     await pause();
   }
-  const wallMats = kinds.map((_, i) => {
-    const m = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRADIENT_3, map: tex[i].map, vertexColors: true, emissive: 0xffffff, emissiveMap: tex[i].lit, emissiveIntensity: 0 });
-    // rooms behind the windows (towers get deeper office floors)
-    addRooms(m, tex[i].glass, kinds[i] === 'glass' ? 5 : 3.6, tex[i].n);
-    // (the atlases are twice the size: 4x anisotropy costs what 8x did)
-    if (tex[i].n > 1) for (const t of [tex[i].map, tex[i].lit]) t.anisotropy = 4;
-    return m;
-  });
+  const wallMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRADIENT_3, vertexColors: true, emissive: 0xffffff, emissiveIntensity: 0 });
+  // rooms behind the windows (towers get deeper office floors)
+  const gl = kinds.indexOf('glass');
+  addRooms(wallMat, wallSet, 3.6, [layer0[gl], layer0[gl] + counts[gl]]);
   // roofs are seen from below too (eaves, canopies, parts raised over an arch or a passage): both sides drawn
   const roofMat = toon(0xffffff, { vertexColors: true, bands: 3, detail: true, map: roofTexture(77), side: THREE.DoubleSide });
   // street level: shop fronts, shutters and tags under anything that isn't a house
   // the shop fronts speak the local language (a little)
   // (seeded by the square, so each city's walls carry their own posters and tags)
-  const store = storefrontTextures(53 + ((Math.round(md.proj.lat0 * 100) * 7919 + Math.round(md.proj.lon0 * 100) * 31) & 0xffff), localeAt(md.proj.lat0, md.proj.lon0));
-  const storeMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRADIENT_3, map: store.map, vertexColors: true, emissive: 0xffffff, emissiveMap: store.lit, emissiveIntensity: 0 });
-  addRooms(storeMat, store.glass, 4, 1, store);
+  const strip = storeJob(md.proj.lat0, md.proj.lon0);
+  let store = ahead?.store?.key === strip.key ? ahead.store.set : null;
+  if (store) ahead!.store = null; else store = (await slowly(strip.paint()))!;
+  dropAhead();
+  const storeMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRADIENT_3, vertexColors: true, emissive: 0xffffff, emissiveIntensity: 0 });
+  addRooms(storeMat, store, 4, [0, 0], store);
   const decorQ: (() => void)[] = [];
   const stores: Acc[] = Array.from({ length: chunks * chunks }, () => acc());
   const C = chunks, cs = (half * 2) / C;
@@ -578,12 +639,12 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
   const heldBase = new Map<Building, number>();
   {
     const low = md.buildings.filter((b) => b.minHeight < 1 && b.outer.length >= 6);
-    const lb = low.map((b) => bounds(b.outer));
+    const lb = low.map((b) => bounds(b.outer)), grid = new BoxGrid(lb);
     for (const b of md.buildings) {
       if (b.minHeight <= 2.3) continue;
       const [x, z] = ringCentroid(b.outer);
       let best: Building | null = null, bestA = Infinity;
-      for (let j = 0; j < low.length; j++) {
+      for (const j of grid.at(x, z)) {
         const o = low[j], ob = lb[j];
         if (x < ob.minX || x > ob.maxX || z < ob.minZ || z > ob.maxZ || !pointInRing(x, z, o.outer)) continue;
         // (the tightest footprint round it: the wing it sits on, not the whole complex's outline;
@@ -597,14 +658,14 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
   let bIdx = 0;
   // what's inside the big rooms behind the lower windows (see render/bigrooms.ts): whatever is
   // mapped inside the footprint (a cinema, a pool, a bakery), else what the building is
-  const bbs = new Map(md.buildings.map((b) => [b, bounds(b.outer)] as const));
+  const bbs = md.buildings.map((b) => bounds(b.outer)), bGrid = new BoxGrid(bbs);
   const tagsIn = new Map<Building, string[]>();
   for (const q of md.pois) {
     const tag = q.sub ?? q.tour;
     if (!tag) continue;
-    for (const b of md.buildings) {
+    for (const j of bGrid.at(q.x, q.z)) {
+      const b = md.buildings[j], bb = bbs[j];
       if (b.part || b.solid) continue;
-      const bb = bbs.get(b)!;
       if (q.x < bb.minX || q.x > bb.maxX || q.z < bb.minZ || q.z > bb.maxZ || !pointInRing(q.x, q.z, b.outer)) continue;
       const l = tagsIn.get(b); if (l) l.push(tag); else tagsIn.set(b, [tag]);
       break;
@@ -706,7 +767,7 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
     // (building:architecture picks the design where the family has it: art deco, brutalist, Haussmann…)
     // (an observatory's walls are plain painted concrete: the tilt-up design)
     const want = scope ? Math.max(0, designsOf(kinds[ki]).indexOf('tiltup')) : !b.arch ? -1 : designsOf(kinds[ki]).indexOf(/deco/.test(b.arch) ? 'deco' : /brutal/.test(b.arch) ? 'block' : /haussmann|second_empire/.test(b.arch) ? 'haussmann' : /victorian|georgian|federal|edwardian/.test(b.arch) ? 'walkup' : /mediterr|spanish|colonial/.test(b.arch) ? 'stucco' : '#');
-    const dr = rnd(), design = b.solid || tex[ki].n === 1 || b.use === 'greenhouse' ? 0 : want >= 0 ? want : dr < 0.34 ? 0 : dr < 0.6 ? 1 : dr < 0.82 ? 2 : 3;
+    const dr = rnd(), design = b.solid || counts[ki] === 1 || b.use === 'greenhouse' ? 0 : want >= 0 ? want : dr < 0.34 ? 0 : dr < 0.6 ? 1 : dr < 0.82 ? 2 : 3;
     const vo = design * 256;
     info.sig = `${b.solid ? 'solid' : style ? 'house:' + style : facade}:${design}|${pitch ? 'pitch' : apexOk ? apex : raised && b.kind === 'roof' && b.minHeight < 8 ? 'canopy' : 'flat'}`;
     const hex = b.colour && /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.test(b.colour) ? (b.colour.startsWith('#') ? b.colour : '#' + b.colour) : null;
@@ -981,7 +1042,7 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
       // mansard, tiers, a crown) or with the detail if it's only things standing on the roof
       const tr = split ? acc() : ra, tw = split ? acc() : wa;
       const rt = rooftop({ ra: tr, wa: tw, world, rnd, b, o: obb(b.outer), base, top, vo, wall: [wr, wg, wb], facade, design: designsOf(kinds[ki])[design] ?? '', region: region.id });
-      if (split) { appendAcc(rt.big ? ra : dRoofs[ci], tr); appendAcc(rt.big || wa !== walls[ci][ki] ? wa : dWalls[ci][ki], tw); }
+      if (split) { pour(rt.big ? ra : dRoofs[ci], tr); pour(rt.big || wa !== walls[ci][ki] ? wa : dWalls[ci][ki], tw); }
       if (rt.kind !== 'plain') { info.sig += '|' + rt.kind; info.roofItems = rt.items; info.ridge = Math.max(info.ridge ?? top, rt.ridge); if (rt.big) info.crowned = true; }
     }
   }
@@ -989,40 +1050,31 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
   for (const f of decorQ) f();
   const group = new THREE.Group();
   group.name = 'buildings';
-  const mk = (a: Acc, mat: THREE.Material, detail = false) => {
-    if (!a.pos.length) return;
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(a.pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(a.nor, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(a.uv, 2));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(a.col, 3));
-    g.computeBoundingSphere();
+  // (the soups empty as they're welded: they'd otherwise live as long as the closures below, V8
+  // keeping a function's whole scope for them: well over 100 MB in a big city)
+  const mk = (a: Acc | Acc[], mat: THREE.Material, detail = false, layers?: number[]) => {
+    const g = weld(Array.isArray(a) ? a : [a], layers);
+    if (!g) return;
     const m = new THREE.Mesh(g, mat);
     if (detail) { m.userData.detail = true; m.name = 'detail'; }
+    else nearOrder(m);
     group.add(m);
-    // the JS arrays are twice the size of the typed copies and would otherwise live as long as
-    // the closures below (V8 keeps a function's whole scope for them): well over 100 MB in a big city
-    a.pos = []; a.nor = []; a.uv = []; a.col = [];
   };
-  for (const c of CLOTH.values()) { mk(c.acc, c.mat); c.acc = { pos: [], nor: [], uv: [], col: [] }; }
+  for (const c of CLOTH.values()) mk(c.acc, c.mat);
   CLOTH.clear();
   for (let i = 0; i < C * C; i++) {
-    walls[i].forEach((a, k) => mk(a, wallMats[k]));
+    mk(walls[i], wallMat, false, layer0);
     mk(roofs[i], roofMat);
     mk(stores[i], storeMat);
     mk(tiles[i], tileMat);
     mk(tins[i], tinMat);
-    if (split) { dWalls[i].forEach((a, k) => mk(a, wallMats[k], true)); mk(dRoofs[i], roofMat, true); }
+    if (split) { mk(dWalls[i], wallMat, true, layer0); mk(dRoofs[i], roofMat, true); }
+    await pause();
   }
   return {
-    infos, group, materials: [...wallMats, storeMat],
-    setNight(k: number) { ROOMS.uRoomNight.value = k; for (const m of wallMats) m.emissiveIntensity = k * 0.6; storeMat.emissiveIntensity = k * 0.9; },
+    infos, group, materials: [wallMat, storeMat],
+    setNight(k: number) { ROOMS.uRoomNight.value = k; wallMat.emissiveIntensity = k * 0.6; storeMat.emissiveIntensity = k * 0.9; },
   };
-}
-
-function appendAcc(to: Acc, from: Acc) {
-  for (const k of ['pos', 'nor', 'uv', 'col'] as const) { const t = to[k], f = from[k]; for (let i = 0; i < f.length; i++) t.push(f[i]); from[k] = []; }
-  // (emptied: the collision profiles of what was drawn can keep the drawing context alive)
 }
 
 /** awnings and canopies: white, teal, red, orange, sky, sunflower */
@@ -1043,7 +1095,7 @@ function canopyCloth(hex: string) {
   g.fillStyle = 'rgba(40,25,80,0.18)'; g.fillRect(31, 0, 2, 4); g.fillRect(63, 0, 1, 4); g.fillRect(0, 0, 1, 4);
   const tex = new THREE.CanvasTexture(cv);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-  c = { acc: { pos: [], nor: [], uv: [], col: [] }, mat: toon(0xffffff, { map: tex, vertexColors: true, bands: 3, side: THREE.DoubleSide, detail: false }) };
+  c = { acc: acc(), mat: toon(0xffffff, { map: tex, vertexColors: true, bands: 3, side: THREE.DoubleSide, detail: false }) };
   CLOTH.set(hex, c);
   return c;
 }

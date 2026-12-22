@@ -3,6 +3,7 @@ import { mulberry32 } from '../core/math';
 import { FONT_BLOCK, FONT_TAG, PALETTES, graffitiPiece } from './textures';
 import { posterArt, wallTag, tagWordOf } from './wallart';
 import { keepAlive } from './dispose';
+import { Layers, pixels, type Design, type WallSet } from './layers';
 import { DESIGNS } from './facades';
 import type { HouseStyle } from '../geo/region';
 import { type Locale, localeAt, scriptFont, nonLatin } from '../geo/locale';
@@ -28,10 +29,10 @@ function tex(c: HTMLCanvasElement, opts: { clampT?: boolean; srgb?: boolean } = 
   return t;
 }
 
-function cv(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+function cv(w: number, h: number, read = false): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
-  return [c, c.getContext('2d')!];
+  return [c, c.getContext('2d', read ? { willReadFrequently: true } : undefined)!];
 }
 
 /** A rectangle with a thick ink outline, the basic unit of the look. */
@@ -520,24 +521,26 @@ function castleFacade(g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, 
   g.fillStyle = 'rgba(50,35,90,0.3)'; g.fillRect(0, 30, S, 6);
 }
 
-export function facadeTextures(kind: Facade, seed: number, style?: HouseStyle, designs: string[] = []): { map: THREE.CanvasTexture; lit: THREE.CanvasTexture; glass: THREE.CanvasTexture; n: number } {
-  // an atlas of n x n tiles, one design each (tile k at column k % n, row floor(k / n) from the
-  // bottom, as the shader in rooms.ts reads it); monuments have the one design, so n = 1
-  const n = designs.length > 1 ? 2 : 1, S = 512 * n;
-  const [c, g] = cv(S, S), [e, h] = cv(S, S), [gm, gmc] = cv(S, S);
+/** side of one facade design, in texels; its lit windows and glass mask are soft-edged, so half does for them */
+const FACADE = 512;
+/** the texture layers for `n` facade designs (see paintFacadeLayer) */
+export const facadeLayers = (n: number): WallSet => ({
+  map: new Layers(FACADE, FACADE, n), lit: new Layers(FACADE / 2, FACADE / 2, n), glass: new Layers(FACADE / 2, FACADE / 2, n, { srgb: false, two: true }),
+});
+
+/** paint design `k` of a facade family */
+export function paintDesign(kind: Facade, seed: number, k: number, style?: HouseStyle, design = ''): Design {
+  const S = FACADE;
+  // (read straight back, so they're kept off the GPU)
+  const [, g] = cv(S, S, true), [e, h] = cv(S, S, true), [gm, gmc] = cv(S, S, true), [, d] = cv(S / 2, S / 2, true);
   gmc.fillStyle = '#000'; gmc.fillRect(0, 0, S, S);
   h.fillStyle = '#000000'; h.fillRect(0, 0, S, S);
   GLASS = gmc;
-  for (let k = 0; k < n * n; k++) {
-    const ox = (k % n) * 512, oy = (n - 1 - Math.floor(k / n)) * 512;
-    for (const x of [g, h, gmc]) { x.save(); x.beginPath(); x.rect(ox, oy, 512, 512); x.clip(); x.translate(ox, oy); }
-    paintFacade(g, h, kind, seed + k * 101, style, designs[k] ?? '');
-    for (const x of [g, h, gmc]) x.restore();
-  }
+  paintFacade(g, h, kind, seed + k * 101, style, design);
   GLASS = null;
-  // the lit windows and the glass mask are soft-edged anyway: half resolution does for them
-  const half = (src: HTMLCanvasElement) => { if (n === 1) return src; const [d, dc] = cv(S / 2, S / 2); dc.imageSmoothingQuality = 'high'; dc.drawImage(src, 0, 0, S / 2, S / 2); return d; };
-  return { map: tex(c), lit: tex(half(e)), glass: tex(half(gm), { srgb: false }), n };
+  d.imageSmoothingQuality = 'high';
+  const half = (src: HTMLCanvasElement, two: boolean) => { d.drawImage(src, 0, 0, S / 2, S / 2); return pixels(d, two); };
+  return { map: pixels(g), lit: half(e, false), glass: half(gm, true) };
 }
 
 function paintFacade(g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, kind: Facade, seed: number, style: HouseStyle | undefined, design: string) {
@@ -725,9 +728,11 @@ function kindSigns(seed: number, loc: Locale) {
   return t;
 }
 
-export function storefrontTextures(seed: number, loc: Locale = EN): { map: THREE.CanvasTexture; lit: THREE.CanvasTexture; glass: THREE.CanvasTexture; kinds: number[]; signs: THREE.CanvasTexture } {
+export type Storefronts = WallSet & { kinds: number[]; signs: THREE.CanvasTexture };
+/** the shop fronts' strip, a bay at a time (so the loading screen can draw in between) */
+export function* paintStorefronts(seed: number, loc: Locale = EN): Generator<void, Storefronts> {
   const W = 512, H = 360, N = STORE.bays; // 85 px per metre both ways
-  const [c, g] = cv(W * N, H * STORE.rows), [e, h] = cv(W * N, H * STORE.rows), [gm, gmc] = cv(W * N, H * STORE.rows);
+  const [c, g] = cv(W * N, H * STORE.rows, true), [e, h] = cv(W * N, H * STORE.rows, true), [gm, gmc] = cv(W * N, H * STORE.rows, true);
   // (the glass mask: the shop windows show the shop inside, see bigrooms.ts)
   gmc.fillStyle = '#000'; gmc.fillRect(0, 0, W * N, H * STORE.rows); GLASS = gmc;
   // what's behind each tile's window, from its sign (row-major, as rooms.ts reads uStoreKinds)
@@ -739,6 +744,8 @@ export function storefrontTextures(seed: number, loc: Locale = EN): { map: THREE
     ['tagwall', 'shop', 'paste', 'shutter', 'cafe', 'posters', 'shop', 'shutter', 'piece', 'shop', 'tagwall', 'vending'],
   ];
   for (let j = 0; j < N * STORE.rows; j++) {
+    // (something else may have been painting meanwhile)
+    GLASS = null; yield; GLASS = gmc;
     const i = j % N, row = Math.floor(j / N), x = i * W, kind = rows[row][i];
     if (i === 0) { if (row) { g.restore(); h.restore(); gmc.restore(); } for (const x of [g, h, gmc]) { x.save(); x.translate(0, row * H); } }
     const wall = ['#efe4d0', '#d9d2e8', '#f2d6c4', '#cfe3e0', '#e8e0c0'][Math.floor(r() * 5)];
@@ -895,15 +902,15 @@ export function storefrontTextures(seed: number, loc: Locale = EN): { map: THREE
     g.fillStyle = INK; g.fillRect(x, 0, 3, H);
   }
   g.restore(); h.restore(); gmc.restore(); GLASS = null;
+  yield;
   // phones cap textures at 4096 px: scale the strip down to fit
-  const fit = (src: HTMLCanvasElement) => {
-    if (src.width <= 4096) return src;
-    const [d, dg] = cv(4096, Math.round((src.height * 4096) / src.width));
-    dg.imageSmoothingQuality = 'high';
-    dg.drawImage(src, 0, 0, d.width, d.height);
-    return d;
-  };
-  return { map: tex(fit(c), { clampT: true }), lit: tex(fit(e), { clampT: true }), glass: tex(fit(gm), { clampT: true, srgb: false }), kinds, signs: kindSigns(seed, loc) };
+  const w = Math.min(4096, c.width), hh = Math.round((c.height * w) / c.width), [, d] = cv(w, hh, true);
+  d.imageSmoothingQuality = 'high';
+  const strip = (src: HTMLCanvasElement, o: { srgb?: boolean; two?: boolean } = {}) => { const L = new Layers(w, hh, 1, { clampT: true, ...o }); d.drawImage(src, 0, 0, w, hh); L.set(0, pixels(d, o.two)); L.tex.anisotropy = 8; return L; };
+  const map = strip(c); yield;
+  const lit = strip(e); yield;
+  const glass = strip(gm, { srgb: false, two: true }); yield;
+  return { map, lit, glass, kinds, signs: kindSigns(seed, loc) };
 }
 
 /**

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { clearOrder, sortNear } from './nearorder';
 import { uploadUsed } from './instdirty';
 
 // Instanced meshes spread over the whole square (trees, grass, bins, bikes, lamps) are one draw
@@ -91,6 +92,7 @@ export function nearOnly(mesh: THREE.InstancedMesh, radius: number) {
 let lx = Infinity, lz = Infinity, lt = -Infinity, ex = 0, ez = 0, lf: { yaw: number; half: number } | null = null;
 /** repack every near-only mesh around (x, z): after the player has moved a few metres or the camera has turned, or now and then */
 export function cullNear(x: number, z: number, now: number, force: boolean, cam: THREE.PerspectiveCamera) {
+  sortNear(cam, force);
   const f = facing(cam), e = cam.position;
   const turned = !f || !lf ? f !== lf : Math.abs(Math.atan2(Math.sin(f.yaw - lf.yaw), Math.cos(f.yaw - lf.yaw))) + Math.max(0, f.half - lf.half) > TURN;
   if (!force && !turned && Math.hypot(x - lx, z - lz) < 5 && Math.hypot(e.x - ex, e.z - ez) < 5 && now >= lt && now - lt < 0.6) return;
@@ -101,4 +103,4 @@ export function cullNear(x: number, z: number, now: number, force: boolean, cam:
 }
 
 /** forget them all (the city is being torn down) */
-export function clearNear() { ALL.clear(); lx = lz = Infinity; lt = -Infinity; lf = null; }
+export function clearNear() { clearOrder(); ALL.clear(); lx = lz = Infinity; lt = -Infinity; lf = null; }

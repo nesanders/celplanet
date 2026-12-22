@@ -96,7 +96,7 @@ export function releaseAfterUpload(root: THREE.Object3D): number {
     if (!g.boundingSphere) g.computeBoundingSphere();
     if (!g.boundingBox) g.computeBoundingBox();
     for (const a of Object.values(g.attributes)) if ((a as THREE.BufferAttribute).isBufferAttribute) (a as THREE.BufferAttribute).onUpload(drop);
-    if (g.index) g.index.onUpload(drop);
+    if (g.index && !m.userData.keepIndex) g.index.onUpload(drop);
     m.userData.released = true;
     // three.js would read the arrays to raycast: these meshes are looked up through the collision world instead
     m.raycast = () => {};

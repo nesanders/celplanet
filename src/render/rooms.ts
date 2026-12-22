@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { keepAlive } from './dispose';
+import type { WallSet } from './layers';
 import { SCENE_ATLAS, SCENE_COUNT, sceneAnims, sceneAtlas } from './windowscenes';
 import { BIG_DECL, STORE_GENERIC, RECIPE_NAMES, bigIndex, bigRoomTexture } from './bigrooms';
 
@@ -24,12 +26,12 @@ export const ROOMS = {
   uSceneRate: { value: 1 / 1500 }, uSceneForce: { value: -1 },
 };
 
-const VERT_DECL = 'varying vec3 vRWPos; varying vec3 vRWNrm;';
-const VERT = `vRWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vRWNrm = normalize(mat3(modelMatrix) * objectNormal);`;
+const VERT_DECL = 'attribute float aLayer; flat varying float vLayer; varying vec3 vRWPos; varying vec3 vRWNrm;';
+const VERT = `vLayer = aLayer; vRWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vRWNrm = normalize(mat3(modelMatrix) * objectNormal);`;
 
 const FRAG_DECL = `
 varying vec3 vRWPos; varying vec3 vRWNrm;
-uniform sampler2D uGlass; uniform float uAtlasN; uniform float uRoomNight; uniform float uRoomsOn; uniform float uRoomDepth; uniform float uRoomTime;
+uniform sampler2DArray uWalls, uLit, uGlass; flat varying float vLayer; uniform vec2 uDeep; uniform float uRoomNight; uniform float uRoomsOn; uniform float uRoomDepth; uniform float uRoomTime;
 uniform float uStore;
 uniform int uRoomIter;
 uniform float uStoreKinds[24];
@@ -267,7 +269,7 @@ const FRAG = `
 #ifdef USE_MAP
 if (uRoomsOn > 0.5) {
   // red: glass; green: a curtain or blind over it, which a big room takes down (see undress())
-  vec2 gmm = atlasSeam ? textureGrad(uGlass, tuv, tgx, tgy).rg : texture2D(uGlass, tuv).rg;
+  vec2 gmm = texture(uGlass, vec3(wUv, vLayer)).rg;
   gmm.r = max(gmm.r, menuOpen);
   vec3 V = vRWPos - cameraPosition;
   float dist = length(V), far = 1.0 - smoothstep(180.0, 260.0, dist);
@@ -419,7 +421,7 @@ if (uRoomsOn > 0.5) {
       if (!lit) glow = 0.0;
     } else {
     // offices in most towers and the odd block of flats; homes everywhere else
-    bool officeB = rh(seed * 0.173 + 9.1) < (uRoomDepth > 4.5 ? 0.75 : 0.1);
+    bool officeB = rh(seed * 0.173 + 9.1) < (roomDepth > 4.5 ? 0.75 : 0.1);
     // rooms come in many sizes: in each block of six bays a floor splits into rooms one, two or
     // three bays wide (offices also open-plan floors all six wide), and now and then a home is a
     // loft two storeys high, a gallery across the back and stairs up the side
@@ -441,7 +443,7 @@ if (uRoomsOn > 0.5) {
       scene = uSceneForce >= 0.0 ? uSceneForce : floor(rh(rid * 1.37 + 3.3 + seed * 0.5) * ${SCENE_COUNT}.0 * 0.9999);
     isScene = scene >= 0.0;
     sceneFlip = isScene && uSceneAnim[int(scene)].w >= 5.0 && h5 < 0.5 ? 1.0 : 0.0;
-    sz = vec3(span * 3.0, duplex ? 6.4 : 3.2, isScene ? 3.2 : uRoomDepth * mix(0.7, 1.4, h4) * (span > 2.5 ? 1.4 : 1.0));
+    sz = vec3(span * 3.0, duplex ? 6.4 : 3.2, isScene ? 3.2 : roomDepth * mix(0.7, 1.4, h4) * (span > 2.5 ? 1.4 : 1.0));
     // (a scene's floor sits higher than a room's, so from the street you see the people, not the ceiling)
     vec3 p = vec3((id.x - rid.x + f.x) * 3.0, (id.y - ry + f.y) * 3.2 - (isScene ? 0.75 : 0.0), 0.0);
     // where in a wide room its one piece of furniture and its picture are
@@ -581,54 +583,51 @@ if (uStore > 0.5) {
 }
 `;
 
-// The facade map is an atlas of n x n designs; a wall says which by adding k * 256 to its v. The
-// tile is unwrapped here and sampled with the wall's own gradients (so the fract() seam between
-// repeats doesn't drop to the smallest mip).
-const ATLAS_MAP = `
-vec2 wUv = vec2(0.0), tuv = vec2(0.0), tgx = vec2(0.0), tgy = vec2(0.0); bool atlasSeam = false; float roomCls = 0.0;
+// Each facade design is a layer of a texture array, which one said by the vertex (see soup.ts), so
+// the walls of every family share this one material and a neighbourhood's walls are one mesh.
+const WALL_MAP = `
+vec2 wUv = vec2(0.0); float roomCls = 0.0, roomDepth = 0.0;
 #ifdef USE_MAP
 {
-  float tileK = floor((vMapUv.y + 64.0) / 256.0);
   // (the building's interior class rides on u as a whole multiple of 1024: see buildings.ts)
   roomCls = floor(vMapUv.x / 1024.0 + 0.5);
-  wUv = vec2(vMapUv.x - roomCls * 1024.0, vMapUv.y - tileK * 256.0);
-  tuv = (fract(wUv) + vec2(mod(tileK, uAtlasN), floor(tileK / uAtlasN))) / uAtlasN;
-  tgx = dFdx(wUv) / uAtlasN; tgy = dFdy(wUv) / uAtlasN;
-  // (only where a repeat's seam runs through the pixel quad do the wall's own gradients matter;
-  // elsewhere the plain lookup is the same and, on some GPUs, much cheaper)
-  atlasSeam = max(fwidth(tuv).x, fwidth(tuv).y) > 0.25 / uAtlasN;
-  vec4 texel = texture2D(map, tuv);
-  if (atlasSeam) texel = textureGrad(map, tuv, tgx, tgy);
-  diffuseColor *= texel;
+  wUv = vec2(vMapUv.x - roomCls * 1024.0, vMapUv.y);
+  // (office towers' floors go deeper)
+  roomDepth = vLayer >= uDeep.x && vLayer < uDeep.y ? 5.0 : uRoomDepth;
+  diffuseColor *= texture(uWalls, vec3(wUv, vLayer));
 }
 #endif
 `;
-const ATLAS_EMISSIVE = `
-#ifdef USE_EMISSIVEMAP
+const WALL_EMISSIVE = `
 // (by day the windows' glow is turned right down: nothing to look up)
-if (emissive.r > 0.0) {
-  vec4 emTexel = texture2D(emissiveMap, tuv);
-  if (atlasSeam) emTexel = textureGrad(emissiveMap, tuv, tgx, tgy);
-  totalEmissiveRadiance *= emTexel.rgb;
-}
-#endif
+if (emissive.r > 0.0) totalEmissiveRadiance *= texture(uLit, vec3(wUv, vLayer)).rgb;
 `;
 
 const NO_KINDS = new Array(24).fill(0);
 let noSigns: THREE.DataTexture | null = null;
+/** stands in for `map`, so three.js hands on the uv; the shader reads the arrays instead */
+const NO_MAP = keepAlive(new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1));
+NO_MAP.needsUpdate = true;
 
-/** add the rooms to a facade material whose texture carries a glass mask (a shop front's also says what's behind each window, and has the sign boards for known shops) */
-export function addRooms(m: THREE.MeshToonMaterial, glass: THREE.Texture, depth = 3.6, atlasN = 1, store?: { kinds: number[]; signs: THREE.Texture }) {
+/**
+ * Make a material a wall: its painted designs, its lit windows, and the rooms behind the glass.
+ * deep: the layers from..to whose rooms are office floors; store: a shop front's strip, which also
+ * says what's behind each window and has the sign boards for known shops.
+ */
+export function addRooms(m: THREE.MeshToonMaterial, set: WallSet, depth = 3.6, deep: [number, number] = [0, 0], store?: { kinds: number[]; signs: THREE.Texture }) {
+  m.map = NO_MAP;
   if (store) ((m.userData.textures ??= []) as THREE.Texture[]).push(store.signs);
   noSigns ??= new THREE.DataTexture(new Uint8Array(4), 1, 1);
   noSigns.needsUpdate = true;
-  // (only the shader sees the glass mask: listed here so disposing the material frees it too)
-  ((m.userData.textures ??= []) as THREE.Texture[]).push(glass);
+  // (only the shader sees these: listed here so disposing the material frees them too)
+  ((m.userData.textures ??= []) as THREE.Texture[]).push(set.map.tex, set.lit.tex, set.glass.tex);
   const prev = m.onBeforeCompile;
   m.onBeforeCompile = (shader, r) => {
     prev?.call(m, shader, r);
-    shader.uniforms.uGlass = { value: glass };
-    shader.uniforms.uAtlasN = { value: atlasN };
+    shader.uniforms.uWalls = { value: set.map.tex };
+    shader.uniforms.uLit = { value: set.lit.tex };
+    shader.uniforms.uGlass = { value: set.glass.tex };
+    shader.uniforms.uDeep = { value: new THREE.Vector2(...deep) };
     shader.uniforms.uStore = { value: store ? 1 : 0 };
     shader.uniforms.uRoomIter = { value: 8 };
     shader.uniforms.uStoreKinds = { value: store ? store.kinds : NO_KINDS };
@@ -647,10 +646,10 @@ export function addRooms(m: THREE.MeshToonMaterial, glass: THREE.Texture, depth 
       .replace('#include <project_vertex>', `#include <project_vertex>\n${VERT}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${FRAG_DECL}`)
-      .replace('#include <map_fragment>', ATLAS_MAP)
+      .replace('#include <map_fragment>', WALL_MAP)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${SIGN_FRAG}\n${FRAG}`)
       // lit rooms replace the old flat lit-window glow on the glass
-      .replace('#include <emissivemap_fragment>', `${ATLAS_EMISSIVE}\ntotalEmissiveRadiance = totalEmissiveRadiance * (1.0 - roomMask) + roomEmit;\nif (signHit > 0.5) totalEmissiveRadiance = emissive * signCol;`);
+      .replace('#include <emissivemap_fragment>', `${WALL_EMISSIVE}\ntotalEmissiveRadiance = totalEmissiveRadiance * (1.0 - roomMask) + roomEmit;\nif (signHit > 0.5) totalEmissiveRadiance = emissive * signCol;`);
   };
   m.customProgramCacheKey = () => 'rooms';
 }
