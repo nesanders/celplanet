@@ -946,6 +946,18 @@ to see; the frame went from about 426 ms to 234 ms there, and the simulation fro
   (450 m for trees, 220 m for lamps, 130 m for clutter, 70 m for grass) are packed into the drawn
   buffer, repacked every few metres. People more than 120 m off or behind the camera aren't drawn
   (they still walk about). Together that took the frame from 2.8 M triangles to 0.9 M.
+- **Draw only what's in the picture** (`src/render/view.ts`): three.js culls an instanced mesh whole
+  or not at all, so people, cars, animals, trees and clutter are now each tested against the view
+  before being packed. Launch pads and the blank wall frames became a handful of instanced meshes,
+  and people more than 30 m off use bodies with a fifth of the triangles. Times Square went from
+  746 draw calls and 1.35 M triangles to 461 and 0.77 M, Amsterdam from 983 and 1.70 M to 449 and
+  1.12 M.
+- **Nearest first**: three.js sorts solid things by material before distance, so a street behind the
+  building in front of you was often shaded and then painted over. They're drawn strictly nearest
+  first instead, with the sky last. FXAA looks at its corner texels only where the first four
+  show an edge, and the lit-window map is only read once the windows glow. With the culling, a
+  software-rendered frame went from about 227 to 167 ms in Times Square and from 152 to 90 ms in
+  San Francisco.
 - **Ground shader**: the detail textures (asphalt grain, grass, paving, rock, snow) are only sampled
   where that kind of ground is and within the distance it shows; the terrain went from 127 ms to
   65 ms of the frame.
@@ -962,6 +974,11 @@ to see; the frame went from about 426 ms to 234 ms there, and the simulation fro
 - **Rooms behind the windows** cost about 6% of a frame in a dense city: the shader only runs on
   glass pixels and fades out past 180–260 m, so fewer windows wouldn't buy much. `?rooms=0` turns
   them off.
+- **No freeze as play starts**: the picture effects' shaders are compiled on the loading screen too,
+  and the scene is drawn once out of sight before it goes. The first frame of play took 890 ms in
+  software GL and now takes about 30. The near-ground atlas starts empty on the GPU and builds its
+  mipmaps once rather than after each of its nine tiles, and the globe behind the loading screen is
+  redrawn only when it moves: about a second off the load.
 - **Loading without freezes**: the build gives the loading screen a frame every ~25 ms wherever it
   can (between buildings, between stages, between crews of skaters, between near-ground tiles).
   Shaders are compiled for the target the game actually draws into (the post-processing buffer:
