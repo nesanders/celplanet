@@ -937,7 +937,7 @@ export class Skater {
       } else {
         this.vel.y = Math.max(this.vel.y, 0) + 3.2;
       }
-      const name = r.kind === 'wire' ? 'WIRE GRIND' : r.name === 'train track' ? 'TRACK GRIND' : r.kind === 'coping' ? (r.name === 'roof edge' ? 'ROOF GRIND' : 'COPING GRIND') : this.grindTime > 1.4 ? 'LONG GRIND' : 'RAIL GRIND';
+      const name = r.kind === 'wire' ? 'WIRE GRIND' : r.name === 'coaster' ? (this.grindTime > 6 ? 'COASTER RIDE' : 'COASTER GRIND') : r.name === 'water slide' ? 'SLIDE RIDE' : r.name === 'log flume' ? 'FLUME RIDE' : r.name === 'train track' ? 'TRACK GRIND' : r.kind === 'coping' ? (r.name === 'roof edge' ? 'ROOF GRIND' : 'COPING GRIND') : this.grindTime > 1.4 ? 'LONG GRIND' : 'RAIL GRIND';
       this.addTrick(ctx, name, Math.round(this.grindTime * 40));
       ctx.sfx('grindEnd', this.pos);
       if (this.grindTime > 2) ctx.bigMoment?.(this.pos, Math.min(1, (this.grindTime - 1) / 4));

@@ -337,7 +337,7 @@ export class Session implements SkateCtx {
 
     p.syncVisual(dt, this);
     p.model.root.visible = this.respawnT <= 0.05 || this.respawnT > 0.9;
-    this.city.update(dt, this.time);
+    this.city.update(dt, this.time, p.pos);
     cam.fovKick = p.boosting ? 1 : Math.max(0, cam.fovKick - dt * 2);
     cam.update(dt, p, this.world, f?.camX ?? 0, f?.camY ?? 0, f?.pressed.camReset ?? false);
     this.particles.update(dt);

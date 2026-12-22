@@ -3,7 +3,8 @@
 
 import type { OsmData, OsmWay, OsmRel } from './overpass';
 import { Proj } from './project';
-import { Pts, assembleRings, clipRing, clipLine, ringArea, orient, simplifyRing, bounds, lineLength, pointInRing, ringCentroid, segDist } from './geom';
+import { Pts, assembleRings, clipRing, clipLine, ringArea, orient, simplifyRing, bounds, lineLength, pointInRing, ringCentroid, segDist, minRect } from './geom';
+import { joinTrack, rideKind, settleParks, trackWay, type CoasterRun, type Park, type Ride, type SlideLine, type TrackWay } from './parks';
 
 export interface Building {
   id: number;
@@ -48,7 +49,7 @@ export interface Building {
 }
 
 /** building uses that get their own look */
-export type Use = 'church' | 'mosque' | 'school' | 'hospital' | 'fuel' | 'parking' | 'fire' | 'greenhouse' | 'market';
+export type Use = 'church' | 'mosque' | 'school' | 'hospital' | 'fuel' | 'parking' | 'fire' | 'greenhouse' | 'market' | 'park';
 function useOf(t: Record<string, string>): Use | undefined {
   const b = t.building ?? '', a = t.amenity ?? '', rel = t.religion ?? '';
   if (b === 'mosque' || (a === 'place_of_worship' && rel === 'muslim')) return 'mosque';
@@ -181,6 +182,8 @@ export interface MapData {
   places: Place[];
   structures: Structure[];
   artLines: ArtLine[];
+  /** amusement parks, and what's in them (or on a pier, or in a square) */
+  parks: Park[]; coasters: CoasterRun[]; slides: SlideLine[]; rides: Ride[];
   /** a nearby place name for the HUD */
   label: string;
   /** the bus, trolleybus and tram routes through the square: how many of each, and who runs them ('operator|network') */
@@ -394,7 +397,8 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
     if (cur.length >= 4) parts.push(cur);
     return parts;
   };
-  const md: MapData = { proj, half, buildings: [], roads: [], areas: [], waterlines: [], railways: [], pois: [], barriers: [], places: [], structures: [], artLines: [], label: '' };
+  const md: MapData = { proj, half, buildings: [], roads: [], areas: [], waterlines: [], railways: [], pois: [], barriers: [], places: [], structures: [], artLines: [], parks: [], coasters: [], slides: [], rides: [], label: '' };
+  const track: TrackWay[] = [];
   const closed = (p: Pts) => p.length >= 8 && Math.abs(p[0] - p[p.length - 2]) < 0.01 && Math.abs(p[1] - p[p.length - 1]) < 0.01;
   const placeCounts = new Map<string, number>();
 
@@ -447,6 +451,10 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
         return hb.minX >= b.minX - 0.5 && hb.maxX <= b.maxX + 0.5 && hb.minZ >= b.minZ - 0.5 && hb.maxZ <= b.maxZ + 0.5;
       }).map((h) => orient(h, false));
       const ring = orient(co, true);
+      if (t.tourism === 'theme_park' || t.leisure === 'water_park') md.parks.push({ outer: ring, holes: ch, name: t.name, water: t.leisure === 'water_park' && t.tourism !== 'theme_park' || undefined });
+      // a ride mapped as an outline (often tagged as a building too): built as the ride
+      const rk = rideKind(t);
+      if (rk) { const o = minRect(ring); md.rides.push({ kind: rk, x: o.cx, z: o.cz, ang: o.ang, hl: o.hl, hw: o.hw, name: t.name, h: num(t.height) || undefined }); continue; }
       if (STRUCT.test(t.man_made ?? '') && structOk(t)) { addStructure(t, ring); continue; }
       if (t.man_made === 'obelisk') {
         // drawn as an obelisk, however its footprint is tagged (the Washington Monument is also a building)
@@ -458,7 +466,8 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
       const part = !!t['building:part'] && t['building:part'] !== 'no';
       const usable = t.location !== 'underground' && !(num(t.layer) < 0) && t.building !== 'no';
       // a canopy: a roof on posts (a petrol station, a market hall, a platform), skateable on top and under
-      const canopy = !part && t.building === 'roof';
+      const station = t.roller_coaster === 'station';
+      const canopy = !part && (t.building === 'roof' || station);
       // a building cut by the square's edge leaves a sliver standing there like a slab: drop it
       // unless enough of it is left to read as a building
       const cut = Math.abs(ringArea(co)) < Math.abs(ringArea(outer)) * 0.98;
@@ -479,7 +488,9 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
           // the roof sits at its mapped height (or its storeys, or one storey up), a thin slab
           // thick. `layer` only says what's drawn over what on a map (a kiosk awning tagged layer=1 is
           // still at head height), so it says nothing about how high it is
-          if (!isFinite(height)) height = num(t['building:levels']) > 0 ? num(t['building:levels']) * 3 + 0.6 : 3.6;
+          // (a coaster's station: the trains come in under it, a floor up for every layer)
+          if (station) { height = 5.4 + Math.max(0, num(t.layer) || 0) * 5; minHeight = height - 0.4; }
+          else if (!isFinite(height)) height = num(t['building:levels']) > 0 ? num(t['building:levels']) * 3 + 0.6 : 3.6;
           if (!isFinite(minHeight) || minHeight > height - 0.3) minHeight = Math.max(2.4, height - 0.3);
         }
         const kind = canopy ? 'roof' : part ? (t.building && t.building !== 'yes' ? t.building : t['building:part']) : t.building;
@@ -556,6 +567,8 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
         });
         continue;
       }
+      const rk = rideKind(t);
+      if (rk && Math.abs(x) < half - 12 && Math.abs(z) < half - 12) { md.rides.push({ kind: rk, x, z, ang: 0, hl: 0, hw: 0, name: t.name, h: num(t.height) || undefined }); continue; }
       if (k && Math.abs(x) <= half && Math.abs(z) <= half) md.pois.push({ x, z, kind: k, name: t.name ?? (k === 'shop' || k === 'food' ? t.brand : undefined), brand: t.brand ?? (k === 'shop' || k === 'food' ? t.operator : undefined), sub: t.amenity ?? t.shop ?? (t.emergency === 'fire_hydrant' ? 'fire_hydrant' : t.barrier === 'bollard' ? 'bollard' : t.railway), tour: t.tourism });
       const nu = useOf(t);
       if (nu && nu !== 'parking' && Math.abs(x) <= half + 40 && Math.abs(z) <= half + 40) useMarks.push({ use: nu, x, z, brand: t.brand ?? t.operator });
@@ -589,6 +602,16 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
     if (t.natural === 'coastline') {
       // kept whole (not clipped): which side is sea is read off the nearest stretch of it
       (md.coast ??= []).push(pts);
+      continue;
+    }
+    // coaster track (its maintenance sidings are sometimes tagged as a narrow-gauge railway too: indoors, left out)
+    if (t.roller_coaster === 'track' || (t.attraction === 'roller_coaster' && !t.roller_coaster && !t.building && !closed(pts))) {
+      if (!t.railway) track.push(trackWay(t, pts, (w.geometry ?? []).filter((g) => !!g).map((g) => coordNode(g!.lat, g!.lon))));
+      continue;
+    }
+    if (/^(water_slide|log_flume|summer_toboggan|alpine_coaster)$/.test(t.attraction ?? '') && !closed(pts) && !t.building) {
+      const kind = t.attraction === 'water_slide' ? 'slide' : t.attraction === 'log_flume' ? 'flume' : 'toboggan';
+      for (const piece of clipLine(pts, half - 4)) if (lineLength(piece.pts) > 8) md.slides.push({ pts: piece.pts, kind, name: t.name });
       continue;
     }
     const hw = t.highway;
@@ -664,7 +687,9 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
   mergeParts(md);
   dedupeBuildings(md);
   markLandmarks(md, marks);
+  md.coasters = joinTrack(track, half);
   assignUses(md, useMarks);
+  settleParks(md);
   seatTowers(md);
   return md;
 }

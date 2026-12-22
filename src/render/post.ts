@@ -54,6 +54,8 @@ export class Post {
   enabled = true;
   /** the square's half side, to drain the colour out of its last few metres; 0: leave it be */
   paperEdge = 0;
+  /** the square has coaster track or the like, marked so the lines fade off it sooner (toon's `thin`) */
+  thin = false;
   settings: PostSettings = { msaa: 0, bloom: true, edges: true };
   /** 0..1 extra punch on big moments (dunks, funk) */
   hype = 0;
@@ -115,13 +117,13 @@ export class Post {
         tDiffuse: { value: null }, tDepth: { value: null }, tBloom: { value: null },
         uTexel: { value: new THREE.Vector2() }, uInk: { value: 1 }, uNear: { value: 0.1 }, uFar: { value: 1500 },
         uBloom: { value: 0.6 }, uEdges: { value: 1 }, uFilter: { value: 0 }, uUseBloom: { value: 1 }, uHype: { value: 0 }, uTime: { value: 0 }, uDebug: { value: 0 },
-        uPaper: { value: 0 }, uPaperNight: { value: 0 }, uKeep: { value: new THREE.Vector3() }, uUnproject: { value: new THREE.Matrix4() },
+        uPaper: { value: 0 }, uPaperNight: { value: 0 }, uKeep: { value: new THREE.Vector3() }, uUnproject: { value: new THREE.Matrix4() }, uThin: { value: 0 },
       },
       vertexShader: FS_VERT,
       fragmentShader: /* glsl */ `
         uniform sampler2D tDiffuse, tDepth, tBloom;
         uniform vec2 uTexel; uniform float uInk; uniform float uNear, uFar, uBloom, uEdges, uUseBloom, uHype, uTime, uDebug, uFilter;
-        uniform float uPaper, uPaperNight; uniform vec3 uKeep; uniform mat4 uUnproject;
+        uniform float uPaper, uPaperNight, uThin; uniform vec3 uKeep; uniform mat4 uUnproject;
         varying vec2 vUv;
         float lin(float d) { float z = d * 2.0 - 1.0; return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear)); }
         float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -166,6 +168,11 @@ export class Post {
             float sil = max(max(d0 - dl, d0 - dr), max(d0 - du, d0 - dd)) / max(d0, 0.5);
             float e = smoothstep(0.035, 0.07, lap) * 0.85 + smoothstep(0.05, 0.12, sil);
             e *= 1.0 - smoothstep(260.0, 620.0, d0); // fade lines into the haze
+            // thin track and trusses would be all line from afar: theirs fade much sooner
+            if (uThin > 0.5 && e > 0.0) {
+              float a = min(texture2D(tDiffuse, vUv).a, min(min(texture2D(tDiffuse, vUv - vec2(tx.x, 0.0)).a, texture2D(tDiffuse, vUv + vec2(tx.x, 0.0)).a), min(texture2D(tDiffuse, vUv + vec2(0.0, tx.y)).a, texture2D(tDiffuse, vUv - vec2(0.0, tx.y)).a)));
+              e *= mix(1.0, 1.0 - 0.85 * smoothstep(22.0, 110.0, min(d0, min(min(dl, dr), min(du, dd)))), 1.0 - smoothstep(0.75, 0.95, a));
+            }
             e *= smoothstep(1.9, 3.0, d0); // no lines on geometry dissolving right in front of the lens
             col = mix(col, vec3(0.078, 0.031, 0.169), clamp(e, 0.0, 0.92));
             if (uDebug > 0.5) { gl_FragColor = vec4(vec3(e, fract(d0 * 0.05), lap * 10.0), 1.0); return; }
@@ -336,7 +343,7 @@ export class Post {
     u.uHype.value = this.hype;
     u.uFilter.value = this.filter;
     u.uTime.value = t;
-    u.uPaper.value = this.paperEdge;
+    u.uPaper.value = this.paperEdge; u.uThin.value = this.thin ? 1 : 0;
     if (this.paperEdge) (u.uUnproject.value as THREE.Matrix4).copy(camera.matrixWorld).multiply(camera.projectionMatrixInverse);
     this.quad.material = this.compMat;
     const fxaa = this.settings.fxaa ?? true;

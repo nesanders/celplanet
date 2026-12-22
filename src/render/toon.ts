@@ -90,7 +90,12 @@ export interface ToonOpts {
   volume?: boolean;
   /** instanced meshes: a per-vertex `paint` attribute (0..1) says how much the instance colour applies */
   paintMask?: boolean;
+  /** spindly things (coaster track): the ink lines let go of them early, so they keep their colour from afar */
+  thin?: boolean;
 }
+
+/** how brightly `thin` things are floodlit in their own colours (rides at night) */
+export const FLOOD = { value: 0 };
 
 const matCache = new Map<string, THREE.MeshToonMaterial>();
 /** Surface detail strength and the contact-shade floor (shared by every environment material). */
@@ -102,7 +107,7 @@ export function toon(color: THREE.ColorRepresentation, opts: ToonOpts = {}): THR
   const volume = opts.volume ?? false;
   const mask = opts.paintMask ?? false;
   const key = !opts.map && !opts.transparent
-    ? `${new THREE.Color(color).getHex()}|${opts.rim ?? 0}|${opts.bands ?? 2}|${opts.emissive ?? ''}|${opts.emissiveIntensity ?? ''}|${opts.side ?? 0}|${opts.vertexColors ? 1 : 0}|${detail ? 1 : 0}|${volume ? 1 : 0}|${mask ? 1 : 0}`
+    ? `${new THREE.Color(color).getHex()}|${opts.rim ?? 0}|${opts.bands ?? 2}|${opts.emissive ?? ''}|${opts.emissiveIntensity ?? ''}|${opts.side ?? 0}|${opts.vertexColors ? 1 : 0}|${detail ? 1 : 0}|${volume ? 1 : 0}|${mask ? 1 : 0}|${opts.thin ? 1 : 0}`
     : '';
   if (key && matCache.has(key)) return matCache.get(key)!;
   const m = new THREE.MeshToonMaterial({
@@ -118,7 +123,16 @@ export function toon(color: THREE.ColorRepresentation, opts: ToonOpts = {}): THR
     m.emissiveIntensity = opts.emissiveIntensity ?? 1;
   }
   const rim = opts.rim ?? 0;
-  if (rim > 0 || detail || volume || mask) {
+  if (opts.thin) {
+    // (the picture's alpha is spare: half there marks them for the line pass, post.ts)
+    m.onBeforeCompile = (s) => {
+      s.uniforms.uFlood = FLOOD;
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uFlood;')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * uFlood;')
+        .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n gl_FragColor.a = 0.5;');
+    };
+    m.customProgramCacheKey = () => 'toon|thin';
+  } else if (rim > 0 || detail || volume || mask) {
     const rimColor = new THREE.Color(opts.rimColor ?? 0xffffff);
     m.onBeforeCompile = (shader) => {
       shader.uniforms.uRim = { value: rim };

@@ -6,6 +6,7 @@ import { HALF } from '../config';
 import { fetchVectorOsm } from './vectortiles';
 import { readFav } from './favorites';
 import { presetAt } from '../ui/places';
+import { ATTRACTIONS } from './parks';
 
 export interface OsmNode { type: 'node'; id: number; lat: number; lon: number; tags?: Record<string, string> }
 export interface OsmWay { type: 'way'; id: number; nodes?: number[]; geometry?: ({ lat: number; lon: number } | null)[]; tags?: Record<string, string> }
@@ -75,6 +76,11 @@ export function overpassQuery(lat: number, lon: number) {
   way["man_made"~"^(crane|water_tower|chimney|lighthouse|tower|windmill)$"](${bb});
   way["tourism"="artwork"](${bb});
   nwr["man_made"="obelisk"](${bb});
+  way["roller_coaster"](${bb});
+  relation["type"="multipolygon"]["roller_coaster"](${bb});
+  nwr["attraction"~"${ATTRACTIONS}"](${bb});
+  way["tourism"="theme_park"](${bb});
+  relation["type"="multipolygon"]["tourism"="theme_park"](${bb});
   node["historic"="monument"](${bb});
   node["historic"="memorial"]["memorial"~"^(obelisk|war_memorial|stele|monument|column|statue|cross)$"](${bb});
 );
@@ -85,8 +91,8 @@ node["place"~"^(neighbourhood|suburb|quarter|borough|village|hamlet)$"]["name"](
 out qt;`;
 }
 
-// v3: 3D building parts, obelisks and monuments joined the query
-const CACHE = 'celplanet-osm-v3';
+// v3: 3D building parts, obelisks and monuments joined the query; v4: amusement parks and their rides
+const CACHE = 'celplanet-osm-v4';
 const cacheKey = (lat: number, lon: number) => `https://cache.celplanet.local/osm/${lat.toFixed(5)},${lon.toFixed(5)}.json`;
 
 async function fromCache(lat: number, lon: number): Promise<OsmData | null> {

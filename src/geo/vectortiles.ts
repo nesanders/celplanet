@@ -169,7 +169,7 @@ function tagsFor(layer: string, t: Record<string, Val>, type: number): Record<st
     case 'landuse': {
       if (type !== 3) return null;
       if (/^(school|university|college|kindergarten|hospital)$/.test(cls)) out.amenity = cls;
-      else if (/^(pitch|playground|stadium|track|theme_park|zoo)$/.test(cls)) out.leisure = cls === 'zoo' || cls === 'theme_park' ? 'park' : cls;
+      else if (/^(pitch|playground|stadium|track|theme_park|zoo)$/.test(cls)) { out.leisure = cls === 'zoo' || cls === 'theme_park' ? 'park' : cls; if (cls === 'theme_park') out.tourism = 'theme_park'; }
       else if (/^(residential|commercial|industrial|retail|railway|cemetery|military|garages|quarry)$/.test(cls)) out.landuse = cls;
       else return null;
       return out;

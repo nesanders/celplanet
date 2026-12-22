@@ -15,6 +15,7 @@ import { carveWater, gradeRoads, GroundArt, NearGround, terrainMeshes, dioramaEd
 import { buildBuildings, liftOverRoads, BuildingSet } from './buildings';
 import { elevate, buildDecks, bridgeCrossings, Elevation } from './bridges';
 import { buildProps, RoadIndex, Props, openGround } from './props';
+import { buildParks, type Parks } from './parklife';
 import { buildFeatures, Features } from './mapfeatures';
 import { buildSigns } from './signs';
 import { buildBillboards } from './billboards';
@@ -37,11 +38,14 @@ export interface City {
   kit: SkateKit;
   /** tall structures and public art from the map */
   features: Features;
+  /** amusement parks: coasters, rides, gates and stalls */
+  parks: Parks;
   roads: RoadIndex;
   spawn: THREE.Vector3;
   /** sharp ground tiles around the skater */
   near: NearGround;
-  update(dt: number, t: number): void;
+  /** `who`: where the skater is */
+  update(dt: number, t: number, who?: THREE.Vector3): void;
   setNight(k: number): void;
   stats: Record<string, number>;
   /** where the street works, trucks and docks went (for tests and the map) */
@@ -147,8 +151,9 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   prof.mark('skate kit');
   await pause();
   const features = buildFeatures(md, world, buildings.infos, roads, BF, kit.pads, Math.round(md.proj.lat0 * 1e4) ^ Math.round(md.proj.lon0 * 1e4) * 31);
+  const parks = buildParks(md, world, roads, kit.pads, Math.abs(Math.round(md.proj.lat0 * 1e4) ^ Math.round(md.proj.lon0 * 1e4) * 17));
   kit.showPads();
-  group.add(features.group);
+  group.add(features.group, parks.group);
   prof.mark('map features');
   await pause();
   // buildings' own grind edges stop where they meet a taller neighbour
@@ -193,21 +198,21 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   spawn.y = world.groundAt(spawn.x, spawn.z);
   prof.mark('spawn');
   const stats: Record<string, number> = {
-    buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, ...features.counts, signs: signs.count, blades: signs.blades, billboards: boards.count, screens: boards.screens, scaffolds: scaffolds.count, works: street.works, foodTrucks: street.foodTrucks, movers: street.movers, docks: street.docks, banners: banners.count, quays: quays.count, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined, crossings, overRoads,
+    buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, ...features.counts, ...parks.counts, signs: signs.count, blades: signs.blades, billboards: boards.count, screens: boards.screens, scaffolds: scaffolds.count, works: street.works, foodTrucks: street.foodTrucks, movers: street.movers, docks: street.docks, banners: banners.count, quays: quays.count, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined, crossings, overRoads,
   };
   // the beacons turn; everything else stays put
-  freezeStatic(group, features.movers);
+  freezeStatic(group, [...features.movers, ...parks.movers]);
   const cull = new DistanceCull();
-  for (const g of [buildings.group, quays.group, bigs, features.group, boards.group, signs.group, props.group]) cull.add(g, false);
+  for (const g of [buildings.group, quays.group, bigs, features.group, boards.group, signs.group, props.group, parks.big]) cull.add(g, false);
   for (const g of group.children) if (g.name === 'terrain') cull.add(g, false);
-  for (const g of [smalls, kit.group]) cull.add(g, true);
+  for (const g of [smalls, kit.group, parks.small]) cull.add(g, true);
   stats.culled = cull.count;
   if (opts.lean) stats.released = releaseAfterUpload(group);
   prof.mark('cull setup');
   progress(0.9, 'ready');
   return {
-    md, world, group, el, buildings, props, kit, features, roads, spawn, stats, near: nearGround, extras: [...street.where, ...banners.where], cull,
-    update(dt, t) { props.update(dt, t); kit.update(dt, t); features.update(dt, t); boards.update(t); },
-    setNight(k) { ring?.setNight(k); buildings.setNight(k); props.setNight(k); features.setNight(k); signs.setNight(k); boards.setNight(k); },
+    md, world, group, el, buildings, props, kit, features, parks, roads, spawn, stats, near: nearGround, extras: [...street.where, ...banners.where], cull,
+    update(dt, t, who) { props.update(dt, t); kit.update(dt, t); features.update(dt, t); parks.update(dt, t, who ?? null, cull.view); boards.update(t); },
+    setNight(k) { ring?.setNight(k); buildings.setNight(k); props.setNight(k); features.setNight(k); parks.setNight(k); signs.setNight(k); boards.setNight(k); },
   };
 }

@@ -130,6 +130,7 @@ export const USE_TINTS: Partial<Record<string, string[]>> = {
   fire: ['#f0e6d8', '#e8d8c8', '#f2e2cc'],
   mosque: ['#fff8ec', '#f6ead2', '#fbf3e4', '#ffffff'],
   church: ['#efe6d2', '#e8dcc4', '#f4eee0', '#e4e0e8'],
+  park: ['#ffffff', '#ffe8c0', '#ffd4e0', '#c8f0f8', '#d8f4d0', '#e8dcff', '#fff0a8'],
 };
 
 export interface Dressing {

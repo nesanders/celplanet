@@ -17,7 +17,7 @@ import { signKind, bigIndex, KIND_WORD, RECIPE_NAMES, STREET_LEVEL } from './big
 
 export const INK = '#1a1030';
 
-export type Facade = 'glass' | 'flats' | 'house' | 'shed' | 'stone' | 'gothic' | 'islamic' | 'eastasian' | 'castle' | 'indic';
+export type Facade = 'glass' | 'flats' | 'house' | 'shed' | 'stone' | 'gothic' | 'islamic' | 'eastasian' | 'castle' | 'indic' | 'park';
 /** the landmark dresses: no shops, no tags, no rooms behind the windows */
 export const MONUMENT = new Set<Facade>(['stone', 'gothic', 'islamic', 'eastasian', 'castle', 'indic']);
 

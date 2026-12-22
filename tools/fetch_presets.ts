@@ -24,7 +24,7 @@ const KEEP = new Set(('access amenity area barrier bridge building building:colo
   'min_height motor_vehicle name name:en natural office oneway place public_transport railway religion roof:levels service shop ' +
   'sidewalk sport tourism tunnel type water waterway width surface smoothness lit roof:shape roof:colour roof:height crane:type tower:type ' +
   'leaf_type leaf_cycle wetland artwork_type material roof:material roof:direction roof:orientation memorial tomb ' +
-  'brand operator network route building:architecture').split(' '));
+  'brand operator network route building:architecture roller_coaster roller_coaster:track roller_coaster:type attraction covered').split(' '));
 const OUT = new URL('../public/presets/', import.meta.url);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const r6 = (v: number) => Math.round(v * 1e6) / 1e6;

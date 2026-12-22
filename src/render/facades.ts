@@ -373,8 +373,110 @@ const indic: Painter = (g, h, r) => {
   drips(g, r, 0, S - 60, S, 60, 0.08);
 };
 
+// ---- amusement parks ------------------------------------------------------------------------
+
+/** the wall glows faintly in its own colours at night, as if lit from below */
+const floodlit = (p: Painter): Painter => (g, h, r, litCol) => { p(g, h, r, litCol); h.save(); h.globalCompositeOperation = 'lighten'; h.globalAlpha = 0.34; h.drawImage(g.canvas, 0, 0); h.restore(); };
+
+/** painted fronts out of a picture book: scalloped shingles, round windows and arched ones, shutters */
+const storybook: Painter = (g, h, r, litCol) => {
+  g.fillStyle = '#fffaf0'; g.fillRect(0, 0, S, S);
+  speckle(g, r, 400);
+  const trims = ['#ff5a8a', '#22b8c8', '#ffc22e', '#7a4ad0', '#3ab86a'];
+  for (let fy = 0; fy < 4; fy++) {
+    const y = fy * B, trim = trims[Math.floor(r() * trims.length)];
+    // a course of scalloped shingles between the storeys
+    g.fillStyle = trim; g.fillRect(0, y, S, 12);
+    for (let x = 0; x < S; x += 32) { g.fillStyle = trim; g.beginPath(); g.arc(x + 16, y + 12, 16, 0, Math.PI); g.fill(); g.strokeStyle = INK; g.lineWidth = 2; g.stroke(); }
+    g.fillStyle = INK; g.fillRect(0, y, S, 2);
+    for (let bx = 0; bx < 4; bx++) {
+      const cx = bx * B + B / 2, shut = trims[Math.floor(r() * trims.length)];
+      if ((bx + fy) % 3 === 2) {
+        // a round window with a cross in it
+        g.fillStyle = '#ffffff'; g.beginPath(); g.arc(cx, y + 76, 32, 0, 7); g.fill(); g.strokeStyle = INK; g.lineWidth = 3; g.stroke();
+        g.save(); g.beginPath(); g.arc(cx, y + 76, 24, 0, 7); g.clip(); pane(g, cx - 24, y + 52, 48, 48, '#3a4a8a', '#a8c4ff'); g.restore();
+        g.fillStyle = INK; g.fillRect(cx - 1.5, y + 52, 3, 48); g.fillRect(cx - 24, y + 74, 48, 3);
+        lit(h, r, litCol, cx - 20, y + 56, 40, 40, 0.5);
+        continue;
+      }
+      const w = 44, top = y + 58, bot = y + B - 14;
+      for (const sx of [cx - w / 2 - 22, cx + w / 2 + 4]) {
+        inkRect(g, sx, top - 4, 18, bot - top + 4, shut, 2);
+        g.fillStyle = 'rgba(255,255,255,0.35)'; for (let k = top + 4; k < bot - 6; k += 9) g.fillRect(sx + 3, k, 12, 3);
+      }
+      g.fillStyle = '#ffffff'; g.beginPath(); g.moveTo(cx - w / 2 - 3, bot + 3); g.lineTo(cx - w / 2 - 3, top); g.arc(cx, top, w / 2 + 3, Math.PI, 0); g.lineTo(cx + w / 2 + 3, bot + 3); g.closePath(); g.fill(); g.strokeStyle = INK; g.lineWidth = 3; g.stroke();
+      pane(g, cx - w / 2 + 3, top - 8, w - 6, bot - top + 6, '#3a4a8a', '#a8c4ff');
+      g.fillStyle = INK; g.fillRect(cx - 1.5, top - 18, 3, bot - top + 18);
+      lit(h, r, litCol, cx - w / 2 + 3, top - 8, w - 6, bot - top + 6, 0.55);
+      // a window box
+      inkRect(g, cx - w / 2 - 4, bot, w + 8, 9, '#b87848', 2);
+      for (let k = 0; k < 6; k++) { g.fillStyle = trims[Math.floor(r() * trims.length)]; g.beginPath(); g.arc(cx - w / 2 + k * 9, bot - 2, 4.5, 0, 7); g.fill(); }
+    }
+  }
+};
+
+/** a show building: big blank panels with a painted sweep of colour and stars, one row of round lamps */
+const showbox: Painter = (g, h, r) => {
+  g.fillStyle = '#fbf8ff'; g.fillRect(0, 0, S, S);
+  speckle(g, r, 300);
+  const cols = [['#ff4f8b', '#ffc22e', '#35c4e8'], ['#6a4ae0', '#ff8a3a', '#ffe14a'], ['#18b48a', '#ffd84a', '#ff5a5a']][Math.floor(r() * 3)];
+  // rolling bands (they meet at the tile's edges)
+  cols.forEach((c, k) => {
+    g.fillStyle = c; g.beginPath(); g.moveTo(0, S);
+    const y0 = 300 + k * 62, a = 40 - k * 8;
+    for (let x = 0; x <= S; x += 8) g.lineTo(x, y0 + Math.sin((x / S) * Math.PI * 2 + k * 1.3) * a);
+    g.lineTo(S, S); g.fill();
+    g.strokeStyle = INK; g.lineWidth = 3; g.beginPath();
+    for (let x = 0; x <= S; x += 8) g.lineTo(x, y0 + Math.sin((x / S) * Math.PI * 2 + k * 1.3) * a);
+    g.stroke();
+  });
+  for (let k = 0; k < 9; k++) {
+    const x = 40 + r() * (S - 80), y = 40 + r() * 200, q = 8 + r() * 16;
+    g.fillStyle = cols[k % 3]; g.beginPath();
+    for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2 - Math.PI / 2, d = i % 2 ? q * 0.45 : q; g.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d); }
+    g.closePath(); g.fill(); g.strokeStyle = INK; g.lineWidth = 2; g.stroke();
+  }
+  g.fillStyle = 'rgba(40,25,80,0.16)'; for (let x = 0; x < S; x += 128) g.fillRect(x, 0, 3, S);
+  g.fillStyle = INK; g.fillRect(0, 18, S, 3);
+  for (let x = 16; x < S; x += 32) { g.fillStyle = '#fff2b0'; g.beginPath(); g.arc(x, 10, 6, 0, 7); g.fill(); g.strokeStyle = INK; g.lineWidth = 2; g.stroke(); h.fillStyle = '#ffd890'; h.beginPath(); h.arc(x, 10, 7, 0, 7); h.fill(); }
+};
+
+/** a circus: wide stripes, a scalloped pelmet every other storey, porthole windows */
+const bigtop: Painter = (g, h, r, litCol) => {
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, S, S);
+  g.fillStyle = ['#ff4a5e', '#2f9be8', '#ffb01e'][Math.floor(r() * 3)];
+  for (let x = 0; x < S; x += 128) g.fillRect(x, 0, 64, S);
+  for (const y of [0, 2 * B]) {
+    for (let x = 0; x < S; x += 64) { g.fillStyle = (x / 64) % 2 ? '#ffd23a' : '#7a3ac8'; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 64, y); g.lineTo(x + 64, y + 26); g.arc(x + 32, y + 26, 32, 0, Math.PI); g.closePath(); g.fill(); g.strokeStyle = INK; g.lineWidth = 2.5; g.stroke(); }
+    for (let x = 32; x < S; x += 128) {
+      g.fillStyle = '#ffffff'; g.beginPath(); g.arc(x, y + 150, 30, 0, 7); g.fill(); g.strokeStyle = INK; g.lineWidth = 3; g.stroke();
+      g.save(); g.beginPath(); g.arc(x, y + 150, 22, 0, 7); g.clip(); pane(g, x - 22, y + 128, 44, 44, '#3a4a8a', '#a8c4ff'); g.restore();
+      lit(h, r, litCol, x - 18, y + 132, 36, 36, 0.6);
+    }
+  }
+};
+
+/** painted rockwork and timber: an adventure's temple, mine or fishing village */
+const rockwork: Painter = (g, h, r) => {
+  g.fillStyle = '#f0e2c8'; g.fillRect(0, 0, S, S);
+  for (let y = 0, row = 0; y < S; y += 42, row++) for (let x = -40 + (row % 2) * 34; x < S; x += 68) {
+    const w = 60 + r() * 6, q = r();
+    inkRect(g, x + 2, y + 2, w, 38, q < 0.3 ? '#e2cfae' : q < 0.6 ? '#f6ecd8' : '#d8c3a0', 2);
+    g.fillStyle = 'rgba(90,60,40,0.18)'; g.fillRect(x + 4, y + 30, w - 4, 8);
+  }
+  // timbers, and moss where the rain runs
+  for (const y of [B - 10, 3 * B - 10]) { inkRect(g, 0, y, S, 20, '#a87040', 3); g.fillStyle = 'rgba(60,30,20,0.3)'; for (let x = 0; x < S; x += 90) g.fillRect(x, y + 6, 60, 2); }
+  for (let k = 0; k < 22; k++) { g.fillStyle = r() < 0.5 ? 'rgba(80,160,80,0.5)' : 'rgba(60,130,70,0.4)'; g.beginPath(); g.ellipse(r() * S, r() * S, 10 + r() * 22, 5 + r() * 8, 0, 0, 7); g.fill(); }
+  for (let bx = 0; bx < 4; bx++) if (bx % 2) {
+    // a dark doorway or a window with a lantern beside it
+    const x = bx * B + 40;
+    inkRect(g, x, 2 * B + 20, 48, 84, '#3a2a3a', 4); g.fillStyle = '#5a3a2a'; g.fillRect(x + 21, 2 * B + 22, 6, 80);
+    inkRect(g, x + 64, 2 * B + 34, 14, 20, '#ffd27a', 2); h.fillStyle = '#ffb85a'; h.fillRect(x + 58, 2 * B + 28, 26, 32);
+  }
+};
+
 export type FlatsDesign = 'modern' | 'walkup' | 'block' | 'haussmann' | 'stucco' | 'deco' | 'canal';
-export const DESIGNS: Record<string, Painter> = { indic, ribbon, fins, diagrid, walkup, canal, block, haussmann, stucco, deco, warehouse, tiltup, blockwork };
+export const DESIGNS: Record<string, Painter> = { indic, ribbon, fins, diagrid, walkup, canal, block, haussmann, stucco, deco, warehouse, tiltup, blockwork, storybook: floodlit(storybook), showbox: floodlit(showbox), bigtop: floodlit(bigtop), rockwork: floodlit(rockwork) };
 
 /** the four flats designs a region builds (the first is the commonest) */
 export const FLATS_BY_REGION: Record<string, FlatsDesign[]> = {

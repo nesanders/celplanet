@@ -1071,6 +1071,7 @@ async function startSkate(p0: Pick, bare = false) {
     // ?edge=sketch: past the edge, the rest of the download is drawn as a sketch (off by default: it costs about 5% of a frame)
     const ring = q.get('edge') === 'sketch' ? parseOsm(pastEdge(osm, md.proj, HALF), p.lat, p.lon, HALF + EDGE_MARGIN) : null;
     post.paperEdge = ring ? HALF : 0;
+    post.thin = !!(md.parks.length || md.coasters.length || md.rides.length || md.slides.length);
     prof.mark('parse past the edge');
     await breathe(); if (signal.aborted) return;
     const empty = md.buildings.length + md.roads.length < 3;

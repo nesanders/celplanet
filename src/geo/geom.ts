@@ -265,3 +265,28 @@ export function offsetLine(p: Pts, d: number): Pts {
   }
   return out;
 }
+
+/** The minimum-area rectangle around a ring, with u along its longer side. */
+export function minRect(ring: Pts) {
+  const n = ring.length / 2;
+  let best = { cx: 0, cz: 0, ang: 0, hl: 0, hw: 0, area: Infinity };
+  for (let e = 0; e < n; e++) {
+    const f = (e + 1) % n;
+    const dx = ring[f * 2] - ring[e * 2], dz = ring[f * 2 + 1] - ring[e * 2 + 1], l = Math.hypot(dx, dz);
+    if (l < 0.5) continue;
+    const c = dx / l, s = dz / l;
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (let k = 0; k < n; k++) {
+      const x = ring[k * 2], z = ring[k * 2 + 1];
+      const u = x * c + z * s, v = -x * s + z * c;
+      u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
+    }
+    const area = (u1 - u0) * (v1 - v0);
+    if (area >= best.area) continue;
+    const um = (u0 + u1) / 2, vm = (v0 + v1) / 2;
+    let ang = Math.atan2(s, c), hl = (u1 - u0) / 2, hw = (v1 - v0) / 2;
+    if (hw > hl) { ang += Math.PI / 2; [hl, hw] = [hw, hl]; }
+    best = { cx: um * c - vm * s, cz: um * s + vm * c, ang, hl, hw, area };
+  }
+  return best;
+}
