@@ -958,15 +958,21 @@ to see; the frame went from about 426 ms to 234 ms there, and the simulation fro
   show an edge, and the lit-window map is only read once the windows glow. With the culling, a
   software-rendered frame went from about 227 to 167 ms in Times Square and from 152 to 90 ms in
   San Francisco.
+- **Walls nearest first** (`src/render/nearorder.ts`): the walls are the dearest pixels in the game
+  (every window casts a ray into a room), so a chunk of the city has one indexed wall mesh whose
+  triangles are kept in order round the camera, and hidden walls are mostly never shaded. The order
+  is a counting sort of the index into 256 rings, redone once the camera has moved 8 m or a tenth of
+  the way there, a few thousand triangles a frame. Wall pixels shaded per wall pixel seen went from
+  1.76 to 1.15 in Times Square and from 1.54 to 1.31 in San Francisco, with 83 building meshes in
+  view instead of 152 and a third fewer vertices.
 - **Ground shader**: the detail textures (asphalt grain, grass, paving, rock, snow) are only sampled
   where that kind of ground is and within the distance it shows; the terrain went from 127 ms to
   65 ms of the frame.
-- **Building variety at the same draw calls**: each facade family's texture is an atlas of its four
-  designs (2 × 2 tiles of 512 px); a wall picks its design by adding 256 × k to its v, and the
-  shader unwraps the tile, so a chunk still draws one mesh per family. The lit-window map and glass
-  mask are half resolution. The lookup uses the plain sampler, with explicit gradients only in the
-  pixel quads a repeat seam runs through (explicit gradients everywhere cost a software renderer a
-  third of its frame). Rooftop pieces are merged into the chunk's wall and roof meshes. Measured
+- **Building variety at the same draw calls**: every design of every facade family is a layer of one
+  texture array (512 px; the lit-window map and glass mask are half that), and each wall vertex
+  carries its layer, so all of a chunk's walls are one mesh with one material, whatever they're
+  dressed as. Walls are built saying which design they want as 256 × k on their v, which `weld`
+  (`src/render/soup.ts`) turns into the layer. Rooftop pieces are merged into the chunk's wall and roof meshes. Measured
   over five cities (Times Square, Paris, Shibuya, Amsterdam, Mong Kok): distinct building looks
   (family, design, roof, wall pieces) went from 16–24 to 139–175 and the effective number (exp of
   the entropy) from about 3 to 30–52, with the same building meshes, 5–8% more triangles in view
@@ -975,10 +981,19 @@ to see; the frame went from about 426 ms to 234 ms there, and the simulation fro
   glass pixels and fades out past 180–260 m, so fewer windows wouldn't buy much. `?rooms=0` turns
   them off.
 - **No freeze as play starts**: the picture effects' shaders are compiled on the loading screen too,
-  and the scene is drawn once out of sight before it goes. The first frame of play took 890 ms in
-  software GL and now takes about 30. The near-ground atlas starts empty on the GPU and builds its
+  and the scene is drawn once out of sight before it goes. The loading screen then waits on a fence
+  until the GPU has really finished that drawing: some drivers only compile a shader fully when it's
+  first drawn with, and the wall shader, with every interior in it, is a big one (in software GL
+  it's 9 s, which used to land in the first seconds of play). The near-ground atlas starts empty on the GPU and builds its
   mipmaps once rather than after each of its nine tiles, and the globe behind the loading screen is
   redrawn only when it moves: about a second off the load.
+- **Painting while the map downloads**: the facades and shop fronts depend on where a place is, not on
+  what's mapped there, so `paintAhead` paints them during the download and the build only paints
+  what the map added (a landmark's stone, a wall finish). Everything that loads shares one clock
+  (`src/core/breathe.ts`), so no stage waits for a frame that another has just let through, and
+  looking up which building a shop is in, or a wall stands behind, goes through a grid. Up to the
+  street stages, not counting the download, Times Square's load went from 3.45 to 3.0 s in software GL
+  and Amsterdam's from 5.0 to 3.9 s.
 - **Loading without freezes**: the build gives the loading screen a frame every ~25 ms wherever it
   can (between buildings, between stages, between crews of skaters, between near-ground tiles).
   Shaders are compiled for the target the game actually draws into (the post-processing buffer:
