@@ -795,7 +795,8 @@ export function terrainMeshes(world: World, tex: THREE.Texture, near?: NearGroun
     const pos = new Float32Array(w * h * 3), uv = new Float32Array(w * h * 2);
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
       const gi = i0 + i, gj = j0 + j;
-      const x = Math.min(half, hf.x0 + gi * hf.step), z = Math.min(half, hf.z0 + gj * hf.step);
+      // (the topography reaches past the square on every side)
+      const x = Math.max(-half, Math.min(half, hf.x0 + gi * hf.step)), z = Math.max(-half, Math.min(half, hf.z0 + gj * hf.step));
       const o = j * w + i;
       pos[o * 3] = x; pos[o * 3 + 1] = hf.at(x, z); pos[o * 3 + 2] = z;
       uv[o * 2] = (x + half) / (half * 2); uv[o * 2 + 1] = 1 - (z + half) / (half * 2);
@@ -822,7 +823,7 @@ export function terrainMeshes(world: World, tex: THREE.Texture, near?: NearGroun
  * The square mile is cut out of the planet like a diorama: earthy strata down the sides and a
  * sea of cloud far below.
  */
-export function dioramaEdge(world: World): THREE.Group {
+export function dioramaEdge(world: World, fence = true): THREE.Group {
   const grp = new THREE.Group();
   grp.name = 'edge';
   const hf = world.terrain, half = world.half;
@@ -864,6 +865,7 @@ export function dioramaEdge(world: World): THREE.Group {
   base.rotation.x = Math.PI / 2;
   base.position.y = bottom;
   grp.add(base);
+  if (!fence) return grp;
   // the edge of the world: a faint glowing fence line so the boundary reads before you hit it
   const lineMat = new THREE.MeshBasicMaterial({ color: 0x9ef3ff, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false, fog: true });
   for (const [ax, az, bx, bz] of sides) {

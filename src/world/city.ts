@@ -8,6 +8,7 @@ import { Batcher } from './batcher';
 import { landCover } from './landcover';
 import { mendNetwork } from '../geo/mend';
 import { buildQuays } from './quays';
+import { sketchRing } from './sketchring';
 import { carveWater, gradeRoads, GroundArt, NearGround, terrainMeshes, dioramaEdge, cloudSea, PAINT } from './ground';
 import { buildBuildings, liftOverRoads, BuildingSet } from './buildings';
 import { elevate, buildDecks, bridgeCrossings, Elevation } from './bridges';
@@ -66,6 +67,8 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   split?: boolean;
   /** let go of the JS copies of vertex arrays once they're on the GPU */
   lean?: boolean;
+  /** prototype: the map read again with a margin, to draw past the edge as a sketch */
+  ring?: MapData | null;
 }, progress: (p: number, msg: string) => void): Promise<City> {
   const world = new World(md.half, terrain.hf);
   const group = new THREE.Group();
@@ -121,7 +124,10 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   progress(0.6, 'shaping the hills…');
   group.add(terrainMeshes(world, tex, nearGround, 8, quays.caps));
   prof.mark('terrain mesh');
-  group.add(dioramaEdge(world));
+  group.add(dioramaEdge(world, !opts.ring));
+  const ring = opts.ring ? sketchRing(world, opts.ring, buildings.infos, opts.sunDir) : null;
+  if (ring) group.add(ring.mesh);
+  prof.mark('sketch ring');
   let minY = Infinity;
   for (const v of terrain.hf.data) minY = Math.min(minY, v);
   group.add(cloudSea(minY - 160));
@@ -199,6 +205,6 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   return {
     md, world, group, el, buildings, props, kit, features, roads, spawn, stats, near: nearGround, extras: [...street.where, ...banners.where], cull,
     update(dt, t) { props.update(dt, t); kit.update(dt, t); features.update(dt, t); boards.update(t); },
-    setNight(k) { buildings.setNight(k); props.setNight(k); features.setNight(k); signs.setNight(k); boards.setNight(k); },
+    setNight(k) { ring?.setNight(k); buildings.setNight(k); props.setNight(k); features.setNight(k); signs.setNight(k); boards.setNight(k); },
   };
 }

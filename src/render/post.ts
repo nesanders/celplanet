@@ -30,6 +30,8 @@ export class Post {
   private fxaaMat: THREE.ShaderMaterial;
   private ldr: THREE.WebGLRenderTarget;
   enabled = true;
+  /** the square's half side, to drain the colour out of its last few metres; 0: leave it be */
+  paperEdge = 0;
   settings: PostSettings = { msaa: 0, bloom: true, edges: true };
   /** 0..1 extra punch on big moments (dunks, funk) */
   hype = 0;
@@ -64,6 +66,8 @@ export class Post {
           vec3 c = texture2D(tDiffuse, vUv + uTexel * vec2(-1.0, -1.0)).rgb + texture2D(tDiffuse, vUv + uTexel * vec2(1.0, -1.0)).rgb
                  + texture2D(tDiffuse, vUv + uTexel * vec2(-1.0, 1.0)).rgb + texture2D(tDiffuse, vUv + uTexel * vec2(1.0, 1.0)).rgb;
           c *= 0.25;
+          // one bad pixel would be blurred into a black square
+          if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0);
           float l = max(c.r, max(c.g, c.b));
           float k = smoothstep(uThreshold, uThreshold + 0.3, l);
           gl_FragColor = vec4(c * k, 1.0);
@@ -89,16 +93,38 @@ export class Post {
         tDiffuse: { value: null }, tDepth: { value: null }, tBloom: { value: null },
         uTexel: { value: new THREE.Vector2() }, uInk: { value: 1 }, uNear: { value: 0.1 }, uFar: { value: 1500 },
         uBloom: { value: 0.6 }, uEdges: { value: 1 }, uFilter: { value: 0 }, uUseBloom: { value: 1 }, uHype: { value: 0 }, uTime: { value: 0 }, uDebug: { value: 0 },
+        uPaper: { value: 0 }, uPaperNight: { value: 0 }, uKeep: { value: new THREE.Vector3() }, uUnproject: { value: new THREE.Matrix4() },
       },
       vertexShader: FS_VERT,
       fragmentShader: /* glsl */ `
         uniform sampler2D tDiffuse, tDepth, tBloom;
         uniform vec2 uTexel; uniform float uInk; uniform float uNear, uFar, uBloom, uEdges, uUseBloom, uHype, uTime, uDebug, uFilter;
+        uniform float uPaper, uPaperNight; uniform vec3 uKeep; uniform mat4 uUnproject;
         varying vec2 vUv;
         float lin(float d) { float z = d * 2.0 - 1.0; return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear)); }
         vec3 sat(vec3 c, float s) { float l = dot(c, vec3(0.299, 0.587, 0.114)); return mix(vec3(l), c, s); }
         void main() {
           vec3 col = texture2D(tDiffuse, vUv).rgb;
+          if (any(isnan(col)) || any(isinf(col))) col = vec3(0.0);
+          // --- the last metres of the square turn to paper, meeting the sketch past the edge
+          if (uPaper > 0.5) {
+            float dz = texture2D(tDepth, vUv).r;
+            if (dz < 1.0) {
+              vec4 w = uUnproject * vec4(vec3(vUv, dz) * 2.0 - 1.0, 1.0);
+              vec2 p = abs(w.xz / w.w);
+              float d = max(p.x, p.y) - uPaper;
+              float k = d > 0.02 ? 0.0 : smoothstep(-9.0, -0.4, d);
+              // the paper comes through in slanted strokes that widen until they meet
+              vec3 q = w.xyz / w.w;
+              float s = 0.5 + 0.5 * sin((q.x + q.z + q.y) * 7.5 + sin((q.x - q.z) * 0.6) * 0.35);
+              k = smoothstep(s * 0.8, s * 0.8 + 0.2, k);
+              // whoever is skating keeps their colour, and a little pool of it round their feet
+              k *= smoothstep(1.3, 3.0, distance(w.xyz / w.w, uKeep));
+              float lm = dot(col, vec3(0.299, 0.587, 0.114));
+              vec3 paper = mix(vec3(0.86, 0.80, 0.67), vec3(0.10, 0.11, 0.25), uPaperNight);
+              col = mix(col, paper * mix(0.45 + 0.55 * smoothstep(0.0, 0.3, lm), 1.0, k * k * 0.9), k);
+            }
+          }
           // --- ink edges from depth discontinuities (relative, so far objects still get lines)
           if (uEdges > 0.5) {
             // the ink is sampled a little wider on big screens, so lines keep a brush weight
@@ -184,6 +210,10 @@ export class Post {
     }
   }
 
+  /** where the skater is, who keeps their colours */
+  keepColour(p: THREE.Vector3) { (this.compMat.uniforms.uKeep.value as THREE.Vector3).copy(p).y += 0.9; }
+  set paperNight(n: number) { this.compMat.uniforms.uPaperNight.value = n; }
+
   setSize() {
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     this.target.setSize(size.x, size.y);
@@ -255,6 +285,8 @@ export class Post {
     u.uHype.value = this.hype;
     u.uFilter.value = this.filter;
     u.uTime.value = t;
+    u.uPaper.value = this.paperEdge;
+    if (this.paperEdge) (u.uUnproject.value as THREE.Matrix4).copy(camera.matrixWorld).multiply(camera.projectionMatrixInverse);
     this.quad.material = this.compMat;
     const fxaa = this.settings.fxaa ?? true;
     r.setRenderTarget(fxaa ? this.ldr : null);

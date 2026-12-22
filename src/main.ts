@@ -5,6 +5,7 @@ import './style.css';
 import * as THREE from 'three';
 import { Input, LAYOUTS, keysFor } from './core/input';
 import { AudioEngine, samplesNeedWav } from './audio/engine';
+import { EDGE_MARGIN } from './world/sketchring';
 import { HALF, TERRAIN_HALF, TERRAIN_STEP, GAME_TITLE, TUNE, BOOST_LEVELS } from './config';
 import { fetchOsm, osmSource, type OsmData } from './geo/overpass';
 import { parseOsm } from './geo/mapdata';
@@ -931,6 +932,7 @@ function applyTime() {
   sun!.intensity = th.name === 'night' ? 0.55 : th.name === 'sunset' ? 1.5 : 1.8;
   sun!.position.copy(DAYSKY.sunDir).multiplyScalar(100);
   city.setNight(th.night);
+  post.paperNight = th.night;
 }
 
 function teardown() {
@@ -1039,6 +1041,9 @@ async function startSkate(p0: Pick, bare = false) {
     prof.mark('sort');
     await breathe(); if (signal.aborted) return;
     const md = parseOsm(osm, p.lat, p.lon, HALF);
+    // prototype, off unless the link asks: past the edge, the rest of the download as a sketch
+    const ring = q.get('edge') === 'sketch' ? parseOsm(osm, p.lat, p.lon, HALF + EDGE_MARGIN) : null;
+    post.paperEdge = ring ? HALF : 0;
     prof.mark('parse');
     await breathe(); if (signal.aborted) return;
     const empty = md.buildings.length + md.roads.length < 3;
@@ -1056,7 +1061,7 @@ async function startSkate(p0: Pick, bare = false) {
     }
     // which country (and so which regional character): the grid is a chunk of its own, fetched once
     await loadCountries();
-    const c = await buildCity(md, terrain, { detail: settings.quality ? 1 : 0.6, texSize: settings.quality ? 4096 : 2048, sunDir: DAYSKY.sunDir, split: detailDist() < Infinity, lean: settings.lean }, (pp, m) => { status(m, 0.35 + pp * 0.55); viz.activate(pp < 0.1 ? 'water' : pp < 0.4 ? 'buildings' : pp < 0.65 ? 'streets' : pp < 0.75 ? 'trees' : 'skate'); });
+    const c = await buildCity(md, terrain, { detail: settings.quality ? 1 : 0.6, texSize: settings.quality ? 4096 : 2048, sunDir: DAYSKY.sunDir, split: detailDist() < Infinity, lean: settings.lean, ring }, (pp, m) => { status(m, 0.35 + pp * 0.55); viz.activate(pp < 0.1 ? 'water' : pp < 0.4 ? 'buildings' : pp < 0.65 ? 'streets' : pp < 0.75 ? 'trees' : 'skate'); });
     viz.setSkate(c.world.allRails.filter((r) => r.name !== 'roof edge' && r.name !== 'train track'), c.kit.spots);
     if (!q.has('bot')) await viz.finish();
     if (signal.aborted) return;
@@ -1399,6 +1404,7 @@ function stillFrame() {
   if (!paused || !scene || !session) return;
   if (sky) sky.position.copy(session.camera.cam.position);
   city?.cull.update(session.camera.cam.position);
+  post.keepColour(session.player.pos);
   post.render(scene, session.camera.cam, session.time);
 }
 function cycle(n: number, i: number, d: number) { return (i + d + n) % n; }
@@ -1756,6 +1762,7 @@ function frame(now: number) {
   city?.near.update(renderer, session.player.pos.x, session.player.pos.z);
   cullNear(session.player.pos.x, session.player.pos.z, session.time);
   city?.cull.update(session.camera.cam.position);
+  post.keepColour(session.player.pos);
   post.render(scene, session.camera.cam, session.time);
   if (q.has('bot')) {
     const w = window as unknown as Record<string, unknown>;
