@@ -90,7 +90,7 @@ const ROOF_MATERIAL_TINTS: Record<string, string> = {
 const BRICK_TINTS = ['#ffffff', '#fff4ec', '#f4ecec', '#ffeedd', '#ece6f0'];
 
 /** The minimum-area rectangle around a ring, with u along its longer side. */
-function obb(ring: number[]) {
+export function obb(ring: number[]) {
   const n = ring.length / 2;
   let best = { cx: 0, cz: 0, ang: 0, hl: 0, hw: 0, area: Infinity };
   for (let e = 0; e < n; e++) {

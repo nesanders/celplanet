@@ -5,7 +5,7 @@ import './style.css';
 import * as THREE from 'three';
 import { Input, LAYOUTS, keysFor } from './core/input';
 import { AudioEngine, samplesNeedWav } from './audio/engine';
-import { EDGE_MARGIN } from './world/sketchring';
+import { EDGE_MARGIN, pastEdge } from './world/sketchring';
 import { HALF, TERRAIN_HALF, TERRAIN_STEP, GAME_TITLE, TUNE, BOOST_LEVELS } from './config';
 import { fetchOsm, osmSource, type OsmData } from './geo/overpass';
 import { parseOsm } from './geo/mapdata';
@@ -1041,10 +1041,11 @@ async function startSkate(p0: Pick, bare = false) {
     prof.mark('sort');
     await breathe(); if (signal.aborted) return;
     const md = parseOsm(osm, p.lat, p.lon, HALF);
-    // prototype, off unless the link asks: past the edge, the rest of the download as a sketch
-    const ring = q.get('edge') === 'sketch' ? parseOsm(osm, p.lat, p.lon, HALF + EDGE_MARGIN) : null;
-    post.paperEdge = ring ? HALF : 0;
     prof.mark('parse');
+    // past the edge, the rest of the download is drawn as a sketch (?edge=off: open sky, for comparing)
+    const ring = q.get('edge') !== 'off' ? parseOsm(pastEdge(osm, md.proj, HALF), p.lat, p.lon, HALF + EDGE_MARGIN) : null;
+    post.paperEdge = ring ? HALF : 0;
+    prof.mark('parse past the edge');
     await breathe(); if (signal.aborted) return;
     const empty = md.buildings.length + md.roads.length < 3;
     if (!here.name) here.name = md.label || (empty ? 'The Wilds' : 'Somewhere');

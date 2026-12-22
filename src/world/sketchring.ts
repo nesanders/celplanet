@@ -4,8 +4,10 @@
 // breaking up into loose strokes before the data runs out. Look only: nothing here collides.
 import * as THREE from 'three';
 import type { MapData } from '../geo/mapdata';
-import { pointInRing, type Pts } from '../geo/geom';
-import type { BuildingInfo } from './buildings';
+import { bounds, pointInRing, type Pts } from '../geo/geom';
+import type { OsmData } from '../geo/overpass';
+import type { Proj } from '../geo/project';
+import { obb, type BuildingInfo } from './buildings';
 import type { World } from './collision';
 
 /** how far past the edge the map and the topography are fetched */
@@ -57,7 +59,14 @@ const FRAG = /* glsl */ `
     #include <colorspace_fragment>
   }`;
 
-export interface SketchRing { mesh: THREE.Mesh; setNight(n: number): void }
+/** the part of a download that reaches past the square: all that needs reading again for the ring */
+export function pastEdge(osm: OsmData, proj: Proj, half: number): OsmData {
+  const b = proj.bbox(half);
+  const out = (p: { lat: number; lon: number } | null | undefined) => !p || p.lat < b.s || p.lat > b.n || p.lon < b.w || p.lon > b.e;
+  return { ...osm, elements: osm.elements.filter((e) => e.type === 'way' ? e.geometry?.some(out) : e.type === 'relation' ? e.members?.some((m) => m.type === 'way' && m.geometry?.some(out)) : false) };
+}
+
+export interface SketchRing { mesh: THREE.Group; setNight(n: number): void }
 
 /** `ring` is the same map read again with EDGE_MARGIN more on every side. */
 export function sketchRing(world: World, ring: MapData, built: BuildingInfo[], sunDir: THREE.Vector3): SketchRing {
@@ -72,22 +81,23 @@ export function sketchRing(world: World, ring: MapData, built: BuildingInfo[], s
   // ground: the topography, or the water's level where the map has water
   const waters = ring.areas.filter((a) => a.kind === 'water' && touches(a.outer));
   // (open sea often comes from the topography alone, with no outline on the map)
-  const wet = (x: number, z: number) => isFinite(world.waterAt(x, z)) || waters.some((w) => pointInRing(x, z, w.outer) && !w.holes.some((h) => pointInRing(x, z, h)));
+  const waterBox = waters.map((w) => bounds(w.outer));
+  const wet = (x: number, z: number) => isFinite(world.waterAt(x, z)) || waters.some((w, i) => x >= waterBox[i].minX && x <= waterBox[i].maxX && z >= waterBox[i].minZ && z <= waterBox[i].maxZ && pointInRing(x, z, w.outer) && !w.holes.some((h) => pointInRing(x, z, h)));
   const level = (x: number, z: number) => { const o = world.waterAt(x, z), w = isFinite(o) ? o : world.waterAt(inside(x), inside(z)); return isFinite(w) ? w : hf.at(x, z); };
-  const S = 2, seen = new Map<string, [number, number]>();
+  const seen = new Map<string, [number, number]>();
   const at = (x: number, z: number): [number, number] => {
     const k = `${x},${z}`;
     let r = seen.get(k);
     if (!r) { const w = wet(x, z); r = [w ? level(x, z) : hf.at(x, z), w ? 1 : 0]; seen.set(k, r); }
     return r;
   };
-  const line: number[] = [];
-  for (let c = -half; c < half; c += S) line.push(c);
-  line.push(half);
-  const grid = [...Array.from({ length: EDGE_MARGIN / S }, (_, i) => -R + i * S), ...line, ...Array.from({ length: EDGE_MARGIN / S }, (_, i) => half + (i + 1) * S)];
-  const m = EDGE_MARGIN / S, last = grid.length - 1;
+  // (on the topography's own grid, so it meets the square's ground without a crack)
+  const grid: number[] = [-half, half, R];
+  for (let c = hf.x0; c < R - 0.01; c += hf.step) if (Math.abs(Math.abs(c) - half) > 0.01) grid.push(c);
+  grid.sort((a, b) => a - b);
+  const m = grid.indexOf(-half), last = grid.length - 1, end = grid.indexOf(half);
   for (let j = 0; j < last; j++) for (let i = 0; i < last; i++) {
-    if (i >= m && i < last - m && j >= m && j < last - m) { i = last - m - 1; continue; }
+    if (i >= m && i < end && j >= m && j < end) { i = end - 1; continue; }
     const x0 = grid[i], x1 = grid[i + 1], z0 = grid[j], z1 = grid[j + 1];
     const a = at(x0, z0), b = at(x1, z0), c = at(x0, z1), d = at(x1, z1), w = a[1] + b[1] + c[1] + d[1] >= 2 ? 1 : 0;
     v(x0, a[0], z0, 0, w); v(x0, c[0], z1, 0, w); v(x1, b[0], z0, 0, w);
@@ -105,7 +115,7 @@ export function sketchRing(world: World, ring: MapData, built: BuildingInfo[], s
         const X = (t: number, o: number) => p[i] + ux * t - uz * o, Z = (t: number, o: number) => p[i + 1] + uz * t + ux * o;
         const mx = X((s + e) / 2, off), mz = Z((s + e) / 2, off);
         if (out(mx, mz) < -2 || out(mx, mz) > EDGE_MARGIN || skip?.(mx, mz)) continue;
-        const q = ([[s, off - h], [e, off - h], [s, off + h], [e, off + h]] as const).map(([t, o]) => { const x = X(t, o), z = Z(t, o); return [x, y(x, z) + 0.06, z]; });
+        const q = ([[s, off - h], [e, off - h], [s, off + h], [e, off + h]] as const).map(([t, o]) => { const x = X(t, o), z = Z(t, o); return [x, y(x, z) + 0.16, z]; });
         for (const c of [0, 1, 2, 2, 1, 3]) v(q[c][0], q[c][1], q[c][2], 1);
       }
     }
@@ -121,11 +131,23 @@ export function sketchRing(world: World, ring: MapData, built: BuildingInfo[], s
     return best;
   };
   const ground = (x: number, z: number) => hf.at(x, z);
+  // each stretch of road within reach of a spot, filed by 16 m squares: only what's past the edge matters
+  const C = 16, cells = new Map<number, Set<(typeof roads)[number]>>(), key = (x: number, z: number) => Math.floor((x + 1000) / C) * 1000 + Math.floor((z + 1000) / C);
+  for (const r of roads) for (let i = 0; i + 3 < r.pts.length; i += 2) {
+    const w = Math.max(1.2, r.width) / 2, p = r.pts;
+    const x0 = Math.min(p[i], p[i + 2]) - w, x1 = Math.max(p[i], p[i + 2]) + w, z0 = Math.min(p[i + 1], p[i + 3]) - w, z1 = Math.max(p[i + 1], p[i + 3]) + w;
+    if (Math.max(Math.abs(x0), Math.abs(x1), Math.abs(z0), Math.abs(z1)) < half - 3) continue;
+    for (let x = Math.floor(x0 / C) * C; x <= x1 + C; x += C) for (let z = Math.floor(z0 / C) * C; z <= z1 + C; z += C) {
+      const k = key(x, z);
+      if (!cells.has(k)) cells.set(k, new Set());
+      cells.get(k)!.add(r);
+    }
+  }
   for (const r of roads) {
     // a deck carries on at the height it has at the edge
     const deck = (x: number, z: number) => Math.max(world.groundAt(inside(x), inside(z)), hf.at(x, z));
     const y = r.bridge ? deck : ground, w = Math.max(1.2, r.width) / 2;
-    const joins = (x: number, z: number) => roads.some((o) => o !== r && o.bridge === r.bridge && near(x, z, o.pts) < Math.max(1.2, o.width) / 2 - 0.15);
+    const joins = (x: number, z: number) => [...cells.get(key(x, z)) ?? []].some((o) => o !== r && o.bridge === r.bridge && near(x, z, o.pts) < Math.max(1.2, o.width) / 2 - 0.15);
     for (const s of [-1, 1]) ribbon(r.pts, s * w, r.car ? 0.32 : 0.16, y, joins);
     if (r.car && r.width > 6) ribbon(r.pts, 0, 0.18, y, (x, z) => Math.floor((x + z) / 3) % 2 === 0 || joins(x, z));
   }
@@ -143,11 +165,10 @@ export function sketchRing(world: World, ring: MapData, built: BuildingInfo[], s
     let base = Infinity;
     for (let i = 0; i < b.outer.length; i += 2) base = Math.min(base, hf.at(b.outer[i], b.outer[i + 1]));
     const half2 = halves.get(`${b.id}:${b.minHeight}`);
-    let height = b.height;
+    let height = b.height, best = Infinity, next: BuildingInfo | undefined;
+    if (!half2) for (const i of edgeOnes) { const d = Math.hypot(i.b.outer[0] - b.outer[0], i.b.outer[1] - b.outer[1]); if (d < best) { best = d; next = i; } }
     if (!isFinite(height)) {
-      let best = Infinity;
-      height = 9;
-      for (const i of edgeOnes) { const d = Math.hypot(i.b.outer[0] - b.outer[0], i.b.outer[1] - b.outer[1]); if (d < best) { best = d; height = i.height; } }
+      height = next?.height ?? 9;
       height = Math.max(4, height * (0.8 + ((b.id * 7919) % 97) / 240));
     }
     if (half2) { base = half2.base; height = half2.top - half2.base; }
@@ -173,22 +194,47 @@ export function sketchRing(world: World, ring: MapData, built: BuildingInfo[], s
       panel(0, L, y1 - pen, y1, 1, 0.04);
       if (L > 1.5) { panel(0, pen, y0, y1, 1, 0.04); panel(L - pen, L, y0, y1, 1, 0.04); }
     }
+    // a pitched roof, where its other half or its neighbour has one and the footprint is near enough a box
+    const box = !b.holes.length && b.area < 1400 ? obb(b.outer) : null;
+    const like = half2 ?? next;
+    if (like?.pitched && like.ridge && box && box.hw > 1.6 && b.area / box.area > 0.7) {
+      const rise = half2 ? like.ridge - like.top : Math.min(box.hw * 0.8, like.ridge - like.top), c = Math.cos(box.ang), s = Math.sin(box.ang);
+      const W = (u: number, t: number, y: number) => [box.cx + u * c - t * s, y, box.cz + u * s + t * c];
+      const e = box.hl - Math.min(box.hw, box.hl * 0.6), top = y1 + rise;
+      const A = W(-box.hl, -box.hw, y1), B = W(box.hl, -box.hw, y1), C = W(box.hl, box.hw, y1), D = W(-box.hl, box.hw, y1), E = W(-e, 0, top), F = W(e, 0, top);
+      for (const f of [[A, B, F], [A, F, E], [C, D, E], [C, E, F], [B, C, F], [D, A, E]]) for (const p of f) v(p[0], p[1], p[2], 0);
+      continue;
+    }
     const P = (o: Pts) => { const r: THREE.Vector2[] = []; for (let i = 0; i < o.length; i += 2) r.push(new THREE.Vector2(o[i], o[i + 1])); return r; };
     const outer = P(b.outer), holes = b.holes.map(P), all = [outer, ...holes].flat();
     for (const f of THREE.ShapeUtils.triangulateShape(outer, holes)) for (const k of f) v(all[k].x, y1, all[k].y, 0);
   }
 
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('wall', new THREE.Float32BufferAttribute(walls, 3));
-  geo.setAttribute('kind', new THREE.Float32BufferAttribute(kind, 2));
   const mat = new THREE.ShaderMaterial({
     vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide,
     uniforms: { uHalf: { value: half }, uReach: { value: EDGE_MARGIN }, uNight: { value: 0 }, uSun: { value: sunDir.clone().normalize() } },
   });
-  const mesh = new THREE.Mesh(geo, mat);
-  if (pos.some((n) => !isFinite(n))) console.error('sketch ring: a coordinate is not a number');
+  // a mesh for each side, so the ones behind you aren't drawn
+  const side: number[][] = [[], [], [], []];
+  for (let t = 0; t < kind.length / 2; t += 3) {
+    const x = (pos[t * 3] + pos[t * 3 + 3] + pos[t * 3 + 6]) / 3, z = (pos[t * 3 + 2] + pos[t * 3 + 5] + pos[t * 3 + 8]) / 3;
+    side[Math.abs(x) > Math.abs(z) ? (x > 0 ? 0 : 1) : z > 0 ? 2 : 3].push(t);
+  }
+  const mesh = new THREE.Group();
   mesh.name = 'sketch ring';
-  mesh.frustumCulled = false;
+  for (const ts of side) {
+    if (!ts.length) continue;
+    const n = ts.length * 3, P = new Float32Array(n * 3), W = new Float32Array(n * 3), K = new Uint8Array(n * 2);
+    ts.forEach((t, i) => {
+      for (let k = 0; k < 9; k++) { P[i * 9 + k] = pos[t * 3 + k]; W[i * 9 + k] = walls[t * 3 + k]; }
+      for (let k = 0; k < 6; k++) K[i * 6 + k] = kind[t * 2 + k];
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
+    geo.setAttribute('wall', new THREE.BufferAttribute(W, 3));
+    geo.setAttribute('kind', new THREE.BufferAttribute(K, 2));
+    geo.computeBoundingSphere();
+    mesh.add(new THREE.Mesh(geo, mat));
+  }
   return { mesh, setNight: (n) => { mat.uniforms.uNight.value = n; } };
 }

@@ -102,6 +102,8 @@ export class Post {
         uniform float uPaper, uPaperNight; uniform vec3 uKeep; uniform mat4 uUnproject;
         varying vec2 vUv;
         float lin(float d) { float z = d * 2.0 - 1.0; return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear)); }
+        float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
         vec3 sat(vec3 c, float s) { float l = dot(c, vec3(0.299, 0.587, 0.114)); return mix(vec3(l), c, s); }
         void main() {
           vec3 col = texture2D(tDiffuse, vUv).rgb;
@@ -113,15 +115,18 @@ export class Post {
               vec4 w = uUnproject * vec4(vec3(vUv, dz) * 2.0 - 1.0, 1.0);
               vec2 p = abs(w.xz / w.w);
               float d = max(p.x, p.y) - uPaper;
-              float k = d > 0.02 ? 0.0 : smoothstep(-9.0, -0.4, d);
-              // the paper comes through in slanted strokes that widen until they meet
+              float k = d > 0.02 ? 0.0 : smoothstep(-7.5, -0.4, d);
+              // the paper comes through in slanted dabs of the brush that grow until they meet
               vec3 q = w.xyz / w.w;
-              float s = 0.5 + 0.5 * sin((q.x + q.z + q.y) * 7.5 + sin((q.x - q.z) * 0.6) * 0.35);
-              k = smoothstep(s * 0.8, s * 0.8 + 0.2, k);
+              vec2 g = vec2((q.x + q.z + q.y) * 2.6, (q.x - q.z + q.y) * 0.45);
+              float s = clamp(n2(g) * 0.7 + n2(g * 2.3 + 7.0) * 0.3, 0.0, 1.0);
+              k = smoothstep(s * 0.9, s * 0.9 + 0.1, k);
               // whoever is skating keeps their colour, and a little pool of it round their feet
               k *= smoothstep(1.3, 3.0, distance(w.xyz / w.w, uKeep));
               float lm = dot(col, vec3(0.299, 0.587, 0.114));
               vec3 paper = mix(vec3(0.86, 0.80, 0.67), vec3(0.10, 0.11, 0.25), uPaperNight);
+              // (water meets the pale wash it has past the edge)
+              paper = mix(paper, mix(vec3(0.62, 0.74, 0.74), vec3(0.08, 0.115, 0.29), uPaperNight), smoothstep(0.25, 0.5, (col.b - col.r) / max(col.b, 0.02) - 0.35) * smoothstep(0.1, 0.25, (col.g - col.r) / max(col.b, 0.02)));
               col = mix(col, paper * mix(0.45 + 0.55 * smoothstep(0.0, 0.3, lm), 1.0, k * k * 0.9), k);
             }
           }

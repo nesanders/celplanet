@@ -67,7 +67,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   split?: boolean;
   /** let go of the JS copies of vertex arrays once they're on the GPU */
   lean?: boolean;
-  /** prototype: the map read again with a margin, to draw past the edge as a sketch */
+  /** the map read again with a margin, to draw past the edge as a sketch */
   ring?: MapData | null;
 }, progress: (p: number, msg: string) => void): Promise<City> {
   const world = new World(md.half, terrain.hf);
@@ -125,6 +125,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   group.add(terrainMeshes(world, tex, nearGround, 8, quays.caps));
   prof.mark('terrain mesh');
   group.add(dioramaEdge(world, !opts.ring));
+  prof.mark('edge');
   const ring = opts.ring ? sketchRing(world, opts.ring, buildings.infos, opts.sunDir) : null;
   if (ring) group.add(ring.mesh);
   prof.mark('sketch ring');
