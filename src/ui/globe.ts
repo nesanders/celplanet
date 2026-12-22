@@ -1,3 +1,4 @@
+import { globeWidth } from '../core/gpu';
 import * as THREE from 'three';
 import { COLORS } from '../config';
 import { PLACES, type Place } from './places';
@@ -19,14 +20,8 @@ export function vecToLl(v: THREE.Vector3) {
 
 interface EarthData { land: number[][]; borders: number[][]; countries: [string, number, number, number][] }
 
-/** the globe texture's width: 8192 x 4096 where the GPU (and the device's memory) allow, else 4096 x 2048 */
-function textureWidth(maxTex: number) {
-  const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
-  return maxTex >= 8192 && mem > 4 ? 8192 : Math.min(4096, maxTex);
-}
-
 async function earthTexture(maxTex: number): Promise<{ tex: THREE.CanvasTexture; data: EarthData | null }> {
-  const W = textureWidth(maxTex), H = W / 2, k = W / 4096;
+  const W = globeWidth(maxTex), H = W / 2, k = W / 4096;
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const g = c.getContext('2d')!;
@@ -270,6 +265,8 @@ export class GlobeView {
 
   show(on: boolean) {
     this.active = on;
+    // out of sight, its big texture comes off the GPU (it goes back up when the globe is next drawn)
+    if (!on) (this.earth.material as THREE.MeshToonMaterial).map?.dispose();
     this.labelLayer.style.display = on ? '' : 'none';
   }
 }

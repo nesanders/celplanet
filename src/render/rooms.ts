@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { keepAlive } from './dispose';
 import type { WallSet } from './layers';
+import { GPU } from '../core/gpu';
 import { SCENE_ATLAS, SCENE_COUNT, sceneAnims, sceneAtlas } from './windowscenes';
 import { BIG_DECL, STORE_GENERIC, RECIPE_NAMES, bigIndex, bigRoomTexture } from './bigrooms';
 
@@ -621,7 +622,7 @@ export function addRooms(m: THREE.MeshToonMaterial, set: WallSet, depth = 3.6, d
   noSigns.needsUpdate = true;
   // (only the shader sees these: listed here so disposing the material frees them too)
   ((m.userData.textures ??= []) as THREE.Texture[]).push(set.map.tex, set.lit.tex, set.glass.tex);
-  const prev = m.onBeforeCompile;
+  const prev = m.onBeforeCompile, plain = GPU.safe > 1;
   m.onBeforeCompile = (shader, r) => {
     prev?.call(m, shader, r);
     shader.uniforms.uWalls = { value: set.map.tex };
@@ -632,12 +633,12 @@ export function addRooms(m: THREE.MeshToonMaterial, set: WallSet, depth = 3.6, d
     shader.uniforms.uRoomIter = { value: 8 };
     shader.uniforms.uStoreKinds = { value: store ? store.kinds : NO_KINDS };
     shader.uniforms.uKindSigns = { value: store ? store.signs : noSigns };
-    shader.uniforms.uBig = { value: bigRoomTexture() };
+    shader.uniforms.uBig = { value: plain ? noSigns : bigRoomTexture() };
     shader.uniforms.uRoomNight = ROOMS.uRoomNight;
     shader.uniforms.uRoomsOn = ROOMS.uRoomsOn;
     shader.uniforms.uRoomDepth = { value: depth };
     shader.uniforms.uRoomTime = ROOMS.uRoomTime;
-    shader.uniforms.uScenes = { value: sceneAtlas() };
+    shader.uniforms.uScenes = { value: plain ? noSigns : sceneAtlas() };
     shader.uniforms.uSceneAnim = { value: sceneAnims() };
     shader.uniforms.uSceneRate = ROOMS.uSceneRate;
     shader.uniforms.uSceneForce = ROOMS.uSceneForce;
@@ -647,9 +648,9 @@ export function addRooms(m: THREE.MeshToonMaterial, set: WallSet, depth = 3.6, d
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${FRAG_DECL}`)
       .replace('#include <map_fragment>', WALL_MAP)
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${SIGN_FRAG}\n${FRAG}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${SIGN_FRAG}\n${plain ? '' : FRAG}`)
       // lit rooms replace the old flat lit-window glow on the glass
       .replace('#include <emissivemap_fragment>', `${WALL_EMISSIVE}\ntotalEmissiveRadiance = totalEmissiveRadiance * (1.0 - roomMask) + roomEmit;\nif (signHit > 0.5) totalEmissiveRadiance = emissive * signCol;`);
   };
-  m.customProgramCacheKey = () => 'rooms';
+  m.customProgramCacheKey = () => (plain ? 'walls' : 'rooms');
 }

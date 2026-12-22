@@ -3,6 +3,7 @@ import { mulberry32 } from '../core/math';
 import { FONT_BLOCK, FONT_TAG, PALETTES, graffitiPiece } from './textures';
 import { posterArt, wallTag, tagWordOf } from './wallart';
 import { keepAlive } from './dispose';
+import { GPU } from '../core/gpu';
 import { Layers, pixels, type Design, type WallSet } from './layers';
 import { DESIGNS } from './facades';
 import type { HouseStyle } from '../geo/region';
@@ -523,24 +524,25 @@ function castleFacade(g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, 
 
 /** side of one facade design, in texels; its lit windows and glass mask are soft-edged, so half does for them */
 const FACADE = 512;
+/** ...as it goes on the GPU */
+const side = () => (GPU.safe ? FACADE / 2 : FACADE);
 /** the texture layers for `n` facade designs (see paintFacadeLayer) */
 export const facadeLayers = (n: number): WallSet => ({
-  map: new Layers(FACADE, FACADE, n), lit: new Layers(FACADE / 2, FACADE / 2, n), glass: new Layers(FACADE / 2, FACADE / 2, n, { srgb: false, two: true }),
+  map: new Layers(side(), side(), n), lit: new Layers(side() / 2, side() / 2, n), glass: new Layers(side() / 2, side() / 2, n, { srgb: false, two: true }),
 });
 
 /** paint design `k` of a facade family */
 export function paintDesign(kind: Facade, seed: number, k: number, style?: HouseStyle, design = ''): Design {
   const S = FACADE;
   // (read straight back, so they're kept off the GPU)
-  const [, g] = cv(S, S, true), [e, h] = cv(S, S, true), [gm, gmc] = cv(S, S, true), [, d] = cv(S / 2, S / 2, true);
+  const [c, g] = cv(S, S, true), [e, h] = cv(S, S, true), [gm, gmc] = cv(S, S, true), T = side();
   gmc.fillStyle = '#000'; gmc.fillRect(0, 0, S, S);
   h.fillStyle = '#000000'; h.fillRect(0, 0, S, S);
   GLASS = gmc;
   paintFacade(g, h, kind, seed + k * 101, style, design);
   GLASS = null;
-  d.imageSmoothingQuality = 'high';
-  const half = (src: HTMLCanvasElement, two: boolean) => { d.drawImage(src, 0, 0, S / 2, S / 2); return pixels(d, two); };
-  return { map: pixels(g), lit: half(e, false), glass: half(gm, true) };
+  const at = (src: HTMLCanvasElement, w: number, two = false) => { const [, d] = cv(w, w, true); d.imageSmoothingQuality = 'high'; d.drawImage(src, 0, 0, w, w); return pixels(d, two); };
+  return { map: T === S ? pixels(g) : at(c, T), lit: at(e, T / 2), glass: at(gm, T / 2, true) };
 }
 
 function paintFacade(g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, kind: Facade, seed: number, style: HouseStyle | undefined, design: string) {
@@ -904,7 +906,7 @@ export function* paintStorefronts(seed: number, loc: Locale = EN): Generator<voi
   g.restore(); h.restore(); gmc.restore(); GLASS = null;
   yield;
   // phones cap textures at 4096 px: scale the strip down to fit
-  const w = Math.min(4096, c.width), hh = Math.round((c.height * w) / c.width), [, d] = cv(w, hh, true);
+  const w = Math.min(GPU.safe ? 2048 : 4096, c.width), hh = Math.round((c.height * w) / c.width), [, d] = cv(w, hh, true);
   d.imageSmoothingQuality = 'high';
   const strip = (src: HTMLCanvasElement, o: { srgb?: boolean; two?: boolean } = {}) => { const L = new Layers(w, hh, 1, { clampT: true, ...o }); d.drawImage(src, 0, 0, w, hh); L.set(0, pixels(d, o.two)); L.tex.anisotropy = 8; return L; };
   const map = strip(c); yield;

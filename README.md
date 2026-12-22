@@ -1057,6 +1057,14 @@ triangles a frame) and memory (a 462 MB heap after garbage collection).
   weren't freed with their materials either (9 GPU textures a square in Paris); a material now
   lists such textures for disposal. Checked by loading, leaving and reloading a square four times
   (GPU textures on the globe stay at 12, geometries at 7) and with two minutes of play (flat).
+- **When the browser takes the graphics away** (`src/core/gpu.ts`): a phone short of graphics memory
+  drops the page's WebGL context, and everything but the HUD goes white. The game stops and offers
+  to reload the same square; if the graphics went while they were in use (not while the page was in
+  the background), LIGHT GRAPHICS goes up a step in the settings: smaller textures and nearer view
+  and detail distances, then no rooms behind the windows. The globe's texture is 4096 px wide on
+  phones and tablets, 8192 px elsewhere, and is off the GPU while you skate. Times Square on a phone
+  takes about 320 MB of graphics memory (it was about 500), 240 MB on LIGHT GRAPHICS and 220 MB on
+  the lightest. `?safe=0..2` picks one for a test.
 - **MEMORY SAVER** (phones default ON): once the city is built it's drawn once, whole, into a 1×1
   target, so every mesh is on the GPU and three.js lets go of its JS copy of the vertex arrays
   (135 MB down to 12 MB); this also compiles every shader before the curtain goes up, rather than

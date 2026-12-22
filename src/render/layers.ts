@@ -22,10 +22,12 @@ export class Layers {
     t.anisotropy = 4;
     t.needsUpdate = true;
     // (once it's on the GPU the painted copy goes)
-    t.onUpdate = () => { (t.image as { data: Uint8Array | null }).data = null; t.onUpdate = null; };
+    t.onUpdate = () => { (t.image as { data: Uint8Array | null }).data = null; this.data = NONE; t.onUpdate = null; };
   }
   set(k: number, px: Uint8Array) { this.data.set(px, k * this.w * this.h * this.bytes); }
 }
+
+const NONE = new Uint8Array(0);
 
 /** a canvas's pixels as a layer: its top row last (as three.js flips a canvas texture); two: only red and green */
 export function pixels(g: CanvasRenderingContext2D, two = false): Uint8Array {

@@ -49,6 +49,7 @@ import { regionOf } from './geo/region';
 import { localRegion } from './world/buildings';
 import { loadCountries } from './geo/country';
 import { breathe, drawn } from './core/breathe';
+import { GPU, onGpuLost } from './core/gpu';
 import { paintAhead } from './world/buildings';
 import { GlobeView, DetailMap, type Pick } from './ui/globe';
 import { favorites, favSaved, storeFav, MAX_FAVS } from './geo/favorites';
@@ -75,9 +76,9 @@ prof.onMark = pumpMusic;
 // settings
 // ---------------------------------------------------------------------------
 type TimeOfDay = 'live' | 'day' | 'sunset' | 'night';
-interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; view: number; detailDist: number; lean: boolean; keyHints: boolean; trade: boolean; free: boolean }
+interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; view: number; detailDist: number; lean: boolean; safe: number; keyHints: boolean; trade: boolean; free: boolean }
 const mobile = matchMedia('(pointer: coarse)').matches;
-const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile, keyHints: !mobile, trade: true, free: false };
+const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile, safe: 0, keyHints: !mobile, trade: true, free: false };
 const settings: Settings = (() => {
   try { return { ...defaults, ...JSON.parse(localStorage.getItem('celplanet-settings') ?? '{}') }; } catch { return { ...defaults }; }
 })();
@@ -119,10 +120,12 @@ if (q.get('rooms') === '0') ROOMS.uRoomsOn.value = 0;
   const sc = q.get('scenes');
   if (sc) { ROOMS.uSceneRate.value = 1; ROOMS.uSceneForce.value = SCENES.findIndex((s) => s.id === sc); }
 }
-// (for tests: ?view=0..2 &ddist=0..3 &lean=0|1, not saved)
+// (for tests: ?view=0..2 &ddist=0..3 &lean=0|1 &safe=0..2, not saved)
 if (q.has('view')) settings.view = Number(q.get('view'));
 if (q.has('ddist')) settings.detailDist = Number(q.get('ddist'));
 if (q.has('lean')) settings.lean = q.get('lean') === '1';
+if (q.has('safe')) settings.safe = Number(q.get('safe'));
+GPU.safe = settings.safe;
 if (q.has('mode')) settings.free = q.get('mode') === 'free';
 if (['live', 'day', 'sunset', 'night'].includes(q.get('time') ?? '')) settings.time = q.get('time') as TimeOfDay;
 
@@ -900,6 +903,7 @@ let design: TagDesign = loadDesign();
 let sky: THREE.Mesh | null = null;
 let hemi: THREE.HemisphereLight | null = null, sun: THREE.DirectionalLight | null = null;
 let abort: AbortController | null = null;
+let lostGpu = false;
 let here = { lat: 0, lon: 0, name: '' };
 
 const loadBox = gscreen.querySelector<HTMLElement>('.gload')!;
@@ -978,6 +982,22 @@ function setLink(lat: number | null, lon = 0, name = '') {
   }
   history.replaceState(null, '', u.toString().replace(/%2C/g, ','));
 }
+/** the browser has taken the graphics away: stop, say so, and offer the same square again, lighter if it was in use */
+onGpuLost(renderer.domElement, (away) => {
+  const at = mode === 'loading' || mode === 'play' ? here : null;
+  route?.save();
+  abort?.abort();
+  if (session) session.paused = true;
+  audio?.suspend();
+  lostGpu = true;
+  const lighter = !away && settings.safe < 2;
+  if (!away) { settings.safe = Math.min(2, settings.safe + 1); settings.quality = 0; settings.view = Math.min(settings.view, 0); settings.detailDist = 0; settings.lean = true; save(); }
+  const box = document.createElement('div');
+  box.className = 'gpulost';
+  box.innerHTML = `<b>THE GRAPHICS STOPPED</b><p>${away ? 'Your browser took the graphics back while you were away.' : 'Your browser ran out of graphics memory, or gave up waiting for it.'}${lighter ? ' Reload to carry on with lighter graphics.' : ' Reload to carry on.'}</p><button>RELOAD</button>${lighter ? '<small>To go back: SETTINGS, GRAPHICS, LIGHT GRAPHICS</small>' : ''}`;
+  box.querySelector('button')!.addEventListener('click', () => { if (at) setLink(at.lat, at.lon, at.name); location.reload(); });
+  document.body.appendChild(box);
+});
 async function copyLink() {
   try { await navigator.clipboard.writeText(location.href); hud.announce('LINK COPIED', '#22e4ff'); }
   catch { prompt('Copy this link:', location.href); }
@@ -1065,7 +1085,7 @@ async function startSkate(p0: Pick, bare = false) {
     }
     // which country (and so which regional character): the grid is a chunk of its own, fetched once
     await loadCountries();
-    const c = await buildCity(md, terrain, { detail: settings.quality ? 1 : 0.6, texSize: settings.quality ? 4096 : 2048, sunDir: DAYSKY.sunDir, split: detailDist() < Infinity, lean: settings.lean, ring }, (pp, m) => { status(m, 0.35 + pp * 0.55); viz.activate(pp < 0.1 ? 'water' : pp < 0.4 ? 'buildings' : pp < 0.65 ? 'streets' : pp < 0.75 ? 'trees' : 'skate'); });
+    const c = await buildCity(md, terrain, { detail: settings.quality ? 1 : 0.6, texSize: settings.quality ? 4096 : GPU.safe ? 1024 : 2048, sunDir: DAYSKY.sunDir, split: detailDist() < Infinity, lean: settings.lean, ring }, (pp, m) => { status(m, 0.35 + pp * 0.55); viz.activate(pp < 0.1 ? 'water' : pp < 0.4 ? 'buildings' : pp < 0.65 ? 'streets' : pp < 0.75 ? 'trees' : 'skate'); });
     viz.setSkate(c.world.allRails.filter((r) => r.name !== 'roof edge' && r.name !== 'train track'), c.kit.spots);
     if (!q.has('bot')) await viz.finish();
     if (signal.aborted) return;
@@ -1499,6 +1519,7 @@ function buildMenu(page: 'main' | 'settings' | 'flair' | 'powers') {
       { label: 'VIEW DISTANCE', value: () => VIEW_NAMES[settings.view] ?? 'FAR', change: (d) => { settings.view = cycle(VIEW_NAMES.length, settings.view, d); save(); applyTime(); applyCull(); } },
       { label: 'DETAIL DISTANCE', value: () => DETAIL_NAMES[settings.detailDist] ?? 'ALL', change: (d) => { settings.detailDist = cycle(DETAIL_NAMES.length, settings.detailDist, d); save(); applyCull(); } },
       { label: 'MEMORY SAVER', note: 'next square', value: () => (settings.lean ? 'ON' : 'OFF'), change: () => { settings.lean = !settings.lean; save(); } },
+      { label: 'LIGHT GRAPHICS', note: 'after a reload', value: () => ['OFF', 'ON', 'LIGHTEST'][settings.safe] ?? 'OFF', change: (d) => { settings.safe = cycle(3, settings.safe, d); save(); } },
       { label: 'TIME OF DAY', value: () => (settings.time === 'live' ? 'LOCAL' : settings.time.toUpperCase()), change: (d) => { settings.time = TIMES[cycle(TIMES.length, TIMES.indexOf(settings.time), d)]; save(); applyTime(); setLink(here.lat, here.lon, here.name); } },
       { label: 'AUDIO', head: true },
       { label: 'SOUND', value: () => (settings.sound ? 'ON' : 'OFF'), change: () => { settings.sound = !settings.sound; save(); applyVolumes(); } },
@@ -1647,6 +1668,7 @@ function frame(now: number) {
   const raw = (now - last) / 1000, dt = Math.min(0.1, raw);
   last = now;
   ROOMS.uRoomTime.value = (now / 1000) % 3600;
+  if (lostGpu) return;
   if (mode === 'boot') { requestAnimationFrame(frame); return; }
   if (mode === 'globe' || mode === 'loading' || !scene || !session) {
     requestAnimationFrame(frame);
