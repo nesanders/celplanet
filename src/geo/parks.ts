@@ -64,7 +64,8 @@ export function trackWay(t: Record<string, string>, pts: Pts, nodes: number[]): 
   const layer = Number(t.layer) || 0;
   return {
     pts, nodes, layer,
-    hidden: t.tunnel === 'yes' || t.tunnel === 'building_passage' || layer < 0 || /^(yes|building_passage)$/.test(t.covered ?? '') && t['roller_coaster:track'] !== 'station' || t.location === 'underground' || t.indoor === 'yes',
+    // (a layer below zero alone is only where it dips under another piece, often a metre or two)
+    hidden: t.tunnel === 'yes' || t.tunnel === 'building_passage' || /^(yes|building_passage)$/.test(t.covered ?? '') && t['roller_coaster:track'] !== 'station' || t.location === 'underground' || t.indoor === 'yes',
     station: t['roller_coaster:track'] === 'station' || t.roller_coaster === 'station',
     forward: t.oneway === 'yes',
     wood: /wood/.test(`${t.material ?? ''}${t['roller_coaster:type'] ?? ''}${t['track:material'] ?? ''}`) || undefined,
@@ -109,7 +110,7 @@ export function joinTrack(ways: TrackWay[], half: number): CoasterRun[] {
   const len = (w: TrackWay) => { let l = 0; for (let k = 2; k < w.pts.length; k += 2) l += Math.hypot(w.pts[k] - w.pts[k - 2], w.pts[k + 1] - w.pts[k - 1]); return l; };
   // the longest pieces first: circuits before the spurs off them
   const order = ways.map((_, i) => i).sort((a, b) => len(ways[b]) - len(ways[a]));
-  const runs: CoasterRun[] = [];
+  const runs: CoasterRun[] = [], chains: { c: P[]; loop: boolean }[] = [];
   for (const i of order) {
     if (used[i] || ways[i].pts.length < 4) continue;
     used[i] = 1;
@@ -127,7 +128,41 @@ export function joinTrack(ways: TrackWay[], half: number): CoasterRun[] {
       if (a >= 0 && b >= 0) fwd += Math.sign(b - a);
     }
     if (fwd < 0) chain.reverse();
-    const closed = last === first && chain.length > 6;
+    chains.push({ c: chain, loop: last === first });
+  }
+  // a few metres nobody mapped: two loose ends that point at each other are one track
+  /** the way a chain is heading as it leaves by this end */
+  const out = (c: P[], tail: boolean) => {
+    const e = tail ? c[c.length - 1] : c[0]; let k = 1, q = e;
+    while (k < c.length) { q = tail ? c[c.length - 1 - k] : c[k]; if (Math.hypot(e.x - q.x, e.z - q.z) > 2) break; k++; }
+    const l = Math.hypot(e.x - q.x, e.z - q.z) || 1;
+    return { x: e.x, z: e.z, dx: (e.x - q.x) / l, dz: (e.z - q.z) / l };
+  };
+  for (let again = true; again;) {
+    again = false;
+    let best = 9, pick: [number, boolean, number, boolean] | null = null;
+    chains.forEach((A, i) => { if (!A.loop) for (const ta of [true, false]) chains.forEach((B, j) => {
+      if (B.loop || j < i) return;
+      for (const tb of [true, false]) {
+        if (i === j && (ta === tb || A.c.length < 12)) continue;
+        const a = out(A.c, ta), b = out(B.c, tb), gx = b.x - a.x, gz = b.z - a.z, g = Math.hypot(gx, gz);
+        if (g < best && a.dx * b.dx + a.dz * b.dz < -0.4 && (g < 0.5 || (a.dx * gx + a.dz * gz) / g > 0.5 && (b.dx * gx + b.dz * gz) / g < -0.5)) { best = g; pick = [i, ta, j, tb]; }
+      }
+    }); });
+    if (pick) {
+      const [i, ta, j, tb] = pick as [number, boolean, number, boolean];
+      again = true;
+      if (i === j) { chains[i].loop = true; chains[i].c.push(chains[i].c[0]); continue; }
+      // (the longer one keeps its direction)
+      const A = chains[i], B = chains[j], keepA = A.c.length >= B.c.length;
+      const [h, th, o, to] = keepA ? [A.c, ta, B.c, tb] : [B.c, tb, A.c, ta];
+      const q = to === th ? o.slice().reverse() : o;
+      chains[i] = { c: th ? [...h, ...q] : [...q, ...h], loop: false };
+      chains.splice(j, 1);
+    }
+  }
+  for (const { c: chain, loop } of chains) {
+    const closed = loop && chain.length > 6;
     const inside = (p: P) => Math.abs(p.x) < half - 4 && Math.abs(p.z) < half - 4;
     // a circuit that leaves the square is what's left of it inside
     let pieces: P[][] = [];

@@ -26,6 +26,10 @@ export interface Track {
   /** speed the trains take each sample at (m/s) */
   speed: Float32Array;
   rails: number; posts: number; colour: number;
+  /** a tunnel out in the open: hoops round the track */
+  hoops: Uint8Array;
+  /** where the track just stops: a buffer at the start, at the end */
+  stop: [boolean, boolean];
 }
 
 /** track, supports and trains, for each coaster in turn */
@@ -36,19 +40,43 @@ const LIVERY: [track: number, posts: number, train: number][] = [
 
 export function planCoasters(md: MapData, world: World, roads: RoadIndex, seed: number): Track[] {
   const stations = md.buildings.filter((b) => b.solid && b.kind !== 'roof' && b.minHeight > 4.5 || b.kind === 'roof' && b.minHeight > 4.5).map((b) => ({ b, bb: bounds(b.outer) }));
+  // what can hide a track: a building with walls. Under an open-sided roof it's in plain sight
+  const walled = md.buildings.filter((b) => b.kind !== 'roof' && b.minHeight < 2.5 && b.height > 2.5).map((b) => ({ b, bb: bounds(b.outer) }));
+  const canopies = md.buildings.filter((b) => b.kind === 'roof' || b.minHeight >= 2.5).map((b) => ({ b, bb: bounds(b.outer) }));
+  type Box = (typeof walled)[number];
+  const over = (l: Box[], x: number, z: number) => l.find((s) => x > s.bb.minX && x < s.bb.maxX && z > s.bb.minZ && z < s.bb.maxZ && pointInRing(x, z, s.b.outer) && !s.b.holes?.some((h) => pointInRing(x, z, h)));
   const list = md.coasters.map((r, i) => plan(r, i)).filter((t): t is Plan => !!t);
   const other = new Map<number, [number, number][]>();
   const key = (x: number, z: number) => Math.floor(x / 4) * 100003 + Math.floor(z / 4);
   list.forEach((p, i) => p.x.forEach((x, k) => { const q = key(x, p.z[k]), l = other.get(q); if (l) l.push([i, k]); else other.set(q, [[i, k]]); }));
 
+  // an end that meets other track (a switch, a spike, a siding) meets it at the same height; one that
+  // meets nothing comes down to the ground and a buffer, unless it runs off the square
+  for (const [i, p] of list.entries()) if (!p.closed) for (const e of [0, 1]) {
+    const k = e ? p.n - 1 : 0;
+    let best = 3.6;
+    for (const [j, q] of list.entries()) for (let m = 0; m < q.n; m++) {
+      if (i === j && Math.abs(m - k) < 12) continue;
+      const d = Math.hypot(q.x[m] - p.x[k], q.z[m] - p.z[k]);
+      // (of two loose ends the longer one leads)
+      if (d < best && (q.closed || (m > 0 && m < q.n - 1) || q.n > p.n || (q.n === p.n && j < i)) && !(i === j && m > 0 && m < q.n - 1 && p.n < 30)) { best = d; p.tie[e] = [j, m]; }
+    }
+    if (p.tie[e] || p.hid[k] || Math.max(Math.abs(p.x[k]), Math.abs(p.z[k])) > md.half - 14) continue;
+    p.stop[e] = true;
+    for (let d = 0; d < 14 && d < p.n / 2; d++) { const m = e ? p.n - 1 - d : d, f = 0.5 + 0.5 * Math.cos((d / 14) * Math.PI); if (!p.st[m]) p.goal[m] += (p.ground[m] + 1.5 - p.goal[m]) * f; }
+  }
+  const joined = (p: Plan, k: number, j: number) => (!!p.tie[0] && p.tie[0][0] === j && k < 7) || (!!p.tie[1] && p.tie[1][0] === j && k > p.n - 8);
+
   for (let round = 0; round < 6; round++) {
-    for (const p of list) relax(p);
+    // (the hosts settle first, being longer)
+    for (const p of [...list].sort((a, b) => b.n - a.n)) relax(p);
     if (round === 5) break;
     // where two stretches cross, one goes over: the higher layer, else whichever is higher already
     for (const [i, p] of list.entries()) for (let k = 0; k < p.n; k++) {
       if (p.hid[k]) continue;
       for (let dx = -4; dx <= 4; dx += 4) for (let dz = -4; dz <= 4; dz += 4) for (const [j, m] of other.get(key(p.x[k] + dx, p.z[k] + dz)) ?? []) {
         const q = list[j];
+        if (joined(p, k, j) || joined(q, m, i)) continue;
         if (q.hid[m] || Math.hypot(q.x[m] - p.x[k], q.z[m] - p.z[k]) > 2.6) continue;
         if (i === j) { const d = Math.abs(m - k); if (Math.min(d, p.closed ? p.n - d : d) < 9) continue; }
         // side by side (a racing coaster's two tracks, a switch): not a crossing
@@ -60,9 +88,15 @@ export function planCoasters(md: MapData, world: World, roads: RoadIndex, seed: 
       }
     }
   }
-  return list.map(finish);
+  // one ride, one livery: a siding is painted like what it branches off, and like its namesake
+  const like = (i: number, hops = 0): number => {
+    const p = list[i], host = p.tie[0] ?? p.tie[1], same = p.run.name ? list.findIndex((q) => q.run.name === p.run.name) : -1;
+    if (same >= 0 && same < i) return like(same, hops + 1);
+    return host && host[0] !== i && hops < 6 ? like(host[0], hops + 1) : i;
+  };
+  return list.map((p, i) => finish(p, list[like(i)]));
 
-  interface Plan { n: number; closed: boolean; x: number[]; z: number[]; y: Float64Array; goal: Float64Array; min: Float64Array; layer: number[]; hid: Uint8Array; st: Uint8Array; run: CoasterRun; i: number; peak: number }
+  interface Plan { n: number; closed: boolean; x: number[]; z: number[]; y: Float64Array; goal: Float64Array; min: Float64Array; layer: number[]; hid: Uint8Array; st: Uint8Array; run: CoasterRun; i: number; peak: number; ground: number[]; cap: Float64Array; hoops: Uint8Array; tie: [[number, number] | null, [number, number] | null]; stop: [boolean, boolean] }
 
   function plan(run: CoasterRun, i: number): Plan | null {
     // a point every couple of metres
@@ -92,6 +126,21 @@ export function planCoasters(md: MapData, world: World, roads: RoadIndex, seed: 
     const g = ground.map((_, k) => { let s = 0; for (let e = -8; e <= 8; e++) s += ground[at(k + e)]; return s / 17; });
     const top = Math.max(0, ...layer);
     const peak = clamp(5 + len * 0.024 + top * 3, 7, 48);
+    // a tunnel with nothing over it but sky, or an open-sided roof, is track you can see
+    const hoops = new Uint8Array(n), cap = new Float64Array(n).fill(Infinity);
+    if (hid.includes(0)) {
+      const tunnel = hid.slice();
+      for (let k = 0; k < n; k++) {
+        if (!tunnel[k] || over(walled, x[k], z[k])) continue;
+        const roof = over(canopies, x[k], z[k]);
+        if (roof && roof.b.minHeight < 3.2) continue;
+        hid[k] = 0;
+        if (roof) cap[k] = world.terrainAt(x[k], z[k]) + roof.b.minHeight - 2.1;
+        else hoops[k] = 1;
+      }
+      // (a metre or two of sky between two buildings isn't worth coming out for)
+      for (let k = 0; k < n; k++) if (tunnel[k] && !hid[k]) { let a = k, b = k; while (a > k - 4 && a > 0 && !hid[a - 1]) a--; while (b < k + 4 && b < n - 1 && !hid[b + 1]) b++; if (b - a < 3) for (let q = a; q <= b; q++) if (tunnel[q]) { hid[q] = 1; hoops[q] = 0; cap[q] = Infinity; } }
+    }
     // do the layers say where it climbs? If not: a lift hill out of the station, then hills
     const said = layer.filter((l) => l >= 1).length > n * 0.12;
     let s0 = st.lastIndexOf(1); if (s0 < 0) s0 = 0;
@@ -104,6 +153,7 @@ export function planCoasters(md: MapData, world: World, roads: RoadIndex, seed: 
       const W = 0.5 - 0.5 * Math.cos(ph * Math.PI * 2);
       let h: number;
       if (hid[k]) h = layer[k] < 0 ? -2.5 : 2.5 + Math.max(0, layer[k]) * 5;
+      else if (hoops[k] || cap[k] < Infinity) h = 1.4;
       else if (said) h = layer[k] <= 0 ? 1.9 + W * peak * 0.24 : peak * (0.18 + 0.82 * Math.pow(layer[k] / top, 0.8)) * (0.66 + 0.34 * W);
       else if (e < 6) h = 1.6;
       else if (e < 6 + liftN && liftN < n * 0.4) { h = 1.6 + (peak - 1.6) * ((e - 6) / liftN); ph = 0.5; }
@@ -111,7 +161,8 @@ export function planCoasters(md: MapData, world: World, roads: RoadIndex, seed: 
       goal[k] = g[k] + h;
       const roof = world.groundAt(x[k], z[k], Infinity), high = roof - world.terrainAt(x[k], z[k]);
       min[k] = hid[k] ? -Infinity : ground[k] + 1.6;
-      if (!hid[k] && !st[k]) {
+      if (cap[k] < Infinity) min[k] = Math.min(cap[k], ground[k] + 1);
+      else if (!hid[k] && !st[k]) {
         const c = roads.clearance(x[k], z[k]);
         if (c < 0.8) min[k] = ground[k] + (roads.clearance(x[k], z[k], true) < 0.8 ? 5.2 : 3.4);
         // over a roof, or (a hall much taller than the ride) through the building
@@ -125,27 +176,31 @@ export function planCoasters(md: MapData, world: World, roads: RoadIndex, seed: 
       if (st[k]) { goal[k] = sg + 1.3 + Math.max(0, layer[k]) * 5; min[k] = goal[k]; }
       else { let near = !closed && (k < 5 || k > n - 6); for (let e = -7; e <= 7 && !near; e++) near = !!st[at(k + e)]; if (near && min[k] < ground[k] + 1.7) min[k] = ground[k] + 1.1; }
     }
-    return { n, closed, x, z, y: Float64Array.from(goal), goal, min, layer, hid: Uint8Array.from(hid), st: Uint8Array.from(st), run, i, peak };
+    return { n, closed, x, z, y: Float64Array.from(goal), goal, min, layer, hid: Uint8Array.from(hid), st: Uint8Array.from(st), run, i, peak, ground, cap, hoops, tie: [null, null], stop: [false, false] };
   }
 
   /** the smoothest line near what's wanted that stays above what it must */
   function relax(p: Plan) {
-    const { n, y, goal, min, st } = p, wrap = p.closed;
+    const { n, y, goal, min, st, cap } = p, wrap = p.closed;
+    const pin = () => { for (const e of [0, 1]) { const t = p.tie[e]; if (t) y[e ? n - 1 : 0] = list[t[0]].y[t[1]]; } };
+    const tied = (k: number) => (k === 0 && !!p.tie[0]) || (k === n - 1 && !!p.tie[1]);
+    pin();
     for (let it = 0; it < 160; it++) {
       for (let q = 0; q < n; q++) {
         const k = it % 2 ? n - 1 - q : q;
+        if (tied(k)) continue;
         if (st[k]) { y[k] = goal[k]; continue; }
         const a = y[k > 0 ? k - 1 : wrap ? n - 1 : 0], b = y[k < n - 1 ? k + 1 : wrap ? 0 : n - 1];
-        y[k] = Math.max(min[k], (a + b) * 0.488 + goal[k] * 0.024);
+        y[k] = Math.min(cap[k], Math.max(min[k], (a + b) * 0.488 + goal[k] * 0.024));
       }
     }
     // a last light pass takes the kinks out where it only just clears something
-    for (let it = 0; it < 6; it++) for (let k = 1; k < n - 1; k++) if (!st[k]) y[k] = Math.max(min[k] - 0.5, (y[k - 1] + 2 * y[k] + y[k + 1]) / 4);
+    for (let it = 0; it < 6; it++) for (let k = 1; k < n - 1; k++) if (!st[k]) y[k] = Math.min(cap[k], Math.max(min[k] - 0.5, (y[k - 1] + 2 * y[k] + y[k + 1]) / 4));
     // and nothing steeper than a train could take
     for (let e = 0; e < n * 4; e++) { const up = e < n * 2, k = up ? e % n : n - 1 - (e % n), m = up ? k - 1 : k + 1; if (m < 0 || m >= n) { if (!wrap) continue; } const q = (m + n) % n; if (!st[k] && !p.hid[k] && !p.hid[q]) y[k] = Math.max(y[k], y[q] - 2.5); }
   }
 
-  function finish(p: Plan): Track {
+  function finish(p: Plan, as: Plan): Track {
     const { n, closed } = p, at = (k: number) => (closed ? (k + n) % n : clamp(k, 0, n - 1));
     const pos = p.x.map((x, k) => new THREE.Vector3(x, p.y[k], p.z[k]));
     const tan = pos.map((_, k) => new THREE.Vector3().subVectors(pos[at(k + 1)], pos[at(k - 1)]).normalize());
@@ -166,9 +221,9 @@ export function planCoasters(md: MapData, world: World, roads: RoadIndex, seed: 
       const r = new THREE.Vector3(-t.z, 0, t.x).normalize(), u = new THREE.Vector3().crossVectors(r, t), c = Math.cos(bank[k]), s = Math.sin(bank[k]);
       right.push(r.clone().multiplyScalar(c).addScaledVector(u, -s)); up.push(u.multiplyScalar(c).addScaledVector(r, s));
     });
-    const liv = LIVERY[(p.i * 3 + (seed & 7)) % LIVERY.length], col = p.run.colour && /^#[0-9a-f]{6}$/i.test(p.run.colour) ? parseInt(p.run.colour.slice(1), 16) : liv[0];
-    const wood = p.run.wood ?? (closed && n * DS > 600 && mulberry32(seed + p.i * 31)() < 0.22);
-    return { n, closed, len: n * DS, wood, name: p.run.name, pos, right, up, tan, hid: p.hid, station: p.st, speed, rails: wood ? 0xe8432e : col, posts: wood ? 0xf4ead4 : liv[1], colour: liv[2] };
+    const liv = LIVERY[(as.i * 3 + (seed & 7)) % LIVERY.length], paint = p.run.colour ?? as.run.colour, col = paint && /^#[0-9a-f]{6}$/i.test(paint) ? parseInt(paint.slice(1), 16) : liv[0];
+    const wood = p.run.wood ?? as.run.wood ?? (as.closed && as.n * DS > 600 && mulberry32(seed + as.i * 31)() < 0.22);
+    return { n, closed, len: n * DS, wood, name: p.run.name, pos, right, up, tan, hid: p.hid, station: p.st, speed, hoops: p.hoops, stop: p.stop, rails: wood ? 0xe8432e : col, posts: wood ? 0xf4ead4 : liv[1], colour: liv[2] };
   }
 }
 
@@ -211,6 +266,20 @@ export function buildTracks(tracks: Track[], world: World, roads: RoadIndex, P: 
       const a = pt(k, -GAUGE, 0), b = pt(k, GAUGE, 0), s = pt(k, 0, -0.5);
       D.tri(a, s, b, t.rails); D.tri(a, b, s, t.rails);
       if (k % 3 === 0) L.geo(new THREE.OctahedronGeometry(0.24), [0xffe08a, 0xff8ab0, 0x8ae0ff][(k / 3) % 3], new THREE.Matrix4().setPosition(pt(k, 0, -0.95)));
+    }
+
+    // ---- a tunnel in the open: a hoop every few metres ----
+    for (let k = 0; k < last; k++) {
+      if (!t.hoops[k] || !open(k) || (k % 3 && t.hoops[at(k - 1)] && t.hoops[at(k + 1)])) continue;
+      const R = 2.3, seg = 9, arc = Array.from({ length: seg + 1 }, (_, i) => { const a = -0.45 + (i / seg) * (Math.PI + 0.9); return pt(k, Math.cos(a) * R, 0.9 + Math.sin(a) * R); });
+      for (let i = 0; i < seg; i++) P.bar(arc[i], arc[i + 1], 0.13, k % 2 ? t.posts : t.rails, 4);
+    }
+    // ---- the end of the line: a buffer ----
+    for (const e of [0, 1]) if (t.stop[e]) {
+      const k = e ? t.n - 1 : 0;
+      if (!open(k)) continue;
+      P.bar(pt(k, -0.95, 0.55), pt(k, 0.95, 0.55), 0.24, 0xe8432e, 4);
+      for (const s of [-1, 1]) P.bar(pt(k, s * GAUGE, -0.05), pt(k, s * GAUGE, 0.6), 0.12, t.posts, 4);
     }
 
     // ---- supports ----
