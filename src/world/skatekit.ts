@@ -1,7 +1,7 @@
 import { localeAt } from '../geo/locale';
 import * as THREE from 'three';
 import { nearOnly, type NearInstances } from '../render/nearinst';
-import type { MapData, Road } from '../geo/mapdata';
+import type { MapData, Railway, Road } from '../geo/mapdata';
 import type { BuildingInfo } from './buildings';
 import type { Elevation } from './bridges';
 import { World, Oriented, Rail, qpProfile } from './collision';
@@ -32,6 +32,8 @@ export interface SkateKit {
   counts: Record<string, number>;
   /** good places to start: skate spots */
   spots: THREE.Vector3[];
+  /** the train tracks as laid: x, z, y of the middle of each, down on the sleepers */
+  tracks: { rw: Railway; P: number[] }[];
   /** linked runs over the roofs (lines.ts): their gaps are scored as you hit them */
   lines: Lines;
   /** draw the pads, once every builder that adds some is done */
@@ -443,6 +445,7 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
   // ---- 6. train tracks: rails you can ride for blocks
   const ballast = toon(0x8a7f88, { bands: 3 });
   const sleeper = toon(0x5a4438);
+  const tracks: SkateKit['tracks'] = [];
   for (const rw of md.railways) {
     const ys = el.railY.get(rw)!;
     const p = rw.pts, n = p.length / 2;
@@ -472,6 +475,7 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
       if (i > 0) split(P[P.length - 3], P[P.length - 2], P[P.length - 1], x, z, y, 0);
       P.push(x, z, y);
     }
+    tracks.push({ rw, P });
     const m = P.length / 3;
     // each steel rail is its own grind line, offset either side of the centre line (mitred at bends)
     const side: [number, number][] = [];
@@ -562,7 +566,7 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
   let arrows: NearInstances | null = null;
   let spin = 0;
   return {
-    group, pads, counts, spots, lines,
+    group, pads, counts, spots, lines, tracks,
     showPads() {
       padGeo.ring.rotateX(Math.PI / 2);
       padMesh(padGeo.plate, padMats[0], pads.filter((p) => p.h === undefined), 0.12);

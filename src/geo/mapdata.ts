@@ -133,6 +133,8 @@ export interface ClutterAsk { id: string; x: number; z: number; ang: number; onR
 export interface Waterline { pts: Pts; width: number }
 export interface Railway {
   pts: Pts; bridge: boolean; layer: number; tunnel: boolean; kind: string; name?: string;
+  /** a siding, a yard or a crossover: not somewhere trains run through */
+  siding?: boolean;
   /** station floor the tracks are on (level=2), when that's the only hint they're raised */
   level?: number;
   /** a bridge end that carries on up (onto another viaduct, or off the square) rather than coming down */
@@ -658,7 +660,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
       const upstairs = t.tunnel !== 'yes' && level >= 1 && layer >= -1 ? level : 0;
       const tunnel = !up && !upstairs && (t.tunnel === 'yes' || layer < 0 || t.railway === 'subway');
       if (tunnel) continue;
-      for (const piece of clipLine(pts, half)) md.railways.push({ pts: piece.pts, bridge: up, layer: up ? Math.max(1, layer) : Math.max(0, layer), tunnel, kind: t.railway, name: t.name, level: upstairs || undefined });
+      for (const piece of clipLine(pts, half)) md.railways.push({ pts: piece.pts, bridge: up, layer: up ? Math.max(1, layer) : Math.max(0, layer), tunnel, kind: t.railway, name: t.name, level: upstairs || undefined, siding: /^(yard|siding|spur|crossover)$/.test(t.service ?? '') || undefined });
       continue;
     }
     if (t.waterway && /^(river|canal|stream)$/.test(t.waterway) && t.tunnel !== 'yes' && t.tunnel !== 'culvert') {

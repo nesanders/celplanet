@@ -40,7 +40,7 @@ export const sphere = (r: number, x: number, y: number, z: number, sx = 1, sy = 
   new THREE.SphereGeometry(r, seg, Math.max(6, Math.round(seg * 0.75))).scale(sx, sy, sz).translate(x, y, z);
 
 /** A car-shaped extrusion: a side profile (along z = length, y = height) pushed out across the width. */
-function profile(pts: [number, number][], width: number, bevel = 0.07): THREE.BufferGeometry {
+export function profile(pts: [number, number][], width: number, bevel = 0.07): THREE.BufferGeometry {
   const s = new THREE.Shape();
   pts.forEach(([z, y], i) => (i ? s.lineTo(z, y) : s.moveTo(z, y)));
   s.closePath();

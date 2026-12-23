@@ -28,6 +28,7 @@ import { CREW } from './game/crew';
 import { FLAIR, FLAIR_SLOTS, FLAIR_BY_ID, loadFlair, saveFlair, nextFlair, type FlairState, type FlairSlot } from './game/flair';
 import { DensityMap } from './sim/density';
 import { Traffic } from './sim/traffic';
+import { Trains } from './sim/trains';
 import { Crowd } from './sim/crowd';
 import { Locals, CHARACTERS } from './sim/locals';
 import { GapScorer } from './game/gaps';
@@ -926,6 +927,7 @@ let city: City | null = null;
 let startFacing: number | null = null;
 let session: Session | null = null;
 let traffic: Traffic | null = null;
+let trains: Trains | null = null;
 let crowd: Crowd | null = null;
 let locals: Locals | null = null;
 let fauna: Fauna | null = null;
@@ -996,6 +998,7 @@ function applyTime() {
   sun!.intensity = th.name === 'night' ? 0.55 : th.name === 'sunset' ? 1.5 : 1.8;
   sun!.position.copy(DAYSKY.sunDir).multiplyScalar(100);
   city.setNight(th.night);
+  trains?.setNight(th.night);
   post.paperNight = th.night;
 }
 
@@ -1017,7 +1020,7 @@ function teardown() {
   busy.stop();
   document.body.classList.remove('has-mag', 'has-ladder', 'has-rocket');
   audio?.loop('roll', 0);
-  scene = null; city = null; session = null; traffic = null; crowd = null; locals = null; fauna = null; clutter = null; graffiti = null; hud.graffiti = null; sky = null;
+  scene = null; city = null; session = null; traffic = null; trains = null; crowd = null; locals = null; fauna = null; clutter = null; graffiti = null; hud.graffiti = null; sky = null;
   // (the lights know their scene: holding them kept the whole old square alive on the globe)
   hemi = null; sun = null;
 }
@@ -1199,6 +1202,9 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     // the country's character, leaned toward what this square's own map tags show
     const region = localRegion(md);
     traffic = new Traffic(md, c.world, c.el, dens, settings.quality ? 90 : 55, seedFor(p.lat, p.lon), region);
+    // trains, where the map has tracks for them; cars give way to them, and they brake for cars
+    trains = new Trains(md, c.world, c.kit.tracks, traffic.left, c.spawn, settings.quality ? 8 : 4, seedFor(p.lat, p.lon) ^ 0x7ac);
+    { const tr = traffic, tn = trains; tn.cars = () => tr.cars; tr.trains = () => tn.spots; }
     prof.mark('traffic');
     // who's out and what they're wearing: the hour the sky shows, and a guess at the weather
     const hour = settings.time === 'live' ? localHour(p.lon) : settings.time === 'night' ? 22.5 : settings.time === 'sunset' ? 18.6 : 13;
@@ -1271,7 +1277,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       [...graffiti.cans.map((o) => ({ x: o.pos.x, z: o.pos.z })), ...graffiti.spots.map((o) => ({ x: o.stand.x, z: o.stand.z })), ...clutter.items.map((o) => ({ x: o.x, z: o.z }))]) : null;
     // the mouse is free at a counter (to click, and so Esc reaches the game), and taken back after
     if (stores) { let had = false; stores.onCounter = (open) => { app.classList.toggle('at-counter', open); if (open) { had = input.pointerLocked; input.exitPointerLock(); } else if (had && !paused) input.requestPointerLock(); }; }
-    if (powers) { const tr = traffic; powers.cars = () => tr.cars; }
+    if (powers) { const tr = traffic; const all = [...tr.cars, ...(trains?.trains.map((t) => t.tail) ?? [])]; powers.cars = () => all; }
     // (the skater may carry over from the last square: back to plain jumps and an open glider)
     session.player.canGlide = true; session.player.jumpScale = null;
     // your GPS track: always on when you start skating
@@ -1304,9 +1310,9 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     // (right after the traffic, which starts the list of moving surfaces afresh each frame)
     c.high.hoists.onRide = () => hud.announce('GOING UP', MARK.lift, 'jump off wherever you like', 2.6);
     { const pw = powers; secrets = new Secrets(c.world, md.proj, (r, n, of, pts) => { hud.announce('SECRET FOUND', '#ffd23a', `${NAMES[r.secret!]} · ${n}/${of}${pw && !pw.free ? ` · +${pts} PTS` : ''}`, 3.4); sayAfter = performance.now() + 3400; pw?.earn(pts); }); }
-    session.actors.push(secrets, traffic, c.high.hoists, crowd, fauna, graffiti, clutter, locals, districts, new GlassRoofs(c.world, (up) => hud.announce(up ? 'OUT THROUGH THE ROOF' : 'THROUGH THE SKYLIGHT', '#a8e2f6', '', 1.8)), ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, boomboxes, sights, gapScorer);
+    session.actors.push(secrets, traffic, trains, c.high.hoists, crowd, fauna, graffiti, clutter, locals, districts, new GlassRoofs(c.world, (up) => hud.announce(up ? 'OUT THROUGH THE ROOF' : 'THROUGH THE SKYLIGHT', '#a8e2f6', '', 1.8)), ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, boomboxes, sights, gapScorer);
     { const cr = crowd, gg = gangs, ss = session; ss.witnesses.push((at, k) => { cr.witness(at, k, ss); gg.witness(at, k); }); }
-    scene.add(session.group, traffic.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group, mag.group, ladder.group, gangs.group, boomboxes.group);
+    scene.add(session.group, traffic.group, trains.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group, mag.group, ladder.group, gangs.group, boomboxes.group);
     if (stores) scene.add(stores.group);
     await fontReady(design); await graffiti.setDesign(design);
     prof.mark('tag design');
@@ -1966,4 +1972,4 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };
+(window as unknown as Record<string, unknown>).cel = { get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get trains() { return trains; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };

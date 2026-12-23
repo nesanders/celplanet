@@ -11,6 +11,7 @@ import type { Actor, Session } from '../game/session';
 import type { DensityMap } from './density';
 import { vehicleMaterials, vehicleTypes, VehicleType } from './meshes';
 import { Signals } from './signals';
+import type { TrainSpot } from './trains';
 import { buildNet, crossings, shapeTurn, SPEED, type Junction, type Lane as NetLane, type Path as NetPath, type Turn as NetTurn } from './lanes';
 
 // Cars on the streets laid out in lanes.ts. Each knows the next few stretches of its way, and drives
@@ -80,6 +81,8 @@ class Car {
   heldT = 0;
   /** somebody in the road ahead: how far, how fast they're going the same way; and how long it's waited for them */
   folk = Infinity; folkV = 0; folkT = 0;
+  /** likewise a train across the road, or going down it */
+  rail = Infinity; railV = 0;
   active = false;
   // pose
   x = 0; y = 0; z = 0; yaw = 0; pitch = 0;
@@ -125,6 +128,8 @@ export class Traffic implements Actor {
   /** who else is about on the ground (they have cars stop for them) */
   folk: (() => Iterable<Folk>) | null = null;
   private about: Folk[] = [];
+  /** the trains near the player, and the track just ahead of them */
+  trains: (() => readonly TrainSpot[]) | null = null;
   radius = 240;
   readonly left: boolean;
   signals!: Signals;
@@ -278,7 +283,7 @@ export class Traffic implements Actor {
     if (c.active) this.remove(c);
     c.path = L; c.s = s; c.prev = null; c.route.length = 0; c.active = true;
     c.temper = 0.85 + this.rnd() * 0.25;
-    c.off = c.offV = c.aim = c.aimT = c.wait = c.since = c.braking = c.stopT = c.heldT = c.folkT = c.acc = c.blinkT = 0; c.folk = Infinity;
+    c.off = c.offV = c.aim = c.aimT = c.wait = c.since = c.braking = c.stopT = c.heldT = c.folkT = c.acc = c.blinkT = 0; c.folk = c.rail = Infinity;
     c.screeched = c.brake = false; c.via = null; c.laneCd = 3 + this.rnd() * 6;
     L.cars.push(c); L.cars.sort((a, b) => a.s - b.s);
     this.plan(c);
@@ -370,12 +375,12 @@ export class Traffic implements Actor {
     };
     if (L.isTurn) fork(L as Turn, 0);
     let d = L.len - c.s;
-    if (gap === Infinity) for (const P of c.route) {
+    if (i < 0 || i === L.cars.length - 1) for (const P of c.route) {
       if (d > 80) break;
       if (P.isTurn) fork(P as Turn, d);
       const o = P.cars[0];
       if (o) { see(d + o.s, o); break; }
-      if (gap < Infinity) break;
+      if (gap < d) break;
       d += P.len;
     }
     // and those coming into the same lane from somewhere else, once they're nearer to it
@@ -517,6 +522,8 @@ export class Traffic implements Actor {
     // people within reach of a car near enough to be seen stopping for them
     if (this.folk && this.frame % 5 === 0) { this.about.length = 0; for (const f of this.folk()) if (Math.abs(f.x - px) < 90 && Math.abs(f.z - pz) < 90) this.about.push(f); }
 
+    const rails = this.trains?.() ?? [];
+
     const dyn = this.world.dynamic;
     dyn.length = 0;
     const ridingBefore = this.riding;
@@ -554,6 +561,35 @@ export class Traffic implements Actor {
             }
           }
         }
+      }
+      // a train: stop short of the track if one's coming, follow one that runs down the street
+      if (rails.length || c.rail < Infinity) {
+        if ((this.frame + c.slot) % 5 === 0) {
+          c.rail = Infinity;
+          const reach = (c.v * c.v) / (2 * 3) + half + 9, from = -half * 0.6;
+          let n = -1;
+          for (const f of rails) {
+            if (Math.abs(f.x - c.x) > reach + 3 || Math.abs(f.z - c.z) > reach + 3 || Math.abs(f.y - c.y) > 2.2) continue;
+            if (n < 0) for (n = 0; from + n * 1.8 < reach && n < way.length; n++) this.along(c, from + n * 1.8, way[n]);
+            for (let i = 0; i < n; i++) {
+              const q = way[i], rx = f.x - q.x, rz = f.z - q.z, a = rx * q.hx + rz * q.hz, same = f.hx * q.hx + f.hz * q.hz, d = from + i * 1.8 + a;
+              // (the track ahead of it only matters to those crossing; one passing the other way has its own side)
+              const lat = rz * q.hx - rx * q.hz;
+              // (a tram coming the other way that takes up some of this side: over to the kerb)
+              if (lane && f.body && same < -0.8 && a > -1 && a <= 1.8) {
+                const by = c.type.wid / 2 + 1.45 - Math.abs(lat + c.off);
+                if (by > 0) { const aim = -Math.sign(lat + c.off) * by, most = Math.max(0, lane.half - c.type.wid / 2 + 0.2 - Math.abs(lane.off)); if (Math.sign(aim) === Math.sign(lane.off) || !lane.off) { c.aim = Math.sign(aim) * Math.min(Math.abs(aim), most); c.aimT = 1.5; } }
+              }
+              if (a < -1 || a > 1.8 || (!f.body && Math.abs(same) > 0.8) || Math.abs(rx * q.hz - rz * q.hx) > c.type.wid / 2 + (same < -0.8 ? 0.4 : 1.35)) continue;
+              // already on the track: off it, then
+              const g = d - (Math.abs(same) > 0.8 ? 0 : 1.6);
+              if (g < half - (f.body ? 1.5 : 0.2)) continue;
+              if (g < c.rail) { c.rail = g; c.railV = Math.max(0, f.v * same); }
+              break;
+            }
+          }
+        } else c.rail -= Math.max(0, c.v - c.railV) * dt;
+        if (c.rail < Infinity) a = Math.min(a, Math.max(-9, this.follow(c.v, c.rail - half - 0.2, c.railV, vt)));
       }
       // somebody on foot, or skating
       if (this.about.length || c.folk < Infinity) {
