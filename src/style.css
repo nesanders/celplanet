@@ -543,6 +543,23 @@ body.has-rocket .b-rocket { display: flex; }
 .chip.fav { border-color: var(--yel); }
 .gload .cancel { margin-top: 12px; }
 .gpick .gprow { padding-right: 52px; }
+.gfav[hidden] { display: none; }
+.pname.mine { cursor: text; }
+.gprow .pname { min-width: 0; overflow-wrap: anywhere; }
+/* asking for a name: near the top, clear of a phone's keyboard */
+.askname { position: absolute; inset: 0; z-index: 62; display: flex; justify-content: center; align-items: flex-start; padding: min(22vh, 160px) 14px 0; background: rgba(12,6,30,.72); touch-action: auto; }
+.askname form { width: min(400px, 100%); display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 14px 16px 16px; background: #1c1040; border: 3px solid var(--ink); box-shadow: 6px 6px 0 var(--mag); }
+.askname b { font-family: var(--block); font-weight: 400; font-size: 17px; color: var(--yel); text-shadow: 2px 2px 0 var(--ink); }
+/* (16px: any smaller and iPhones zoom the page in) */
+.askname input { width: 100%; box-sizing: border-box; font-family: var(--mono); font-size: 16px; padding: 9px 10px; border: 3px solid var(--ink); background: var(--cream); color: var(--ink); outline: none; user-select: text; -webkit-user-select: text; }
+.askname input:focus { border-color: var(--cya); }
+.askname .orig { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.askname .orig[hidden] { display: none; }
+.askname form > div { align-self: flex-end; display: flex; gap: 10px; }
+.askname .chip { font-size: 13px; padding: 9px 14px; }
+.askname .orig.chip { font-size: 11px; padding: 6px 10px; }
+.askname .yes { background: var(--yel); color: var(--ink); }
+@media (max-height: 480px) { .askname { padding-top: 14px; } .askname form { gap: 8px; padding: 10px 14px 12px; } }
 .bmzoom button[hidden] { display: none; }
 
 /* ---------------------------------------------------------------- select screen music deck */

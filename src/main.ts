@@ -55,6 +55,7 @@ import { breathe, drawn } from './core/breathe';
 import { GPU, onGpuLost } from './core/gpu';
 import { paintAhead } from './world/buildings';
 import { GlobeView, DetailMap, type Pick } from './ui/globe';
+import { askName, asking, cancelAsk } from './ui/askname';
 import { favSimple, favorites, favSaved, storeFav, MAX_FAVS } from './geo/favorites';
 import { PLACES, PLACE_TYPES, REGION_LABELS, presetAt, type Place } from './ui/places';
 import { startView } from './game/startview';
@@ -182,7 +183,7 @@ const gscreen = h(`<div class="gscreen hidden">
   </div>
   <div class="gpick hidden">
     <button class="gpclose" title="Back to the globe" aria-label="Back to the globe">✕</button>
-    <div class="gprow"><h2 class="pname">Somewhere</h2><button class="gfav" aria-label="Favorite this place">☆</button></div><div class="ll"></div><div class="gfavmsg"></div>
+    <div class="gprow"><h2 class="pname">Somewhere</h2><button class="gfav gren" title="Rename this favorite" aria-label="Rename this favorite" hidden>✎</button><button class="gfav star" aria-label="Favorite this place">☆</button></div><div class="ll"></div><div class="gfavmsg"></div>
     <div class="dslot"></div>
     <div class="attrib">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</div>
     <div class="ctitle">CHOOSE CHARACTER</div>
@@ -695,13 +696,14 @@ async function reverse(lat: number, lon: number) {
       const local = a.neighbourhood || a.suburb || a.quarter || a.city_district || a.village || a.town || a.hamlet;
       const city = a.city || a.town || a.county || a.state;
       const n = [local, city !== local ? city : '', a.country].filter(Boolean).slice(0, 2).join(', ');
-      if (globe.pick && Math.abs(globe.pick.lat - lat) < 1e-6 && Math.abs(globe.pick.lon - lon) < 1e-6) { pickName = n || j.name || 'Somewhere'; pname.textContent = pickName; }
+      if (globe.pick && Math.abs(globe.pick.lat - lat) < 1e-6 && Math.abs(globe.pick.lon - lon) < 1e-6) { pickName = favorites.title(lat, lon) ?? (n || j.name || 'Somewhere'); pname.textContent = pickName; }
     } catch { /* offline: keep the coordinates */ }
   }, 900);
 }
 globe.onPick = (p: Pick) => {
   if (mode !== 'loading') showPick(true);
-  pickName = p.name;
+  // (a favourite goes by the name you gave it, however you got to it)
+  pickName = p.name = favorites.title(p.lat, p.lon) ?? p.name;
   pname.textContent = p.name || 'Somewhere…';
   showLL(p.lat, p.lon);
   dmap.set(p.lat, p.lon);
@@ -723,7 +725,7 @@ function renderWalls() {
   gwalls.querySelector('.gw-h')!.appendChild(tmChip);
   for (const w of list) {
     const row = h(`<div class="gw"><span></span><b>${w.done}/${w.total}</b></div>`);
-    row.querySelector('span')!.textContent = (w.done === w.total ? '★ ' : '') + w.name;
+    row.querySelector('span')!.textContent = (w.done === w.total ? '★ ' : '') + (favorites.title(w.lat, w.lon) ?? w.name);
     row.addEventListener('click', () => { pickName = w.name; globe.select(w.lat, w.lon, w.name, true); });
     gwalls.appendChild(row);
   }
@@ -754,7 +756,7 @@ function renderRoutes() {
     const d = new Date(r.t0);
     const row = h(`<div class="gw groute"><span class="rtxt"><span class="rname"></span><small></small></span><button class="rdl" title="Download GPX">⬇</button><button class="rdel" title="Forget this route">✕</button></div>`);
     row.prepend(routeThumb(r));
-    row.querySelector('.rname')!.textContent = r.name.split(',')[0];
+    row.querySelector('.rname')!.textContent = favorites.title(r.lat, r.lon) ?? r.name.split(',')[0];
     row.querySelector('small')!.textContent = `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} ${d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })} · ${fmtDist(r.dist)} · ${fmtTime((r.t1 - r.t0) / 1000)}`;
     row.title = `${r.name}: skate it again`;
     row.addEventListener('click', (e) => {
@@ -769,7 +771,7 @@ function renderRoutes() {
 renderRoutes();
 // the presets, grouped by what kind of place they are or by where on Earth they are
 // favourites: up to ten squares of your own, kept (map and topography) for offline play
-const favBtn = pickBox.querySelector<HTMLButtonElement>('.gfav')!, favMsg = pickBox.querySelector<HTMLElement>('.gfavmsg')!;
+const favBtn = pickBox.querySelector<HTMLButtonElement>('.gfav.star')!, renBtn = pickBox.querySelector<HTMLButtonElement>('.gren')!, favMsg = pickBox.querySelector<HTMLElement>('.gfavmsg')!;
 /** download a favourite's map and topography into the favourites cache */
 async function saveFavorite(lat: number, lon: number): Promise<boolean> {
   // the same point a game started there uses, so the saved topography matches its grid exactly
@@ -790,17 +792,40 @@ function badgeFavs() {
     if (is) { c.appendChild(h('<i>SIMPLE</i>')); c.title = 'Saved from the simpler backup map: skate it online to get the full one'; } else c.removeAttribute('title');
   });
 }
-function syncFav() {
+/** the star, the pencil and the name on the card */
+function starred() {
   const p = globe.pick, on = !!p && favorites.has(p.lat, p.lon);
   favBtn.textContent = on ? '★' : '☆';
   favBtn.classList.toggle('on', on);
   favBtn.title = on ? 'Remove from favourites' : `Save to favourites (${favorites.list().length}/${MAX_FAVS})`;
+  renBtn.hidden = !on;
+  pname.classList.toggle('mine', on);
+}
+function syncFav() {
+  const p = globe.pick;
+  starred();
   favMsg.textContent = '';
-  if (on && p) void favSaved(p.lat, p.lon).then(async (ok) => { const t = ok ? await savedText(p.lat, p.lon) : ''; if (globe.pick === p && ok) favMsg.textContent = t; });
+  if (p && favorites.has(p.lat, p.lon)) void favSaved(p.lat, p.lon).then(async (ok) => { const t = ok ? await savedText(p.lat, p.lon) : ''; if (globe.pick === p && ok) favMsg.textContent = t; });
+}
+/** a favourite's name changed: everywhere it's showing */
+function nowCalled(lat: number, lon: number, name: string) {
+  const p = globe.pick, near = (a: number, b: number) => Math.abs(a - b) < 3e-5;
+  if (p && near(p.lat, lat) && near(p.lon, lon)) { pickName = p.name = name; pname.textContent = name; }
+  if (session && near(here.lat, lat) && near(here.lon, lon)) { here.name = name; hud.setPlace(name, here.lat, here.lon); }
+  renderPresets(); renderWalls(); renderRoutes();
+}
+async function renameFavorite(lat: number, lon: number) {
+  const f = favorites.find(lat, lon);
+  if (!f) return;
+  const v = await askName(app, 'NAME THIS PLACE', f.name, f.place ?? f.name);
+  if (v === null) return;
+  const name = favorites.rename(lat, lon, v);
+  if (name) nowCalled(lat, lon, name);
 }
 /** star or unstar a square; saves it for offline play when starred. Returns whether it is now a favourite */
 async function toggleFavorite(lat: number, lon: number, name: string, msg: (t: string) => void): Promise<boolean> {
-  if (favorites.has(lat, lon)) { favorites.remove(lat, lon); renderPresets(); return false; }
+  const was = favorites.find(lat, lon);
+  if (was) { favorites.remove(lat, lon); if (was.place !== undefined) nowCalled(lat, lon, was.place); renderPresets(); return false; }
   if (!favorites.add({ lat, lon, name })) { msg(`${MAX_FAVS} FAVORITES SAVED: UNSTAR ONE FIRST`); return false; }
   renderPresets();
   msg('SAVING FOR OFFLINE…');
@@ -814,8 +839,11 @@ favBtn.addEventListener('click', async () => {
   if (!p) return;
   const said = (t: string) => { if (globe.pick === p) favMsg.textContent = t; };
   await toggleFavorite(p.lat, p.lon, (pickName || pname.textContent || 'Somewhere').replace(/…$/, ''), said);
-  if (globe.pick === p) { favBtn.textContent = favorites.has(p.lat, p.lon) ? '★' : '☆'; favBtn.classList.toggle('on', favorites.has(p.lat, p.lon)); }
+  if (globe.pick === p) starred();
 });
+const renamePick = () => { const p = globe.pick; if (p && favorites.has(p.lat, p.lon)) void renameFavorite(p.lat, p.lon); };
+renBtn.addEventListener('click', renamePick);
+pname.addEventListener('click', renamePick);
 const pickPlace = (p: Place) => globe.select(p.lat, p.lon, `${p.name}, ${p.sub}`, true);
 let groupBy: 'type' | 'region' = localStorage.getItem('celplanet.presetGroups') === 'region' ? 'region' : 'type';
 function renderPresets() {
@@ -1079,7 +1107,9 @@ function setLink(lat: number | null, lon = 0, name = '') {
   for (const k of ['at', 'name', 'time', 'go']) u.searchParams.delete(k);
   if (lat !== null) {
     u.searchParams.set('at', `${lat.toFixed(5)},${lon.toFixed(5)}`);
-    if (name) u.searchParams.set('name', name);
+    // (a link says what the map calls the place: your own name for it stays with you)
+    const own = favorites.find(lat, lon)?.place;
+    if (own ?? name) u.searchParams.set('name', own ?? name);
     if (settings.time !== 'live') u.searchParams.set('time', settings.time);
   }
   history.replaceState(null, '', u.toString().replace(/%2C/g, ','));
@@ -1629,7 +1659,8 @@ function buildMenu(page: 'main' | 'settings' | 'flair' | 'powers') {
       { label: 'THIS SQUARE', head: true },
       ...(fullMap ? [{ label: fullMap.label, value: () => fullMap?.value ?? '', act: () => fullMap?.act() }] : []),
       { label: 'BACK TO START', act: () => { if (session && city) { session.player.spawn(city.spawn, startFacing ?? session.player.facing); session.camera.snapBehind(session.player); } setPaused(false); } },
-      { label: 'FAVORITE', value: () => (favorites.has(here.lat, here.lon) ? '★ YES' : '☆ NO'), change: () => { void toggleFavorite(here.lat, here.lon, here.name, (t) => hud.announce(t, '#ffd400')).then(() => drawMenu()); } },
+      { label: 'FAVORITE', value: () => (favorites.has(here.lat, here.lon) ? '★ YES' : '☆ NO'), change: () => { const redo = () => { if (menuPage === 'main') buildMenu('main'); drawMenu(); }; void toggleFavorite(here.lat, here.lon, here.name, (t) => hud.announce(t, '#ffd400')).then(redo); redo(); } },
+      ...(favorites.has(here.lat, here.lon) ? [{ label: 'RENAME FAVORITE', act: () => { void renameFavorite(here.lat, here.lon).then(() => drawMenu()); } }] : []),
       { label: 'COPY LINK', act: () => { void copyLink(); setPaused(false); } },
       { label: 'NEW SQUARE MILE', act: backToGlobe },
       { label: ' ', head: true },
@@ -1885,6 +1916,7 @@ function frame(now: number) {
       if (setup) { menuCd -= dt; if (f.pressed.pause || f.pressed.back) menuBack(); else menuKeys(f); input.consumeEdges(); walkman?.update(); deck?.update(); return; }
       if (Math.abs(f.moveX) + Math.abs(f.moveY) > 0.1) globe.rotate(f.moveX * dt * 40, f.moveY * dt * 30);
       if (!f.down.confirm) globeArmed = true;
+      if (asking()) { if (f.pressed.pause || f.pressed.back) cancelAsk(); globeArmed = false; }
       if (globeArmed && f.pressed.confirm && globe.pick && !maker.isOpen) void startSkate(globe.pick);
       // T / RB skips the tune here too (not while typing a search)
       if (f.pressed.track && !(document.activeElement instanceof HTMLInputElement)) walkman?.next();
@@ -1897,8 +1929,10 @@ function frame(now: number) {
   input.poll();
   const f = input.frame;
   menuCd -= dt;
-  const wasMap = mapOpen || maker.isOpen;
-  if (maker.isOpen) {
+  const wasMap = mapOpen || maker.isOpen || asking();
+  if (asking()) {
+    if (f.pressed.pause || f.pressed.back) cancelAsk();
+  } else if (maker.isOpen) {
     if (f.pressed.pause) maker.close(true);
   } else if (whatsThis.isOpen) {
     if (f.pressed.pause || f.pressed.back) whatsThis.close();

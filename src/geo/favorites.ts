@@ -2,7 +2,8 @@
 // (OpenStreetMap data) and topography in the browser's cache, which nothing trims: they play with
 // no connection, like the bundled presets (and survive in the installed app).
 
-export interface Fav { lat: number; lon: number; name: string }
+/** `place`: what the map calls it, kept once the player has named it something else */
+export interface Fav { lat: number; lon: number; name: string; place?: string }
 
 export const MAX_FAVS = 10;
 const KEY = 'celplanet-favs';
@@ -21,6 +22,17 @@ export const favorites = {
   list(): Fav[] { return read(); },
   find(lat: number, lon: number): Fav | undefined { return read().find((f) => Math.abs(f.lat - lat) < NEAR && Math.abs(f.lon - lon) < NEAR); },
   has(lat: number, lon: number) { return !!this.find(lat, lon); },
+  /** the player's own name for this square, if they gave it one */
+  title(lat: number, lon: number): string | undefined { const f = this.find(lat, lon); return f?.place !== undefined ? f.name : undefined; },
+  /** name it; nothing (or the map's own name) puts it back. Returns the name it has now */
+  rename(lat: number, lon: number, name: string): string | undefined {
+    const l = read(), at = this.find(lat, lon), f = at && l.find((o) => o.lat === at.lat && o.lon === at.lon);
+    if (!f) return undefined;
+    const place = f.place ?? f.name;
+    if (!name || name === place) { f.name = place; delete f.place; } else { f.name = name; f.place = place; }
+    try { localStorage.setItem(KEY, JSON.stringify(l)); } catch { /* private mode */ }
+    return f.name;
+  },
   /** false when there are already ten */
   add(f: Fav): boolean {
     const l = read();

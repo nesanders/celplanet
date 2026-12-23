@@ -383,7 +383,7 @@ let go.
 ### Pause menu
 
 RESUME, STREET MAP, WHAT'S THIS? and POWER-UPS (when trade-ins are on) at the top; then **YOU**
-(TAG MAKER, FLAIR) and **THIS SQUARE** (BACK TO START, FAVORITE, COPY LINK, NEW SQUARE MILE); then
+(TAG MAKER, FLAIR) and **THIS SQUARE** (BACK TO START, FAVORITE, RENAME FAVORITE for one you've starred, COPY LINK, NEW SQUARE MILE); then
 SETTINGS, in four sections: GAMEPLAY (mode, boost, help tips, key hints, name tags), CONTROLS
 (layout, camera, invert Y, fullscreen), GRAPHICS (quality, view and detail distance, memory saver,
 light graphics, time of day) and AUDIO (sound, music, effects, and TUNE, which steps through the tape either way).
@@ -1086,7 +1086,10 @@ until you ask.
   star it, or the first time you skate it, so it plays offline in the installed app. A saved copy
   isn't saved again on every load; one that came from the simpler tile map (when Overpass was busy)
   gets one short try at the full map each time you load it online. They're listed first in the preset
-  menu, and **FAVORITE THIS SQUARE** is in the pause menu.
+  menu, and **FAVORITE** is in the pause menu. ✎ on the card (or RENAME FAVORITE in the pause menu)
+  gives one a name of your own, up to 40 characters: it shows on the globe screen, in the HUD and
+  in YOUR WALLS and YOUR ROUTES. Clearing it brings the map's name back. Links you copy carry the
+  map's name, not yours.
 - Offline, links out to OpenStreetMap, Google Maps and Wikipedia are blocked with a notice rather
   than opening a dead page; on a touch screen they ask first.
 
