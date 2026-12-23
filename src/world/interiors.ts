@@ -9,6 +9,8 @@ import { keepAlive } from '../render/dispose';
 import type { Anchor } from '../sim/indoors';
 import { planGarages, buildGarage, type GaragePlan } from './garage';
 import { planMalls, buildMall, type GlassRoof, type Ride } from './mall';
+import { planSecrets, buildSecret, backDoor, type SecretKind, type DanceFloor } from './secret';
+import { beatClock } from '../game/anim';
 import type { SpringPad } from './skatekit';
 
 // Rooms you skate into straight off the street: an arcade running through a block from one street
@@ -31,10 +33,10 @@ export interface Door {
   /** the floor at the facade, and the top of the opening */
   y: number; top: number;
 }
-export type Look = 'station' | 'gallery' | 'market' | 'warehouse' | 'garage' | 'mall';
+export type Look = 'station' | 'gallery' | 'market' | 'warehouse' | 'garage' | 'mall' | 'bowl' | 'club';
 export interface RoomPlan {
   b: Building;
-  kind: 'arcade' | 'hall' | 'garage' | 'mall';
+  kind: 'arcade' | 'hall' | 'garage' | 'mall' | 'bowl' | 'club';
   look: Look;
   name: string;
   doors: Door[];
@@ -64,13 +66,15 @@ export interface Board { x: number; y: number; z: number; nx: number; nz: number
 export interface Room {
   minX: number; maxX: number; minZ: number; maxZ: number;
   polys: Pts[];
-  kind: 'arcade' | 'hall' | 'garage' | 'mall'; name: string;
+  kind: 'arcade' | 'hall' | 'garage' | 'mall' | 'bowl' | 'club'; name: string;
   /** the floors of a garage or a mall, each with its own people */
   floors?: Floor[];
   /** what stands in for the inside when it's too far off to draw */
   far?: THREE.Object3D;
   /** a mall's glass roof, its escalators (where people get on and off, and their moving steps) and its fountain */
   sky?: GlassRoof; rides?: Ride[]; steps?: { pos: number[]; uv: number[] }; pads?: SpringPad[];
+  /** nobody tells you about this one: off the map till you've found it. Its hatch on the roof, and where its music comes from */
+  secret?: SecretKind; found?: boolean; hatch?: { x: number; z: number; y: number }; music?: { x: number; y: number; z: number };
   doors: { x: number; z: number; nx: number; nz: number; y: number; w: number; top: number }[];
   /** the lowest floor and the highest ceiling */
   y0: number; y1: number;
@@ -259,6 +263,7 @@ export function planInteriors(md: MapData, world: World, taken: Map<Building, un
   }
   planGarages(md, world, other, street, tagsIn, taken, out, n0(md), wish.share);
   if (![...out.values()].some((p) => p.kind === 'mall')) planMalls(md, world, other, street, tagsIn, taken, out, n0(md), wish.share, false);
+  planSecrets(md, world, roads, other, street, tagsIn, taken, out, n0(md), wish.share);
   for (const p of out.values()) settle(p, world);
   return out;
 }
@@ -446,6 +451,8 @@ const pal = (o: Record<keyof Palette, string>): Palette => Object.fromEntries(Ob
 export const LOOKS: Record<Look | 'arcade', Palette> = {
   garage: pal({ floorA: '#c6c3cc', floorB: '#d2cfd6', edge: '#8a8698', dado: '#8a8698', wall: '#dcd8d2', trim: '#f2efe8', ceil: '#a09cae', rib: '#6a6680', glow: '#fff8dc', accent: '#ffc21a', bench: '#8a5a38' }),
   mall: pal({ floorA: '#f8f2ea', floorB: '#ead9e2', edge: '#8a7ac0', dado: '#d8c8e8', wall: '#fbeee4', trim: '#ffffff', ceil: '#f2ecf8', rib: '#8a90b0', glow: '#fff6d0', accent: '#ff5c8a', bench: '#b8764a' }),
+  bowl: pal({ floorA: '#e8c08a', floorB: '#deb27a', edge: '#ff5c8a', dado: '#5a6a9a', wall: '#8fa4d8', trim: '#fff6e0', ceil: '#5a5078', rib: '#7a4a38', glow: '#ffe9a0', accent: '#ffc83a', bench: '#a8643a' }),
+  club: pal({ floorA: '#2c2248', floorB: '#342853', edge: '#ff3fa4', dado: '#2a1c4a', wall: '#3c2a68', trim: '#e8e0ff', ceil: '#1c1434', rib: '#4a3c78', glow: '#ff8ad0', accent: '#ff3fa4', bench: '#8a4a6a' }),
   arcade: pal({ floorA: '#f2e7d2', floorB: '#c96f5a', edge: '#5a4a78', dado: '#3a5a68', wall: '#f4dfb8', trim: '#fff6e0', ceil: '#a8e4f6', rib: '#4c6f86', glow: '#ffe7a0', accent: '#ff5c8a', bench: '#a8643a' }),
   station: pal({ floorA: '#efe6d6', floorB: '#cdb9a4', edge: '#7a5a50', dado: '#3f7a6c', wall: '#f3e4c4', trim: '#fff5dc', ceil: '#6fb7ae', rib: '#e8c860', glow: '#fff0b4', accent: '#e8574a', bench: '#9a5a34' }),
   gallery: pal({ floorA: '#d9b98a', floorB: '#cba873', edge: '#6a4a38', dado: '#ece6e0', wall: '#fbf7f0', trim: '#ffffff', ceil: '#e8eef4', rib: '#b8c2d0', glow: '#ffffff', accent: '#5a7ae0', bench: '#3a3a4c' }),
@@ -542,6 +549,7 @@ export class Interiors {
   build(p: RoomPlan, ctx: RoomCtx): THREE.Group {
     if (p.kind === 'garage') return this.garage(p, ctx);
     if (p.kind === 'mall') return this.mall(p, ctx);
+    if (p.kind === 'bowl' || p.kind === 'club') return this.hidden(p, ctx);
     const { world, top } = ctx, polys = roomPolys(p), all = polys.flat(), bb = bounds(all);
     const ceil = Math.min(p.floor + p.clear, top - 0.9);
     for (const d of p.doors) d.top = Math.min(d.top, ceil - 0.4);
@@ -616,8 +624,45 @@ export class Interiors {
     return g;
   }
 
+  private dance: (DanceFloor & { room: Room; ball: THREE.Mesh; spots: THREE.Mesh; step: number })[] = [];
+  private hidden(p: RoomPlan, ctx: RoomCtx) {
+    const mine = new Set<Surface>(), own: Own = (s) => { mine.add(s); return ctx.world.add(s); };
+    const { room, near, far, roof, floor, tiles, beams, ball } = buildSecret(p, ctx, own), g = room.group, door = new Kit(0, 0, 0);
+    g.add(new THREE.Mesh(weld([near.s])!, lit()));
+    if (floor && tiles && beams && ball) {
+      const geo = new THREE.BufferGeometry(), n = floor.pos.length, col = new THREE.BufferAttribute(floor.col.a.slice(0, n), 3);
+      geo.setAttribute('position', new THREE.BufferAttribute(floor.pos.a.slice(0, n), 3)); geo.setAttribute('color', col); geo.computeBoundingSphere();
+      g.add(new THREE.Mesh(geo, lit()));
+      const glow = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), rays = new THREE.Mesh(weld([beams])!, glow); rays.renderOrder = 3; g.add(rays);
+      const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(ball.r, 2), new THREE.MeshBasicMaterial({ map: mirrorTexture(false) })); orb.position.set(ball.x, ball.y, ball.z);
+      const spots = new THREE.Mesh(new THREE.CircleGeometry(p.hall!.hw * 0.96, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: mirrorTexture(true), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); spots.position.set(ball.x, p.floor + 0.06, ball.z); spots.renderOrder = 2;
+      g.add(orb, spots); this.dance.push({ col, nu: tiles[0], nv: tiles[1], room, ball: orb, spots, step: -1 });
+    }
+    // its door, its lamp and its hatch are there to be seen by whoever's looking
+    backDoor(door, p); pour(door.s, roof.s); this.group.add(new THREE.Mesh(weld([door.s])!, lit()));
+    room.far = new THREE.Mesh(weld([far.s])!, lit()); this.group.add(room.far);
+    g.visible = false;
+    this.group.add(g);
+    this.voids.push({ polys: roomPolys(p), top: ctx.top, mine });
+    this.rooms.push(room); ctx.world.rooms.push(room);
+    return g;
+  }
+
   /** what moves in the rooms */
-  tick(dt: number) { const t = this.stepMat?.map; if (t) t.offset.y = (t.offset.y - dt * 1.9 + 1) % 1; }
+  tick(dt: number) {
+    for (const d of this.dance) if (d.room.group.visible) {
+      d.ball.rotation.y += dt * 0.7; d.spots.rotation.y += dt * 0.35; for (const m of [d.ball, d.spots]) { m.updateMatrix(); m.matrixWorld.copy(m.matrix); } // (nothing here moves by itself: see freezeStatic)
+      const step = Math.floor(beatClock.beats * 2); if (step === d.step) continue; d.step = step;
+      // (every half beat another pattern: rings, stripes, a check, or whatever comes)
+      const way = Math.floor(step / 32) % 4, a = d.col.array as Float32Array;
+      for (let i = 0, o = 0; i < d.nu; i++) for (let j = 0; j < d.nv; j++) {
+        const u = i - (d.nu - 1) / 2, v = j - (d.nv - 1) / 2, q = way === 0 ? Math.floor(Math.hypot(u, v)) + step : way === 1 ? i + j + step : way === 2 ? (i + j + step) % 2 * 2 + (step >> 2) : (Math.imul(i * 31 + j * 17 + step, 0x9e3779b1) >>> 28);
+        const c = LIGHTS[((q % 5) + 5) % 5], k = step % 2 ? 0.8 : 1; for (let n = 0; n < 6; n++) { a[o++] = c[0] * k; a[o++] = c[1] * k; a[o++] = c[2] * k; }
+      }
+      d.col.needsUpdate = true;
+    }
+    const t = this.stepMat?.map; if (t) t.offset.y = (t.offset.y - dt * 1.9 + 1) % 1;
+  }
 
   /**
    * What later stages stand on the roof over a room (tanks, tiers, billboards' feet) is solid all
@@ -642,6 +687,11 @@ export class Interiors {
   update(eye: THREE.Vector3) {
     for (const r of this.rooms) {
       const dx = Math.max(r.minX - eye.x, 0, eye.x - r.maxX), dz = Math.max(r.minZ - eye.z, 0, eye.z - r.maxZ);
+      if (r.secret) {
+        const d2 = dx * dx + dz * dz, h = r.hatch!, d = r.doors[0], ox = eye.x - d.x, oz = eye.z - d.z;
+        r.group.visible = (d2 < 25 && eye.y < r.y1 + 1) || (ox * d.nx + oz * d.nz > -2 && ox * ox + oz * oz < 45 * 45 && eye.y < d.top + 12) || (eye.y > h.y - 2 && Math.hypot(eye.x - h.x, eye.z - h.z) < 40);
+        r.far!.visible = !r.group.visible; continue;
+      }
       if (r.kind === 'mall') { // (seen from inside, down through the glass, or in at a door)
         const d2 = dx * dx + dz * dz; r.group.visible = d2 < 80 * 80 && (d2 < 81 || eye.y > r.y1 - 3 || r.doors.some((d) => { const x = eye.x - d.x, z = eye.z - d.z; return x * d.nx + z * d.nz > -6 && x * x + z * z < 70 * 70; }));
         r.far!.visible = !r.group.visible; continue;
@@ -1010,6 +1060,16 @@ function portal(k: Kit, p: RoomPlan, d: Door) {
   };
   bar(-0.5, 0, d.y - 0.6, d.top + 0.1, 0.3, C.trim); bar(W, W + 0.5, d.y - 0.6, d.top + 0.1, 0.3, C.trim); bar(-0.5, W + 0.5, d.top, d.top + 0.35, 0.36, C.trim);
   bar(-0.12, 0.02, d.y - 0.6, d.top, 0.34, C.accent); bar(W - 0.02, W + 0.12, d.y - 0.6, d.top, 0.34, C.accent);
+}
+
+const LIGHTS = ['#ff3fa4', '#22e4ff', '#ffd23a', '#7a4aff', '#2a1c4a'].map(hex);
+/** a mirror ball's facets, or the spots of light it throws */
+function mirrorTexture(spots: boolean) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d')!, tint = ['#ffffff', '#bfeaff', '#ffd0ee', '#fff0b8'];
+  if (!spots) { g.fillStyle = '#4a4a6a'; g.fillRect(0, 0, 128, 128); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { g.fillStyle = ['#ffffff', '#9aa4d0', '#c9d3f0', '#6a70a0', '#ffd0ee'][(x * 7 + y * 5 + ((x * y) % 3)) % 5]; g.fillRect(x * 8 + 0.5, y * 8 + 0.5, 7, 7); } }
+  else { g.fillStyle = '#000'; g.fillRect(0, 0, 128, 128); for (let r = 1; r < 6; r++) for (let i = 0, n = r * 6; i < n; i++) { const a = (i / n) * 6.2832 + r * 0.4, x = 64 + Math.cos(a) * r * 11, y = 64 + Math.sin(a) * r * 11; g.globalAlpha = 0.6 - r * 0.07; g.fillStyle = tint[(i + r) % 4]; g.beginPath(); g.ellipse(x, y, 2.4, 1.5, a, 0, 7); g.fill(); } }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
 /** an escalator's steps: half the picture for the ones going up, half for the ones coming down */

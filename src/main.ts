@@ -64,6 +64,7 @@ import { BuildViz } from './ui/buildviz';
 import { MARK, markIcon, drawYou, drawCan, drawPin, drawSkater, strokeRoute, drawFlag, drawShop, drawLift, drawDraft, drawRadio, drawDoor } from './ui/mapmarks';
 import { Gangs } from './sim/gangs';
 import { GlassRoofs } from './game/glassroof';
+import { Secrets, NAMES, unseen } from './game/secrets';
 import { Boomboxes } from './sim/boomboxes';
 import { climateAt } from './sim/outfits';
 import { RouteRecorder, ROUTES_KEPT, fmtDist, fmtTime, type SavedRoute } from './game/route';
@@ -236,7 +237,7 @@ hud.extras.radios = () => boomboxes?.dots() ?? [];
 hud.extras.shops = () => stores?.dots() ?? [];
 hud.extras.radar = () => !!powers?.on('radar');
 hud.extras.high = () => city?.high.route.links ?? [];
-hud.extras.doors = () => city?.world.rooms.flatMap((r) => r.doors) ?? [];
+hud.extras.doors = () => city?.world.rooms.flatMap((r) => (unseen(r) ? [] : r.doors)) ?? [];
 hud.extras.lifts = () => city?.high.hoists.list ?? [];
 hud.extras.drafts = () => city?.high.drafts.list ?? [];
 hud.extras.lines = () => (city?.kit.lines.lines ?? []).map((l) => ({ path: l.path, col: l.colour, name: l.name }));
@@ -269,6 +270,7 @@ const bigMap = h(`<div class="bigmap hidden"><div class="bmwrap">
       ${legendRow(markIcon((g, s) => drawRadio(g, 15 * s, 15 * s, s * 1.3, MARK.radio)), 'BOOM BOX', 'WITH ITS OWN TUNE', 'radios')}
       ${legendRow(markIcon((g, s) => drawShop(g, 15 * s, 26 * s, s * 1.2, '#ff2e88', 'S')), 'POWER-UP SHOP', 'STOP AT ITS DOOR TO TRADE', 'shops')}
       ${legendRow(markIcon((g, s) => drawDoor(g, 15 * s, 15 * s, s * 1.25)), 'WAY IN', 'A ROOM TO SKATE THROUGH', 'doors')}
+      ${legendRow(markIcon((g, s) => { g.font = `${22 * s}px Bungee, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 5 * s; g.lineJoin = 'round'; g.strokeStyle = '#14082b'; g.strokeText('?', 15 * s, 16 * s); g.fillStyle = '#ffd23a'; g.fillText('?', 15 * s, 16 * s); }), 'SECRET ROOM', 'LOOK FOR A LAMP AND AN ARROW', 'secrets')}
       ${legendRow(markIcon((g, s) => drawLift(g, 15 * s, 15 * s, s * 1.25)), 'LIFT', 'RIDE IT UP TO THE ROOF', 'lifts')}
       ${legendRow(markIcon((g, s) => drawDraft(g, 15 * s, 15 * s, s * 1.25)), 'UPDRAFT', 'THE GLIDER CLIMBS IN IT', 'drafts')}
       ${legendRow(markIcon((g, s) => { g.lineCap = 'round'; for (const [w, c] of [[8, '#14082b'], [4, '#ffc21a']] as [number, string][]) { g.strokeStyle = c; g.lineWidth = w * s * 0.8; g.beginPath(); g.moveTo(5 * s, 23 * s); g.lineTo(25 * s, 7 * s); g.stroke(); } }), 'HIGH ROUTE', 'WIRES AND BRIDGES', 'highway')}
@@ -330,7 +332,9 @@ function updateLegend() {
   const up = gr?.spots.filter((sp) => sp.mult > 1 && !sp.crown && !sp.room) ?? [], hi = city?.high;
   set('high', up.length ? `${up.filter((sp) => !sp.tagged).length} LEFT` : null);
   set('crown', gr?.crown ? (gr.crown.tagged ? 'YOURS' : `${Math.round(gr.crown.c.y - (city?.world.terrainAt(gr.crown.c.x, gr.crown.c.z) ?? 0))} M UP`) : null);
-  set('doors', city?.world.rooms.length ? `${city.world.rooms.length}` : null);
+  const known = city?.world.rooms.filter((r) => !unseen(r)).length ?? 0;
+  set('doors', known ? `${known}` : null);
+  set('secrets', secrets?.rooms.length ? `${secrets.found}/${secrets.rooms.length} FOUND` : null);
   set('lifts', hi?.hoists.list.length ? `${hi.hoists.list.length}` : null);
   set('drafts', hi?.drafts.list.length ? `${hi.drafts.list.length}` : null);
   set('highway', hi?.route.links.length ? `${hi.route.links.length}` : null);
@@ -938,12 +942,13 @@ let sights: Sights | null = null;
 let route: RouteRecorder | null = null;
 let gangs: Gangs | null = null;
 let boomboxes: Boomboxes | null = null;
+let secrets: Secrets | null = null;
 addEventListener('pagehide', () => route?.save());
 let design: TagDesign = loadDesign();
 let sky: THREE.Mesh | null = null;
 /** how bright the sky's fill is out of doors, and how far into a lit room you are (0..1) */
 let skyLight = 1.6, lampLight = 0;
-const skyCol = new THREE.Color(), skyGround = new THREE.Color(), LAMP = new THREE.Color(0xfff0dc), LAMP_FLOOR = new THREE.Color(0xa890a0);
+const skyCol = new THREE.Color(), skyGround = new THREE.Color(), LAMP = new THREE.Color(0xfff0dc), CLUB_LAMP = new THREE.Color(0xc99cff), LAMP_FLOOR = new THREE.Color(0xa890a0);
 let hemi: THREE.HemisphereLight | null = null, sun: THREE.DirectionalLight | null = null;
 let abort: AbortController | null = null;
 let lostGpu = false;
@@ -1005,7 +1010,7 @@ function teardown() {
   sights?.dispose(); sights = null;
   showPeek(false);
   route?.save(); route = null; gangs = null;
-  boomboxes?.dispose(); boomboxes = null;
+  boomboxes?.dispose(); boomboxes = null; secrets = null;
   fullMap?.dispose(); fullMap = null;
   busy.stop();
   document.body.classList.remove('has-mag', 'has-ladder', 'has-rocket');
@@ -1287,7 +1292,8 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     const gapScorer = new GapScorer(c.kit.lines, c.world, (name, col, n, of) => hud.announce(name, col, `${n}/${of} gaps linked`, 2.6));
     // (right after the traffic, which starts the list of moving surfaces afresh each frame)
     c.high.hoists.onRide = () => hud.announce('GOING UP', MARK.lift, 'jump off wherever you like', 2.6);
-    session.actors.push(traffic, c.high.hoists, crowd, fauna, graffiti, clutter, locals, districts, new GlassRoofs(c.world, (up) => hud.announce(up ? 'OUT THROUGH THE ROOF' : 'THROUGH THE SKYLIGHT', '#a8e2f6', '', 1.8)), ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, boomboxes, sights, gapScorer);
+    { const pw = powers; secrets = new Secrets(c.world, md.proj, (r, n, of, pts) => { pw?.earn(pts); hud.announce('SECRET FOUND', '#ffd23a', `${NAMES[r.secret!]} · ${n}/${of}`, 3.4); }); }
+    session.actors.push(secrets, traffic, c.high.hoists, crowd, fauna, graffiti, clutter, locals, districts, new GlassRoofs(c.world, (up) => hud.announce(up ? 'OUT THROUGH THE ROOF' : 'THROUGH THE SKYLIGHT', '#a8e2f6', '', 1.8)), ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, boomboxes, sights, gapScorer);
     { const cr = crowd, gg = gangs, ss = session; ss.witnesses.push((at, k) => { cr.witness(at, k, ss); gg.witness(at, k); }); }
     scene.add(session.group, traffic.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group, mag.group, ladder.group, gangs.group, boomboxes.group);
     if (stores) scene.add(stores.group);
@@ -1613,7 +1619,7 @@ function buildMenu(page: 'main' | 'settings' | 'flair' | 'powers') {
       { label: 'GAMEPLAY', head: true },
       { label: 'BOOST', value: () => (TUNE.boost === 1 ? 'CLASSIC' : `${TUNE.boost}× LONGER`), change: (d) => { settings.boost = cycle(BOOST_LEVELS.length, settings.boost, d); TUNE.boost = BOOST_LEVELS[settings.boost]; save(); } },
       { label: 'MODE', note: 'GAME: earn power-ups by tagging and trade at the shops; FREE SKATE: all of them from the start (from the next square)', value: () => (settings.free ? 'FREE SKATE' : 'GAME'), change: () => { settings.free = !settings.free; save(); drawModes(); } },
-      { label: 'ROOMS INSIDE', note: 'arcades, stations, markets, galleries, malls and parking garages to skate into, cut into real buildings (from the next square)', value: () => (settings.rooms ? 'ON' : 'OFF'), change: () => { settings.rooms = !settings.rooms; save(); } },
+      { label: 'ROOMS INSIDE', note: 'arcades, stations, markets, galleries, malls, parking garages and a secret or two to skate into, cut into real buildings (from the next square)', value: () => (settings.rooms ? 'ON' : 'OFF'), change: () => { settings.rooms = !settings.rooms; save(); } },
       { label: 'HELP TIPS', value: () => HELP_NAMES[settings.helpers] ?? 'ON', change: (d) => { settings.helpers = cycle(HELP_NAMES.length, settings.helpers, d); hud.helpers = settings.helpers; save(); } },
       ...(touchy() ? [] : [{ label: 'KEY HINTS', value: () => (settings.keyHints ? 'ON' : 'OFF'), change: () => { settings.keyHints = !settings.keyHints; save(); drawKeyHints(); } }]),
       { label: 'NAME TAGS', value: () => (settings.sights ? 'ON' : 'OFF'), change: () => { settings.sights = !settings.sights; if (sights) sights.enabled = settings.sights; save(); } },
@@ -1886,7 +1892,7 @@ function frame(now: number) {
       const deep = r ? Math.min(1, Math.min(...r.doors.map((d) => Math.hypot(p.x - d.x, p.z - d.z))) / 9) : 0;
       audio?.setRoom(r ? (r.kind === 'arcade' ? 0.6 : 1) * Math.min(1, 0.4 + deep) : 0);
       lampLight += (deep - lampLight) * Math.min(1, dt * 5);
-      if (lampLight > 0.002) { hemi.intensity = skyLight + Math.max(0, 2.3 - skyLight) * lampLight; hemi.color.copy(skyCol).lerp(LAMP, lampLight * 0.85); hemi.groundColor.copy(skyGround).lerp(LAMP_FLOOR, lampLight * 0.85); }
+      if (lampLight > 0.002) { hemi.intensity = skyLight + Math.max(0, 2.3 - skyLight) * lampLight; hemi.color.copy(skyCol).lerp(r?.kind === 'club' ? CLUB_LAMP : LAMP, lampLight * 0.85); hemi.groundColor.copy(skyGround).lerp(LAMP_FLOOR, lampLight * 0.85); }
     }
     for (let i = 0; i < steps; i++) {
       session.update(dt / steps, f);

@@ -20,6 +20,7 @@ import { dress, parkingDecks, USE_TINTS, face, obox } from './civic';
 import { planInteriors, type Interiors } from './interiors';
 import { garageHole, garageItems, garageWall } from './garage';
 import { mallHole, mallItems } from './mall';
+import { secretHole, secretItems } from './secret';
 import { carveCourts, buildCourt, insetRing } from './courtyards';
 import { segDist, minRect } from '../geo/geom';
 import { rooftop, shikhara } from './rooftop';
@@ -682,7 +683,7 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
     // on a slope the roof sits above the uphill side, not the lowest corner
     if (!skylight) height = Math.max(height, hi - base + 2.6);
     const court = courts.get(b);
-    const room = rooms?.get(b), garage = room?.kind === 'garage', mall = room?.kind === 'mall', skyroof = garage || mall;
+    const room = rooms?.get(b), garage = room?.kind === 'garage', mall = room?.kind === 'mall', hidden = room?.kind === 'bowl' || room?.kind === 'club', skyroof = garage || mall || hidden;
     if (room) height = Math.max(height, room.floor - base + room.need);
     // a stadium's stands stop at a believable height
     if (court?.stand) height = clamp(height, Math.max(14, hi - base + 6), Math.max(28, hi - base + 8));
@@ -881,7 +882,7 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
     if (room) {
       const sa = acc();
       info.room = true;
-      const hole = garage ? garageHole(room, top) : mall ? mallHole(room, top) : null;
+      const hole = garage ? garageHole(room, top) : mall ? mallHole(room, top) : hidden ? secretHole(room) : null;
       const inside = interiors!.build(room, { world, top, shell: roofs[ci], wall: [wr, wg, wb], bottom, shops(px, pz, qx, qz, nx, nz, y, off) {
         // shop fronts along an arcade: the same strip as the street's, read left to right from inside
         if (-(qz - pz) * nx + (qx - px) * nz < 0) [px, pz, qx, qz] = [qx, qz, px, pz];
@@ -901,6 +902,7 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
         inside.add(new THREE.Mesh(weld([sa])!, innerMat));
       }
       if (mall) { roofHole = hole; info.roofItems = mallItems(room, top); info.sig += '|mall'; }
+      else if (hidden) { roofHole = hole; info.roofItems = secretItems(room); info.sig += '|hatch'; }
       else if (hole) {
         const d = room.doors[0];
         info.garage = { x: d.x, z: d.z, nx: d.nx, nz: d.nz, out: room.garage!.exit! }; info.roofItems = garageItems(room); info.sig += '|garage';

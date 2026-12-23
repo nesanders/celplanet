@@ -97,7 +97,7 @@ function layout(p: RoomPlan, top: number) {
   return { n, F, A, B, run, side, Y, bridge, ceil: Math.min(top - 0.45, Y(n - 1) + 5), jet: n > 2 ? 0 : (-A + (A - run - BD)) / 2 };
 }
 
-const quad = (p: RoomPlan, u0: number, u1: number, v0: number, v1: number): Pts => {
+export const quad = (p: RoomPlan, u0: number, u1: number, v0: number, v1: number): Pts => {
   const { cx, cz, ang } = p.hall!, c = Math.cos(ang), s = Math.sin(ang), W = (u: number, v: number): V2 => [cx + u * c - v * s, cz + u * s + v * c];
   return [...W(u0, v0), ...W(u1, v0), ...W(u1, v1), ...W(u0, v1)];
 };
@@ -114,6 +114,22 @@ export function mallItems(p: RoomPlan, top: number): number[] {
 // building
 // ---------------------------------------------------------------------------------------------
 
+/** a building with a room in it and a hole over that: the roof, the slab under it (the sides of the hole are solid), the floor, and the doorways kept clear */
+export function shellOf(p: RoomPlan, { world, top }: RoomCtx, own: Own, polys: Pts[], hole: Pts, ceil: number) {
+  const bb = bounds(polys.flat()), box = { minX: bb.minX, maxX: bb.maxX, minZ: bb.minZ, maxZ: bb.maxZ };
+  own(new PolySurface(p.b.outer, polys, top, 'roof'));
+  { const s = own(new PolySurface(polys[0], [hole], top, 'roof', true, top - ceil)) as PolySurface & { from?: number }; s.from = ceil - 0.1; }
+  p.doors.forEach((d, i) => own(new PolySurface(polys[i + 1], [], top, 'roof', true, top - d.top)));
+  const inPolys = (x: number, z: number) => polys.some((q) => pointInRing(x, z, q));
+  own({ ...box, name: 'interior floor', height: (x, z) => (inPolys(x, z) ? hallFloor(p, x, z) : -Infinity) });
+  own({ ...box, name: 'interior', soft: true, height: (x, z) => (inPolys(x, z) ? hallFloor(p, x, z) + 3 : -Infinity) });
+  for (const d of p.doors) {
+    const o = new Oriented(d.x + d.nx * 2.2, d.z + d.nz * 2.2, Math.atan2(d.nz, d.nx), d.y, -2.2, 2.2, -p.hw - 0.4, p.hw + 0.4, () => 2, 'doorway');
+    (o as { soft?: boolean }).soft = true; own(o);
+    const L = d.s1 - d.s0; world.addFacade(d.x, d.z, (d.B[0] - d.A[0]) / L, (d.B[1] - d.A[1]) / L, d.nx, d.nz, L + 1.6, 1.6, d.y, d.top + 2, 'doorway');
+  }
+}
+
 /** a colour for the edge of the floors, the banners and the escalators */
 const TINTS = [['#ff5c8a', '#22b8cf', '#ffc83a'], ['#2ec4a6', '#ff8a3c', '#8a5ad8']];
 
@@ -126,18 +142,7 @@ export function buildMall(p: RoomPlan, ctx: RoomCtx, own: Own): { room: Room; ne
   for (const d of p.doors) d.top = Math.min(d.top, Y(1) - SLAB - 0.1);
 
   // ---- what's solid
-  const atrium = quad(p, -A, A, -B, B);
-  own(new PolySurface(p.b.outer, polys, top, 'roof'));
-  { const s = own(new PolySurface(polys[0], [atrium], top, 'roof', true, top - ceil)) as PolySurface & { from?: number }; s.from = ceil - 0.1; } // (the shaft up to the glass has solid sides)
-  p.doors.forEach((d, i) => own(new PolySurface(polys[i + 1], [], top, 'roof', true, top - d.top)));
-  const inPolys = (x: number, z: number) => polys.some((q) => pointInRing(x, z, q));
-  own({ ...box, name: 'interior floor', height: (x, z) => (inPolys(x, z) ? hallFloor(p, x, z) : -Infinity) });
-  own({ ...box, name: 'interior', soft: true, height: (x, z) => (inPolys(x, z) ? hallFloor(p, x, z) + 3 : -Infinity) });
-  for (const d of p.doors) {
-    const o = new Oriented(d.x + d.nx * 2.2, d.z + d.nz * 2.2, Math.atan2(d.nz, d.nx), d.y, -2.2, 2.2, -p.hw - 0.4, p.hw + 0.4, () => 2, 'doorway');
-    (o as { soft?: boolean }).soft = true; own(o);
-    const L = d.s1 - d.s0; world.addFacade(d.x, d.z, (d.B[0] - d.A[0]) / L, (d.B[1] - d.A[1]) / L, d.nx, d.nz, L + 1.6, 1.6, d.y, d.top + 2, 'doorway');
-  }
+  shellOf(p, ctx, own, polys, quad(p, -A, A, -B, B), ceil);
   /** something on floor lv: solid down to it, and not there for the floors below */
   const upOn = (lv: number, thick = SLAB): Own => (s) => { if (lv) { s.deck = true; s.from = Y(lv) - 1.2; s.under = thick; } return own(s); };
   for (let lv = 1; lv < n; lv++) { const [b0, b1] = bridge(lv); own(new PolySurface(polys[0], [quad(p, -A, b0, -B, B), quad(p, b1, A, -B, B)], Y(lv), 'mall floor', true, SLAB)); }

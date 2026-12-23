@@ -3,6 +3,7 @@ import type { MapData } from '../geo/mapdata';
 import type { Session } from '../game/session';
 import { CAN_MAX, type Graffiti, type Ahead } from '../game/graffiti';
 import { MARK, INK, drawPin, drawCan, drawYou, drawSkater, strokeRoute, drawFlag, drawArrow, drawShop, drawLift, drawDraft, drawRadio, drawDoor } from './mapmarks';
+import { unseen } from '../game/secrets';
 
 /** HELP TIPS setting: 0 always, 1 each kind of tip a few times then quiet, 2 never */
 export const HELP_NAMES = ['ON', 'LESS', 'OFF'];
@@ -329,11 +330,11 @@ export class HUD {
       const dots = view.zoom < 2.2;
       g.fillStyle = MARK.can; g.strokeStyle = INK; g.lineWidth = 2 * f;
       for (const cn of gr.cans) {
-        if (cn.away > 0 || !inView(cn.pos.x, cn.pos.z)) continue;
+        if (cn.away > 0 || unseen(cn.room) || !inView(cn.pos.x, cn.pos.z)) continue;
         const [x, y] = P(cn.pos.x, cn.pos.z);
         if (dots) { g.beginPath(); g.arc(x, y, 4.5 * f, 0, 7); g.fill(); g.stroke(); } else drawCan(g, x, y, ms * 0.9);
       }
-      const spots = gr.spots.filter((sp) => inView(sp.c.x, sp.c.z)).sort((a, b) => (+b.tagged - +a.tagged) || a.c.z - b.c.z);
+      const spots = gr.spots.filter((sp) => inView(sp.c.x, sp.c.z) && !unseen(sp.room)).sort((a, b) => (+b.tagged - +a.tagged) || a.c.z - b.c.z);
       for (const sp of spots) { const [x, y] = P(sp.c.x, sp.c.z); drawPin(g, x, y, ms * (sp.tagged ? 0.85 : sp.kind === 'tag' ? 1 : 1.15) * (sp.crown && !sp.tagged ? 1.35 : 1), sp.kind, sp.tagged, sp.mult); }
     }
     // other skaters
@@ -540,11 +541,11 @@ export class HUD {
       if (gr) {
         const u = 1 / scale, lim = span * 0.6;
         for (const c of gr.cans) {
-          if (c.away > 0 || Math.abs(c.pos.x - p.pos.x) > lim || Math.abs(c.pos.z - p.pos.z) > lim) continue;
+          if (c.away > 0 || unseen(c.room) || Math.abs(c.pos.x - p.pos.x) > lim || Math.abs(c.pos.z - p.pos.z) > lim) continue;
           this.upright(g, (c.pos.x - p.pos.x) * k, (c.pos.z - p.pos.z) * k, s.camera.yaw, u, (x, y) => drawCan(g, x, y, 1.15));
         }
         for (const sp of gr.spots) {
-          if (sp.tagged || Math.abs(sp.c.x - p.pos.x) > lim || Math.abs(sp.c.z - p.pos.z) > lim) continue;
+          if (sp.tagged || unseen(sp.room) || Math.abs(sp.c.x - p.pos.x) > lim || Math.abs(sp.c.z - p.pos.z) > lim) continue;
           this.upright(g, (sp.c.x - p.pos.x) * k, (sp.c.z - p.pos.z) * k, s.camera.yaw, u, (x, y) => drawPin(g, x, y, sp.kind === 'tag' ? 1.05 : 1.2, sp.kind, false, sp.mult));
         }
       }
@@ -584,8 +585,8 @@ export class HUD {
     if (gr2 && this.extras.radar?.() && this.mapBase) {
       const span = 360, rot = -(Math.PI - s.camera.yaw), R = W / 2 - 14, px = W / span;
       const far: { x: number; z: number; d: number; col: string }[] = [];
-      for (const sp of gr2.spots) if (!sp.tagged) far.push({ x: sp.c.x, z: sp.c.z, d: Math.hypot(sp.c.x - p.pos.x, sp.c.z - p.pos.z), col: MARK[sp.kind] });
-      for (const c of gr2.cans) if (c.away <= 0) far.push({ x: c.pos.x, z: c.pos.z, d: Math.hypot(c.pos.x - p.pos.x, c.pos.z - p.pos.z), col: MARK.can });
+      for (const sp of gr2.spots) if (!sp.tagged && !unseen(sp.room)) far.push({ x: sp.c.x, z: sp.c.z, d: Math.hypot(sp.c.x - p.pos.x, sp.c.z - p.pos.z), col: MARK[sp.kind] });
+      for (const c of gr2.cans) if (c.away <= 0 && !unseen(c.room)) far.push({ x: c.pos.x, z: c.pos.z, d: Math.hypot(c.pos.x - p.pos.x, c.pos.z - p.pos.z), col: MARK.can });
       const out = far.filter((o) => o.d * px > R - 6).sort((a, b) => a.d - b.d).slice(0, 8);
       const pulse = 0.85 + 0.15 * Math.sin(performance.now() / 220);
       for (const o of out) {

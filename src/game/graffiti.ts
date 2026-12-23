@@ -53,7 +53,7 @@ const home = (s: Spot) => s.was ?? s.c;
 interface GeoTag { la: number; lo: number; dy: number; nx: number; ny: number; nz: number; ux: number; uz: number; w: number; h: number; k: SpotKind; t: number }
 
 type CanSpot = 'room' | 'rail' | 'roof' | 'ground' | 'air' | 'park' | 'steps' | 'water' | 'path';
-interface Can { pos: THREE.Vector3; away: number; where: CanSpot }
+interface Can { pos: THREE.Vector3; away: number; where: CanSpot; room?: Room | null }
 /** what's coming up, for the on-screen helper tips (the HUD words it) */
 export interface Ahead { key: string; what: SpotKind; dist: number; dir: number; need: number }
 
@@ -672,7 +672,7 @@ export class Graffiti implements Actor {
     // a couple in every room
     where = 'room';
     for (const q of world.rooms) for (const c of q.cans) add(new THREE.Vector3(c.x, c.y, c.z), 5);
-    this.cans = out.map((pos, i) => ({ pos, away: 0, where: wh[i] }));
+    this.cans = out.map((pos, i) => ({ pos, away: 0, where: wh[i], room: wh[i] === 'room' ? world.roomAt(pos.x, pos.y, pos.z) : null }));
   }
 
   private poseCans() {

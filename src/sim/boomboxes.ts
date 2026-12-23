@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mulberry32, wrapAngle, dampAngle } from '../core/math';
 import type { World } from '../world/collision';
+import type { Room } from '../world/interiors';
 import type { Actor, Session } from '../game/session';
 import type { Track } from '../audio/sequencer';
 import type { AudioEngine } from '../audio/engine';
@@ -131,7 +132,9 @@ function makeBox(k: Kind): { group: THREE.Group; cones: THREE.Object3D } {
 
 // ---- the people -----------------------------------------------------------------
 
-export interface Boomer {
+/** something with a tune going: a boom box, or a room with music of its own */
+export interface Source { on: boolean; x: number; y: number; z: number; track: Track; tape: number; d: number }
+export interface Boomer extends Source {
   kind: Kind; model: CharacterModel; box: THREE.Group; cones: THREE.Object3D; shadow: THREE.Mesh; anim: AnimInput;
   on: boolean; visible: boolean;
   x: number; y: number; z: number; yaw: number; gy: number;
@@ -163,7 +166,9 @@ export class Boomboxes implements Actor {
   readonly group = new THREE.Group();
   readonly list: Boomer[] = [];
   /** the one you're hearing */
-  playing: Boomer | null = null;
+  playing: Source | null = null;
+  /** the clubs: rooms with somebody at the decks */
+  private clubs: (Source & { room: Room })[];
   /** how loud it is (0..1) */
   near = 0;
   /** the tune on your own tape, if it's going: nobody plays that one */
@@ -183,6 +188,8 @@ export class Boomboxes implements Actor {
     this.rnd = mulberry32(seed);
     this.deck = audio ? new BoomDeck(audio) : null;
     this.favourites = REGION_TRACKS[region] ?? [];
+    this.clubs = [];
+    for (const room of world.rooms) if (room.music) this.clubs.push({ room, on: true, ...room.music, track: this.pickTrack(null), tape: 0, d: 1e9 });
     this.notes = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.42, 0.42), new THREE.MeshBasicMaterial({ map: noteTexture(), transparent: true, alphaTest: 0.35, side: THREE.DoubleSide }), NOTES * 3);
     this.notes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.notes.setColorAt(0, new THREE.Color(1, 1, 1));
@@ -248,7 +255,7 @@ export class Boomboxes implements Actor {
 
   /** a tune nobody else is on (you included), the region's favourites the likelier */
   private pickTrack(not: Track | null): Track {
-    const taken = new Set<string | null>([this.mine(), not?.id ?? null, ...this.list.map((b) => b.track.id)]);
+    const taken = new Set<string | null>([this.mine(), not?.id ?? null, ...this.list.map((b) => b.track.id), ...this.clubs.map((b) => b.track.id)]);
     const free = TAPE.filter((t) => !taken.has(t.id));
     const w = free.map((t) => (this.favourites.includes(t.id) ? 3 : 1));
     let r = this.rnd() * w.reduce((n, k) => n + k, 0);
@@ -403,10 +410,14 @@ export class Boomboxes implements Actor {
   /** whose music you hear, and how loud */
   private listen(dt: number, s: Session) {
     const mine = this.mine();
-    for (const b of this.list) if (b !== this.playing) b.tape += dt * b.track.bpm / 60;
+    // (a club's music fills the room; outside, it comes muffled through the door and the hatch)
+    const pp = s.player.pos;
+    for (const c of this.clubs) { const r = c.room, d = r.doors[0]; c.d = this.world.roomAt(pp.x, pp.y + 0.5, pp.z) === r ? 0 : 17 + Math.min(Math.hypot(pp.x - d.x, pp.y - d.y, pp.z - d.z), Math.hypot(pp.x - r.hatch!.x, pp.y - r.hatch!.y, pp.z - r.hatch!.z)) * 1.3; }
+    const all: Source[] = this.clubs.length ? [...this.list, ...this.clubs] : this.list;
+    for (const b of all) if (b !== this.playing) b.tape += dt * b.track.bpm / 60;
     // the nearest; the one that's on keeps it unless another is a good deal nearer
-    let best: Boomer | null = null;
-    for (const b of this.list) if (b.on && b.d < HEAR && (!best || b.d < best.d)) best = b;
+    let best: Source | null = null;
+    for (const b of all) if (b.on && b.d < HEAR && (!best || b.d < best.d)) best = b;
     const cur = this.playing;
     const keep = cur && cur.on && cur.d < LOSE && (!best || best === cur || best.d > cur.d * 0.65);
     const target = keep && cur && !this.hush() ? THREE.MathUtils.clamp(1 - (cur.d - 4) / (HEAR - 4), 0, 1) : 0;
