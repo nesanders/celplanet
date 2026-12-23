@@ -1287,6 +1287,15 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     if (!settings.quality) boomboxes.maxVisible = 2;
     boomboxes.mine = () => (walkman?.playing ? walkman.track.id : null);
     boomboxes.hush = () => !!graffiti?.painting;
+    // drivers look out for all of them (not indoors, or up on something: the traffic checks the height)
+    {
+      const gg = gangs, bb = boomboxes, cr = crowd;
+      traffic.folk = function* () {
+        for (const g of gg.gangs) for (const r of g.riders) yield { x: r.x, y: r.y, z: r.z, yaw: r.yaw, v: g.v };
+        for (const b of bb.list) if (b.on) yield b;
+        for (const p of cr.peds) if (p.active) yield { x: p.x, y: p.y, z: p.z, yaw: p.yaw, v: p.speed * (1 - p.still) };
+      };
+    }
     await boomboxes.populate(c.spawn, breathe); if (signal.aborted) return;
     prof.mark('boom boxes');
     await breathe(); if (signal.aborted) return;

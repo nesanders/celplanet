@@ -19,7 +19,7 @@ export type Light = 'g' | 'a' | 'r';
 const MAIN: Partial<Record<RoadClass, boolean>> = { trunk: true, primary: true, secondary: true, tertiary: true };
 const AMBER = 3, ALL_RED = 2;
 
-interface Controller { green: [number, number]; offset: number; axisX: number; axisZ: number; cycle: number }
+export interface Controller { green: [number, number]; offset: number; axisX: number; axisZ: number; cycle: number }
 
 export interface SignalStop { ctrl: Controller; phase: 0 | 1; back: number }
 
@@ -93,12 +93,13 @@ export class Signals {
     this.count = this.ctrls.length;
   }
 
-  /** the stop rule for a lane arriving at `node` with heading (hx, hz), or null if unsignalised */
-  stopFor(node: number, hx: number, hz: number, crossWidth: number): SignalStop | null {
-    const ctrl = this.at.get(node);
-    if (!ctrl) return null;
+  /** the lights at any of these nodes */
+  guard(nodes: number[]): Controller | null { for (const n of nodes) { const c = this.at.get(n); if (c) return c; } return null; }
+
+  /** the stop rule for a lane with heading (hx, hz) that ends at its stop line */
+  stopFor(ctrl: Controller, hx: number, hz: number): SignalStop {
     const along = Math.abs(hx * ctrl.axisX + hz * ctrl.axisZ) > Math.SQRT1_2;
-    return { ctrl, phase: along ? 0 : 1, back: crossWidth / 2 + 2.5 };
+    return { ctrl, phase: along ? 0 : 1, back: 0.2 };
   }
 
   light(ctrl: Controller, phase: 0 | 1): Light {
@@ -124,7 +125,7 @@ export class Signals {
       if (seen.has(key)) continue;
       // kerb side: right of the traffic where it drives on the right, left where it keeps left
       const sx = L.left ? hz : -hz, sz = L.left ? -hx : hx;
-      const edge = Math.max(0.5, L.road.width / 2 - Math.abs(L.off)) + 0.9;
+      const edge = Math.max(0.5, L.road.width / 2 - (L.left ? -L.off : L.off)) + 0.9;
       const back = Math.min(L.stop.back, hl * (n - 1));
       const x = ex - hx * back + sx * edge, z = ez - hz * back + sz * edge;
       if (Math.abs(x) > world.half - 2 || Math.abs(z) > world.half - 2 || !openGround(world, x, z, 0.3)) continue;

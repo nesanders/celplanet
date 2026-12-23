@@ -56,6 +56,8 @@ export interface VehicleType {
   cab: [number, number];
   paint: THREE.BufferGeometry; fixed: THREE.BufferGeometry;
   palette: number[];
+  /** a tail light: how far out from the middle, and how high */
+  tail: [number, number];
 }
 
 const GLASS = 0x2b3a6e, GLASS_HI = 0x8fb4ff, TYRE = 0x1c1828, HUB = 0xe8e6f2, HEAD = 0xfff4c2, TAIL = 0xff2f4f, TRIM = 0x4a4660, GRILLE = 0x2a2638, PLATE = 0xfffbe8;
@@ -133,11 +135,11 @@ function car(id: string, sp: CarSpec, pal = CAR_PAL, extra: (paint: Part[], fixe
   // side rubbing strip
   for (const sx of [-1, 1]) fixed.push({ g: box(0.03, 0.08, L * 0.6, sx * (W / 2 + 0.005), clear + 0.42, 0), c: TRIM, paint: false });
   extra(paint, fixed);
-  return { id, len: L, wid: W, roof: H, hood, cab, paint: bake(paint), fixed: bake(fixed), palette: pal };
+  return { id, len: L, wid: W, roof: H, hood, cab, paint: bake(paint), fixed: bake(fixed), palette: pal, tail: [W / 2 - 0.26, ly + 0.04] };
 }
 
-const vt = (id: string, L: number, W: number, H: number, hood: number, cab: [number, number], paint: Part[], fixed: Part[], palette: number[]): VehicleType =>
-  ({ id, len: L, wid: W, roof: H, hood, cab, paint: bake(paint), fixed: bake(fixed), palette });
+const vt = (id: string, L: number, W: number, H: number, hood: number, cab: [number, number], paint: Part[], fixed: Part[], palette: number[], tail: [number, number] = [W / 2 - 0.26, 0.8]): VehicleType =>
+  ({ tail, id, len: L, wid: W, roof: H, hood, cab, paint: bake(paint), fixed: bake(fixed), palette });
 
 const SKIN = 0xc98a5a, SHIRT = 0x3a3a58;
 
@@ -165,7 +167,7 @@ function tuktuk(): VehicleType {
   fixed.push({ g: box(W - 0.2, 0.18, 0.5, 0, 0.85, -0.6), c: 0x4a3a5a, paint: false });
   fixed.push({ g: box(0.42, 0.55, 0.26, 0, 1.15, 0.45), c: SHIRT, paint: false });
   fixed.push({ g: sphere(0.13, 0, 1.55, 0.47), c: SKIN, paint: false });
-  return vt('tuktuk', L, W, H, 1.05, [-L / 2, L / 2 - 0.3], paint, fixed, [0x3cd38a, 0xffd24a, 0x3cd38a, 0x2f8bff, 0xffd24a, 0x1c1828]);
+  return vt('tuktuk', L, W, H, 1.05, [-L / 2, L / 2 - 0.3], paint, fixed, [0x3cd38a, 0xffd24a, 0x3cd38a, 0x2f8bff, 0xffd24a, 0x1c1828], [W / 2 - 0.15, 0.5]);
 }
 
 /** A step-through scooter with its rider baked on (helmet in the paint colour). */
@@ -192,7 +194,7 @@ function scooter(): VehicleType {
   fixed.push({ g: box(0.42, 0.6, 0.26, 0, 1.3, -0.35).rotateX(-0.15), c: SHIRT, paint: false });
   paint.push({ g: sphere(0.17, 0, 1.76, -0.3, 1, 1.05, 1.1), c: 0xffffff });
   fixed.push({ g: box(0.24, 0.08, 0.04, 0, 1.74, -0.13), c: GLASS, paint: false }); // visor
-  return vt('scooter', L, W, 1.95, 0.85, [-0.8, 0.3], paint, fixed, [0xff3b4e, 0xf6f6f2, 0x2f8bff, 0xffd24a, 0x3cd38a, 0xff7ac0, 0x2a2838]);
+  return vt('scooter', L, W, 1.95, 0.85, [-0.8, 0.3], paint, fixed, [0xff3b4e, 0xf6f6f2, 0x2f8bff, 0xffd24a, 0x3cd38a, 0xff7ac0, 0x2a2838], [0.06, 0.82]);
 }
 
 export function vehicleTypes(): VehicleType[] {
