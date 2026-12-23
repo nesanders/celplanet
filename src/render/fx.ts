@@ -160,6 +160,8 @@ export class Trail {
     this.mesh.frustumCulled = false;
   }
 
+  tint(c: THREE.Color) { (this.mesh.material as THREE.ShaderMaterial).uniforms.uColor.value.copy(c).multiplyScalar(1.6); }
+
   update(head: THREE.Vector3, side: THREE.Vector3) {
     this.pts.unshift(head.clone());
     if (this.pts.length > this.n) this.pts.pop();

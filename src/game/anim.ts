@@ -14,7 +14,7 @@ import { clamp, lerp } from '../core/math';
 export const JOINTS = ['body', 'torso', 'head', 'armL', 'armR', 'foreL', 'foreR', 'handL', 'handR', 'legL', 'legR', 'shinL', 'shinR', 'footL', 'footR'] as const;
 export type Joint = typeof JOINTS[number];
 
-export type AnimEvent = 'jump' | 'land' | 'pass' | 'swipe' | 'catch' | 'release' | 'celebrate' | 'bail' | 'grindOn' | 'dunkSlam' | 'trick' | 'block' | 'wave';
+export type AnimEvent = 'jump' | 'land' | 'pass' | 'swipe' | 'catch' | 'release' | 'celebrate' | 'bail' | 'grindOn' | 'dunkSlam' | 'trick' | 'block' | 'wave' | 'ignite';
 
 /** idle dances: each crew member has their own couple (see crew.ts) */
 export type Dance = 'toprock' | 'runningman' | 'wave' | 'twostep' | 'hops' | 'cheer' | 'nod' | 'robot';
@@ -101,6 +101,8 @@ export class Animator {
   /** count of push strokes so far (the skater plays a scuff for each new one) */
   strokes = 0;
   private strokeSign = 0;
+  /** 0..1 riding the boost's thrusters: feet planted, no pushing */
+  private jet = 0;
   dribblePhase = 0;
   ballHand: 'L' | 'R' = 'R';
   private dribbleCount = 0;
@@ -154,6 +156,12 @@ export class Animator {
         break;
       case 'trick':
         this.kick('torso', 1, 4);
+        break;
+      case 'ignite':
+        // the boots go first and the rest of you has to catch up
+        this.kick('torso', 0, -9); this.kick('head', 0, -5);
+        this.kick('armL', 0, -13); this.kick('armR', 0, -13); this.kick('armL', 2, 5); this.kick('armR', 2, -5);
+        this.hip[1].v -= 1.6; this.hip[2].v -= 1.4;
         break;
       case 'block':
         this.hip[1].v += 1.2;
@@ -408,14 +416,16 @@ export class Animator {
     }
     const stroking = a.push * clamp(a.speed / 3, 0, 1);
     this.stroke += (stroking - this.stroke) * Math.min(1, dt * 5);
-    const A = this.stroke * (a.boost ? 1.15 : 1);
-    const freq = 0.62 + a.speed * 0.045 + (a.boost ? 0.25 : 0);
+    // on the thrusters the legs stop pushing altogether: the boots are doing the work
+    this.jet += ((a.boost && a.speed > 0.9 && !a.hasBall ? 1 : 0) - this.jet) * Math.min(1, dt * 11);
+    const J = this.jet, A = this.stroke * (1 - J);
+    const freq = 0.62 + a.speed * 0.045;
     this.phase += dt * freq * Math.PI * 2 * Math.max(0.35, this.stroke);
     const s = Math.sin(this.phase);
     if (Math.sign(s) !== this.strokeSign) { this.strokeSign = Math.sign(s); if (this.stroke > 0.35 && a.speed > 2) this.strokes++; }
     // shaped push curves: fast extension, slower recovery
     const pL = Math.pow(Math.max(0, s), 1.4), pR = Math.pow(Math.max(0, -s), 1.4);
-    const crouch = 0.2 + speedK * 0.22 + (a.boost ? 0.3 : 0);
+    const crouch = 0.2 + speedK * 0.22;
     const bend = 0.5 + crouch * 1.1;
 
     if (a.speed < 0.9 && !a.hasBall) {
@@ -475,18 +485,13 @@ export class Animator {
     this.hipT[1] = -crouch * 0.26 - Math.abs(s) * 0.035 * A;
     this.set('torso', 0.22 + speedK * 0.32 + crouch * 0.25, (pL - pR) * 0.28 * A, (pR - pL) * 0.07 * A);
 
-    // arms swing across the body opposite the pushing leg; tucked behind at boost
-    if (a.boost && !a.hasBall) {
-      this.set('armL', 0.7, 0, 0.25); this.set('armR', 0.7, 0, -0.25);
-      this.set('foreL', -0.4, 0, 0); this.set('foreR', -0.4, 0, 0);
-      this.add('armL', (pL - pR) * 0.25, 0, 0); this.add('armR', (pR - pL) * 0.25, 0, 0);
-    } else {
-      const k = 0.3 + 0.7 * A;
-      this.set('armL', 0.15 + (pL * 0.95 - pR * 1.05) * k, -pR * 0.55 * k, 0.2 + pL * 0.15 * k);
-      this.set('armR', 0.15 + (pR * 0.95 - pL * 1.05) * k, pL * 0.55 * k, -0.2 - pR * 0.15 * k);
-      this.set('foreL', -0.45 - pR * 0.8 * k, 0, 0);
-      this.set('foreR', -0.45 - pL * 0.8 * k, 0, 0);
-    }
+    // arms swing across the body opposite the pushing leg
+    const k = 0.3 + 0.7 * A;
+    this.set('armL', 0.15 + (pL * 0.95 - pR * 1.05) * k, -pR * 0.55 * k, 0.2 + pL * 0.15 * k);
+    this.set('armR', 0.15 + (pR * 0.95 - pL * 1.05) * k, pL * 0.55 * k, -0.2 - pR * 0.15 * k);
+    this.set('foreL', -0.45 - pR * 0.8 * k, 0, 0);
+    this.set('foreR', -0.45 - pL * 0.8 * k, 0, 0);
+    if (J > 0.01) this.thrust(a, J);
 
     // lean into turns and look where you're going; inside leg bends more
     this.add('body', 0, 0, -a.lean * 0.5);
@@ -495,6 +500,23 @@ export class Animator {
     this.add('head', -Math.abs(s) * 0.05 * A, -(pL - pR) * 0.2 * A, 0);
     if (a.lean > 0) this.add('shinL', a.lean * 0.4, 0, 0); else this.add('shinR', -a.lean * 0.4, 0, 0);
     this.add('torso', 0, 0, -a.lean * 0.15);
+  }
+
+  /**
+   * Carried by the thrusters: one foot planted ahead of the other, low and still, the arms swept
+   * back as a pair of rudders, everything buzzing a little with the engines.
+   */
+  private thrust(a: AnimInput, k: number) {
+    const buzz = Math.sin(this.t * 71) * 0.022, sway = Math.sin(this.t * 3.1 + this.idleSeed) * 0.05, L = a.lean;
+    this.mix('legL', -1.0, 0.1, 0.13, k); this.mix('shinL', 1.15, 0, 0, k);
+    this.mix('legR', -0.2, -0.12, -0.13, k); this.mix('shinR', 1.35, 0, 0, k);
+    this.hipT[0] = lerp(this.hipT[0], 0, k); this.hipT[1] = lerp(this.hipT[1], -0.19 + buzz * 0.2, k);
+    this.mix('torso', 0.62 + buzz, 0.16, sway * 0.5, k);
+    this.mix('armL', 0.95 + buzz, 0, 0.5 + sway + L * 0.45, k); this.mix('armR', 0.95 - buzz, 0, -0.5 + sway + L * 0.45, k);
+    this.mix('foreL', -0.18, 0, 0, k); this.mix('foreR', -0.18, 0, 0, k);
+    this.mix('handL', 0.35, 0, 0, k); this.mix('handR', 0.35, 0, 0, k);
+    this.add('body', 0, 0, -L * 0.22 * k);
+    this.add('head', 0, -0.12 * k, 0);
   }
 
   /** out of breath: stooped, head hanging, arms slack, shoulders heaving; stopped, hands on knees */

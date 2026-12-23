@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { PHYS, STYLE, TUNE } from '../config';
 import { clamp, closestT, damp, dampAngle, hLen, wrapAngle } from '../core/math';
 import { Rail, WallSeg, type Updraft } from '../world/collision';
+import { Booster } from './booster';
 import { CharacterModel, Look } from './character';
 import type { AnimInput, GrindStyle } from './anim';
 import { SkateCtx, Intent, emptyIntent } from './types';
@@ -123,6 +124,8 @@ export class Skater {
   padCd = 0;
   private prevYaw = 0;
   boosting = false;
+  /** the thrusters on the boots that do the boosting */
+  readonly booster = new Booster();
   /** boost ran dry: winded until it has refilled a little (no boosting meanwhile) */
   exhausted = false;
   /** 0..1, eased: how winded the skater looks */
@@ -148,6 +151,7 @@ export class Skater {
 
   constructor(public def: SkaterDef) {
     this.model = new CharacterModel(def.look);
+    this.booster.attach(this.model);
     this.model.animator.style = def.tricks ?? DEFAULT_STYLE;
     const sg = new THREE.PlaneGeometry(1.5, 1.5);
     sg.rotateX(-Math.PI / 2);
@@ -163,6 +167,7 @@ export class Skater {
    */
   setLook(look: Look) {
     const old = this.model;
+    this.booster.detach();
     const m = new CharacterModel(look);
     m.animator.style = old.animator.style;
     m.animator.dances = old.animator.dances;
@@ -179,6 +184,7 @@ export class Skater {
     disposeTree(old.root);
     this.def = { ...this.def, look };
     this.model = m;
+    this.booster.attach(m);
   }
 
   /** how high above whatever is below (for the glider: it needs room to open) */
@@ -1354,6 +1360,8 @@ export class Skater {
     a.roll = this.roll;
     a.posing = this.posing && !this.grounded;
     a.lookYaw = 0;
+    this.booster.update(dt, this.boosting, this.boost, this.exhausted);
+    if (this.booster.lit) m.animator.trigger('ignite');
     m.update(dt, a);
     this.groundContact(dt, ctx);
 

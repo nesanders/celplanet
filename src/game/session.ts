@@ -30,7 +30,7 @@ const FX_GAP: Record<string, number> = {
 };
 const SPARK = [new THREE.Color(0xfff2a0), new THREE.Color(0xffa040), new THREE.Color(0xffffff)];
 const WATER = [new THREE.Color(0xbfefff), new THREE.Color(0xffffff), new THREE.Color(0x6fd0ff)];
-const tmp = new THREE.Vector3();
+const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
 
 /** One skater loose in one square mile. No goals, no clock: skate, trick, bank combos. */
 export class Session implements SkateCtx {
@@ -40,7 +40,8 @@ export class Session implements SkateCtx {
   readonly camera: ChaseCamera;
   readonly particles = new Particles(700);
   readonly puffs = new Puffs(200);
-  readonly trail: Trail;
+  /** the light each thruster leaves hanging behind it */
+  readonly trails: Trail[];
   readonly actors: Actor[] = [];
   readonly group = new THREE.Group();
   time = 0;
@@ -68,8 +69,8 @@ export class Session implements SkateCtx {
     this.camera = new ChaseCamera(aspect);
     this.player = new Skater(def);
     this.group.add(this.player.model.root, this.player.shadow, this.particles.points, this.puffs.points);
-    this.trail = new Trail(def.look.wheel ?? 0x22e4ff, 22, 0.16);
-    this.group.add(this.trail.mesh);
+    this.trails = [0, 1].map(() => new Trail(this.player.booster.color, 20, 0.07));
+    this.group.add(...this.trails.map((t) => t.mesh), this.player.booster.rings);
     const sp = city.spawn;
     this.player.spawn(sp, Math.atan2(-sp.x, -sp.z));
     this.camera.snapBehind(this.player);
@@ -320,6 +321,22 @@ export class Session implements SkateCtx {
     if (on && k === 4 && hs > 2 && this.dustT <= 0) { this.dustT = 0.12; this.puffs.ring(p.pos, 3, 0.8, 0.4); }
   }
 
+  private jetT = 0;
+  private ringsDue = 0;
+  /** what the boost's thrusters throw about: rings of light as they catch, sparks behind, a puff of vapour as they cut out */
+  private jets(dt: number) {
+    const p = this.player, b = p.booster;
+    if (!p.model.root.visible) return;
+    this.jetT -= dt;
+    if (b.lit) { this.ringsDue = 3; this.jetT = 0; }
+    if (this.ringsDue > 0 && b.burn > 0.5 && this.jetT <= 0) { b.ring(p.vel); this.ringsDue--; this.jetT = 0.09; }
+    if (b.cut) { this.ringsDue = 0; for (const i of [0, 1]) this.puffs.ring(b.heel(i, tmp), 2, 0.6, 0.28, 0.4); }
+    if (b.burn > 0.4 && Math.random() < dt * 34) {
+      b.heel(Math.random() < 0.5 ? 0 : 1, tmp);
+      this.particles.emit(tmp, tmp2.copy(p.vel).multiplyScalar(0.35).setY(p.vel.y * 0.35 + 0.8), 2.2, b.color, 0.3, 2);
+    }
+  }
+
   /** feed one frame of input (null = nobody at the controls) */
   update(dt: number, f: Frame | null) {
     if (this.paused) return;
@@ -370,15 +387,20 @@ export class Session implements SkateCtx {
 
     p.syncVisual(dt, this);
     p.model.root.visible = this.respawnT <= 0.05 || this.respawnT > 0.9;
+    this.jets(dt);
     this.city.update(dt, this.time, p.pos);
     cam.fovKick = p.boosting ? 1 : Math.max(0, cam.fovKick - dt * 2);
     cam.update(dt, p, this.world, f?.camX ?? 0, f?.camY ?? 0, f?.pressed.camReset ?? false);
     this.particles.update(dt);
     this.puffs.update(dt);
-    // wheel trail while going fast
+    // the jets' light, hanging in the air a moment
     tmp.set(Math.cos(p.facing), 0, -Math.sin(p.facing));
-    this.trail.update(p.pos, tmp);
-    this.trail.mesh.visible = hLen(p.vel) > 12 || p.state === 'grind' || p.state === 'climb' || (p.mag > 0 && hLen(p.vel) > 4);
+    this.trails.forEach((t, i) => {
+      t.intensity = Math.max(p.boosting ? 0 : t.intensity - dt * 3.5, Math.min(1, p.booster.burn));
+      t.mesh.visible = t.intensity > 0.02;
+      t.tint(p.booster.color);
+      t.update(p.booster.heel(i, tmp2), tmp);
+    });
     SEE_THROUGH.uSeeP.value.set(p.pos.x, p.pos.y + 1.0, p.pos.z).applyMatrix4(cam.cam.matrixWorldInverse);
     SEE_THROUGH.uSeeR.value = 1.35;
   }

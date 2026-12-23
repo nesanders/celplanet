@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CharacterModel, type Look } from '../game/character';
+import { Booster } from '../game/booster';
 import type { AnimInput } from '../game/anim';
 import { DEFAULT_STYLE, type TrickStyle, type AirPose } from '../game/tricks';
 import { toon } from '../render/toon';
@@ -18,6 +19,7 @@ export class CrewPreview {
   private scene = new THREE.Scene();
   private cam = new THREE.PerspectiveCamera(32, 1, 0.1, 50);
   private model: CharacterModel | null = null;
+  private booster = new Booster();
   private stage = new THREE.Group();
   private lane: THREE.CanvasTexture;
   private t = 0;
@@ -62,11 +64,15 @@ export class CrewPreview {
 
   /** show this crew member */
   set(look: Look, style?: TrickStyle) {
+    this.booster.detach();
     if (this.model) { this.stage.remove(this.model.root); disposeTree(this.model.root); }
     this.model = new CharacterModel(look);
     this.model.animator.style = style ?? DEFAULT_STYLE;
+    this.booster.attach(this.model);
     this.stage.add(this.model.root);
     this.air = -1; this.t = 0;
+    // (the last one may have been in mid-air)
+    this.anim.state = 'skate'; this.anim.grounded = true; this.anim.velY = 0;
   }
 
   private ensureRenderer() {
@@ -87,7 +93,7 @@ export class CrewPreview {
     this.t += dt;
     const a = this.anim;
     // a jump with a grab every few seconds, else push and carve
-    if (this.air < 0 && this.t > 3.2) {
+    if (this.air < 0 && this.t > 4) {
       this.air = 0; this.t = 0;
       this.grab = (this.grab + 1) % GRABS.length;
       a.grab = GRABS[this.grab];
@@ -106,9 +112,13 @@ export class CrewPreview {
       a.lean = Math.sin(this.t * 0.9) * 0.45;
     }
     a.speed = 9;
+    // and a burst of the thrusters before each jump
+    a.boost = this.air < 0 && this.t > 1.9 && this.t < 3.6;
+    this.booster.update(dt, a.boost);
+    if (this.booster.lit) m.animator.trigger('ignite');
     m.update(dt, a);
     // the street scrolls under the skater; the whole stage turns slowly
-    this.lane.offset.y -= dt * 1.6;
+    this.lane.offset.y -= dt * (a.boost ? 3.2 : 1.6);
     this.stage.rotation.y = -0.6 + Math.sin(performance.now() / 4000) * 0.5;
     r.render(this.scene, this.cam);
   }

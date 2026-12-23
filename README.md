@@ -1070,6 +1070,12 @@ until you ask.
 
 ### Stamina, sound and favourites
 
+- **Boosting is hardware** (`src/game/booster.ts`): a pod strapped to each calf swings its fins out,
+  a thruster bell slides from each heel and lights, energy runs down the legs, and rings of light
+  fly off as the jets catch. The skater stops pushing and rides it, one foot ahead of the other,
+  the boots going first and the body catching up. Jets burn in the wheels' colour, stutter when the
+  tank is low, and cough out when it's empty. It all folds away again, and only the two pods cost
+  anything to draw between boosts.
 - Boost running dry leaves the skater **winded**: bent over, head down, arms slack, hands on knees
   when stopped, and a little slower until it recovers (boost comes back after a rest). Off the boost
   the skater tops out at 70% of full speed, for control; boost is where the speed is.
