@@ -6,6 +6,7 @@ import { COLORS } from '../config';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Animator, AnimInput } from './anim';
+import { faceMaterial, faceSheet, faceTexture, skull, type Augment, type Expr, type FaceSpec } from './face';
 
 // Stylised skater: chunky shoes/skates, big hands, oversized head gear. Built from
 // primitives in a joint hierarchy so it can be animated procedurally.
@@ -17,6 +18,12 @@ export interface Look {
   /** idle dances, in the order they come round when the skater stands still (see Animator) */
   dances?: Dance[];
   eyes?: number; brow?: number; mouth?: 'grin' | 'smirk' | 'flat'; shirt?: number;
+  /** face (see face.ts): how far it's been augmented, in which pattern, and the colour of its light (else the eyes') */
+  aug?: Augment; seam?: number; glow?: number;
+  /** how pointed the jaw is, how much nose, how heavy the lids; lashes */
+  jaw?: number; nose?: number; lids?: number; lash?: boolean;
+  /** a sharper face, for those seen close to */
+  fine?: boolean;
   /** optional extras */
   headband?: number; scarf?: number; foxMask?: boolean; aviator?: boolean;
   /** crew uniform cut: changes the silhouette, not just the colours */
@@ -45,78 +52,11 @@ const capsule = (r: number, len: number) => new THREE.CapsuleGeometry(r, len, 2,
 const GLOVE = 0xfffbe8;
 const DARK = 0x1c1240;
 
-export type Expr = 'open' | 'blink' | 'effort' | 'joy' | 'ouch';
-
-/** Hand-drawn anime-ish face decal, one canvas per expression. */
-function faceTexture(L: Look, expr: Expr = 'open'): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 128; c.height = 96;
-  const x = c.getContext('2d')!;
-  const iris = '#' + new THREE.Color(L.eyes ?? 0x3a2a8a).getHexString();
-  const ink = '#14082b';
-  const brow = expr === 'effort' ? 0.75 : expr === 'ouch' ? -0.55 : expr === 'joy' ? -0.2 : (L.brow ?? 0.25);
-  x.strokeStyle = ink; x.lineCap = 'round'; x.lineJoin = 'round';
-  for (const s of [-1, 1]) {
-    const ex = 64 + s * 27, ey = 46;
-    if (expr === 'blink') {
-      // closed: a soft downward lash curve
-      x.lineWidth = 5;
-      x.beginPath(); x.ellipse(ex, ey + 2, 14, 6, 0, 0.1 * Math.PI, 0.9 * Math.PI); x.stroke();
-    } else if (expr === 'joy') {
-      // ^ ^ happy eyes
-      x.lineWidth = 6;
-      x.beginPath(); x.moveTo(ex - 13, ey + 5); x.quadraticCurveTo(ex, ey - 14, ex + 13, ey + 5); x.stroke();
-    } else if (expr === 'ouch') {
-      // > < squeezed shut
-      x.lineWidth = 6;
-      x.beginPath(); x.moveTo(ex - s * 12, ey - 9); x.lineTo(ex + s * 8, ey); x.lineTo(ex - s * 12, ey + 9); x.stroke();
-    } else {
-      const lid = expr === 'effort' ? 7 : 0; // narrowed eyes
-      x.save();
-      x.beginPath(); x.rect(ex - 20, ey - 20 + lid, 40, 44); x.clip();
-      x.fillStyle = '#ffffff';
-      x.beginPath(); x.ellipse(ex, ey, 15, 17, 0, 0, Math.PI * 2); x.fill();
-      x.fillStyle = iris;
-      x.beginPath(); x.ellipse(ex + s * -2, ey + 2, 9, 12, 0, 0, Math.PI * 2); x.fill();
-      x.fillStyle = ink;
-      x.beginPath(); x.ellipse(ex + s * -2, ey + 3, 4.5, 6.5, 0, 0, Math.PI * 2); x.fill();
-      x.fillStyle = '#ffffff';
-      x.beginPath(); x.arc(ex + s * -5, ey - 4 + lid * 0.6, 3.2, 0, Math.PI * 2); x.fill();
-      x.restore();
-      x.lineWidth = 5;
-      if (lid) { x.beginPath(); x.moveTo(ex - 15, ey - 17 + lid + 2); x.lineTo(ex + 15, ey - 17 + lid + 2); x.stroke(); }
-      else { x.beginPath(); x.ellipse(ex, ey, 15, 17, 0, Math.PI * 1.05, Math.PI * 1.95); x.stroke(); }
-      x.lineWidth = 2.5;
-      x.beginPath(); x.ellipse(ex, ey, 15, 17, 0, 0, Math.PI); x.stroke();
-    }
-    // brows
-    x.lineWidth = 6;
-    x.beginPath();
-    x.moveTo(ex - 14, ey - 24 + s * brow * 14 * -1);
-    x.lineTo(ex + 14, ey - 24 - s * brow * 14 * -1);
-    x.stroke();
-  }
-  // mouth
-  x.lineWidth = 4;
-  x.beginPath();
-  const mouth = expr === 'open' || expr === 'blink' ? (L.mouth ?? 'grin') : expr;
-  if (mouth === 'joy') {
-    x.fillStyle = ink;
-    x.moveTo(50, 70); x.quadraticCurveTo(64, 92, 78, 70); x.closePath(); x.fill();
-    x.fillStyle = '#ff6a7a'; x.beginPath(); x.ellipse(64, 80, 6, 3.5, 0, 0, Math.PI * 2); x.fill();
-  } else if (mouth === 'effort') {
-    // gritted teeth
-    x.fillStyle = '#ffffff'; x.fillRect(52, 72, 24, 9); x.strokeRect(52, 72, 24, 9);
-    x.beginPath(); x.moveTo(52, 76.5); x.lineTo(76, 76.5); x.stroke();
-  } else if (mouth === 'ouch') {
-    x.fillStyle = ink; x.ellipse(64, 78, 6, 7, 0, 0, Math.PI * 2); x.fill();
-  } else if (mouth === 'grin') { x.arc(64, 74, 11, 0.15 * Math.PI, 0.85 * Math.PI); x.stroke(); }
-  else if (mouth === 'smirk') { x.moveTo(54, 82); x.quadraticCurveTo(66, 86, 76, 76); x.stroke(); }
-  else { x.moveTo(56, 82); x.lineTo(72, 82); x.stroke(); }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
+/** what's drawn on this one's face */
+const faceOf = (L: Look): FaceSpec => ({
+  aug: L.aug ?? 'none', seam: L.seam ?? 0, brow: L.brow ?? 0.25, mouth: L.mouth ?? 'grin', lids: L.lids ?? 0.1, lash: L.lash ?? false,
+  drop: L.hairStyle === 'afro' ? 8 : 1,
+});
 
 export class CharacterModel {
   root = new THREE.Group(); // at feet, yaw = facing
@@ -140,7 +80,7 @@ export class CharacterModel {
   private blinkT = -1;
   private faceTex(e: Expr) {
     let t = this.faces.get(e);
-    if (!t) { t = faceTexture(this.look, e); this.faces.set(e, t); (this.root.userData.disposables ??= []).push(t); }
+    if (!t) { t = faceTexture(faceOf(this.look), e, this.look.fine ? 1.5 : 0.75); this.faces.set(e, t); (this.root.userData.disposables ??= []).push(t); }
     return t;
   }
   private updateFace(dt: number, a: AnimInput) {
@@ -155,7 +95,7 @@ export class CharacterModel {
     if (this.blinkT > 0) { this.blinkT -= dt; if (e === 'open' || e === 'effort') e = 'blink'; }
     if (e !== this.expr) {
       this.expr = e;
-      (this.face.material as THREE.MeshBasicMaterial).map = this.faceTex(e);
+      (this.face.material as THREE.MeshToonMaterial).map = this.faceTex(e);
     }
   }
 
@@ -256,10 +196,11 @@ export class CharacterModel {
     this.head.position.y = 0.6;
     this.torso.add(this.head);
     P(this.head, new THREE.CylinderGeometry(0.07, 0.08, 0.12, 8), L.skin, 0, 0.06, 0);
-    P(this.head, rbox(0.3, 0.33, 0.29, 0.1), L.skin, 0, 0.25, 0);
+    const sk = skull(L.jaw ?? 0.3, L.nose ?? 1, L.fine ? 32 : 20);
+    P(this.head, sk, L.skin, 0, 0.25, 0);
     for (const sx of [-1, 1]) P(this.head, new THREE.SphereGeometry(0.045, 6, 5), L.skin, sx * 0.15, 0.24, 0);
-    const face = this.face = new THREE.Mesh(new THREE.PlaneGeometry(0.27, 0.2), new THREE.MeshBasicMaterial({ map: this.faceTex('open'), transparent: true, alphaTest: 0.2 }));
-    face.position.set(0, 0.24, 0.1465);
+    const face = this.face = new THREE.Mesh(faceSheet(sk), faceMaterial(L.skin, L.glow ?? L.eyes ?? 0x38e8ff, this.faceTex('open')));
+    face.position.set(0, 0.25, 0);
     this.head.add(face);
     if (L.goggles) {
       P(this.head, new THREE.TorusGeometry(0.16, 0.018, 4, 10), DARK, 0, 0.36, 0, Math.PI / 2 - 0.15);
@@ -534,7 +475,9 @@ export class CharacterModel {
           this.dp(pt, capsule(0.06, 0.26), H, 0, 0.2, -0.24, 0.45); }
         break;
       case 'bob':
-        P(new THREE.SphereGeometry(0.192, 9, 6, 0, Math.PI * 2, 0, Math.PI * 0.66), 0, 0.29, -0.015);
+        cap();
+        // (open at the front: the face shows between the two sides of it)
+        P(new THREE.SphereGeometry(0.192, 9, 6, Math.PI / 2 + 0.85, Math.PI * 2 - 1.7, 0, Math.PI * 0.66), 0, 0.29, -0.015);
         P(rbox(0.29, 0.08, 0.07, 0.03), 0, 0.36, 0.135, 0.15);
         break;
       case 'beanie': {

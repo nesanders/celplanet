@@ -36,6 +36,11 @@ export const CREWS: Crew[] = [
 
 export const SKINS = [0xffdcc0, 0xf0c098, 0xd9a273, 0xb37a4f, 0x8a5636, 0x5e3a22];
 export const HAIRS = [0x14082b, 0x3a2414, 0x7a4a22, 0xf2d27a, 0xff3d8b, 0x22e4ff, 0xb4ff3a, 0xfff1d6, 0xc8331c];
+/** a face for someone met on the street: `full` and `some` are the odds of each kind of augmenting (most have little or none) */
+export function faceFor(r: () => number, glow: number, full: number, some: number): Partial<Look> {
+  const u = r(), aug = u < full ? 'full' : u < full + some ? 'some' : 'none';
+  return { aug, glow, seam: Math.floor(r() * (aug === 'full' ? 4 : 8)), jaw: 0.18 + r() * 0.24, nose: 0.8 + r() * 0.45, lids: r() * 0.36, lash: r() < 0.45 };
+}
 export const EYES = [0x3a2414, 0x22e4ff, 0x5a3a1a, 0x2b6b3a, 0x7a2cff];
 
 interface Rider {
@@ -114,6 +119,7 @@ export class Gangs implements Actor {
 
   private makeGang(crew: Crew, n: number, seg: Seg): Gang {
     const g: Gang = { crew, riders: [], seg, dir: this.rnd() < 0.5 ? 1 : -1, s: seg.len * 0.5, v: 0, vt: 6 + this.rnd() * 2.5, trail: [], met: false };
+    const fr = mulberry32(Math.floor(seg.len * 977) ^ (this.gangs.length * 7919)); // (faces have dice of their own)
     for (let i = 0; i < n; i++) {
       const look: Look = {
         skin: SKINS[Math.floor(this.rnd() * SKINS.length)], hair: HAIRS[Math.floor(this.rnd() * HAIRS.length)],
@@ -122,6 +128,7 @@ export class Gangs implements Actor {
         eyes: EYES[Math.floor(this.rnd() * EYES.length)], brow: this.rnd() * 0.5 - 0.1, mouth: (['grin', 'smirk', 'flat'] as const)[Math.floor(this.rnd() * 3)],
         outfit: crew.outfit, build: 0.92 + this.rnd() * 0.14, bulk: 0.9 + this.rnd() * 0.25,
         scarf: this.rnd() < 0.25 ? crew.accent : undefined,
+        ...faceFor(fr, new THREE.Color(crew.css).getHex(), i === 0 ? 0.4 : 0.08, 0.45),
       };
       const model = new CharacterModel(look);
       const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.3).rotateX(-Math.PI / 2), blobShadowMaterial(0.5));

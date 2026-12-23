@@ -8,7 +8,8 @@ import type { Elevation } from '../world/bridges';
 import type { World } from '../world/collision';
 import type { Actor, Session } from '../game/session';
 import type { DensityMap } from './density';
-import { personMaterial, personParts, RIG, bake, box } from './meshes';
+import { augmentParts, personMaterial, personParts, RIG, bake, box } from './meshes';
+import { GLOWS, glowMaterial } from '../game/face';
 import { planGatherings, type Gathering, type Role, type Slot, type GatherKind, type PropKind } from './gatherings';
 import { planLife } from './life';
 import { onLoop, planIndoors } from './indoors';
@@ -76,6 +77,8 @@ class Ped {
   fit: Outfit | null = null;
   coatC = new THREE.Color(); scarfC = new THREE.Color(); hatC = new THREE.Color(); handC = new THREE.Color(); propC = new THREE.Color(); petC = new THREE.Color();
   baseSpeed = 1.3;
+  /** what they've had done to their face: which of the crowd's augments (-1: nothing, like most), and its light */
+  aug = -1; glow = new THREE.Color();
   /** walking with their hands in their pockets against the cold */
   pockets = false;
   /** corners still to turn on the way back to their place in a room */
@@ -140,6 +143,8 @@ export class Crowd implements Actor {
   private recount = 0;
   private mesh: Record<'head' | 'torso' | 'upperArm' | 'forearm' | 'hand' | 'thigh' | 'shin' | 'shoe' | 'bag', THREE.InstancedMesh>;
   private hairMesh: THREE.InstancedMesh[];
+  /** lit irises and seams, worn over the plain face by some of those near enough to see it */
+  private augMesh: THREE.InstancedMesh[];
   private farMesh: Body;
   private farHair: THREE.InstancedMesh[];
   /** groups doing something together (cyphers, speeches, marches…) */
@@ -174,6 +179,8 @@ export class Crowd implements Actor {
       thigh: im(parts.thigh, max * 2), shin: im(parts.shin, max * 2), shoe: im(parts.shoe, max * 2),
     };
     this.hairMesh = parts.hair.map((g) => im(g, max));
+    const ap = augmentParts(), gm = glowMaterial(), augs = [...ap.some, ...ap.full];
+    this.augMesh = augs.map((g) => { const m: THREE.InstancedMesh = im(g, max); (m as THREE.Mesh).material = gm; return m; });
     const cp = personParts(true);
     this.farMesh = {
       head: im(cp.head, max), torso: im(cp.torso, max), upperArm: im(cp.upperArm, max * 2), forearm: im(cp.forearm, max * 2),
@@ -188,9 +195,10 @@ export class Crowd implements Actor {
       shopbag: im(op.shopbag, hands * 2), stroller: im(op.stroller, walkers), dog: im(op.dog, walkers), leash: im(op.leash, walkers), camera: im(op.camera, hands),
     };
     const white = new THREE.Color(1, 1, 1);
-    for (const m of [...Object.values(this.mesh), ...this.hairMesh, ...Object.values(this.farMesh), ...this.farHair, ...Object.values(this.wear)]) m.setColorAt(0, white);
+    for (const m of [...Object.values(this.mesh), ...this.hairMesh, ...this.augMesh, ...Object.values(this.farMesh), ...this.farHair, ...Object.values(this.wear)]) m.setColorAt(0, white);
     // the dice for who's out and what they wear are their own, so the rest of the street stays as it was
     const wr = mulberry32(seed ^ 0x2545f491);
+    const ar = mulberry32(seed ^ 0x7f4a7c15);
     const cl = this.climate, hot = cl.temp > 26, cold = cl.temp < 5;
     for (let i = 0; i < max; i++) {
       const p = new Ped();
@@ -211,6 +219,10 @@ export class Crowd implements Actor {
       p.baseSpeed = p.speed;
       if (i < walkers) this.dress(p, wr, hot, cold);
       else p.fit = dressFor(cl.temp, 'none', wr);
+      // one in five has a little light about them, one in thirty the lot
+      const au = ar(), ai = ar(), ac = ar();
+      if (au < 0.035) p.aug = ap.some.length + Math.floor(ai * ap.full.length); else if (au < 0.2) p.aug = Math.floor(ai * ap.some.length);
+      p.glow.setHex(GLOWS[Math.floor(ac * GLOWS.length)]);
       this.peds.push(p);
     }
     // hand the extra people their places
@@ -1223,7 +1235,7 @@ export class Crowd implements Actor {
     let nNear = 0, nFar = 0, nb = 0;
     // nobody outside the picture or too far off to make out gets drawn (they still walk about)
     const cp = ses.camera.cam.position, view = this.view.look(ses.camera.cam);
-    const nearHair = this.hairMesh.map(() => 0), farHair = nearHair.slice();
+    const nearHair = this.hairMesh.map(() => 0), farHair = nearHair.slice(), nAug = this.augMesh.map(() => 0);
     const put = (m: THREE.InstancedMesh, i: number, mat: THREE.Matrix4, col: THREE.Color) => { m.setMatrixAt(i, mat); m.setColorAt(i, col); };
     /** parent * translate(x, y, z) * rotate(rx, ry, rz) into out */
     const joint = (out: THREE.Matrix4, parent: THREE.Matrix4, x: number, y: number, z: number, rx: number, ry: number, rz: number) => {
@@ -1301,6 +1313,7 @@ export class Crowd implements Actor {
       }
       const neck = joint(mNeck, mChest, 0, NECK_Y - CHEST_Y, 0, hx, hy, 0);
       put(M.head, n, neck, p.skin);
+      if (p.aug >= 0 && !far && p.scale > 0.85) put(this.augMesh[p.aug], nAug[p.aug]++, neck, p.glow); // (not the kids)
       if (fit?.hood) wput('hood', neck, p.coatC);
       else put((far ? this.farHair : this.hairMesh)[p.hair], (far ? farHair : nearHair)[p.hair]++, neck, p.hairC);
       if (fit?.sunhat) wput('sunhat', neck, p.hatC);
@@ -1473,13 +1486,14 @@ export class Crowd implements Actor {
     }
     this.hairMesh.forEach((m, i) => { m.count = nearHair[i]; });
     this.farHair.forEach((m, i) => { m.count = farHair[i]; });
+    this.augMesh.forEach((m, i) => { m.count = nAug[i]; });
     for (const k in WR) WR[k as keyof typeof WR].count = wn[k];
     for (const o of this.group.children) {
       const m = o as THREE.InstancedMesh;
       m.visible = m.count > 0; // (an empty one still costs a draw call's set-up)
     }
     for (const B of [this.mesh, this.farMesh]) for (const m of Object.values(B)) uploadUsed(m);
-    for (const l of [this.hairMesh, this.farHair]) for (const m of l) uploadUsed(m);
+    for (const l of [this.hairMesh, this.farHair, this.augMesh]) for (const m of l) uploadUsed(m);
     for (const k in WR) uploadUsed(WR[k as keyof typeof WR]);
   }
 

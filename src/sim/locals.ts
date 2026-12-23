@@ -339,7 +339,7 @@ export const CHARACTERS: CharDef[] = [
   },
   {
     id: 'juggler', name: 'The Juggler', blurb: 'three balls, never two', where: ['plaza', 'ped', 'park'], chance: 0.8,
-    look: { skin: 0xf2c49b, shirt: 0x7a2cff, sleeve: 0xffd24a, pants: 0xd8323c, shoe: 0x2a2838, hair: -1, hat: [[CONE(0.12, 0.3).rotateZ(0.7).translate(-0.2, 0.4, 0), 0xd8323c], [CONE(0.12, 0.3).rotateZ(-0.7).translate(0.2, 0.4, 0), 0xffd24a], [S(0.15, 0, 0.22, 0, 1, 0.7, 1), 0x7a2cff], [S(0.04, -0.31, 0.5, 0), 0xffd24a], [S(0.04, 0.31, 0.5, 0), 0xd8323c]] },
+    look: { skin: 0xf2c49b, shirt: 0x7a2cff, sleeve: 0xffd24a, pants: 0xd8323c, shoe: 0x2a2838, hair: -1, hat: [[CONE(0.12, 0.3).rotateZ(0.7).translate(-0.2, 0.4, 0), 0xd8323c], [CONE(0.12, 0.3).rotateZ(-0.7).translate(0.2, 0.4, 0), 0xffd24a], [S(0.15, 0, 0.245, 0, 1, 0.56, 1), 0x7a2cff], [S(0.04, -0.31, 0.5, 0), 0xffd24a], [S(0.04, 0.31, 0.5, 0), 0xd8323c]] },
     faces: true,
     build(c) {
       c.d.balls = [0xff3b4e, 0x22e4ff, 0xb4ff3a].map((col) => { const b = mesh([[S(0.055, 0, 0, 0, 1, 1, 1, 8), col]]); c.rig.root.add(b); return b; });
@@ -387,7 +387,7 @@ export const CHARACTERS: CharDef[] = [
   {
     id: 'guard', name: 'The Crossing Guard', blurb: 'traffic stops when the lollipop goes up', where: ['crossing'], chance: 0.9,
     region: { uk: 2.5, oceania: 2, na: 1.5 },
-    look: { skin: 0xf6d6b8, shirt: HIVIS, pants: 0x2a2838, shoe: BLACK, hair: 1, hairC: 0xe8e4dc, hat: [[S(0.155, 0, 0.23, 0, 1, 0.6, 1), WHITE], [C(0.12, 0.12, 0.02, 0, 0.22, 0.12, 12).scale(1, 1, 1.3), BLACK]], wear: [[C(0.24, 0.33, 0.62, 0, 0.0, 0, 12).scale(1, 1, 0.76), HIVIS], [C(0.335, 0.335, 0.05, 0, -0.2, 0, 12).scale(1, 1, 0.77), 0xe8e8e8], [C(0.31, 0.31, 0.05, 0, -0.04, 0, 12).scale(1, 1, 0.77), 0xe8e8e8]] },
+    look: { skin: 0xf6d6b8, shirt: HIVIS, pants: 0x2a2838, shoe: BLACK, hair: 1, hairC: 0xe8e4dc, hat: [[S(0.155, 0, 0.26, 0, 1, 0.55, 1), WHITE], [C(0.12, 0.12, 0.02, 0, 0.24, 0.1, 12).scale(1, 1, 1.3), BLACK]], wear: [[C(0.24, 0.33, 0.62, 0, 0.0, 0, 12).scale(1, 1, 0.76), HIVIS], [C(0.335, 0.335, 0.05, 0, -0.2, 0, 12).scale(1, 1, 0.77), 0xe8e8e8], [C(0.31, 0.31, 0.05, 0, -0.04, 0, 12).scale(1, 1, 0.77), 0xe8e8e8]] },
     faces: true,
     build(c) {
       c.d.sign = mesh([[ROD(0.02, 0, 0, 0, 0, 1.5, 0), WHITE], [C(0.3, 0.3, 0.03, 0, 1.75, 0, 18).rotateX(Math.PI / 2).translate(0, 1.75 * 0, 0), 0xfaf8ff], [C(0.26, 0.26, 0.035, 0, 0, 0, 18).rotateX(Math.PI / 2).translate(0, 0, 0), 0xe8323c]]);
@@ -708,7 +708,7 @@ export const CHARACTERS: CharDef[] = [
   {
     id: 'icecream', name: 'The Ice Cream Seller', blurb: 'ding ding! one scoop or two?', where: ['beach', 'park', 'plaza', 'water'], chance: 0.8,
     region: { med: 1.6, latam: 1.4, oceania: 1.3 },
-    look: { skin: 0xc68a5e, shirt: WHITE, pants: 0x3b4a7a, shoe: WHITE, hair: -1, hat: [[S(0.16, 0, 0.2, 0, 1, 0.5, 1), 0xff8ac0], [C(0.17, 0.17, 0.02, 0, 0.2, 0.06, 14), 0xff8ac0]], wear: apron(0xff8ac0) },
+    look: { skin: 0xc68a5e, shirt: WHITE, pants: 0x3b4a7a, shoe: WHITE, hair: -1, hat: [[S(0.155, 0, 0.25, 0, 1, 0.5, 1), 0xff8ac0], [C(0.17, 0.17, 0.02, 0, 0.245, 0.05, 14), 0xff8ac0]], wear: apron(0xff8ac0) },
     faces: true,
     build(c) {
       const stripes = [0xff8ac0, WHITE, 0x7fd8ff, WHITE, 0xff8ac0, WHITE, 0x7fd8ff, WHITE];

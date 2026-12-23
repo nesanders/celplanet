@@ -13,7 +13,8 @@ import { CharacterModel, type Look } from '../game/character';
 import { beatClock, type AnimInput } from '../game/anim';
 import { blobShadowMaterial } from '../render/fx';
 import { toon, addOutline } from '../render/toon';
-import { SKINS, HAIRS, EYES } from './gangs';
+import { SKINS, HAIRS, EYES, faceFor } from './gangs';
+import { GLOWS } from '../game/face';
 import type { Streets, Seg, Place } from './streets';
 import type { Crowd, Walk } from './crowd';
 
@@ -178,6 +179,8 @@ export class Boomboxes implements Actor {
   maxVisible = 3; viewDist = 95;
   private deck: BoomDeck | null;
   private rnd: () => number;
+  /** (faces have dice of their own, so who's where stays as it was) */
+  private faces: () => number;
   private notes: THREE.InstancedMesh;
   private p: Place = { x: 0, y: 0, z: 0, yaw: 0 };
   private favourites: string[];
@@ -186,6 +189,7 @@ export class Boomboxes implements Actor {
   constructor(private world: World, private streets: Streets, private crowd: Crowd, audio: AudioEngine | null, region: string, private count: number, seed: number,
     private onMeet?: (b: Boomer) => void) {
     this.rnd = mulberry32(seed);
+    this.faces = mulberry32(seed ^ 0x51ab3c);
     this.deck = audio ? new BoomDeck(audio) : null;
     this.favourites = REGION_TRACKS[region] ?? [];
     this.clubs = [];
@@ -230,7 +234,7 @@ export class Boomboxes implements Actor {
     const look: Look = {
       skin: this.any(SKINS), hair: this.any(HAIRS), jacket: 0xffffff, jacketAlt: 0, pants: 0, skate: 0, wheel: 0, hairStyle: 'buzz', headphones: false, goggles: false,
       number: Math.floor(this.rnd() * 99), eyes: this.any(EYES), brow: this.rnd() * 0.4 - 0.1, mouth: this.any(['grin', 'smirk'] as const),
-      build: 0.95 + this.rnd() * 0.12, onFoot: !kind.skates, dances: ['nod'], ...kind.look, ...swap as Partial<Look>,
+      build: 0.95 + this.rnd() * 0.12, onFoot: !kind.skates, dances: ['nod'], ...faceFor(this.faces, GLOWS[Math.floor(this.faces() * GLOWS.length)], 0.1, 0.4), ...kind.look, ...swap as Partial<Look>,
     };
     const model = new CharacterModel(look);
     model.animator.carry = kind.carry;

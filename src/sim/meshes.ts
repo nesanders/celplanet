@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { toon } from '../render/toon';
+import { faceMarks, markGeometry, skull, SEAM_COUNT, type Ink, type FaceSpec } from '../game/face';
 
 // Vehicles and people in a cartoon street style: rounded, tapered shapes with exaggerated
 // proportions (big wheels and arches, chunky shoes, spiky hair), baked into vertex colours so a
@@ -257,6 +258,38 @@ export const RIG = { hip: 0.88, thigh: 0.44, shin: 0.36, shoulderY: 1.38, should
 
 const INK = 0x1a1030, WHITE = 0xfaf8ff;
 
+/** the crowd's heads are the skaters', smaller: scale, middle, jaw */
+const SKULL = 0.8, SKULL_Y = 0.17, JAW = 0.28;
+const PLAIN: FaceSpec = { aug: 'none', seam: 0, brow: 0.15, mouth: 'smirk', lids: 0.12, lash: false, drop: 0 };
+const MARK_C: Record<Ink, number> = { ink: INK, white: 0xf4f0ea, shade: 0xd4b4d8, light: 0xffffff, glow: 0xffffff };
+const onHead = (g: THREE.BufferGeometry) => g.scale(SKULL, SKULL, SKULL).translate(0, SKULL_Y, 0);
+
+/**
+ * What some of the crowd have had done, worn over a plain face: lit irises and a seam, or (a few)
+ * the shadow over the eyes with only the light showing. Drawn unlit, light times the wearer's
+ * colour, ink as good as black whatever that is.
+ */
+export function augmentParts(): { some: THREE.BufferGeometry[]; full: THREE.BufferGeometry[] } {
+  const wear = (f: FaceSpec, on: (i: number, k: Ink) => boolean) => {
+    const col: number[] = [], pick = faceMarks(f).filter((m, i) => m.k !== 'shade' && on(i, m.k));
+    const gs = pick.map((m, i) => { const g = markGeometry([m.p.some(([, y]) => y < -72) ? { ...m, p: m.p.map(([x, y]) => [x, Math.max(-72, y)]) } : m], JAW, 1, (i ? 0.0098 : 0.008) + i * 0.0002), c = m.k === 'light' ? 1 : m.k === 'glow' ? 0.62 : 0.008; for (let j = 0; j < g.getAttribute('position').count; j++) col.push(c, c, c); return g; });
+    const g = mergeGeometries(gs)!;
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    return onHead(g);
+  };
+  // (the quieter patterns: the first four are the crew's)
+  const some = Array.from({ length: SEAM_COUNT - 4 }, (_, i) => {
+    const f = { ...PLAIN, aug: 'some' as const, seam: 4 + i }, first = faceMarks(f).findIndex((m) => m.k === 'light');
+    // the light, and the ink the seams are set in (which comes before any light does)
+    return wear(f, (n, k) => k === 'light' || k === 'glow' || (k === 'ink' && n < first));
+  });
+  const full = [0, 1, 3].map((s) => {
+    const f = { ...PLAIN, aug: 'full' as const, seam: s }, marks = faceMarks(f), mask = marks.findIndex((m) => m.k === 'ink');
+    return wear(f, (n, k) => k === 'light' || k === 'glow' || n === mask);
+  });
+  return { some, full };
+}
+
 /**
  * A lanky ~1.75 m street-style person: small head, long tapered limbs, chunky sneakers.
  * Pivots: head at the neck base, torso at the hips, upper arms at the shoulders, forearms at the
@@ -274,51 +307,50 @@ export function personParts(coarse = false): PersonParts {
   const make = (ps: Part[]) => bake(coarse ? ps.filter((q) => !tiny.has(q)) : ps);
   const fixed = (g: THREE.BufferGeometry, c: number): Part => ({ g, c, paint: false });
   const head = make([
-    { g: ball(0.13, 0, 0.17, 0.0, 0.92, 1.08, 1, 12), c: 0xffffff },   // skull, a little egg-shaped
-    { g: ball(0.09, 0, 0.1, 0.035, 0.95, 0.75, 1, 10), c: 0xffffff },  // jaw
+    { g: skull(JAW, 1, coarse ? 8 : 16).scale(SKULL, SKULL, SKULL).translate(0, SKULL_Y, 0), c: 0xffffff },
     { g: cyl(0.05, 0.06, 0.12, 8).translate(0, 0.02, 0), c: 0xffffff }, // neck
     small({ g: ball(0.03, 0.12, 0.17, 0, 0.5, 1, 1, 6), c: 0xffffff }),
     small({ g: ball(0.03, -0.12, 0.17, 0, 0.5, 1, 1, 6), c: 0xffffff }),
-    small(fixed(ball(0.022, 0.048, 0.19, 0.118, 0.8, 1.4, 0.5, 6), INK)),       // eyes
-    small(fixed(ball(0.022, -0.048, 0.19, 0.118, 0.8, 1.4, 0.5, 6), INK)),
-    small(fixed(box(0.05, 0.012, 0.01, 0, 0.09, 0.118), 0x8a3a4a)),              // mouth
+    // the face, drawn as the skaters' are (the shade is a darker cut of whatever skin it's on)
+    ...(coarse ? [] : faceMarks(PLAIN)).map((m, i): Part => ({ g: onHead(markGeometry([m], JAW, 1, 0.0015 + i * 0.0002)), c: MARK_C[m.k], paint: m.k === 'shade' })),
   ]);
   const cone = (r: number, h: number, x: number, y: number, z: number, rx: number, rz: number) => new THREE.ConeGeometry(r, h, 6).rotateX(rx).rotateZ(rz).translate(x, y, z);
   const hair = [
     // spiky
     make([
-      { g: ball(0.14, 0, 0.21, -0.01, 1, 0.7, 1.02, 10), c: 0xffffff },
+      { g: ball(0.14, 0, 0.245, -0.01, 1, 0.7, 1.02, 10), c: 0xffffff },
       ...[[-0.06, 0.4, 0.04, -0.4, 0.5], [0.06, 0.4, 0.04, -0.4, -0.5], [0, 0.42, -0.02, -0.7, 0], [-0.1, 0.33, -0.06, -0.9, 0.9], [0.1, 0.33, -0.06, -0.9, -0.9], [0, 0.33, -0.12, -1.3, 0]].map(([x, y, z, rx, rz]) => ({ g: cone(0.06, 0.22, x, y, z, rx, rz), c: 0xffffff })),
     ]),
     // bob with a fringe
     make([
-      { g: ball(0.15, 0, 0.2, -0.01, 1.02, 0.85, 1.02, 12), c: 0xffffff },
-      { g: taper(cyl(0.15, 0.17, 0.2, 12, 1, true).translate(0, 0.12, -0.015), () => 1), c: 0xffffff },
-      { g: box(0.22, 0.06, 0.05, 0, 0.27, 0.12), c: 0xffffff },
+      { g: ball(0.15, 0, 0.245, -0.01, 1.02, 0.6, 1.02, 12), c: 0xffffff },
+      // (open at the front, or there'd be no face)
+      { g: new THREE.CylinderGeometry(0.15, 0.17, 0.2, seg(12), 1, true, 0.85, Math.PI * 2 - 1.7).translate(0, 0.14, -0.015), c: 0xffffff },
+      { g: box(0.2, 0.045, 0.04, 0, 0.255, 0.115), c: 0xffffff },
     ]),
     // cap, sometimes worn backwards in the crowd's own rotation
     make([
-      { g: ball(0.145, 0, 0.22, 0, 1, 0.62, 1, 12), c: 0xffffff },
-      { g: cyl(0.11, 0.12, 0.02, 12).scale(1, 1, 1.2).translate(0, 0.21, 0.15), c: 0xffffff },
-      small(fixed(ball(0.02, 0, 0.31, 0, 1, 0.6, 1, 6), WHITE)),
+      { g: ball(0.145, 0, 0.245, 0, 1, 0.56, 1, 12), c: 0xffffff },
+      { g: cyl(0.11, 0.12, 0.02, 12).scale(1, 1, 1.2).translate(0, 0.24, 0.13), c: 0xffffff },
+      small(fixed(ball(0.02, 0, 0.327, 0, 1, 0.6, 1, 6), WHITE)),
     ]),
     // afro
-    make([{ g: ball(0.22, 0, 0.25, -0.03, 1, 0.9, 1, 12), c: 0xffffff }]),
+    make([{ g: ball(0.215, 0, 0.32, -0.065, 1, 0.92, 1, 12), c: 0xffffff }]),
     // ponytail
     make([
-      { g: ball(0.14, 0, 0.2, -0.01, 1, 0.78, 1.02, 10), c: 0xffffff },
+      { g: ball(0.14, 0, 0.245, -0.01, 1, 0.62, 1.02, 10), c: 0xffffff },
       { g: taper(cap(0.05, 0.22, 8), (y) => 1 - (0.11 - y) * 1.6).rotateX(0.5).translate(0, 0.1, -0.2), c: 0xffffff },
       fixed(ball(0.03, 0, 0.21, -0.15, 1, 1, 0.6, 6), 0xff4f8a),
     ]),
     // beanie with a bobble
     make([
-      { g: ball(0.15, 0, 0.21, -0.005, 1, 0.85, 1, 12), c: 0xffffff },
-      { g: new THREE.TorusGeometry(0.135, 0.03, 6, 14).rotateX(Math.PI / 2).translate(0, 0.17, 0), c: 0xffffff },
+      { g: ball(0.15, 0, 0.25, -0.005, 1, 0.68, 1, 12), c: 0xffffff },
+      { g: new THREE.TorusGeometry(0.128, 0.028, 6, 14).rotateX(Math.PI / 2 + 0.12).translate(0, 0.232, -0.005), c: 0xffffff },
       fixed(ball(0.05, 0, 0.36, -0.02), WHITE),
     ]),
     // mohawk
     make([
-      { g: ball(0.135, 0, 0.19, -0.01, 0.95, 0.6, 1, 10), c: 0xffffff },
+      { g: ball(0.13, 0, 0.24, -0.01, 0.95, 0.55, 1, 10), c: 0xffffff },
       ...[0.1, 0.03, -0.04, -0.11].map((z, i) => ({ g: cone(0.045, 0.2 - i * 0.02, 0, 0.36 - i * 0.02, z, -0.3 - i * 0.25, 0).scale(0.6, 1, 1.4), c: 0xffffff })),
     ]),
   ];

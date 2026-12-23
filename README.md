@@ -1007,6 +1007,14 @@ an icon. Every wall you've hit shows your current tag.
   one plays at a time, it keeps quiet while you spray a piece, and it follows the music volume. On
   foot they use the crowd's pavements, on skates the crews' streets (`src/sim/streets.ts`, which
   leaves out paths mapped through buildings).
+- **Faces** (`src/game/face.ts`): a face is a list of flat shapes in ink, shade, white and light, on a
+  rounded head narrowing to the jaw. The crew have the lot: a block of ink shadow over the eyes, cut
+  differently for each of them, with only the eyes, brows and a seam or two lit in it. Everyone else
+  has `aug` set to `none` (a drawn face), `some` (lit irises and one seam) or, now and then, `full`.
+  Skaters paint the shapes on a small texture per expression, which says what goes where rather than
+  what colour it is, and the material colours it in. The crowd has the same shapes as triangles baked on its
+  instanced head, and the light as a few extra instanced meshes over the top of it, near ones only
+  (about 1 in 6 wear some, 1 in 30 the full thing).
 - **Other skaters** (`src/sim/gangs.ts`): the rideable ways (no motorways, steps or rough surfaces)
   are split at shared OSM nodes into a graph; each crew's leader rides it keeping right, choosing
   turns weighted towards straight on and busy streets, and the others follow its trail at their own
