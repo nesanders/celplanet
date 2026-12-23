@@ -39,7 +39,7 @@ export interface Ride { level: number; up: [V2, V2]; down: [V2, V2]; y0: number;
 const SHOPPING = /\b(mall|department_store|shopping_centre|shopping)\b/;
 
 /** `real`: only what the map calls a mall; otherwise one out of a big plain block, where there's none */
-export function planMalls(md: MapData, world: World, other: Other, street: Street, tagsIn: Map<Building, string[]>, taken: Map<Building, unknown>, out: Map<Building, RoomPlan>, built: number, share: number, real: boolean) {
+export function planMalls(md: MapData, world: World, other: Other, street: Street, tagsIn: Map<Building, string[]>, taken: Map<Building, unknown>, out: Map<Building, RoomPlan>, built: number, want: number, real: boolean) {
   const at = (b: Building) => { const [x, z] = ringCentroid(b.outer); return { x, z, d: Math.hypot(x, z) }; };
   const fits = (b: Building) => b.area >= 900 && !b.part && !b.solid && !b.landmark && b.minHeight <= 0.5 && b.kind !== 'roof' && !b.arena && !b.holes.length && !taken.has(b) && !out.has(b)
     && (!b.roofShape || b.roofShape === 'flat') && !(b.height > 36);
@@ -53,8 +53,8 @@ export function planMalls(md: MapData, world: World, other: Other, street: Stree
   // near the middle, a good size, and not so tall that it's a long way up to the light
   const like = (b: Building) => -at(b).d / 40 + Math.min(b.area, 5000) / 500 - Math.abs((isFinite(b.height) ? b.height : 14) - 15) * 0.5 + (b.name ? 2 : 0);
   list = list.sort((a, b) => like(b) - like(a)).slice(0, real ? 24 : 40);
-  const most = real && built > 4 && list.length > 3 && share >= 1 ? 2 : 1;
-  let made = 0;
+  const most = real && list.length <= 3 ? 1 : want;
+  let made = [...out.values()].filter((p) => p.kind === 'mall').length;
   for (const gap of [200, 90]) for (const b of list) {
     if (made >= most) return;
     if (out.has(b)) continue;

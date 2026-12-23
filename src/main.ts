@@ -1219,7 +1219,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     }
     // which country (and so which regional character): the grid is a chunk of its own, fetched once
     await loadCountries();
-    const c = await buildCity(md, terrain, { detail: settings.quality ? 1 : 0.6, texSize: settings.quality ? 4096 : GPU.safe ? 1024 : 2048, sunDir: DAYSKY.sunDir, split: detailDist() < Infinity, lean: settings.lean, ring, interiors: settings.rooms ? { share: settings.quality ? 1 : 0.5 } : null }, (pp, m) => { status(m, 0.35 + pp * 0.55); viz.activate(pp < 0.1 ? 'water' : pp < 0.4 ? 'buildings' : pp < 0.65 ? 'streets' : pp < 0.75 ? 'trees' : 'skate'); });
+    const c = await buildCity(md, terrain, { detail: settings.quality ? 1 : 0.6, texSize: settings.quality ? 4096 : GPU.safe ? 1024 : 2048, sunDir: DAYSKY.sunDir, split: detailDist() < Infinity, lean: settings.lean, ring, interiors: settings.rooms }, (pp, m) => { status(m, 0.35 + pp * 0.55); viz.activate(pp < 0.1 ? 'water' : pp < 0.4 ? 'buildings' : pp < 0.65 ? 'streets' : pp < 0.75 ? 'trees' : 'skate'); });
     viz.setSkate(c.world.allRails.filter((r) => r.name !== 'roof edge' && r.name !== 'train track'), c.kit.spots);
     if (!q.has('bot')) await viz.finish();
     if (signal.aborted) return;

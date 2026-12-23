@@ -365,7 +365,7 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
   // gates through courtyard blocks and bowls in stadiums: cut into the footprints before anything is built
   const courts = carveCourts(md);
   // and rooms to skate into: chosen here, hollowed out as their building goes up
-  const rooms = interiors ? planInteriors(md, world, courts, interiors.wish) : null;
+  const rooms = interiors ? planInteriors(md, world, courts) : null;
   // neighbourhood density: footprint coverage on a 50 m grid, smoothed
   const G = Math.ceil((half * 2) / 50), cov = new Float32Array(G * G);
   const cell = (x: number, z: number) => Math.min(G - 1, Math.max(0, Math.floor((x + half) / 50))) + Math.min(G - 1, Math.max(0, Math.floor((z + half) / 50))) * G;

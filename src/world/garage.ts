@@ -49,7 +49,8 @@ const SCHEMES: { stripe: string; floors: string[] }[] = [
 /** (a car park mapped inside one of these is in its basement) */
 const HOME = /^(hotel|apartments|residential|dormitory|hospital|house|retail|mall|office)$/;
 
-export function planGarages(md: MapData, world: World, other: Other, street: Street, tagsIn: Map<Building, string[]>, taken: Map<Building, unknown>, out: Map<Building, RoomPlan>, built: number, share: number) {
+/** `most`: how many there should be by now, out of plain blocks too if it comes to that; 0: a few of what the map has, or one if it has none */
+export function planGarages(md: MapData, world: World, other: Other, street: Street, tagsIn: Map<Building, string[]>, taken: Map<Building, unknown>, out: Map<Building, RoomPlan>, built: number, most: number) {
   const fits = (b: Building) => b.area >= 600 && b.area < 14000 && !b.part && !b.solid && !b.landmark && b.minHeight <= 0.5 && b.kind !== 'roof' && !b.arena && !b.holes.length && !taken.has(b) && !out.has(b)
     && (!b.roofShape || b.roofShape === 'flat') && !(b.height < 6.4) && !(b.height > 46);
   const at = (b: Building) => { const [x, z] = ringCentroid(b.outer); return { x, z, d: Math.hypot(x, z) }; };
@@ -60,8 +61,8 @@ export function planGarages(md: MapData, world: World, other: Other, street: Str
   const cars = md.roads.reduce((n, r) => { if (r.car && r.width >= 6) for (let i = 2; i < r.pts.length; i += 2) n += Math.hypot(r.pts[i] - r.pts[i - 2], r.pts[i + 1] - r.pts[i - 1]); return n; }, 0) / (2 * md.half);
   const plain = cars > 4 && built > 1 ? md.buildings.filter((b) => fits(b) && !b.use && !b.name && !(tagsIn.get(b) ?? []).length && b.area < 5000 && !(b.height < 10) && !(b.height > 30)
     && /^(yes|commercial|retail|office|industrial|warehouse|building)?$/.test(b.kind)).sort((a, b) => like(b) - like(a)).slice(0, 16) : [];
-  const want = Math.max(1, Math.round((built > 4 ? (real.length > 7 ? 3 : 2) : 1) * share));
-  let made = 0;
+  const want = most || (built > 4 ? (real.length > 7 ? 3 : 2) : 1);
+  let made = [...out.values()].filter((p) => p.kind === 'garage').length;
   const go = (list: Building[], most: number) => {
     for (const gap of [230, 110, 45]) for (const b of list) {
       if (made >= most) return;
@@ -76,7 +77,7 @@ export function planGarages(md: MapData, world: World, other: Other, street: Str
   };
   const dead = new Set<Building>();
   go(real, want);
-  if (!made) go(plain, 1);
+  if (most) go(plain, most); else if (!made) go(plain, 1);
 }
 
 /** something the map puts over it or through it: a tower standing on top, a footbridge or a railway through its floors */

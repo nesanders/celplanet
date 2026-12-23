@@ -1,5 +1,5 @@
 import { freezeStatic } from '../render/freeze';
-import { Interiors, type InteriorWish } from './interiors';
+import { Interiors } from './interiors';
 import { pause } from '../core/breathe';
 import { gameFonts } from '../core/fonts';
 import { dropSourceAfterUpload } from '../render/dispose';
@@ -80,7 +80,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   /** the map read again with a margin, to draw past the edge as a sketch */
   ring?: MapData | null;
   /** rooms to skate into, cut into buildings: how many of each kind */
-  interiors?: InteriorWish | null;
+  interiors?: boolean;
 }, progress: (p: number, msg: string) => void): Promise<City> {
   const world = new World(md.half, terrain.hf);
   const group = new THREE.Group();
@@ -96,7 +96,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   progress(0.15, 'raising the buildings…');
   prof.mark('fonts');
   const overRoads = liftOverRoads(md);
-  const interiors = opts.interiors ? new Interiors(opts.interiors) : null;
+  const interiors = opts.interiors ? new Interiors() : null;
   const buildings = await buildBuildings(md, world, 8, undefined, !!opts.split, interiors);
   prof.mark('buildings');
   group.add(buildings.group);

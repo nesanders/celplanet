@@ -28,7 +28,7 @@ export interface DanceFloor { col: THREE.BufferAttribute; nu: number; nv: number
 // planning
 // ---------------------------------------------------------------------------------------------
 
-export function planSecrets(md: MapData, world: World, roads: RoadIndex, other: Other, street: Street, tagsIn: Map<Building, string[]>, taken: Map<Building, unknown>, out: Map<Building, RoomPlan>, built: number, share: number) {
+export function planSecrets(md: MapData, world: World, roads: RoadIndex, other: Other, street: Street, tagsIn: Map<Building, string[]>, taken: Map<Building, unknown>, out: Map<Building, RoomPlan>, want: number) {
   const at = (b: Building) => { const [x, z] = ringCentroid(b.outer); return { x, z, d: Math.hypot(x, z) }; };
   const seed = (b: Building) => { const q = at(b); return ((((Math.floor(q.x * 3) * 73856093) ^ (Math.floor(q.z * 3) * 19349663)) >>> 0) % 997) / 997; };
   const list = md.buildings.filter((b) => b.area >= 230 && b.area <= 1700 && !b.part && !b.solid && !b.landmark && !b.name && !b.use && b.minHeight <= 0.5 && !b.arena && !b.holes.length && !taken.has(b) && !out.has(b) && !tagsIn.has(b)
@@ -36,8 +36,11 @@ export function planSecrets(md: MapData, world: World, roads: RoadIndex, other: 
   // somewhere you'd pass, but not on the doorstep; the lower the roof the better
   const like = (b: Building) => { const d = at(b).d; return -Math.abs(d - 230) / 60 - (isFinite(b.height) ? Math.max(0, b.height - 9) * 0.25 : 0) + seed(b) * 3 + Math.min(b.area, 700) / 350; };
   list.sort((a, b) => like(b) - like(a));
-  const both = built > 1.6 && share >= 1, first: SecretKind = Math.abs(Math.round(md.proj.lat0 * 1e4) + Math.round(md.proj.lon0 * 1e4)) % 2 ? 'bowl' : 'club';
-  for (const kind of (both ? ['bowl', 'club'] : [first]) as SecretKind[]) {
+  const first: SecretKind = Math.abs(Math.round(md.proj.lat0 * 1e4) + Math.round(md.proj.lon0 * 1e4)) % 2 ? 'bowl' : 'club';
+  // (one of each before another of either; a second go carries on where the first left off)
+  const have = [...out.values()].filter((r) => r.kind === 'bowl' || r.kind === 'club').length, turn: SecretKind[] = want === 1 ? [first] : have ? [first, first === 'bowl' ? 'club' : 'bowl'] : ['bowl', 'club'];
+  for (let i = have; i < want; i++) {
+    const kind = turn[i % turn.length];
     let best: { s: number; p: RoomPlan } | null = null, good = 0;
     for (const b of list.slice(0, 160)) {
       if (good >= 8) break;

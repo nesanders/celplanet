@@ -234,27 +234,28 @@ calls.
 
 ### Rooms inside
 
-A square has rooms cut into its real buildings, with open doorways you skate straight through: 6 to 8
-in a dense city, 1 or 2 in a town, half as many on low quality (phones). **ROOMS INSIDE** in the
-settings turns them off from the next square (`?interiors=0` or `1` overrides it):
+A square has rooms cut into its real buildings, with open doorways you skate straight through: the
+denser it is the more there are, from 2 in a village and 7 in a town to 15 or so in Paris, 19 in
+Shibuya and 25 round Times Square. They're the same rooms in the same places on a phone as on a
+desktop. **ROOMS INSIDE** in the settings turns them off from the next square (`?interiors=0` or `1` overrides it):
 
 - **An arcade**: a glass-vaulted walk through a block from one street to the next, shop fronts down
   both sides, benches to grind and planters to dodge down the middle.
 - **A hall**: one big room with two or three ways in. A station gets a clock, departure boards and
   rows of benches; a market gets stalls with counters to grind; a museum or library gets a gallery;
   a warehouse gets crates, ledges and ramps. High ones have a balcony with stairs and rails.
-- **A shopping mall**: one in a city, two where the map has several. Two or three floors of shops round
+- **A shopping mall**: one in a city, two in the densest or where the map has several. Two or three floors of shops round
   an open middle under a glass roof. Escalators run in pairs, up and down, to a bridge across the
   middle: they carry you, and the handrails on the way up take a grind to the top. The balustrades
   are rails too. The fountain goes off under you and throws you out through the glass; drop in
   from the roof and you go through it the other way. Broken panes are whole again after a while.
-- **A parking garage**: up to three in a city that has them on the map, one elsewhere. Two ramps side
+- **A parking garage**: one in most squares, up to four in the densest cities. Two ramps side
   by side climb through every floor to the roof, a ramp and a U-turn each. Handrails, parapets, kerbs
   and parked cars to grind, a painted number and a colour for each floor, and on a lower floor a gap in
   the parapet with a kicker out over the street. From the roof a wire goes on to a taller building,
   from roof to roof as far as the high route where it's in reach, and another down to a lower one.
 
-And two that aren't on the map (one in a town or on low quality): **a hidden skate bowl**, quarter
+And up to four that aren't on the map (one in a village, two in a town): **a hidden skate bowl**, quarter
 pipes round three sides, and **a back-room club** with a dance floor, a bar and music of its own off the
 soundtrack, heard muffled from outside. Look on the quiet side of plain buildings for a lamp over a
 steel door and an arrow sprayed beside it, or for an open hatch on a roof. The first time in is worth
@@ -266,7 +267,8 @@ The doorways have lit signs, and the street map marks them (WAY IN). See `src/wo
 - *Which buildings.* Any big enough footprint will do; what the map says about it (a station, a
   market, a mall, a covered way mapped through it) only makes it likelier, so squares where nothing
   is labelled still get them. How many goes by the floors stacked over each square metre of ground
-  (`roomsFor`). They're spread out, and each one of a kind makes another of it less wanted. Nothing is cut where a doorway would open onto a wall, water, a steep
+  (`roomsFor`), in two goes: a few of everything, then more round those by density. Adding to the
+  second never moves what the first chose, nor a secret room someone has found. The device never comes into it. They're spread out, and each one of a kind makes another of it less wanted. Nothing is cut where a doorway would open onto a wall, water, a steep
   bank or nowhere near a street. A square with no big buildings gets no rooms.
 - *Garages* (`src/world/garage.ts`). Buildings the map calls parking come first; a city square without
   one makes a garage of a plain unnamed block. Not one with a tower, footbridge or railway over or
