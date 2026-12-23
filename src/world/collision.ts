@@ -206,7 +206,7 @@ export class World {
   doorwayAt(x: number, z: number, nx: number, nz: number, w: number, y0 = -Infinity, y1 = Infinity) {
     for (const r of this.rooms) for (const d of r.doors) {
       const dx = x - d.x, dz = z - d.z;
-      if (Math.abs(dx * nx + dz * nz) < 1 && Math.abs(-dx * nz + dz * nx) < (w + d.w) / 2 + 0.75 && y0 < d.top + 1.8 && y1 > d.y) return d;
+      if (Math.abs(dx * nx + dz * nz) < 1 && Math.abs(-dx * nz + dz * nx) < (w + d.w) / 2 + 0.75 + (d.side ?? 0) && y0 < d.top + 1.8 && y1 > d.y) return d;
     }
     return null;
   }

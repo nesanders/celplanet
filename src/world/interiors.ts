@@ -75,7 +75,8 @@ export interface Room {
   sky?: GlassRoof; rides?: Ride[]; steps?: { pos: number[]; uv: number[] }; pads?: SpringPad[];
   /** nobody tells you about this one: off the map till you've found it. Its hatch on the roof, and where its music comes from */
   secret?: SecretKind; found?: boolean; hatch?: { x: number; z: number; y: number }; music?: { x: number; y: number; z: number };
-  doors: { x: number; z: number; nx: number; nz: number; y: number; w: number; top: number }[];
+  /** (`side`: how much of the wall either side goes with it) */
+  doors: { x: number; z: number; nx: number; nz: number; y: number; w: number; top: number; side?: number }[];
   /** the lowest floor and the highest ceiling */
   y0: number; y1: number;
   group: THREE.Group;

@@ -282,12 +282,14 @@ export class Skater {
     if (inside && w.groundAt(p.x, p.z, p.y) - p.y <= PHYS.stepHeight + 0.05) {
       if (!this.tight(w, p.x, p.z, p.y)) return;
       // wedged in a gap: out to the nearest spot with room, keeping the speed along the way out
-      for (const r of [0.3, 0.6, 0.9, 1.3, 1.8, 2.5, 3.5, 5, 7]) {
+      // (on this side of any wall, if there is one)
+      const open = (px: number, pz: number, r: number) => { for (let k = 1, n = Math.ceil(r / 0.25); k < n; k++) if (w.groundAt(p.x + ((px - p.x) * k) / n, p.z + ((pz - p.z) * k) / n, p.y) - p.y > PHYS.stepHeight) return false; return true; };
+      for (const through of [false, true]) for (const r of [0.3, 0.6, 0.9, 1.3, 1.8, 2.5, 3.5, 5, 7]) {
         for (let i = 0; i < 16; i++) {
           const a = (i / 16) * Math.PI * 2, px = p.x + Math.cos(a) * r, pz = p.z + Math.sin(a) * r;
           const g = w.groundAt(px, pz, p.y + PHYS.stepHeight);
-          if (g - p.y > PHYS.stepHeight || w.inWater(px, pz, g) || this.tight(w, px, pz, g)) continue;
-          p.set(px, g, pz);
+          if (g - p.y > PHYS.stepHeight || w.inWater(px, pz, g) || this.tight(w, px, pz, g) || (!through && !open(px, pz, r))) continue;
+          p.set(px, this.state === 'air' ? Math.max(g, p.y) : g, pz); // (off the ground, only sideways: a corner's no reason to come down)
           const vn = this.vel.x * Math.cos(a) + this.vel.z * Math.sin(a);
           this.vel.x = Math.cos(a) * Math.max(0, vn); this.vel.z = Math.sin(a) * Math.max(0, vn);
           return;
@@ -304,6 +306,15 @@ export class Skater {
           return;
         }
       }
+      return;
+    }
+    // a shade inside a wall in mid-air (a shove, a kick off it): back out at the same height
+    if (inside && this.state === 'air') for (const r of [0.15, 0.3, 0.5, 0.8, 1.2]) for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), px = p.x + c * r, pz = p.z + s * r;
+      if (w.groundAt(px, pz, p.y) > p.y || this.tight(w, px, pz, p.y)) continue;
+      const vn = this.vel.x * c + this.vel.z * s;
+      if (vn < 0) { this.vel.x -= c * vn; this.vel.z -= s * vn; }
+      p.x = px; p.z = pz;
       return;
     }
     this.placeNear(ctx, p.x, p.z, inside ? p.y + PHYS.stepHeight : Infinity);
@@ -995,16 +1006,22 @@ export class Skater {
     vAlong *= 1 - 0.15 * dt;
     if (it.boost && !this.exhausted && this.boost > 0.02) { vAlong += Math.sign(vAlong) * 6 * dt; this.boosting = true; } else this.boosting = false;
     this.vel.x = w.dx * vAlong; this.vel.z = w.dz * vAlong;
+    const x0 = this.pos.x, y0 = this.pos.y, z0 = this.pos.z;
     this.pos.x += this.vel.x * dt; this.pos.y += this.vel.y * dt; this.pos.z += this.vel.z * dt;
     // pin to the face
     const across = w.across(this.pos);
     this.pos.x += w.nx * (0.38 - across); this.pos.z += w.nz * (0.38 - across);
+    // no further than the wall round the corner, nor than the ceiling
+    const solid = ctx.world.groundAt(this.pos.x, this.pos.z, this.pos.y) - this.pos.y > PHYS.stepHeight;
+    if (solid) { this.pos.x = x0; this.pos.z = z0; this.vel.x *= -0.2; this.vel.z *= -0.2; }
+    const ceil = ctx.world.ceilingAt(this.pos.x, this.pos.z, y0);
+    if (this.pos.y + HEAD > ceil && this.pos.y > y0) { this.pos.y = Math.max(y0, Math.min(this.pos.y, ceil - HEAD)); this.vel.y = Math.min(0, this.vel.y); }
     this.facing = Math.atan2(this.vel.x, this.vel.z);
     this.addContinuous(STYLE.grindPerSec * 1.3 * dt);
     if (Math.random() < 0.5) { tmp2.set(0, 0.5, 0); ctx.sparks(this.pos, tmp2, 1); }
     const along = w.along(this.pos);
     // run off the end of this face onto a neighbour, or into the ground
-    const end = along < 0.2 || along > w.len - 0.2 || this.pos.y < w.base + 0.3 || this.pos.y > w.top + 0.5
+    const end = solid || along < 0.2 || along > w.len - 0.2 || this.pos.y < w.base + 0.3 || this.pos.y > w.top + 0.5
       || ctx.world.groundAt(this.pos.x, this.pos.z, this.pos.y) > this.pos.y - 0.05;
     const jump = ctx.canAct() && this.jumpBuffer > 0;
     if (end || jump || this.wallTime > 2.4) {

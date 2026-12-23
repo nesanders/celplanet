@@ -420,7 +420,12 @@ export function buildGarage(p: RoomPlan, ctx: RoomCtx, own: Own): { room: Room; 
     if (lv === n) for (const g2 of [1, -1]) for (const [u, v] of [[g2 * (hl - 4.4), 0], [g2 * hl * 0.6, W + (hw - W) * 0.5], [g2 * hl * 0.6, -W - (hw - W) * 0.5]]) folk.rings.push(stop(u, v));
     floors.push({ y, ring: lv ? ring : null, blocks, folk, roof: lv === n });
     // a can to find on every other floor
-    if (lv % 2 === 1 && lv < n) k.can(-lift.u, -Math.sign(lift.v) * (W + Math.min(2.2, (hw - W) / 2)), y + 0.9);
+    if (lv % 2 === 1 && lv < n) {
+      const u = -lift.u, v = -Math.sign(lift.v) * (W + Math.min(2.2, (hw - W) / 2)), [x, z] = P2(u, v);
+      // (over whatever's parked there, if something is)
+      const on = blocks.some((b) => { const c = Math.cos(b.ang), s = Math.sin(b.ang), dx = x - b.x, dz = z - b.z; return Math.abs(dx * c + dz * s) < b.hu + 0.3 && Math.abs(-dx * s + dz * c) < b.hv + 0.3; });
+      k.can(u, v, y + (on ? 2.3 : 0.9));
+    }
   }
   // columns by the corners of the ramps and down the middle rows, all the way up
   for (const u of [-R / 2 - 0.35, R / 2 + 0.35]) for (const v of [-W - 0.3, W + 0.3]) posts.set(`${u},${v}`, [u, v]);

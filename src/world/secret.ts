@@ -14,6 +14,8 @@ import { Kit, boxIn, waysOut, roomPolys, passages, wallRide, hex, bench, LOOKS, 
 // the map until you've been in (src/game/secrets.ts).
 
 const DW = 1.3, DOOR_H = 2.7, HATCH = 1.15, RIM = 0.3;
+/** how much of the wall either side of the street door goes with it */
+const SIDE = 2.1;
 /** the bowl's quarter pipes: how round, how high, and how wide the ledge behind the lip */
 const R = 2.7, LIP = 2.2, LEDGE = 1.1;
 
@@ -72,7 +74,8 @@ const ceiling = (p: RoomPlan, top: number) => Math.min(p.floor + p.clear, top - 
 const hatchAt = (p: RoomPlan): V2 => (p.kind === 'bowl' ? [0, 0] : [djEnd(p) * p.hall!.hl * 0.12, 0]);
 /** which side of the room its door's in: along u (1, -1) or along v */
 function doorSide(p: RoomPlan) { const { ang } = p.hall!, d = p.doors[0], u = d.nx * Math.cos(ang) + d.nz * Math.sin(ang), v = -d.nx * Math.sin(ang) + d.nz * Math.cos(ang); return Math.abs(u) > Math.abs(v) ? { u: Math.sign(u), v: 0 } : { u: 0, v: Math.sign(v) }; }
-const djEnd = (p: RoomPlan) => (doorSide(p).u > 0 ? -1 : 1);
+/** the decks are at the end away from the door, whichever wall that's in */
+const djEnd = (p: RoomPlan) => { const { cx, cz, ang } = p.hall!, d = p.doors[0], x = (d.C[0] + d.D[0]) / 2 - cx, z = (d.C[1] + d.D[1]) / 2 - cz; return x * Math.cos(ang) + z * Math.sin(ang) > 0 ? -1 : 1; };
 
 export function secretHole(p: RoomPlan): Pts { const [u, v] = hatchAt(p); return quad(p, u - HATCH, u + HATCH, v - HATCH, v + HATCH); }
 export function secretItems(p: RoomPlan): number[] { const [u, v] = hatchAt(p), q = quad(p, u, u, v, v); return [q[0], q[1], HATCH * 1.6 + 1.2]; }
@@ -88,6 +91,7 @@ export function buildSecret(p: RoomPlan, ctx: RoomCtx, own: Own): SecretBuild {
   const box = { minX: bb.minX, maxX: bb.maxX, minZ: bb.minZ, maxZ: bb.maxZ }, d = p.doors[0], [hu, hv] = hatchAt(p);
   d.top = Math.min(d.top, ceil - 0.4);
   shellOf(p, ctx, own, polys, secretHole(p), ceil);
+  { const L = d.s1 - d.s0; world.addFacade(d.x, d.z, (d.B[0] - d.A[0]) / L, (d.B[1] - d.A[1]) / L, d.nx, d.nz, L + SIDE * 2, 1.6, d.y, d.top + 1.6, 'doorway'); } // (nobody's sign over the arrow)
 
   // the hatch: a kerb round it, its lid thrown back, and a shaft down to the ceiling
   for (const [u, v, a, b] of [[hu, hv - HATCH - 0.1, HATCH + 0.2, 0.1], [hu, hv + HATCH + 0.1, HATCH + 0.2, 0.1], [hu - HATCH - 0.1, hv, 0.1, HATCH], [hu + HATCH + 0.1, hv, 0.1, HATCH]]) roof.box(u, v, a, b, top, top + RIM, C.accent);
@@ -122,7 +126,7 @@ export function buildSecret(p: RoomPlan, ctx: RoomCtx, own: Own): SecretBuild {
   far.quad([k.W(hu - HATCH, hv - HATCH, top + 0.06), k.W(hu + HATCH, hv - HATCH, top + 0.06), k.W(hu + HATCH, hv + HATCH, top + 0.06), k.W(hu - HATCH, hv + HATCH, top + 0.06)], C.glow, 0.6);
   const room: Room = {
     ...box, polys, kind: p.kind, name: p.kind === 'bowl' ? 'THE BOWL' : 'THE CLUB', look: p.look, group: new THREE.Group(), folk: k.folk, boards: k.boards, cans: k.cans, secret: p.kind as SecretKind, found: false,
-    doors: [{ x: d.x, z: d.z, nx: d.nx, nz: d.nz, y: d.y, w: d.s1 - d.s0, top: d.top }], y0: Math.min(y, d.y), y1: ceil, hatch: { x: k.W(hu, hv, 0)[0], z: k.W(hu, hv, 0)[2], y: top }, music: more.music,
+    doors: [{ x: d.x, z: d.z, nx: d.nx, nz: d.nz, y: d.y, w: d.s1 - d.s0, top: d.top, side: SIDE }], y0: Math.min(y, d.y), y1: ceil, hatch: { x: k.W(hu, hv, 0)[0], z: k.W(hu, hv, 0)[2], y: top }, music: more.music,
   };
   return { room, near: k, far, roof, ...more.extra };
 
@@ -176,13 +180,13 @@ export function buildSecret(p: RoomPlan, ctx: RoomCtx, own: Own): SecretBuild {
     const e = djEnd(p), neon = [hex('#ff3fa4'), hex('#22e4ff'), hex('#b4ff3a'), hex('#ffb52e')], ink = hex('#17102c'), solid = (u: number, v: number, a: number, b: number, h: number, name: string) => { const [x, , z] = k.W(u, v, 0); own(new Oriented(x, z, ang, y, -a, a, -b, b, () => h, name)); };
     const rail = (u0: number, v0: number, u1: number, v1: number, h: number, name: string) => world.addRail(new Rail(new THREE.Vector3(...(k.W(u0, v0, y + h) as C3)), new THREE.Vector3(...(k.W(u1, v1, y + h) as C3)), name, 'coping'));
     // the stage across the end, the decks on it, a wall of speakers either side
-    const D = 2.4, su = e * (hl - D / 2), H = 0.55, half = Math.min(hw - 0.2, 3.9);
-    k.box(su, 0, D / 2, half, y, y + H, ink); k.box(su - e * 0.02, 0, D / 2, half + 0.02, y + H - 0.1, y + H, neon[0]); solid(su, 0, D / 2, half, H, 'stage'); rail(e * (hl - D), -half, e * (hl - D), half, H + 0.03, 'stage');
+    const D = 2.4, su = e * (hl - D / 2), H = 0.55, half = hw, wing = Math.min(hw - 0.2, 3.9); // (wall to wall: no slot down the side of it to get wedged in)
+    k.box(su, 0, D / 2, half, y, y + H, ink); k.box(su - e * 0.02, 0, D / 2, half + 0.02, y + H - 0.1, y + H, neon[0]); solid(su, 0, D / 2, half, H, 'stage'); rail(e * (hl - D), 0.7 - half, e * (hl - D), half - 0.7, H + 0.03, 'stage');
     k.box(su - e * 0.55, 0, 0.4, 1.35, y + H, y + H + 1, ink); k.box(su - e * 0.55, 0, 0.44, 1.4, y + H + 1, y + H + 1.06, hex('#c9ccdc')); solid(su - e * 0.55, 0, 0.4, 1.35, H + 1.05, 'decks');
     for (const g of [-1, 1]) { k.drum(su - e * 0.55, g * 0.75, 0.3, 0.3, y + H + 1.06, y + H + 1.12, hex('#3a3352'), 12); k.drum(su - e * 0.55, g * 0.75, 0.1, 0.1, y + H + 1.12, y + H + 1.13, neon[1], 8); }
     for (let i = 0; i < 5; i++) { const v = -1 + i * 0.5, u = su - e * 0.96; k.quad([k.W(u, v - 0.2, y + H + 0.15), k.W(u, v + 0.2, y + H + 0.15), k.W(u, v + 0.2, y + H + 0.4 + (i % 3) * 0.2), k.W(u, v - 0.2, y + H + 0.4 + (i % 3) * 0.2)], neon[i % 4]); }
     k.who('clerk', su + e * 0.35, 0, y + H, -e, 0, { v: 1 });
-    for (const g of [-1, 1]) { const v = g * (half - 0.65), u = su - e * 0.3, f = u - e * 0.52; k.box(u, v, 0.5, 0.62, y + H, y + H + 2.3, ink); solid(u, v, 0.5, 0.62, H + 2.3, 'speakers'); for (const [q, r] of [[0.5, 0.42], [1.35, 0.36], [1.98, 0.2]]) { k.disc(f, v, y + H + q, r, hex('#4a4266'), true); k.disc(f - e * 0.02, v, y + H + q, r * 0.45, neon[g > 0 ? 0 : 1], true); } }
+    for (const g of [-1, 1]) { const v = g * (wing - 0.65), u = su - e * 0.3, f = u - e * 0.52; k.box(u, v, 0.5, 0.62, y + H, y + H + 2.3, ink); solid(u, v, 0.5, 0.62, H + 2.3, 'speakers'); for (const [q, r] of [[0.5, 0.42], [1.35, 0.36], [1.98, 0.2]]) { k.disc(f, v, y + H + q, r, hex('#4a4266'), true); k.disc(f - e * 0.02, v, y + H + q, r * 0.45, neon[g > 0 ? 0 : 1], true); } }
     // neon behind the decks: rings one inside the other
     for (let i = 0; i < 3; i++) { const r = Math.min(1.7, (ceil - y - H - 1.2) / 2) - i * 0.36, yy = y + H + 1.1 + Math.min(1.7, (ceil - y - H - 1.2) / 2); k.disc(e * (hl - 0.06 - i * 0.04), 0, yy, r, neon[i], true, 24); k.disc(e * (hl - 0.08 - i * 0.04), 0, yy, r - 0.1, hex('#24163f'), true, 24); }
     // the floor of lights
@@ -211,23 +215,45 @@ export function buildSecret(p: RoomPlan, ctx: RoomCtx, own: Own): SecretBuild {
     for (const w of walls) for (const [a, b] of w.spans) { w.strip(a, b, y + 2.5, y + 2.56, 0.05, neon[0]); w.strip(a, b, y + 2.75, y + 2.79, 0.05, neon[1]); const n = Math.floor((b - a) / 1.9); for (let i = 0; i < n; i++) { const m = a + ((b - a) * (i + 0.5)) / n; w.strip(m - 0.35, m + 0.35, y + 0.05, y + 2.45, 0.02, neon[(i + walls.indexOf(w)) % 3], [0.75, 0.75, 0.12, 0.12]); } } // (lamps at the foot of the wall)
     const end = walls.find((w) => w.iu === e)!, sd = walls.find((w) => w.iv === g)!; // (the end the decks aren't at, and the side they're not serving on)
     if (!end.isDoor) hang(end, end.L / 2, Math.min(5.2, end.L - 3), end.L > 7.4, y); else if (sd.L > 9) { const s = sd.isDoor && Math.abs(sd.m - sd.L * 0.3) < 4 ? sd.L * 0.72 : sd.L * 0.3; hang(sd, s, 2.8, false, y); }
-    k.can(fm, 0, y + 1.7); k.can(su, 0, y + H + 2.2);
+    k.can(fm, 0, y + 1.7); k.can(su + e * 0.2, hw > 5 ? wing + 0.6 : (1.4 + wing - 1.27) / 2, y + H + 1.1); // (on the stage, beside the decks)
     const at = k.W(su, 0, y + 1.5);
     return { music: { x: at[0], y: at[1], z: at[2] }, extra: { floor: T, tiles: [nu, nv], beams, ball: { x: ball[0], y: ball[1], z: ball[2], r: 0.42 } } };
   }
 }
 
-/** the door from outside: a plain steel frame, a lamp over it, and an arrow somebody's sprayed on the wall beside it */
+/** how much of a street wall there is either side of a door, up to `most` */
+function besideDoor(p: RoomPlan, most: number): V2 {
+  const d = p.doors[0], L = d.s1 - d.s0, ex = (d.B[0] - d.A[0]) / L, ez = (d.B[1] - d.A[1]) / L, r = p.b.outer, n = r.length / 2;
+  let a = 0, b = 0;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n, q = [i, j].map((k) => { const x = r[k * 2] - d.A[0], z = r[k * 2 + 1] - d.A[1]; return { s: x * ex + z * ez, o: Math.abs(-x * ez + z * ex) }; });
+    if (q[0].o > 0.12 || q[1].o > 0.12) continue; // (not in line with it)
+    const lo = Math.min(q[0].s, q[1].s), hi = Math.max(q[0].s, q[1].s);
+    if (lo < 0.2 && hi > L - 0.2) { a = Math.max(a, -lo); b = Math.max(b, hi - L); }
+  }
+  return [Math.min(most, a), Math.min(most, b)];
+}
+
+/** the door from outside: a plain steel frame in a stretch of plain wall, a lamp over it, and an arrow somebody's sprayed on the wall beside it */
 export function backDoor(k: Kit, p: RoomPlan) {
   const d = p.doors[0], L = d.s1 - d.s0, ex = (d.B[0] - d.A[0]) / L, ez = (d.B[1] - d.A[1]) / L, C = LOOKS[p.look], steel = hex('#4a4660');
-  const wx = -ez, wz = ex, g = wx * d.nx + wz * d.nz > 0 ? 1 : -1, nx = wx * g, nz = wz * g, P = (s: number, o: number, y: number) => [d.A[0] + ex * s + nx * o, y, d.A[1] + ez * s + nz * o];
+  const wx = -ez, wz = ex, g = wx * d.nx + wz * d.nz > 0 ? 1 : -1, nx = wx * g, nz = wz * g, [ra, rb] = besideDoor(p, SIDE), flip = ra < 1.85 && rb > ra;
+  // (the other way about where there's only wall for the arrow on the other side)
+  const P = (s: number, o: number, y: number) => { const t = flip ? L - s : s; return [d.A[0] + ex * t + nx * o, y, d.A[1] + ez * t + nz * o]; }, left = flip ? rb : ra, right = flip ? ra : rb;
   const bar = (a: number, b: number, y0: number, y1: number, o: number, c: C3, m = 1) => { k.quad([P(a, o, y0), P(b, o, y0), P(b, o, y1), P(a, o, y1)], c, m); for (const s of [a, b]) k.quad([P(s, 0, y0), P(s, o, y0), P(s, o, y1), P(s, 0, y1)], c, m * 0.7); k.quad([P(a, 0, y1), P(b, 0, y1), P(b, o, y1), P(a, o, y1)], c, m); k.quad([P(a, 0, y0), P(b, 0, y0), P(b, o, y0), P(a, o, y0)], c, m * 0.6); };
+  // the wall round it, whatever the building has there: bricked up and painted over, a coping along the top
+  { const top = d.top + 1.35, y0 = d.y - 0.6, wall = hex('#5d5676'), course = hex('#524b69'), o = 0.05, flat = (a: number, b: number, h0: number, h1: number, c: C3, z = o) => { if (b - a > 0.05 && h1 - h0 > 0.05) k.quad([P(a, z, h0), P(b, z, h0), P(b, z, h1), P(a, z, h1)], c, 1); };
+    flat(-left, 0, y0, d.top, wall); flat(L, L + right, y0, d.top, wall); flat(-left, L + right, d.top, top, wall);
+    for (let y = d.y + 0.35, i = 0; y < top - 0.2; y += 0.55, i++) for (let s = -left + 0.15 + (i % 2) * 0.6; s < L + right - 0.75; s += 1.7) if ((i * 7 + Math.round(s * 3)) % 3 && (y > d.top + 0.1 || s + 0.6 < 0 || s > L)) flat(s, s + 0.6, y, y + 0.2, course, o + 0.01);
+    if (left + right > 0.3) bar(-left, L + right, top - 0.1, top, 0.14, steel, 0.9); }
   bar(-0.16, 0, d.y - 0.4, d.top + 0.16, 0.12, steel, 0.8); bar(L, L + 0.16, d.y - 0.4, d.top + 0.16, 0.12, steel, 0.8); bar(-0.16, L + 0.16, d.top, d.top + 0.18, 0.14, steel, 0.9);
   // (the door itself, folded back against the wall)
-  bar(L + 0.2, L + 1.5, d.y + 0.05, d.top - 0.05, 0.1, hex('#6a6480'), 0.8); bar(L + 1.2, L + 1.3, d.y + 1.05, d.y + 1.25, 0.16, C.glow, 0.9);
+  if (right > 1.5) { bar(L + 0.2, L + 1.5, d.y + 0.05, d.top - 0.05, 0.1, hex('#8a84a0'), 0.8); bar(L + 1.2, L + 1.3, d.y + 1.05, d.y + 1.25, 0.16, C.glow, 0.9); }
   // the lamp
   bar(L / 2 - 0.05, L / 2 + 0.05, d.top + 0.5, d.top + 0.58, 0.5, steel, 0.8); bar(L / 2 - 0.24, L / 2 + 0.24, d.top + 0.42, d.top + 0.54, 0.62, steel, 0.7); bar(L / 2 - 0.16, L / 2 + 0.16, d.top + 0.3, d.top + 0.42, 0.56, C.accent, 1.2);
   // the arrow: a tail and two barbs, a bit wobbly
-  const a = (s0: number, y0: number, s1: number, y1: number, w: number) => { const l = Math.hypot(s1 - s0, y1 - y0), px = (-(y1 - y0) / l) * w, py = ((s1 - s0) / l) * w; k.quad([P(s0 - px, 0.03, y0 - py), P(s1 - px, 0.03, y1 - py), P(s1 + px, 0.03, y1 + py), P(s0 + px, 0.03, y0 + py)], C.accent); };
-  a(-1.75, d.y + 1.62, -0.55, d.y + 1.5, 0.06); a(-0.5, d.y + 1.5, -0.88, d.y + 1.8, 0.055); a(-0.5, d.y + 1.5, -0.92, d.y + 1.22, 0.055);
+  const a = (s0: number, y0: number, s1: number, y1: number, w: number) => { const l = Math.hypot(s1 - s0, y1 - y0), px = (-(y1 - y0) / l) * w, py = ((s1 - s0) / l) * w; k.quad([P(s0 - px, 0.075, y0 - py), P(s1 - px, 0.075, y1 - py), P(s1 + px, 0.075, y1 + py), P(s0 + px, 0.075, y0 + py)], C.accent); };
+  if (left > 1.85) { a(-1.75, d.y + 1.62, -0.55, d.y + 1.5, 0.07); a(-0.5, d.y + 1.5, -0.88, d.y + 1.8, 0.065); a(-0.5, d.y + 1.5, -0.92, d.y + 1.22, 0.065); }
+  // (or over the door, pointing down at it, where the wall stops short)
+  else { const m = L / 2 + 0.75, y = d.top; a(m, y + 1.1, m, y + 0.45, 0.06); a(m, y + 0.4, m - 0.25, y + 0.68, 0.055); a(m, y + 0.4, m + 0.25, y + 0.68, 0.055); }
 }

@@ -200,6 +200,7 @@ export class Graffiti implements Actor {
     const r2 = mulberry32(this.place.seed ^ 0x51a7);
     const cands: Cand[] = [];
     /** where a piece fits in the middle of a flat roof, along its longest edge */
+    const hatch = (info: BuildingInfo) => !!info.sig?.includes('|hatch');
     const roofPlace = (info: BuildingInfo, most: number) => {
       const ring = info.b.outer, n = ring.length / 2, [cx, cz] = ringCentroid(ring);
       // (a skybridge passing over doesn't count)
@@ -213,6 +214,8 @@ export class Graffiti implements Actor {
         if ([[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([a, c]) => pointInRing(cx + ux * a * w / 2 - uz * c * w / 4, cz + uz * a * w / 2 + ux * c * w / 4, ring))) break;
         w *= 0.75;
       }
+      // (nor across a hatch: that's a way in)
+      if (hatch(info)) { const [hx, hz, hr] = info.roofItems!, dx = hx - cx, dz = hz - cz; if (Math.abs(dx * ux + dz * uz) < w / 2 + hr && Math.abs(-dx * uz + dz * ux) < w / 4 + hr) return null; }
       return w < 4 ? null : { cx, cz, ux, uz, w };
     };
     const solid = (x: number, z: number) => { const t = world.terrainAt(x, z); return world.groundAt(x, z, t + 1) - t > 0.5; };
@@ -284,7 +287,7 @@ export class Graffiti implements Actor {
       // flat roofs big enough for a piece seen from above
       if (!info.pitched && height >= 5 && height < 45 && b.area >= 220 && !b.holes.length) {
         const at = roofPlace(info, 10);
-        if (!at) { if (info.garage) r(); continue; } // (its ramps come out in the middle: the dice go on as if they didn't)
+        if (!at) { if (info.garage || hatch(info)) r(); continue; } // (its ramps come out in the middle: the dice go on as if they didn't)
         const { cx, cz, ux, uz, w } = at;
         cands.push({
           kind: 'roof', score: r() * 0.8 + 0.4, make: () => ({
@@ -364,7 +367,7 @@ export class Graffiti implements Actor {
     for (let i = chosen.length - 1; i >= 0; i--) {
       const s = chosen[i], d = s.kind === 'roof' ? null : this.doorAt(s.c, s.n, s.w, s.h);
       if (!d) continue;
-      const tx = s.n.z, tz = -s.n.x, o = (s.c.x - d.x) * tx + (s.c.z - d.z) * tz, reach = (s.w + d.w) / 2 + 0.85;
+      const tx = s.n.z, tz = -s.n.x, o = (s.c.x - d.x) * tx + (s.c.z - d.z) * tz, reach = (s.w + d.w) / 2 + 0.85 + (d.side ?? 0);
       const segs = w.wallGrid.query(s.c.x - 30, s.c.z - 30, s.c.x + 30, s.c.z + 30).filter((q) => q.name === 'wall' && q.nx * s.n.x + q.nz * s.n.z > 0.98 && Math.abs(q.across(s.c)) < 0.5);
       let to: THREE.Vector3 | null = null;
       for (const g of o >= 0 ? [1, -1] : [-1, 1]) {
@@ -672,7 +675,7 @@ export class Graffiti implements Actor {
     // a couple in every room
     where = 'room';
     for (const q of world.rooms) for (const c of q.cans) add(new THREE.Vector3(c.x, c.y, c.z), 5);
-    this.cans = out.map((pos, i) => ({ pos, away: 0, where: wh[i], room: wh[i] === 'room' ? world.roomAt(pos.x, pos.y, pos.z) : null }));
+    this.cans = out.map((pos, i) => ({ pos, away: 0, where: wh[i], room: world.rooms.length ? world.roomAt(pos.x, pos.y - 0.5, pos.z) : null }));
   }
 
   private poseCans() {
