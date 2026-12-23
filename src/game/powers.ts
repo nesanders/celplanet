@@ -104,8 +104,6 @@ export class PowerTrade implements Actor {
 
   on(id: PowerId) { return this.owned.has(id) && this.equipped.has(id); }
   canAfford(p: PowerDef) { return !this.owned.has(p.id) && this.points >= p.cost; }
-  /** the cheapest one not yet traded for */
-  get next() { return POWERS.find((p) => !this.owned.has(p.id)) ?? null; }
 
   /** points for a spot just tagged */
   earn(n: number) {
@@ -302,10 +300,9 @@ export class PowerTrade implements Actor {
     if (c.v > 6 && Math.random() < dt * 20) { tmp2.set((Math.random() - 0.5) * 2, 1 + Math.random(), (Math.random() - 0.5) * 2); ses.particles.emit(P.pos, tmp2, 0.6, YELLOW, 0.25, 3); }
   }
 
-  /** points to spend and what's next, beside the style score (what you own is in the pause menu), and the charges */
+  /** points to spend, beside the style score (what you own is in the pause menu), and the charges */
   private drawHud(magLeft: number) {
-    const nx = this.next;
-    const html = this.free ? '' : `${nx ? `<small>NEXT: ${nx.name} ${nx.cost}</small>` : ''}<b>◆ ${this.points} PTS</b>`;
+    const html = this.free ? '' : `◆ ${this.points} PTS`;
     if (html !== this.html && this.el) { this.html = html; this.el.innerHTML = html; }
     for (const c of this.charges) {
       const on = this.on(c.id);

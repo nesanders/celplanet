@@ -109,12 +109,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .style { position: absolute; right: 18px; top: 12px; font-size: clamp(24px, 3.6vw, 40px); color: var(--cream); -webkit-text-stroke: 2px var(--ink); paint-order: stroke fill; text-shadow: 3px 3px 0 var(--mag); transform: skewX(-8deg); line-height: 1.1; }
 .style .score { text-align: right; }
 .style .slabel { display: flex; justify-content: flex-end; align-items: baseline; gap: 10px; white-space: nowrap; font-family: var(--mono); font-size: 10px; letter-spacing: 0; -webkit-text-stroke: 0; text-shadow: 1px 1px 0 var(--ink); color: var(--cya); }
-/* points to spend on power-ups, and what they're going towards */
-.style .spend { display: flex; gap: 8px; }
+/* points to spend on power-ups */
+.style .spend { color: var(--yel); }
 .style .spend:empty { display: none; }
-.style .spend b { color: var(--yel); }
-.style .spend small { font-size: 9px; color: var(--cream); }
-@media (max-width: 640px) { .style .spend small { display: none; } }
 .style.live { color: var(--yel); }
 .meters { position: absolute; left: 18px; bottom: 18px; display: flex; flex-direction: column; gap: 6px; }
 .meter { display: flex; align-items: center; gap: 8px; transform: skewX(-14deg); }
