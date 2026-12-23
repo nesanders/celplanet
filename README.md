@@ -163,11 +163,13 @@ hologram boardroom, work pods, a bio lab, a mech bay, a canteen, a vault), each 
 ceiling, strip of light and things hanging overhead. They come in different depths and widths, their
 colours lean different ways, there's someone walking about in some of them, and at night the lit
 ones glow. Very rarely (about one window in fifteen hundred) a window shows a slice of life
-instead: a mad scientist's lab, a couple arguing, the nosy neighbour with binoculars, a living-room
-disco, a dog with the remote, a ghost, a flambé gone big, karaoke night, a bedroom DJ, a skate
-ramp in someone's bedroom, mahjong, a parrot learning words and thirty more. Scenes with no writing
-in them can turn up mirrored, so two windows with the same scene still differ. Tilt the
-camera right up to look at the towers.
+instead, its curtains drawn back: a mad scientist between two coils, a couple arguing, the nosy
+neighbour with binoculars, a living-room disco, a dog with the remote, a ghost, a flambé gone big,
+dinner for two (one of them a hologram), a robot sitting for its portrait, another looking for its
+own head, a teleporter mishap, a houseplant that bites, a cat riding the vacuum, somebody floating
+about because the gravity's off, and three dozen more. There are fifty, each in a room of its own,
+and each moves between two poses, like a drawn cartoon. They can turn up mirrored, so two windows
+with the same scene still differ. Tilt the camera right up to look at the towers.
 
 **On a phone or tablet** the game goes fullscreen when you tap SKATE IT (and again on RESUME if you
 left it); switch that off under pause menu › Settings › Controls › Fullscreen. Added to the home
@@ -811,8 +813,12 @@ an icon. Every wall you've hit shows your current tag.
   curtains and blinds in its green channel, so a big room takes the facade's own (one per window)
   down and dresses its windows alike: café curtains, blinds all at one height, frosted lower
   panes for a clinic or a pool, posters in a diner's or a supermarket's windows, clear glass for the rest.
-  The slices of life are a canvas-painted atlas, a back wall and a cut-out layer per scene, the
-  cut-out moving a little. `?rooms=0` shows the old flat windows; `?scenes=all` puts a scene in
+  The slices of life go through the same shader as another fifty rows of that table: a floor, a
+  ceiling, a strip of light, a kit's picture for the side walls, and up to four pictures of their
+  own (the back wall, what stands halfway in, and who it's about in two poses that take turns),
+  in a second texture array painted after the first. Their people, pets and props are in
+  `roompeople.ts`: someone is posed by where their hands and feet are. They open the facade's
+  curtains as a big room does, and stand near the glass, so they're seen from the street below. `?rooms=0` shows the old flat windows; `?scenes=all` puts a scene in
   every room that can have one, `?scenes=lab` (or `nosy`, `disco`, `dogtv`…) that one everywhere.
 - **Home team** (`src/sim/locals.ts`): stadiums are `leisure=stadium` areas and `building=stadium`
   footprints; the team stands on a pitch inside one if there's open ground, otherwise out by the

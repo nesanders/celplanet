@@ -59,6 +59,13 @@ vec4 kit(float l, vec2 m, float flip) {
 }
 /** how much of a painted colour is light rather than paint */
 float kitGlow(vec3 c) { return smoothstep(0.76, 0.9, max(c.r, max(c.g, c.b))); }
+// whether a room (its corner's bay, the wall's seed) shows a slice of life
+// (two dice, each against the square root: a single sin-hash is only good to about 1/256 in
+// float, so one roll against 1/1500 came up either never or far too often depending on the GPU)
+bool slice(vec2 id, vec2 seed) {
+  float sr = sqrt(uSceneRate);
+  return rh(id * 0.71 + 19.0 + seed * 2.9) < sr && rh(id.yx * 1.93 + 41.0 + seed * 0.37) < sr;
+}
 vec3 hueR(vec3 c, float a) {
   float cs = cos(a); const vec3 k = vec3(0.57735);
   return max(c * cs + cross(k, c) * sin(a) + k * dot(k, c) * (1.0 - cs), 0.0);
@@ -207,13 +214,20 @@ if (uRoomsOn > 0.5) {
   vec3 V = vRWPos - cameraPosition;
   float dist = length(V), far = 1.0 - smoothstep(180.0, 260.0, dist);
   roomMask = smoothstep(0.45, 0.55, roomCls > 0.5 ? max(gmm.r, gmm.g) : gmm.r) * far;
+  vec3 N = normalize(vec3(vRWNrm.x, 0.0, vRWNrm.z));
+  vec2 cell = wUv * 4.0, id = floor(cell), f = fract(cell);
+  // the building's tint and the wall's heading seed the dice, so neighbouring towers differ
+  // (rounded: the interpolated colour wobbles in the last bits, and the hash would amplify that)
+  vec3 bc = floor(vColor * 255.0 + 0.5) / 255.0;
+  vec2 seed = bc.rg * 91.0 + bc.b * 37.0 + floor(N.xz * 8.0 + 0.5) * 13.0;
+  // (a slice of life draws its curtains back too)
+  if (roomMask < 1.0 && gmm.g > 0.5 && roomCls < 0.5 && slice(id, seed)) roomMask = far;
   if (roomMask > 0.0) {
     V /= dist;
     // the wall's own frame: T along increasing u (from screen derivatives, so mirrored walls work), up, into the room
     vec3 dp1 = dFdx(vRWPos), dp2 = dFdy(vRWPos);
     vec2 du1 = dFdx(wUv), du2 = dFdy(wUv);
     float det = du1.x * du2.y - du2.x * du1.y;
-    vec3 N = normalize(vec3(vRWNrm.x, 0.0, vRWNrm.z));
     // the along-wall direction comes from the geometry; the derivatives only say which way u runs
     vec3 T = normalize(cross(vec3(0.0, 1.0, 0.0), N));
     T *= dot((dp1 * du2.y - dp2 * du1.y) * det, T) < 0.0 ? -1.0 : 1.0;
@@ -224,11 +238,6 @@ if (uRoomsOn > 0.5) {
     // From across the square a tower of these is a thousand bright specks: as a window comes down to
     // a few dozen pixels its room loses its ink and its lights' glare, and the glass takes over
     float afar = smoothstep(0.03, 0.13, px0);
-    vec2 cell = wUv * 4.0, id = floor(cell), f = fract(cell);
-    // the building's tint and the wall's heading seed the dice, so neighbouring towers differ
-    // (rounded: the interpolated colour wobbles in the last bits, and the hash would amplify that)
-    vec3 bc = floor(vColor * 255.0 + 0.5) / 255.0;
-    vec2 seed = bc.rg * 91.0 + bc.b * 37.0 + floor(N.xz * 8.0 + 0.5) * 13.0;
     // ---- the big rooms (bigrooms.ts): which kind, from the wall's vertex colour (a coded wall has
     // its kind in the red's fraction below the 8-bit step and a building number in the green's)
     float bType = 0.0, bVar = 0.0;
@@ -268,7 +277,7 @@ if (uRoomsOn > 0.5) {
     float mode = bType;
     bool big = mode > 0.5, lit, isScene = false, officeB = false, duplex = false;
     vec3 sz, p, col = vec3(0.0); float t, glow = 0.0, scene = -1.0;
-    // only the big rooms take the curtains down: an ordinary room keeps its own
+    // only the big rooms and the slices of life take the curtains down: an ordinary room keeps its own
     bool undressed = gmm.r < 0.5 && gmm.g > 0.5;
     if (!big) roomMask = smoothstep(0.45, 0.55, gmm.r) * far;
     // ---- the room: which, how big, and where in its window the ray comes in
@@ -295,15 +304,13 @@ if (uRoomsOn > 0.5) {
       h1 = rh(rid + seed); h2 = rh(rid.yx + 7.3 + seed * 0.7); h3 = rh(rid * 1.7 + 3.1 + seed * 0.3);
       h4 = rh(rid * 2.3 + 11.0 + seed); h5 = rh(rid * 0.37 + 5.7 + seed * 1.9);
       // a slice of life (rare): one of the painted scenes instead of an ordinary room
-      // (two dice, each against the square root: a single sin-hash is only good to about 1/256 in
-      // float, so one roll against 1/1500 came up either never or far too often depending on the GPU)
-      float sr = sqrt(uSceneRate);
-      if (span < 1.5 && !duplex && rh(rid * 0.71 + 19.0 + seed * 2.9) < sr && rh(rid.yx * 1.93 + 41.0 + seed * 0.37) < sr)
+      if (span < 1.5 && !duplex && slice(rid, seed))
         scene = uSceneForce >= 0.0 ? uSceneForce : floor(rh(rid * 1.37 + 3.3 + seed * 0.5) * ${SCENE_COUNT}.0 * 0.9999);
       isScene = scene >= 0.0;
+      if (isScene) roomMask = smoothstep(0.45, 0.55, max(gmm.r, gmm.g)) * far;
       // (floors sit higher than the storey's own, so from the street you see what's in the room, not
       // just its ceiling; where the glass comes down that far, the slab shows)
-      float lift = isScene ? 0.45 : 0.3;
+      float lift = isScene ? 0.6 : 0.3;
       sz = vec3(span * 3.0, (duplex ? 6.4 : 3.2) - (isScene ? 0.0 : lift), isScene ? 3.6 : roomDepth * mix(0.7, 1.4, h4) * (span > 2.5 ? 1.4 : 1.0));
       p = vec3((id.x - rid.x + f.x) * 3.0, (id.y - ry + f.y) * 3.2 - lift, 0.0);
     }
@@ -336,7 +343,7 @@ if (uRoomsOn > 0.5) {
         if (isScene) {
           // who it's about, in one pose or the other, what hangs behind them, what stands behind that
           lay = it == 0 ? (fract(uRoomTime * s2.x + h4) < s2.y ? s0.w : s0.z) : it == 1 ? (k2.a > -0.5 ? ${HANG_LAYER}.0 + k2.a : -1.0) : s0.y;
-          tc = sz.z * (it == 0 ? 0.28 : it == 1 ? 0.42 : 0.6) / d.z;
+          tc = sz.z * (it == 0 ? 0.18 : it == 1 ? 0.36 : 0.52) / d.z;
         } else if (it == 0) { if (k2.a > -0.5 && h5 < 0.75) { lay = ${HANG_LAYER}.0 + k2.a; tc = sz.z * (big ? 0.18 : 0.3) / d.z; } }
         else if (big) {
           if (it < 4) { vec4 cr = bigP(mode, 9 + it); lay = cr.x; who = cr.y; full = cr.z; share = cr.a; tc = sz.z * (0.05 + 0.25 * float(it)) / d.z; }
@@ -456,7 +463,7 @@ if (uRoomsOn > 0.5) {
     roomEmit += col * glow * 0.55 * (1.0 - uRoomNight) * (1.0 - 0.8 * afar) * roomMask;
     // the glass: its painted reflection streak on top, stronger at grazing angles
     // (where a curtain came down, the painted curtain isn't the reflection: plain glass instead)
-    vec3 refl = undressed && mode > 0.5 ? vec3(0.5, 0.58, 0.82) : diffuseColor.rgb;
+    vec3 refl = undressed && (mode > 0.5 || isScene) ? vec3(0.5, 0.58, 0.82) : diffuseColor.rgb;
     float fres = pow(1.0 - abs(dot(V, N)), 3.0);
     float streak = smoothstep(0.82, 0.95, dot(refl, vec3(0.333)));
     vec3 glassC = mix(col, refl, clamp(0.12 + 0.55 * fres + 0.42 * afar * (1.0 - uRoomNight) + streak * 0.35 * (1.0 - uRoomNight), 0.0, 1.0));

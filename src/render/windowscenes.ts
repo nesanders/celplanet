@@ -10,7 +10,7 @@ import { armchair, bolt, box, cans2, cast, cat, dog, flame, heart, line, mug, no
 // walls) and up to four pictures: the back wall, what stands halfway in, and nearest the glass the
 // ones it's about, in two poses that take turns, so they move the way a drawn cartoon does. The
 // pictures are the layers of one texture array (roomart.ts). Drawn in metres, y up: 3 m wide, the
-// floor at y = 0. Keep it all between 0.5 and 2.5 across and under 2.1 high, which is what most
+// floor at y = 0. Keep it all between 0.5 and 2.5 across and 0.6 to 2.1 high, which is what most
 // windows show, and don't write anything: a scene may be shown mirrored.
 
 export interface WindowScene extends Shell {
