@@ -240,11 +240,23 @@ settings turns them off from the next square (`?interiors=0` or `1` overrides it
 - **A hall**: one big room with two or three ways in. A station gets a clock, departure boards and
   rows of benches; a market gets stalls with counters to grind; a museum or library gets a gallery;
   a warehouse gets crates, ledges and ramps. High ones have a balcony with stairs and rails.
+- **A shopping mall**: one in a city, two where the map has several. Two or three floors of shops round
+  an open middle under a glass roof. Escalators run in pairs, up and down, to a bridge across the
+  middle: they carry you, and the handrails on the way up take a grind to the top. The balustrades
+  are rails too. The fountain goes off under you and throws you out through the glass; drop in
+  from the roof and you go through it the other way. Broken panes are whole again after a while.
 - **A parking garage**: up to three in a city that has them on the map, one elsewhere. Two ramps side
   by side climb through every floor to the roof, a ramp and a U-turn each. Handrails, parapets, kerbs
   and parked cars to grind, a painted number and a colour for each floor, and on a lower floor a gap in
   the parapet with a kicker out over the street. From the roof a wire goes on to a taller building,
   from roof to roof as far as the high route where it's in reach, and another down to a lower one.
+
+And two that aren't on the map (one in a town or on low quality): **a hidden skate bowl**, quarter
+pipes round three sides, and **a back-room club** with a dance floor, a bar and music of its own off the
+soundtrack, heard muffled from outside. Look on the quiet side of plain buildings for a lamp over a
+steel door and an arrow sprayed beside it, or for an open hatch on a roof. The first time in is worth
+2,500 style and 5 points; from then on the room and its paint spots show on your map, and it stays found.
+The map's legend says how many of a square's there are left to find.
 
 The doorways have lit signs, and the street map marks them (WAY IN). See `src/world/interiors.ts`:
 
@@ -260,6 +272,14 @@ The doorways have lit signs, and the street map marks them (WAY IN). See `src/wo
   parapets) says with `Surface.from` how high your feet must be for it to count, so it isn't there for
   the floors below. Past 110 m a flat backdrop stands in for the inside. The wires are `garageWays` in
   `highroute.ts`.
+- *Malls* (`src/world/mall.ts`). Where the map has a mall or a department store it comes before
+  anything else is chosen; otherwise a city gets one out of a big plain block. Upper floors are `deck`
+  surfaces with a hole in the middle, escalators are ramps with a `belt` on them (`World.belts`), and
+  `src/game/glassroof.ts` moves you along the belts and breaks and mends the glass.
+- *Secret rooms* (`src/world/secret.ts`, `src/game/secrets.ts`). Small unnamed blocks, by preference
+  low, a few streets from the middle, with a door well away from any road for cars. What you've found is
+  kept by latitude and longitude (`cel.secrets` in localStorage). The club is one more source for
+  the boom boxes' tape deck (`Boomboxes`).
 - *How it's cut.* The footprint stays as it was. The solid building gets a hole the shape of the room,
   a slab goes over it from the ceiling to the roof, and the facade is drawn with the doorways cut
   out. Whatever later stands on the roof stops at the roof.
@@ -282,7 +302,7 @@ The doorways have lit signs, and the street map marks them (WAY IN). See `src/wo
   counters and walking rounds (`Folk` in interiors.ts); `src/sim/indoors.ts` fills them.
   They keep out of the furniture: a map of the space round everything in the room (`Nav`) plans
   the rounds, the way back to their place after a dive, and where a dive can land.
-- *Cost.* A few draw calls and about 3,500 triangles a room, drawn only within 75 m and,
+- *Cost.* A few draw calls and about 3,500 triangles a room (6,000 to 9,000 for a mall), drawn only within 75 m and,
   from the street, only when a doorway faces you. Choosing and filling eight takes about 0.1 s. Its people are
   instances in the street crowd's meshes, with the simpler bodies used from 15 m indoors.
 

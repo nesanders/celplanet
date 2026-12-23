@@ -194,7 +194,7 @@ export function buildSecret(p: RoomPlan, ctx: RoomCtx, own: Own): SecretBuild {
     const by = ceil - 1.1, ball = k.W(fm, 0, by); k.box(fm, 0, 0.02, 0.02, by, ceil, C.rib);
     const beams = soup();
     [[-0.7, -0.6], [0.7, -0.6], [-0.7, 0.6], [0.7, 0.6]].forEach(([a, b], i) => { const t = [fm + a * fu, b * fv, ceil - 0.35], f = [fm + a * fu * 0.2, -b * fv * 0.9, y + 0.06], c = neon[i], n = 8; k.box(t[0], t[1], 0.16, 0.16, ceil - 0.45, ceil - 0.05, ink);
-      for (let j = 0; j < n; j++) { const t0 = (j / n) * 6.2832, t1 = ((j + 1) / n) * 6.2832, P = (q: number[], r: number, t: number) => k.W(q[0] + Math.cos(t) * r, q[1] + Math.sin(t) * r, q[2]), Q = [P(t, 0.1, t0), P(t, 0.1, t1), P(f, 1, t1), P(f, 1, t0)]; for (const q of [0, 1, 2, 0, 2, 3]) { const g = q < 2 ? 0.2 : 0.025; beams.pos.push(Q[q][0], Q[q][1], Q[q][2]); beams.nor.push(0, 1, 0); beams.uv.push(0, 0); beams.col.push(c[0] * g, c[1] * g, c[2] * g); } } });
+      for (let j = 0; j < n; j++) { const t0 = (j / n) * 6.2832, t1 = ((j + 1) / n) * 6.2832, P = (q: number[], r: number, t: number) => k.W(q[0] + Math.cos(t) * r, q[1] + Math.sin(t) * r, q[2]), Q = [P(t, 0.1, t0), P(t, 0.1, t1), P(f, 1, t1), P(f, 1, t0)]; for (const q of [0, 1, 2, 0, 2, 3]) { const g = q < 2 ? 0.14 : 0.02; beams.pos.push(Q[q][0], Q[q][1], Q[q][2]); beams.nor.push(0, 1, 0); beams.uv.push(0, 0); beams.col.push(c[0] * g, c[1] * g, c[2] * g); } } });
     // the bar, down whichever long side the door isn't in
     const g = S.v > 0 ? -1 : 1, bu0 = -e * (hl - 1.6), len = Math.min(5.4, 2 * hl - D - 3), bm = bu0 + (e * len) / 2, bv = g * (hw - 1.7);
     if (hw > 4) {

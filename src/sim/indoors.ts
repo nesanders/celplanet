@@ -174,7 +174,7 @@ export function planIndoors(rooms: Room[], world: World, seed: number, full: num
   for (const [ri, room] of rooms.entries()) for (const [fi, level] of (room.floors ?? [undefined]).entries()) {
     const r = mulberry32(seed ^ (0x51ab7 + ri * 7919 + fi * 104729)), nav = new Nav(room, world, level), folk = level?.folk ?? room.folk;
     // (it's busiest at street level)
-    const fill = level?.ring ? full * (room.kind === 'mall' ? 0.85 : 0.6) : full;
+    const fill = room.kind === 'mall' ? full * (full < 1 ? 0.65 : 0.8) : level?.ring ? full * 0.6 : full;
     const cx = (room.minX + room.maxX) / 2, cz = (room.minZ + room.maxZ) / 2;
     const g: Gathering = { kind: 'indoor', x: cx, z: cz, y: level?.y ?? room.y0, r: Math.hypot(room.maxX - room.minX, room.maxZ - room.minZ) / 2, slots: [], room, nav, life: true, roof: level?.roof };
     // whoever has a place: most seats, every counter, some of the rest
