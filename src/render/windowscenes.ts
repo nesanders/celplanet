@@ -1,993 +1,286 @@
-import * as THREE from 'three';
+import { INK, LINE, bar, books, cans, circ, col, cubbies, curve, desk, dots, ell, g, holo, ink, plant, plate, poly, rect, ring, robot, screen, seams, seat, sh, sofa, tag, tube, wall } from './roompaint';
+import { C, F, L, kitLayer, shellRow, type Shell } from './roomkits';
+import { armchair, bolt, box, cans2, cast, cat, dog, flame, heart, line, mug, note, pane, puff, snore, star, stool, table, who } from './roompeople';
 
-// Slice of life behind the odd window: two dozen little scenes, each painted in two layers onto one
-// atlas. The back layer covers the room's back wall (its top-left pixel is the room's wall colour and
-// its bottom strip the floor's); the front layer is a cut-out standing partway into the room, so the
-// figures shift against the wall behind them as you skate past. rooms.ts picks about one room in
-// fifteen hundred to show one, so finding one is a small event.
+// Slices of life behind the odd window: fifty little scenes, drawn with the rooms' own kit
+// (roompaint.ts, roompeople.ts) in rooms of their own. rooms.ts picks about one room in fifteen
+// hundred to show one, so finding one is a small event.
 //
-// Everything is drawn in metres, y up: a back wall is 3 m wide and 3.2 m tall, the floor at y = 0.
+// A scene is a room (floor, ceiling, strip of light, what hangs there, a kit's picture for its side
+// walls) and up to four pictures: the back wall, what stands halfway in, and nearest the glass the
+// ones it's about, in two poses that take turns, so they move the way a drawn cartoon does. The
+// pictures are the layers of one texture array (roomart.ts). Drawn in metres, y up: 3 m wide, the
+// floor at y = 0. Keep it all between 0.5 and 2.5 across and under 2.1 high, which is what most
+// windows show, and don't write anything: a scene may be shown mirrored.
 
-type G = CanvasRenderingContext2D;
-const INK = '#241838';
-const CELL = 256, COLS = 8, ROWS = 10, HALF = ROWS / 2;
-/** x and y scale from metres to pixels */
-const SX = CELL / 3, SY = CELL / 3.2;
-
-export interface WindowScene {
+export interface WindowScene extends Shell {
   id: string;
   /** what it is, for the README and debug */
   name: string;
-  wall: string; floor: string;
-  back?: (g: G) => void;
-  front: (g: G) => void;
-  /** the front layer's motion: sideways sway (m), bob (m), speed (rad/s), and how much any glow flickers (0..1) */
-  anim?: [number, number, number, number];
+  /** the side walls: a kit's picture (see roomkits.ts) */
+  side: string;
+  /** the back wall, painted here or a kit's */
+  back: string | (() => void);
+  /** what stands halfway in */
+  set?: () => void;
+  /** who it's about; f: which of the two poses */
+  act: (f: 0 | 1) => void;
+  /** there's only the one pose */
+  still?: boolean;
+  /** how the actors drift on top of that: sideways (m), up and down (m), how fast (rad/s) */
+  drift?: [number, number, number];
+  /** how many times a second the poses go round, and the second one's share of it */
+  beat?: [number, number];
 }
 
-// ---- drawing kit -------------------------------------------------------------------------------
-
-function ink(g: G, w = 0.035) { g.strokeStyle = INK; g.lineWidth = w; g.lineJoin = 'round'; g.lineCap = 'round'; g.stroke(); }
-function rect(g: G, x: number, y: number, w: number, h: number, c: string, outline = true) {
-  g.beginPath(); g.rect(x, y, w, h); g.fillStyle = c; g.fill(); if (outline) ink(g);
-}
-function circ(g: G, x: number, y: number, r: number, c: string, outline = true) {
-  g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fillStyle = c; g.fill(); if (outline) ink(g);
-}
-function ell(g: G, x: number, y: number, rx: number, ry: number, c: string, outline = true, rot = 0) {
-  g.beginPath(); g.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2); g.fillStyle = c; g.fill(); if (outline) ink(g);
-}
-function poly(g: G, pts: number[], c: string, outline = true) {
-  g.beginPath(); g.moveTo(pts[0], pts[1]);
-  for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]);
-  g.closePath(); g.fillStyle = c; g.fill(); if (outline) ink(g);
-}
-function line(g: G, x1: number, y1: number, x2: number, y2: number, w: number, c: string, outline = true) {
-  g.lineCap = 'round';
-  g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2);
-  if (outline) { g.strokeStyle = INK; g.lineWidth = w + 0.05; g.stroke(); }
-  g.strokeStyle = c; g.lineWidth = w; g.stroke();
-}
-function glowDisc(g: G, x: number, y: number, r: number, c: string) {
-  const gr = g.createRadialGradient(x, y, 0, x, y, r);
-  gr.addColorStop(0, c); gr.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
-}
-/** a picture frame with something abstract in it */
-function frame(g: G, x: number, y: number, w: number, h: number, a: string, b: string) {
-  rect(g, x, y, w, h, '#c9a25a');
-  rect(g, x + 0.05, y + 0.05, w - 0.1, h - 0.1, a, false);
-  circ(g, x + w * 0.6, y + h * 0.55, Math.min(w, h) * 0.22, b, false);
-}
-function shelf(g: G, x: number, y: number, w: number) { rect(g, x, y, w, 0.05, '#8a5a3a'); }
-/** a thing written on a wall or board, in the painter's own transform (text is flipped back upright) */
-function scribble(g: G, x: number, y: number, s: string, c: string, size = 0.18) {
-  wrote = true;
-  g.save(); g.translate(x, y); g.scale(1, -1);
-  g.font = `bold ${size}px sans-serif`; g.fillStyle = c; g.fillText(s, 0, 0);
-  g.restore();
-}
-
-/** whether the scene being painted has writing in it (then it's never shown mirrored) */
-let wrote = false;
-/** who turns up unspecified: a mix of faces and hair, the same every time for the same scene */
-let castN = 0;
-const SKINS = ['#f6d0b0', '#f0b98a', '#d8a070', '#c08058', '#9a6440', '#6e4630', '#e8c0a0', '#b87850'];
-const HAIRS = ['#1c1420', '#3a2418', '#5a3a20', '#a8763a', '#e8d098', '#2a1a10', '#8a2a1a', '#1c1420'];
-
-interface Who {
-  x: number; y?: number; h?: number;
-  skin?: string; hair?: string; top?: string; legs?: string; shoes?: string;
-  /** which way the face looks: front, left, right, or away from us */
-  face?: 'f' | 'l' | 'r' | 'b';
-  /** arm angles from hanging straight down, raised outward (rad), and how far each forearm bends back in */
-  arms?: [number, number]; bend?: [number, number];
-  /** feet apart (m) */
-  stride?: number;
-  sit?: boolean;
-  hairdo?: 'short' | 'long' | 'bun' | 'wild' | 'bald' | 'cap' | 'curly';
-  dress?: boolean;
-  /** a long coat over the top: lab coat, chef's whites */
-  coat?: string;
-  mouth?: 'smile' | 'open' | 'flat' | 'shout';
-}
-
-/** a limb from a to b that tapers from width w0 to w1, ink-outlined, rounded at both ends */
-function limb(g: G, ax: number, ay: number, bx: number, by: number, w0: number, w1: number, c: string) {
-  const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy) || 1e-3, nx = -dy / L, ny = dx / L;
-  g.beginPath();
-  g.moveTo(ax + nx * w0 / 2, ay + ny * w0 / 2);
-  g.lineTo(bx + nx * w1 / 2, by + ny * w1 / 2);
-  g.arc(bx, by, w1 / 2, Math.atan2(ny, nx), Math.atan2(-ny, -nx), true);
-  g.lineTo(ax - nx * w0 / 2, ay - ny * w0 / 2);
-  g.arc(ax, ay, w0 / 2, Math.atan2(-ny, -nx), Math.atan2(ny, nx), true);
-  g.closePath(); g.fillStyle = c; g.fill(); ink(g, 0.03);
-}
-/** shade the far side of whatever path was just filled (the light comes from the left) */
-function shade(g: G, x: number, y0: number, y1: number, k = 0.16) {
-  g.save(); g.clip();
-  g.fillStyle = `rgba(30,10,60,${k})`; g.fillRect(x, y0, 2, y1 - y0);
-  g.restore();
-}
-
-/** a cel person: rounded, in clothes, with a face; returns where the hands and head ended up, to hang props on */
-function person(g: G, o: Who) {
-  const s = (o.h ?? 1.7) / 1.7, x = o.x, y = o.y ?? 0;
-  const k = castN++;
-  const skin = o.skin ?? SKINS[(k * 5 + 3) % SKINS.length], top = o.top ?? '#4a7ad8', legs = o.legs ?? '#2a2a48', hair = o.hair ?? HAIRS[(k * 3 + 1) % HAIRS.length], shoes = o.shoes ?? '#1e1a2a';
-  const hipY = y + (o.sit ? 0.48 : 0.86) * s;
-  const sp = (o.stride ?? 0.08) * s;
-  // which way they face, for knees and feet
-  const dir = o.face === 'l' ? -1 : o.face === 'r' ? 1 : 0;
-  // legs: thigh to knee, shin to foot, a shoe pointing the way they face
-  for (const side of [-1, 1]) {
-    const hx = x + side * 0.075 * s;
-    let kx: number, ky: number, fx: number;
-    if (o.sit) {
-      kx = dir ? hx + dir * 0.36 * s : hx + side * 0.04 * s; ky = dir ? hipY + 0.02 * s : hipY - 0.14 * s;
-      fx = kx + side * 0.01 * s;
-    } else {
-      fx = x + side * (0.075 * s + sp); kx = (hx + fx) / 2 + dir * 0.02 * s; ky = (hipY + y) / 2 + 0.02 * s;
-    }
-    const fy = y + 0.07 * s;
-    limb(g, kx, ky, fx, fy, 0.135 * s, 0.11 * s, legs);
-    limb(g, hx, hipY, kx, ky, 0.165 * s, 0.135 * s, legs);
-    ell(g, fx + (dir || side) * 0.04 * s, y + 0.045 * s, 0.095 * s, 0.05 * s, shoes);
-  }
-  const shY = hipY + 0.56 * s;
-  // coat tails behind the body
-  if (o.coat) poly(g, [x - 0.22 * s, shY - 0.02 * s, x + 0.22 * s, shY - 0.02 * s, x + 0.26 * s, hipY - 0.38 * s, x - 0.26 * s, hipY - 0.38 * s], o.coat);
-  // body: rounded shoulders, in to the waist, out a little at the hips (or a dress flaring out)
-  g.beginPath();
-  if (o.dress) {
-    g.moveTo(x - 0.15 * s, shY);
-    g.quadraticCurveTo(x - 0.2 * s, shY - 0.02 * s, x - 0.2 * s, shY - 0.1 * s);
-    g.lineTo(x - 0.14 * s, hipY + 0.1 * s);
-    g.quadraticCurveTo(x - 0.3 * s, hipY - 0.2 * s, x - 0.3 * s, hipY - 0.32 * s);
-    g.lineTo(x + 0.3 * s, hipY - 0.32 * s);
-    g.quadraticCurveTo(x + 0.3 * s, hipY - 0.2 * s, x + 0.14 * s, hipY + 0.1 * s);
-    g.lineTo(x + 0.2 * s, shY - 0.1 * s);
-    g.quadraticCurveTo(x + 0.2 * s, shY - 0.02 * s, x + 0.15 * s, shY);
-  } else {
-    g.moveTo(x - 0.15 * s, shY);
-    g.quadraticCurveTo(x - 0.22 * s, shY, x - 0.215 * s, shY - 0.1 * s);
-    g.quadraticCurveTo(x - 0.15 * s, hipY + 0.25 * s, x - 0.17 * s, hipY - 0.04 * s);
-    g.lineTo(x + 0.17 * s, hipY - 0.04 * s);
-    g.quadraticCurveTo(x + 0.15 * s, hipY + 0.25 * s, x + 0.215 * s, shY - 0.1 * s);
-    g.quadraticCurveTo(x + 0.22 * s, shY, x + 0.15 * s, shY);
-  }
-  g.closePath();
-  g.fillStyle = top; g.fill();
-  shade(g, x + 0.06 * s, hipY - 0.4 * s, shY + 0.05 * s);
-  ink(g, 0.03);
-  // a collar line, a belt
-  if (!o.dress && !o.coat) line(g, x - 0.165 * s, hipY + 0.03 * s, x + 0.165 * s, hipY + 0.03 * s, 0.035 * s, 'rgba(0,0,0,0.25)', false);
-  if (o.coat) line(g, x, shY - 0.05 * s, x, hipY - 0.3 * s, 0.01, INK, false);
-  // arms: a rounded shoulder, upper arm, forearm, a hand
-  const [aL, aR] = o.arms ?? [0.12, 0.12], [bL, bR] = o.bend ?? [0, 0];
-  const hands: [number, number][] = [];
-  for (const [side, a, b] of [[-1, aL, bL], [1, aR, bR]] as const) {
-    const sx = x + side * 0.175 * s, sy = shY - 0.07 * s;
-    const ex = sx + side * Math.sin(a) * 0.3 * s, ey = sy - Math.cos(a) * 0.3 * s;
-    const a2 = a - b;
-    const hx = ex + side * Math.sin(a2) * 0.27 * s, hy = ey - Math.cos(a2) * 0.27 * s;
-    const sleeve = o.coat ?? top;
-    limb(g, ex, ey, hx, hy, 0.11 * s, 0.09 * s, sleeve);
-    limb(g, sx, sy, ex, ey, 0.13 * s, 0.11 * s, sleeve);
-    circ(g, hx + side * Math.sin(a2) * 0.03 * s, hy - Math.cos(a2) * 0.03 * s, 0.055 * s, skin);
-    hands.push([hx, hy]);
-  }
-  // neck and head
-  const hx = x, hy = shY + 0.21 * s, r = 0.14 * s;
-  limb(g, x, shY - 0.02 * s, x, shY + 0.08 * s, 0.085 * s, 0.085 * s, skin);
-  const style = o.hairdo ?? 'short';
-  if (style === 'long') { g.beginPath(); g.roundRect(hx - r * 1.12, hy - r * 1.7, r * 2.24, r * 2.1, [r, r, r * 0.4, r * 0.4]); g.fillStyle = hair; g.fill(); ink(g, 0.03); }
-  if (style === 'wild') {
-    const pts: number[] = [];
-    for (let i = 0; i < 18; i++) { const t = (i / 18) * Math.PI * 2, rr = r * (i % 2 ? 1.25 : 1.75); pts.push(hx + Math.cos(t) * rr, hy + 0.02 + Math.sin(t) * rr * 0.9); }
-    poly(g, pts, hair);
-  }
-  if (style === 'curly') for (let i = 0; i < 7; i++) { const t = Math.PI * (0.05 + i * 0.15); circ(g, hx + Math.cos(t) * r * 1.05, hy + Math.sin(t) * r * 1.05, r * 0.45, hair); }
-  // ears, then the face (a little taller than wide, the chin a touch narrower)
-  if (o.face !== 'b') for (const e of dir ? [-dir] : [-1, 1]) circ(g, hx + e * r * 0.95, hy - r * 0.05, r * 0.24, skin);
-  g.beginPath(); g.ellipse(hx, hy - r * 0.04, r, r * 1.08, 0, 0, Math.PI * 2);
-  g.fillStyle = o.face === 'b' ? hair : skin; g.fill();
-  if (o.face !== 'b') shade(g, hx + r * 0.45, hy - r * 1.2, hy + r * 1.2, 0.12);
-  ink(g, 0.03);
-  if (o.face !== 'b') {
-    if (style === 'short' || style === 'long' || style === 'bun' || style === 'cap') {
-      // hair over the top, a fringe swept to one side
-      g.beginPath(); g.arc(hx, hy + r * 0.05, r * 1.06, 0.1, Math.PI - 0.1);
-      g.quadraticCurveTo(hx - r * 0.7, hy + r * 0.2, hx - r * 0.2, hy + r * 0.45);
-      g.quadraticCurveTo(hx + r * 0.4, hy + r * 0.25, hx + r * 1.05, hy + r * 0.15);
-      g.closePath(); g.fillStyle = hair; g.fill(); ink(g, 0.03);
-    }
-    if (style === 'bun') circ(g, hx, hy + r * 1.25, r * 0.45, hair);
-    if (style === 'cap') { rect(g, hx - r * 1.05, hy + r * 0.35, r * 2.1, r * 0.55, '#d83a3a'); rect(g, hx + (o.face === 'l' ? -r * 1.85 : 0), hy + r * 0.3, r * 1.85, r * 0.15, '#d83a3a'); }
-    const fx = dir * 0.5;
-    // eyes with a glint, brows, a nose, cheeks, the mouth
-    for (const e of dir ? [0.2] : [-0.38, 0.38]) {
-      const ex = hx + (e + fx) * r, ey = hy - 0.02 * r;
-      g.fillStyle = INK; g.beginPath(); g.ellipse(ex, ey, r * 0.1, r * 0.14, 0, 0, Math.PI * 2); g.fill();
-      g.fillStyle = '#fff'; g.beginPath(); g.arc(ex - r * 0.03, ey + r * 0.05, r * 0.04, 0, Math.PI * 2); g.fill();
-      line(g, ex - r * 0.14, ey + r * 0.27, ex + r * 0.14, ey + r * 0.3, 0.022, hair, false);
-      g.fillStyle = 'rgba(240,90,110,0.35)'; g.beginPath(); g.arc(ex + (e < 0 ? -1 : 1) * r * 0.08, ey - r * 0.3, r * 0.13, 0, Math.PI * 2); g.fill();
-    }
-    line(g, hx + fx * r * 1.05, hy - r * 0.12, hx + fx * r * 1.05 + (dir || 1) * r * 0.06, hy - r * 0.26, 0.02, 'rgba(120,60,50,0.6)', false);
-    const m = o.mouth ?? 'smile', mx = hx + fx * r * 0.8, my = hy - r * 0.5;
-    g.beginPath();
-    if (m === 'smile') g.arc(mx, my + r * 0.12, r * 0.26, Math.PI * 1.15, Math.PI * 1.85);
-    else if (m === 'flat') { g.moveTo(mx - r * 0.2, my); g.lineTo(mx + r * 0.2, my); }
-    else { g.ellipse(mx, my, r * (m === 'shout' ? 0.25 : 0.15), r * (m === 'shout' ? 0.2 : 0.22), 0, 0, Math.PI * 2); g.fillStyle = '#7a1a2a'; g.fill(); }
-    g.strokeStyle = INK; g.lineWidth = 0.025; g.stroke();
-  }
-  return { l: hands[0], r: hands[1], head: [hx, hy] as [number, number], s };
-}
-
-function cat(g: G, x: number, y: number, c: string, sitting = true, flip = false) {
-  const d = flip ? -1 : 1;
-  if (sitting) {
-    line(g, x - d * 0.12, y + 0.04, x - d * 0.24, y + 0.18, 0.04, c);
-    ell(g, x, y + 0.12, 0.11, 0.13, c);
-    circ(g, x + d * 0.03, y + 0.3, 0.085, c);
-    poly(g, [x + d * 0.03 - 0.08, y + 0.33, x + d * 0.03 - 0.06, y + 0.42, x + d * 0.03 - 0.01, y + 0.37], c);
-    poly(g, [x + d * 0.03 + 0.08, y + 0.33, x + d * 0.03 + 0.06, y + 0.42, x + d * 0.03 + 0.01, y + 0.37], c);
-    g.fillStyle = INK; for (const e of [-0.03, 0.03]) { g.beginPath(); g.arc(x + d * 0.03 + e, y + 0.31, 0.012, 0, 7); g.fill(); }
-  } else {
-    ell(g, x, y + 0.12, 0.18, 0.08, c);
-    line(g, x - d * 0.16, y + 0.14, x - d * 0.28, y + 0.26, 0.035, c);
-    circ(g, x + d * 0.18, y + 0.2, 0.075, c);
-    poly(g, [x + d * 0.13, y + 0.25, x + d * 0.14, y + 0.33, x + d * 0.19, y + 0.27], c);
-    poly(g, [x + d * 0.22, y + 0.27, x + d * 0.25, y + 0.33, x + d * 0.26, y + 0.24], c);
-    for (const lx of [-0.1, 0.1]) line(g, x + lx, y + 0.08, x + lx, y + 0.01, 0.035, c);
-  }
-}
-
-function table(g: G, x0: number, x1: number, top: number, c: string, cloth?: string) {
-  for (const lx of [x0 + 0.08, x1 - 0.08]) line(g, lx, 0.02, lx, top, 0.05, c);
-  rect(g, x0, top - 0.06, x1 - x0, 0.07, c);
-  if (cloth) poly(g, [x0 - 0.05, top + 0.01, x1 + 0.05, top + 0.01, x1 + 0.1, top - 0.3, x0 - 0.1, top - 0.3], cloth);
-}
-function chair(g: G, x: number, flip = false, c = '#8a5a3a') {
-  const d = flip ? -1 : 1;
-  line(g, x - 0.18, 0.02, x - 0.18, 0.45, 0.04, c); line(g, x + 0.18, 0.02, x + 0.18, 0.45, 0.04, c);
-  rect(g, x - 0.22, 0.43, 0.44, 0.05, c);
-  line(g, x - d * 0.2, 0.45, x - d * 0.22, 0.95, 0.05, c);
-}
-function flame(g: G, x: number, y: number, s: number) {
-  glowDisc(g, x, y + s * 0.4, s * 1.4, 'rgba(255,190,80,0.55)');
-  poly(g, [x - s * 0.35, y, x + s * 0.35, y, x + s * 0.12, y + s * 0.6, x, y + s * 1.2, x - s * 0.15, y + s * 0.55], '#ffb43a', false);
-  poly(g, [x - s * 0.15, y, x + s * 0.15, y, x, y + s * 0.6], '#fff2a0', false);
-}
-function plant(g: G, x: number, s: number, pot = '#c86a3a') {
-  for (let i = 0; i < 7; i++) {
-    const a = -1.1 + i * 0.37, l = s * (0.7 + (i % 3) * 0.15);
-    ell(g, x + Math.sin(a) * l * 0.6, s * 0.45 + Math.cos(a) * l * 0.55, s * 0.12, s * 0.3, i % 2 ? '#3a9a4a' : '#5ac05a', true, -a);
-  }
-  poly(g, [x - s * 0.22, 0.02, x + s * 0.22, 0.02, x + s * 0.28, s * 0.42, x - s * 0.28, s * 0.42], pot);
-}
-function boxes(g: G, x: number, y: number, w: number, h: number) {
-  rect(g, x, y, w, h, '#c8945a');
-  line(g, x + w / 2, y + h, x + w / 2, y + h - 0.12, 0.05, '#e8d08a', false);
-}
-function stripes(g: G, a: string, b: string, w = 0.25) {
-  for (let x = 0; x < 3; x += w * 2) rect(g, x, 0, w, 3.2, b, false);
-  void a;
-}
-/** a soft 'shh' of little arcs (drawn, not written, so the scene can still be mirrored) */
-function scribbleFree(g: G, x: number, y: number) {
-  for (let i = 0; i < 3; i++) { g.beginPath(); g.arc(x + i * 0.1, y + i * 0.12, 0.05 + i * 0.02, -0.6, 0.9); g.strokeStyle = 'rgba(220,230,255,0.7)'; g.lineWidth = 0.02; g.stroke(); }
-}
-function noteGlyph(g: G, x: number, y: number, c: string) {
-  circ(g, x, y, 0.05, c, false); line(g, x + 0.045, y, x + 0.045, y + 0.2, 0.02, c, false); line(g, x + 0.045, y + 0.2, x + 0.12, y + 0.15, 0.02, c, false);
-}
-
-// ---- the scenes ---------------------------------------------------------------------------------
+const lit = (c: string) => '!' + c.slice(1);
+const G = { gold: '#ffd400', pink: '#ff2e88', cyan: '#22c4ff', violet: '#5a4ab8', white: '#f4f0ff', wood: '#c8743c', dark: '#2b2050', steel: '#8b8fb0', orange: '#ff7a3c', green: '#2fa866', red: '#e83a4a' };
 
 export const SCENES: WindowScene[] = [
-  {
-    id: 'lab', name: 'Mad scientist', wall: '#3f4c62', floor: '#2a2f3a', anim: [0, 0.03, 5, 0.6],
-    back: (g) => {
-      rect(g, 0.2, 1.6, 1.3, 0.9, '#2a4a3a'); // blackboard
-      for (let i = 0; i < 4; i++) scribble(g, 0.3, 2.3 - i * 0.2, ['E=mc²?', '∫∂x≈!!', 'Δ+π→⚡', 'IT LIVES'][i], '#e8f0e8', 0.13);
-      shelf(g, 1.8, 1.8, 1.1); shelf(g, 1.8, 2.4, 1.1);
-      for (let i = 0; i < 4; i++) for (const y of [1.85, 2.45]) {
-        const c = ['#7aff6a', '#c86aff', '#6ae8ff', '#ff6a9a'][(i + (y > 2 ? 2 : 0)) % 4];
-        glowDisc(g, 1.95 + i * 0.27, y + 0.1, 0.18, c.replace('#', '#') + '66');
-        circ(g, 1.95 + i * 0.27, y + 0.1, 0.08, c); rect(g, 1.93 + i * 0.27, y + 0.16, 0.04, 0.1, '#cde', false);
-      }
-    },
-    front: (g) => {
-      table(g, 0.2, 1.4, 0.85, '#5a6a7a');
-      glowDisc(g, 0.6, 1.05, 0.5, 'rgba(120,255,100,0.5)');
-      circ(g, 0.6, 1.0, 0.14, '#7aff6a'); rect(g, 0.56, 1.12, 0.08, 0.16, '#cde');
-      for (let i = 0; i < 4; i++) circ(g, 0.55 + i * 0.05, 1.35 + i * 0.1, 0.03 + i * 0.01, '#bfffb0', false);
-      line(g, 1.0, 0.9, 1.0, 1.3, 0.03, '#888'); circ(g, 1.0, 1.35, 0.06, '#ffd84a');
-      const p = person(g, { x: 2.1, top: '#5a6a5a', legs: '#3a3a4a', coat: '#f4f4f0', hairdo: 'wild', hair: '#f2f2f2', arms: [2.5, 2.7], bend: [0.3, 0.2], mouth: 'open', skin: '#f2c8a0' });
-      ell(g, p.head[0], p.head[1] + 0.02, 0.13, 0.05, '#2a2a3a'); // goggles
-      circ(g, p.r[0], p.r[1] + 0.08, 0.09, '#c86aff'); glowDisc(g, p.r[0], p.r[1] + 0.08, 0.3, 'rgba(200,106,255,0.5)');
-    },
-  },
-  {
-    id: 'argue', name: 'A couple arguing', wall: '#f2c38a', floor: '#8a5a3c', anim: [0.05, 0.02, 6, 0],
-    back: (g) => {
-      g.save(); g.translate(0.8, 2.0); g.rotate(0.15); frame(g, -0.3, -0.25, 0.6, 0.5, '#5a8ad8', '#f6e05a'); g.restore();
-      circ(g, 2.3, 2.3, 0.22, '#fff8e0'); line(g, 2.3, 2.3, 2.3, 2.45, 0.025, INK, false); line(g, 2.3, 2.3, 2.4, 2.3, 0.025, INK, false);
-    },
-    front: (g) => {
-      const a = person(g, { x: 0.9, face: 'r', top: '#d84a6a', dress: true, hairdo: 'long', hair: '#6a3418', arms: [0.4, 1.7], bend: [0, -0.2], mouth: 'shout' });
-      const b = person(g, { x: 2.1, face: 'l', top: '#4a8a5a', hairdo: 'short', hair: '#1a1a1a', skin: '#a86a48', arms: [2.3, 2.4], bend: [0.6, 0.6], mouth: 'shout' });
-      for (const [hx, hy] of [a.head, b.head]) for (let i = 0; i < 3; i++) line(g, hx - 0.15 + i * 0.15, hy + 0.28, hx - 0.1 + i * 0.15, hy + 0.42, 0.03, '#e8283a', false);
-      scribble(g, 1.3, 2.25, '#!?', '#e8283a', 0.3);
-      for (let i = 0; i < 4; i++) poly(g, [1.4 + i * 0.12, 0.02, 1.48 + i * 0.12, 0.02, 1.45 + i * 0.12, 0.08], '#f8f8f8');
-    },
-  },
-  {
-    id: 'nosy', name: 'The nosy neighbour with binoculars', wall: '#9fb8d8', floor: '#6b5a4a', anim: [0.02, 0, 0.6, 0],
-    back: (g) => {
-      stripes(g, '#9fb8d8', '#8eaacc', 0.18);
-      line(g, 2.5, 0.02, 2.5, 1.5, 0.04, '#444'); poly(g, [2.3, 1.45, 2.7, 1.45, 2.6, 1.75, 2.4, 1.75], '#f6e8a0');
-      frame(g, 0.3, 1.8, 0.5, 0.6, '#e8d8b0', '#8a6a5a');
-    },
-    front: (g) => {
-      chair(g, 1.5, false, '#6a4a8a');
-      const p = person(g, { x: 1.5, y: 0, sit: true, top: '#c8a070', legs: '#5a5a7a', arms: [2.6, 2.6], bend: [2.2, 2.2], hairdo: 'bald', mouth: 'flat' });
-      const [hx, hy] = p.head;
-      rect(g, hx - 0.16, hy - 0.04, 0.32, 0.1, '#2a2a3a');
-      circ(g, hx - 0.09, hy + 0.01, 0.075, '#3a3a5a'); circ(g, hx + 0.09, hy + 0.01, 0.075, '#3a3a5a');
-      circ(g, hx - 0.09, hy + 0.01, 0.04, '#9ae0ff', false); circ(g, hx + 0.09, hy + 0.01, 0.04, '#9ae0ff', false);
-      // the other gadget on the sill: a camera with a long lens
-      table(g, 2.2, 2.9, 0.9, '#7a5a3a');
-      rect(g, 2.35, 0.9, 0.2, 0.14, '#2a2a3a'); rect(g, 2.55, 0.93, 0.25, 0.08, '#3a3a4a');
-      rect(g, 0.3, 0.9, 0.12, 0.13, '#fff'); // tea
-    },
-  },
-  {
-    id: 'disco', name: 'Living-room disco', wall: '#2b1d4d', floor: '#3a2a5a', anim: [0.1, 0.05, 7, 1],
-    back: (g) => {
-      for (const [c, a] of [['rgba(255,80,200,0.35)', -0.5], ['rgba(80,230,255,0.35)', 0], ['rgba(255,230,80,0.35)', 0.5]] as const) {
-        poly(g, [1.5, 3.0, 1.5 + Math.sin(a) * 2 - 0.4, 0, 1.5 + Math.sin(a) * 2 + 0.4, 0], c, false);
-      }
-      line(g, 1.5, 3.2, 1.5, 2.95, 0.02, '#aaa', false);
-      circ(g, 1.5, 2.8, 0.18, '#d8d8e8');
-      for (let i = 0; i < 5; i++) for (let j = 0; j < 4; j++) if ((i + j) % 2) rect(g, 1.36 + i * 0.06, 2.68 + j * 0.06, 0.05, 0.05, '#fff', false);
-    },
-    front: (g) => {
-      person(g, { x: 0.6, top: '#ff4a9a', dress: true, hairdo: 'bun', hair: '#2a1a0a', arms: [2.8, 1.2], bend: [0, -0.6], stride: 0.15, skin: '#8a5a3a' });
-      person(g, { x: 1.5, top: '#f6e04a', legs: '#4a2a8a', hairdo: 'curly', hair: '#e86a2a', arms: [2.9, 2.9], stride: 0.2 });
-      person(g, { x: 2.4, face: 'l', top: '#4ae8ff', hairdo: 'cap', arms: [0.4, 2.2], bend: [0, 1.2], stride: 0.12, skin: '#d8a070' });
-    },
-  },
-  {
-    id: 'cats', name: 'So many cats', wall: '#f5d7e6', floor: '#a07a5a', anim: [0, 0, 1, 0],
-    back: (g) => {
-      for (let i = 0; i < 3; i++) { rect(g, 0.3 + i * 0.9, 1.9, 0.5, 0.5, '#c9a25a'); rect(g, 0.35 + i * 0.9, 1.95, 0.4, 0.4, '#fff8f0', false); cat(g, 0.55 + i * 0.9, 1.97, ['#f6a04a', '#3a3a3a', '#d8d8d8'][i]); }
-      shelf(g, 1.9, 1.4, 1.0); cat(g, 2.4, 1.45, '#f6a04a', false, true);
-    },
-    front: (g) => {
-      rect(g, 0.9, 0.02, 1.2, 0.5, '#d86a8a'); rect(g, 0.8, 0.02, 0.18, 0.75, '#d86a8a'); rect(g, 2.02, 0.02, 0.18, 0.75, '#d86a8a'); rect(g, 0.98, 0.45, 1.04, 0.6, '#d86a8a');
-      const p = person(g, { x: 1.5, y: 0, sit: true, top: '#a86ad8', dress: true, hairdo: 'bun', hair: '#d8d8d8', arms: [0.9, 0.9], bend: [1.8, 1.8] });
-      line(g, p.l[0], p.l[1], p.r[0] + 0.05, p.r[1] + 0.12, 0.02, '#c8a070', false); circ(g, 1.5, 0.62, 0.08, '#e84a6a');
-      cat(g, 0.4, 0, '#3a3a3a'); cat(g, 2.5, 0, '#f6a04a', true, true); cat(g, 1.15, 0.52, '#d8d8d8', true); cat(g, 2.75, 0, '#8a6a4a', false, true); cat(g, 1.6, 1.06, '#f6a04a', false);
-    },
-  },
-  {
-    id: 'birthday', name: 'Birthday party', wall: '#fff1a8', floor: '#c77a4a', anim: [0, 0.04, 5, 0.4],
-    back: (g) => {
-      const cs = ['#ff4a6a', '#4ac8ff', '#7ae84a', '#ffb43a'];
-      for (let i = 0; i < 10; i++) poly(g, [i * 0.3, 2.9, i * 0.3 + 0.3, 2.9, i * 0.3 + 0.15, 2.65], cs[i % 4]);
-      for (let i = 0; i < 3; i++) { line(g, 0.3 + i * 0.15, 1.6, 0.3 + i * 0.12, 2.1, 0.01, INK, false); ell(g, 0.3 + i * 0.12, 2.25, 0.13, 0.16, cs[i]); }
-      for (let i = 0; i < 2; i++) { line(g, 2.6 + i * 0.15, 1.5, 2.55 + i * 0.2, 2.0, 0.01, INK, false); ell(g, 2.55 + i * 0.2, 2.15, 0.13, 0.16, cs[i + 2]); }
-    },
-    front: (g) => {
-      const hats = (p: ReturnType<typeof person>, c: string) => poly(g, [p.head[0] - 0.1, p.head[1] + 0.1, p.head[0] + 0.1, p.head[1] + 0.1, p.head[0], p.head[1] + 0.42], c);
-      hats(person(g, { x: 0.5, h: 1.25, top: '#7ae84a', hairdo: 'curly', hair: '#2a1a0a', skin: '#8a5a3a', arms: [2.7, 2.7], mouth: 'open' }), '#ff4a6a');
-      hats(person(g, { x: 2.5, top: '#ff8a3a', hairdo: 'long', hair: '#e8c86a', arms: [2.6, 0.3], mouth: 'open' }), '#4ac8ff');
-      table(g, 1.0, 2.0, 0.8, '#fff', '#ff9ac8');
-      rect(g, 1.25, 0.81, 0.5, 0.25, '#fff4e0'); rect(g, 1.25, 1.0, 0.5, 0.06, '#ff6a9a', false);
-      for (let i = 0; i < 4; i++) { rect(g, 1.32 + i * 0.12, 1.06, 0.03, 0.12, '#4ac8ff', false); flame(g, 1.335 + i * 0.12, 1.18, 0.06); }
-    },
-  },
-  {
-    id: 'band', name: 'Band practice', wall: '#5a4a3a', floor: '#3a2e26', anim: [0, 0.05, 9, 0],
-    back: (g) => {
-      for (let x = 0; x < 3; x += 0.2) for (let y = 0.1; y < 3.2; y += 0.2) rect(g, x, y, 0.18, 0.18, (x * 5 + y * 5) % 2 < 1 ? '#6a5a48' : '#5e4e3e', false);
-      rect(g, 2.2, 0.02, 0.7, 1.4, '#2a2a2a'); for (let i = 0; i < 2; i++) circ(g, 2.55, 0.4 + i * 0.65, 0.25, '#4a4a4a');
-      rect(g, 0.3, 1.8, 0.6, 0.85, '#e84a3a'); scribble(g, 0.35, 2.3, 'GIG!', '#fff', 0.2);
-    },
-    front: (g) => {
-      person(g, { x: 0.9, y: 0, sit: true, top: '#2a2a2a', hairdo: 'long', hair: '#1a1a1a', arms: [1.6, 1.0], bend: [0.6, 0.2] });
-      circ(g, 0.9, 0.35, 0.3, '#e8e8f0'); circ(g, 0.9, 0.35, 0.22, '#c83a3a', false);
-      ell(g, 0.45, 0.7, 0.16, 0.06, '#e8c84a'); ell(g, 1.35, 0.75, 0.16, 0.06, '#e8c84a');
-      const p = person(g, { x: 2.0, top: '#4a8ad8', hairdo: 'wild', hair: '#e84a9a', arms: [0.9, 0.6], bend: [1.3, 1.2], stride: 0.2, mouth: 'open' });
-      ell(g, p.r[0] - 0.1, p.r[1] - 0.05, 0.2, 0.14, '#e8283a', true, 0.4); line(g, p.r[0] - 0.05, p.r[1], p.l[0] - 0.2, p.l[1] + 0.3, 0.05, '#8a5a3a');
-    },
-  },
-  {
-    id: 'yoga', name: 'Yoga', wall: '#d9f0e0', floor: '#c9a77a', anim: [0, 0.01, 1, 0],
-    back: (g) => {
-      circ(g, 1.5, 2.2, 0.45, '#f6c8a0'); circ(g, 1.5, 2.2, 0.3, '#f6a0a0', false); circ(g, 1.5, 2.2, 0.15, '#fff0d0', false);
-      shelf(g, 0.2, 1.6, 0.7); for (let i = 0; i < 3; i++) circ(g, 0.3 + i * 0.25, 1.75, 0.09, '#5ac05a');
-    },
-    front: (g) => {
-      rect(g, 0.5, 0.0, 2.0, 0.05, '#6ad8c8');
-      person(g, { x: 1.5, top: '#f6a0c8', legs: '#6a4ad8', hairdo: 'bun', hair: '#2a1a0a', arms: [1.57, 1.57], stride: 0.5, skin: '#c88a60', mouth: 'flat' });
-      plant(g, 2.7, 0.9);
-    },
-  },
-  {
-    id: 'gamer', name: 'Up all night gaming', wall: '#1d2040', floor: '#2a2a3a', anim: [0, 0, 3, 1],
-    back: (g) => {
-      glowDisc(g, 1.5, 1.6, 1.4, 'rgba(90,200,255,0.4)');
-      rect(g, 0.55, 1.1, 1.9, 1.15, '#101020');
-      rect(g, 0.62, 1.17, 1.76, 1.01, '#5ac8ff', false);
-      rect(g, 0.62, 1.17, 1.76, 0.25, '#4ad86a', false);
-      for (let i = 0; i < 3; i++) rect(g, 0.8 + i * 0.5, 1.5 + (i % 2) * 0.25, 0.3, 0.08, '#c86a3a', false);
-      rect(g, 1.0, 1.42, 0.1, 0.16, '#ff4a6a', false);
-      for (let i = 0; i < 12; i++) rect(g, i * 0.25, 3.05, 0.2, 0.05, ['#ff4ad8', '#4ae8ff', '#f6e04a'][i % 3], false);
-    },
-    front: (g) => {
-      table(g, 0.4, 2.6, 0.75, '#3a3a4a');
-      rect(g, 1.15, 0.02, 0.7, 0.45, '#2a2a3a');
-      poly(g, [1.1, 0.45, 1.9, 0.45, 1.85, 1.5, 1.15, 1.5], '#e8283a');
-      circ(g, 1.5, 1.6, 0.14, '#3a2418'); g.beginPath(); g.arc(1.5, 1.62, 0.17, 0.2, Math.PI - 0.2); ink(g, 0.05);
-      for (let i = 0; i < 3; i++) rect(g, 0.55 + i * 0.12, 0.76, 0.08, 0.16, ['#7aff3a', '#ff3a9a', '#3ad8ff'][i]);
-      rect(g, 2.1, 0.76, 0.4, 0.05, '#c8945a');
-    },
-  },
-  {
-    id: 'painter', name: "An artist's studio", wall: '#f6f0e6', floor: '#9a8a7a', anim: [0.02, 0, 1.5, 0],
-    back: (g) => {
-      for (const [x, y, w, h, a, b] of [[0.2, 1.7, 0.7, 0.9, '#3a5ad8', '#f6e04a'], [1.1, 2.0, 0.5, 0.6, '#e84a3a', '#2a2a2a'], [1.8, 1.6, 0.9, 1.0, '#f6a04a', '#4ac8a0']] as const) frame(g, x, y, w, h, a, b);
-    },
-    front: (g) => {
-      for (const [x, c] of [[0.5, '#e84a3a'], [1.0, '#3a8ad8'], [2.6, '#f6c83a']] as const) ell(g, x, 0.02, 0.15, 0.03, c, false);
-      line(g, 0.7, 0.02, 0.95, 1.6, 0.04, '#8a5a3a'); line(g, 1.45, 0.02, 1.15, 1.6, 0.04, '#8a5a3a'); line(g, 1.05, 0.02, 1.05, 1.2, 0.04, '#8a5a3a');
-      rect(g, 0.6, 0.85, 0.9, 0.75, '#fff');
-      circ(g, 0.85, 1.3, 0.15, '#e84a3a', false); poly(g, [1.0, 0.95, 1.4, 0.95, 1.2, 1.45], '#3a8ad8', false); rect(g, 0.7, 0.95, 0.3, 0.1, '#f6c83a', false);
-      const p = person(g, { x: 2.1, face: 'l', top: '#e8e0d0', legs: '#3a4a8a', hairdo: 'short', hair: '#8a3a1a', arms: [2.0, 0.6], bend: [0.6, 1.2] });
-      ell(g, p.head[0], p.head[1] + 0.12, 0.16, 0.05, '#2a2a3a'); circ(g, p.head[0] + 0.02, p.head[1] + 0.17, 0.03, '#2a2a3a');
-      line(g, p.l[0], p.l[1], p.l[0] - 0.2, p.l[1] + 0.1, 0.025, '#8a5a3a'); circ(g, p.l[0] - 0.22, p.l[1] + 0.11, 0.025, '#e84a3a');
-      ell(g, p.r[0], p.r[1], 0.15, 0.1, '#e8c88a'); for (let i = 0; i < 3; i++) circ(g, p.r[0] - 0.07 + i * 0.07, p.r[1] + 0.03, 0.025, ['#e84a3a', '#3a8ad8', '#f6c83a'][i], false);
-    },
-  },
-  {
-    id: 'chef', name: 'Flambé gone big', wall: '#e8f4f8', floor: '#c0c8cc', anim: [0, 0.02, 6, 0.8],
-    back: (g) => {
-      for (let x = 0; x < 3; x += 0.2) for (let y = 0.1; y < 1.6; y += 0.2) rect(g, x, y, 0.2, 0.2, '#e8f4f8', true);
-      line(g, 0.2, 2.5, 2.8, 2.5, 0.04, '#888', false);
-      for (let i = 0; i < 4; i++) { line(g, 0.5 + i * 0.6, 2.5, 0.5 + i * 0.6, 2.3, 0.02, '#555', false); circ(g, 0.5 + i * 0.6, 2.12, 0.16, '#3a3a3a'); }
-    },
-    front: (g) => {
-      rect(g, 0.2, 0.02, 1.6, 0.9, '#d8dce0'); rect(g, 0.3, 0.15, 1.4, 0.5, '#2a2a2a', true);
-      rect(g, 0.5, 0.92, 0.7, 0.08, '#3a3a3a'); line(g, 1.2, 0.97, 1.55, 1.02, 0.05, '#3a3a3a');
-      flame(g, 0.85, 1.0, 0.55);
-      const p = person(g, { x: 2.3, face: 'l', top: '#fff', coat: '#fff', legs: '#3a3a4a', arms: [2.5, 2.4], bend: [0, 0], mouth: 'open', hairdo: 'bald' });
-      rect(g, p.head[0] - 0.13, p.head[1] + 0.08, 0.26, 0.12, '#fff'); ell(g, p.head[0], p.head[1] + 0.27, 0.17, 0.11, '#fff');
-    },
-  },
-  {
-    id: 'ghost', name: 'Something in the old flat', wall: '#4a5a6a', floor: '#4a3a30', anim: [0.08, 0.1, 1.5, 0.3],
-    back: (g) => {
-      g.save(); g.translate(1.5, 2.0); g.rotate(-0.2); frame(g, -0.3, -0.35, 0.6, 0.7, '#2a2a3a', '#d8d0c0'); g.restore();
-      g.strokeStyle = '#c8d0d8'; g.lineWidth = 0.012;
-      for (let i = 0; i < 5; i++) { g.beginPath(); g.moveTo(0, 3.2); g.lineTo(Math.cos(i * 0.35) * 0.7, 3.2 - Math.sin(i * 0.35) * 0.7); g.stroke(); }
-      for (const r of [0.25, 0.45, 0.65]) { g.beginPath(); g.arc(0, 3.2, r, -1.4, 0); g.stroke(); }
-    },
-    front: (g) => {
-      poly(g, [0.2, 0.02, 1.0, 0.02, 1.05, 0.8, 0.6, 1.0, 0.15, 0.8], '#d8d8d0');
-      glowDisc(g, 2.0, 1.2, 0.8, 'rgba(200,230,255,0.4)');
-      g.beginPath(); g.moveTo(1.6, 0.4); g.quadraticCurveTo(1.55, 1.7, 2.0, 1.75); g.quadraticCurveTo(2.45, 1.7, 2.4, 0.4);
-      for (let i = 0; i < 4; i++) g.lineTo(2.3 - i * 0.2, i % 2 ? 0.4 : 0.52);
-      g.closePath(); g.fillStyle = '#f4f8ff'; g.fill(); ink(g);
-      ell(g, 1.9, 1.35, 0.05, 0.08, INK, false); ell(g, 2.1, 1.35, 0.05, 0.08, INK, false); ell(g, 2.0, 1.1, 0.06, 0.09, INK, false);
-    },
-  },
-  {
-    id: 'treadmill', name: 'Treadmill marathon', wall: '#cde8ff', floor: '#7a7a8a', anim: [0, 0.04, 10, 0],
-    back: (g) => {
-      rect(g, 0.4, 1.7, 0.7, 0.9, '#2a2a4a'); poly(g, [0.8, 2.5, 0.6, 2.1, 0.75, 2.1, 0.65, 1.8, 0.95, 2.2, 0.8, 2.2], '#f6e04a', false);
-      circ(g, 2.3, 2.3, 0.2, '#fff'); line(g, 2.3, 2.3, 2.38, 2.42, 0.02, INK, false);
-    },
-    front: (g) => {
-      poly(g, [0.6, 0.02, 2.4, 0.02, 2.4, 0.2, 0.6, 0.14], '#3a3a4a');
-      line(g, 2.3, 0.2, 2.15, 1.2, 0.05, '#5a5a6a'); rect(g, 1.95, 1.15, 0.35, 0.15, '#4ae86a');
-      person(g, { x: 1.5, y: 0.17, face: 'r', top: '#ff6a3a', legs: '#2a2a48', hairdo: 'short', hair: '#e8c86a', arms: [0.8, 0.9], bend: [1.4, 1.5], stride: 0.25, mouth: 'open' });
-      for (let i = 0; i < 3; i++) ell(g, 1.25 + i * 0.07, 1.9 - i * 0.08, 0.02, 0.035, '#6ac8ff', false);
-    },
-  },
-  {
-    id: 'opera', name: 'Aria practice', wall: '#7a1f3d', floor: '#4a2a20', anim: [0.01, 0.02, 2, 0],
-    back: (g) => {
-      frame(g, 0.3, 1.8, 0.6, 0.8, '#3a2a1a', '#e8c86a'); frame(g, 2.1, 1.8, 0.6, 0.8, '#1a2a3a', '#e8e0d0');
-      for (let i = 0; i < 6; i++) noteGlyph(g, 1.0 + i * 0.2, 2.2 + Math.sin(i) * 0.25, '#f6e0a0');
-    },
-    front: (g) => {
-      poly(g, [0.15, 0.7, 1.3, 0.7, 1.25, 1.0, 0.6, 1.25, 0.15, 1.0], '#1a1a22'); for (const x of [0.3, 1.1]) line(g, x, 0.02, x, 0.7, 0.05, '#1a1a22');
-      rect(g, 0.3, 0.7, 0.9, 0.06, '#f8f8f8', false);
-      person(g, { x: 0.75, y: 0, sit: true, face: 'b', top: '#1a1a2a', hairdo: 'short', hair: '#c8c8c8' });
-      person(g, { x: 2.1, h: 1.75, face: 'l', top: '#e8b83a', dress: true, hairdo: 'bun', hair: '#2a1a0a', arms: [1.9, 2.1], bend: [-0.3, -0.3], mouth: 'open', skin: '#e8b090' });
-      for (let i = 0; i < 3; i++) noteGlyph(g, 1.5 - i * 0.2, 2.0 + i * 0.15, '#fff');
-    },
-  },
-  {
-    id: 'jungle', name: 'Houseplant jungle', wall: '#cfe8b0', floor: '#7a5a3a', anim: [0.02, 0, 1.2, 0],
-    back: (g) => {
-      for (let i = 0; i < 40; i++) { const x = (i * 0.618 % 1) * 3, y = 0.4 + ((i * 0.377) % 1) * 2.8; ell(g, x, y, 0.12, 0.3, i % 3 ? '#4aa84a' : '#6ac85a', true, i); }
-    },
-    front: (g) => {
-      plant(g, 0.5, 1.5); plant(g, 2.7, 1.0, '#e8e0d0');
-      const p = person(g, { x: 1.6, face: 'l', top: '#e8d84a', legs: '#5a7a3a', hairdo: 'curly', hair: '#3a2418', skin: '#8a5a3a', arms: [1.4, 0.2] });
-      poly(g, [p.l[0] + 0.05, p.l[1] - 0.1, p.l[0] - 0.25, p.l[1] - 0.1, p.l[0] - 0.25, p.l[1] + 0.12, p.l[0] + 0.05, p.l[1] + 0.12], '#4ac8d8');
-      line(g, p.l[0] - 0.25, p.l[1] + 0.05, p.l[0] - 0.5, p.l[1] + 0.12, 0.03, '#4ac8d8');
-      for (let i = 0; i < 4; i++) ell(g, p.l[0] - 0.53 - i * 0.03, p.l[1] + 0.05 - i * 0.1, 0.015, 0.03, '#6ae8ff', false);
-      ell(g, 2.75, 1.5, 0.1, 0.14, '#e8283a'); circ(g, 2.78, 1.68, 0.07, '#e8283a'); poly(g, [2.84, 1.7, 2.92, 1.66, 2.84, 1.63], '#f6d83a');
-    },
-  },
-  {
-    id: 'trains', name: 'The model railway', wall: '#e0d0b0', floor: '#7a6a5a', anim: [0, 0, 1, 0],
-    back: (g) => {
-      shelf(g, 0.2, 2.0, 2.6); for (let i = 0; i < 6; i++) boxes(g, 0.3 + i * 0.42, 2.05, 0.35, 0.3 + (i % 2) * 0.1);
-      rect(g, 0.6, 1.0, 1.0, 0.7, '#f8f0d8'); for (let i = 0; i < 3; i++) line(g, 0.7, 1.15 + i * 0.2, 1.5, 1.2 + i * 0.18, 0.02, '#3a8ad8', false);
-    },
-    front: (g) => {
-      table(g, 0.2, 2.8, 0.8, '#7a5a3a');
-      ell(g, 0.8, 0.82, 0.4, 0.2, '#5ab84a'); ell(g, 2.2, 0.82, 0.3, 0.25, '#4aa84a');
-      line(g, 0.3, 0.86, 2.7, 0.86, 0.02, '#5a5a5a', false);
-      rect(g, 1.2, 0.86, 0.12, 0.07, '#e8283a'); rect(g, 1.33, 0.86, 0.1, 0.06, '#3a5ad8'); rect(g, 1.44, 0.86, 0.1, 0.06, '#f6c83a');
-      const p = person(g, { x: 2.0, face: 'l', top: '#8a6a4a', legs: '#4a4a5a', hairdo: 'cap', arms: [1.9, 0.3], bend: [0.6, 0], mouth: 'smile' });
-      circ(g, p.l[0] - 0.06, p.l[1] - 0.05, 0.07, '#bfe8ff'); line(g, p.l[0], p.l[1], p.l[0] - 0.02, p.l[1] - 0.01, 0.02, '#5a3a1a', false);
-    },
-  },
-  {
-    id: 'stargazer', name: 'Stargazer at the window', wall: '#22284a', floor: '#3a3040', anim: [0, 0, 1, 0],
-    back: (g) => {
-      rect(g, 0.3, 1.5, 1.0, 1.1, '#101830'); for (let i = 0; i < 14; i++) circ(g, 0.38 + ((i * 0.61) % 1) * 0.85, 1.6 + ((i * 0.37) % 1) * 0.9, 0.015, '#fff', false);
-      circ(g, 2.2, 2.2, 0.35, '#f0f0d8'); circ(g, 2.1, 2.3, 0.06, '#c8c8b0', false); circ(g, 2.3, 2.1, 0.08, '#c8c8b0', false);
-    },
-    front: (g) => {
-      for (const dx of [-0.25, 0, 0.25]) line(g, 1.4, 0.9, 1.4 + dx, 0.02, 0.03, '#888');
-      g.save(); g.translate(1.4, 0.95); g.rotate(0.6); rect(g, -0.6, -0.08, 1.2, 0.16, '#e8e8f0'); rect(g, 0.55, -0.1, 0.12, 0.2, '#3a5ad8'); g.restore();
-      person(g, { x: 2.2, face: 'l', top: '#4a3a8a', legs: '#2a2a48', hairdo: 'long', hair: '#c83a1a', arms: [1.7, 0.4], bend: [0.3, 0] });
-    },
-  },
-  {
-    id: 'pillows', name: 'Pillow fight', wall: '#bfe0ff', floor: '#c09060', anim: [0.04, 0.08, 7, 0],
-    back: (g) => {
-      rect(g, 0.2, 0.02, 1.4, 0.45, '#5a7ad8'); rect(g, 0.2, 0.02, 0.1, 0.9, '#8a5a3a');
-      rect(g, 2.0, 1.8, 0.6, 0.8, '#f6e04a'); circ(g, 2.3, 2.2, 0.2, '#e84a3a', false);
-    },
-    front: (g) => {
-      const a = person(g, { x: 0.9, h: 1.25, face: 'r', top: '#ff8ac8', hairdo: 'long', hair: '#f6c84a', arms: [2.8, 1.6], mouth: 'open' });
-      ell(g, a.l[0], a.l[1] + 0.12, 0.25, 0.15, '#fff', true, 0.3);
-      const b = person(g, { x: 2.1, h: 1.15, face: 'l', top: '#7ae84a', hairdo: 'curly', hair: '#2a1a0a', skin: '#8a5a3a', arms: [1.0, 2.9], mouth: 'open' });
-      ell(g, b.r[0], b.r[1] + 0.12, 0.25, 0.15, '#fff8e8', true, -0.3);
-      for (let i = 0; i < 14; i++) ell(g, 0.4 + ((i * 0.618) % 1) * 2.2, 0.6 + ((i * 0.41) % 1) * 1.8, 0.05, 0.02, '#fff', true, i);
-    },
-  },
-  {
-    id: 'magic', name: 'The magician rehearses', wall: '#30204a', floor: '#4a2a5a', anim: [0, 0.02, 3, 0.5],
-    back: (g) => {
-      poly(g, [0, 0, 0.6, 0, 0.4, 3.2, 0, 3.2], '#b8283a'); poly(g, [3, 0, 2.4, 0, 2.6, 3.2, 3, 3.2], '#b8283a');
-      for (let i = 0; i < 9; i++) scribble(g, 0.7 + ((i * 0.618) % 1) * 1.6, 1.0 + ((i * 0.37) % 1) * 2.0, '✦', '#f6e04a', 0.15);
-    },
-    front: (g) => {
-      table(g, 1.6, 2.6, 0.8, '#2a2a3a', '#4a2a8a');
-      rect(g, 1.9, 0.8, 0.4, 0.3, '#1a1a22'); ell(g, 2.1, 1.1, 0.25, 0.04, '#1a1a22');
-      ell(g, 2.1, 1.22, 0.12, 0.1, '#fff'); ell(g, 2.05, 1.38, 0.035, 0.12, '#fff'); ell(g, 2.15, 1.38, 0.035, 0.12, '#fff');
-      g.fillStyle = INK; g.beginPath(); g.arc(2.07, 1.23, 0.015, 0, 7); g.arc(2.13, 1.23, 0.015, 0, 7); g.fill();
-      const p = person(g, { x: 1.0, face: 'r', top: '#1a1a22', coat: '#6a1a3a', legs: '#1a1a22', hairdo: 'bald', arms: [0.3, 2.0], bend: [0, 0.4], mouth: 'smile' });
-      rect(g, p.head[0] - 0.12, p.head[1] + 0.1, 0.24, 0.3, '#1a1a22'); rect(g, p.head[0] - 0.2, p.head[1] + 0.08, 0.4, 0.04, '#1a1a22');
-      line(g, p.r[0], p.r[1], p.r[0] + 0.25, p.r[1] + 0.15, 0.03, '#1a1a22'); glowDisc(g, p.r[0] + 0.28, p.r[1] + 0.17, 0.2, 'rgba(255,240,120,0.8)');
-    },
-  },
-  {
-    id: 'dinner', name: 'Candlelit dinner', wall: '#5a2a3a', floor: '#3a2028', anim: [0, 0, 1, 0.5],
-    back: (g) => {
-      frame(g, 1.1, 1.8, 0.8, 0.6, '#c84a6a', '#f6d0a0');
-      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) circ(g, 2.4 + i * 0.15, 0.9 + j * 0.15, 0.06, '#5a1a2a');
-    },
-    front: (g) => {
-      chair(g, 0.75, false, '#5a3a2a'); chair(g, 2.25, true, '#5a3a2a');
-      person(g, { x: 0.75, y: 0, sit: true, face: 'r', top: '#1a1a3a', hairdo: 'short', hair: '#1a1a1a', skin: '#a86a48', arms: [0.9, 0.8], bend: [1.2, 1.2] });
-      person(g, { x: 2.25, y: 0, sit: true, face: 'l', top: '#c8283a', dress: true, hairdo: 'long', hair: '#3a1a0a', arms: [0.9, 0.7], bend: [1.2, 1.4] });
-      table(g, 1.1, 1.9, 0.78, '#5a3a2a', '#fff');
-      for (const x of [1.35, 1.65]) { rect(g, x - 0.025, 0.79, 0.05, 0.22, '#fff8e0'); flame(g, x, 1.01, 0.07); }
-      scribble(g, 1.42, 1.45, '♥', '#ff6a8a', 0.25);
-    },
-  },
-  {
-    id: 'boxer', name: 'Training for the big fight', wall: '#c8b8a0', floor: '#6a5a4a', anim: [0.05, 0.02, 7, 0],
-    back: (g) => {
-      for (let y = 0; y < 3.2; y += 0.16) for (let x = (y * 6.25) % 2 < 1 ? 0 : -0.15; x < 3; x += 0.3) rect(g, x, y, 0.28, 0.14, '#b85a3a', false);
-      rect(g, 2.1, 1.7, 0.6, 0.9, '#f6e8c8'); scribble(g, 2.18, 2.3, 'FIGHT', '#c8283a', 0.13); circ(g, 2.4, 1.95, 0.15, '#3a3a3a', false);
-    },
-    front: (g) => {
-      line(g, 0.8, 3.2, 0.8, 2.2, 0.02, '#666', false);
-      g.beginPath(); g.roundRect(0.6, 0.9, 0.4, 1.3, 0.15); g.fillStyle = '#c8283a'; g.fill(); ink(g);
-      const p = person(g, { x: 1.7, face: 'l', top: '#fff', legs: '#3a5ad8', hairdo: 'short', hair: '#1a1a1a', skin: '#6a3a20', arms: [1.6, 0.9], bend: [0, 1.6], stride: 0.2, mouth: 'flat' });
-      circ(g, p.l[0], p.l[1], 0.09, '#e8283a'); circ(g, p.r[0], p.r[1], 0.09, '#e8283a');
-    },
-  },
-  {
-    id: 'moving', name: 'Moving day', wall: '#f0ece4', floor: '#b0906a', anim: [0.03, 0, 2, 0],
-    back: (g) => {
-      rect(g, 0.3, 1.7, 0.6, 0.8, '#fbf8f2', false); rect(g, 1.4, 1.9, 0.4, 0.5, '#fbf8f2', false); rect(g, 2.2, 1.6, 0.5, 0.9, '#fbf8f2', false);
-      line(g, 1.5, 3.2, 1.5, 2.85, 0.015, '#555', false); circ(g, 1.5, 2.8, 0.06, '#fff8c0');
-    },
-    front: (g) => {
-      boxes(g, 0.2, 0.02, 0.6, 0.45); boxes(g, 0.25, 0.47, 0.5, 0.4); boxes(g, 0.3, 0.87, 0.4, 0.35);
-      boxes(g, 2.3, 0.02, 0.55, 0.5); plant(g, 2.55, 0.6);
-      const p = person(g, { x: 1.5, top: '#6a8a5a', legs: '#4a4a6a', hairdo: 'cap', arms: [0.7, 0.7], bend: [1.6, 1.6], stride: 0.18, mouth: 'flat' });
-      boxes(g, 1.15, p.l[1] - 0.05, 0.7, 0.55);
-      line(g, 1.35, p.l[1] + 0.25, 1.55, p.l[1] + 0.3, 0.02, INK, false);
-    },
-  },
-  {
-    id: 'dogtv', name: 'The dog has the remote', wall: '#e8c8a0', floor: '#6a4a3a', anim: [0, 0, 4, 1],
-    back: (g) => {
-      frame(g, 0.4, 1.9, 0.5, 0.5, '#5ab8e8', '#f6e8c0'); frame(g, 2.1, 1.9, 0.5, 0.5, '#e8a05a', '#5a3a2a');
-      line(g, 1.5, 2.4, 1.5, 2.6, 0.015, INK, false); poly(g, [1.3, 2.35, 1.7, 2.35, 1.5, 2.1], '#c8a070');
-    },
-    front: (g) => {
-      glowDisc(g, 1.5, 1.0, 1.3, 'rgba(120,170,255,0.35)');
-      rect(g, 0.5, 0.02, 2.0, 0.45, '#5a8a6a'); rect(g, 0.4, 0.02, 0.2, 0.75, '#5a8a6a'); rect(g, 2.4, 0.02, 0.2, 0.75, '#5a8a6a'); rect(g, 0.6, 0.45, 1.8, 0.55, '#5a8a6a');
-      // the dog, sitting up like a person
-      ell(g, 1.5, 0.75, 0.26, 0.32, '#c88a4a');
-      circ(g, 1.5, 1.2, 0.2, '#c88a4a'); ell(g, 1.5, 1.12, 0.11, 0.08, '#e8c8a0');
-      ell(g, 1.32, 1.25, 0.07, 0.16, '#8a5a2a', true, 0.3); ell(g, 1.68, 1.25, 0.07, 0.16, '#8a5a2a', true, -0.3);
-      g.fillStyle = INK; for (const e of [-0.07, 0.07]) { g.beginPath(); g.arc(1.5 + e, 1.25, 0.022, 0, 7); g.fill(); } circ(g, 1.5, 1.15, 0.03, INK, false);
-      ell(g, 1.75, 0.8, 0.09, 0.06, '#c88a4a'); rect(g, 1.78, 0.78, 0.08, 0.18, '#2a2a3a');
-      ell(g, 0.95, 0.55, 0.22, 0.08, '#e8283a'); for (let i = 0; i < 6; i++) circ(g, 0.8 + i * 0.06, 0.62 + (i % 2) * 0.03, 0.035, '#fff8d0');
-    },
-  },
-  {
-    id: 'office', name: 'Still at work at 3 a.m.', wall: '#d0d8e0', floor: '#5a6070', anim: [0, 0.015, 1.5, 0.2],
-    back: (g) => {
-      rect(g, 0.3, 1.5, 1.3, 0.9, '#fff');
-      line(g, 0.4, 1.6, 0.8, 1.9, 0.03, '#3a8ad8', false); line(g, 0.8, 1.9, 1.1, 1.75, 0.03, '#3a8ad8', false); line(g, 1.1, 1.75, 1.5, 2.3, 0.03, '#e8283a', false);
-      circ(g, 2.3, 2.2, 0.22, '#fff'); line(g, 2.3, 2.2, 2.38, 2.28, 0.025, INK, false); line(g, 2.3, 2.2, 2.3, 2.34, 0.02, INK, false);
-    },
-    front: (g) => {
-      table(g, 0.3, 2.7, 0.75, '#8a8a9a');
-      for (let i = 0; i < 4; i++) for (let j = 0; j < 3 + (i % 3) * 2; j++) rect(g, 0.4 + i * 0.25 + (j % 2) * 0.02, 0.76 + j * 0.06, 0.2, 0.06, '#fff');
-      line(g, 2.5, 0.76, 2.4, 1.2, 0.03, '#3a3a4a'); poly(g, [2.25, 1.2, 2.5, 1.25, 2.45, 1.05], '#3a8a5a'); glowDisc(g, 2.3, 1.0, 0.4, 'rgba(255,240,180,0.55)');
-      person(g, { x: 1.8, y: 0, sit: true, face: 'b', top: '#e8e8f0', legs: '#3a3a4a', hairdo: 'short', hair: '#3a2418', arms: [1.6, 1.4], bend: [1.9, 1.7], h: 1.55 });
-      for (let i = 0; i < 3; i++) { rect(g, 2.05 + i * 0.12, 0.76, 0.09, 0.12, ['#fff', '#e85a3a', '#5a8ad8'][i]); }
-      scribble(g, 1.9, 1.75, 'z', '#5a6a8a', 0.16); scribble(g, 2.05, 1.9, 'Z', '#5a6a8a', 0.2);
-    },
-  },
-  // ---- more of them: the second batch ------------------------------------------------------------
-  {
-    id: 'karaoke', name: 'Karaoke night', wall: '#3a1d5a', floor: '#2a1a3a', anim: [0.03, 0.04, 6, 0.7],
-    back: (g) => {
-      glowDisc(g, 1.9, 1.7, 1.1, 'rgba(255,120,220,0.35)');
-      rect(g, 1.2, 1.2, 1.4, 0.85, '#101020'); rect(g, 1.26, 1.26, 1.28, 0.73, '#3a6ad8', false);
-      // the words, lighting up as they go
-      for (let i = 0; i < 3; i++) { rect(g, 1.36, 1.38 + i * 0.2, 1.08 - i * 0.2, 0.08, '#fff', false); rect(g, 1.36, 1.38 + i * 0.2, (1.08 - i * 0.2) * (i === 1 ? 0.6 : i ? 0 : 1), 0.08, '#ff6ad8', false); }
-      circ(g, 0.5, 2.6, 0.16, '#d8d8e8'); glowDisc(g, 0.5, 2.6, 0.5, 'rgba(255,255,255,0.25)');
-    },
-    front: (g) => {
-      // the sofa and a friend who's heard this one before
-      rect(g, 0.15, 0.02, 1.2, 0.45, '#d84a6a'); rect(g, 0.15, 0.45, 1.2, 0.5, '#c83a5a');
-      person(g, { x: 0.7, y: 0, sit: true, top: '#f6e04a', hairdo: 'curly', arms: [0.5, 0.6], bend: [1.6, 1.6], mouth: 'smile' });
-      const p = person(g, { x: 2.15, face: 'l', top: '#4ae8ff', legs: '#2a2a48', hairdo: 'long', arms: [0.3, 2.3], bend: [0, 2.0], stride: 0.18, mouth: 'shout' });
-      rect(g, p.r[0] - 0.03, p.r[1] - 0.14, 0.06, 0.16, '#2a2a3a'); circ(g, p.r[0], p.r[1] + 0.04, 0.05, '#c8c8d8');
-      line(g, p.r[0], p.r[1] - 0.14, p.r[0] + 0.3, 0.02, 0.015, INK, false);
-      noteGlyph(g, p.head[0] - 0.45, p.head[1] + 0.25, '#ff6ad8'); noteGlyph(g, p.head[0] - 0.7, p.head[1] + 0.05, '#6ae8ff');
-    },
-  },
-  {
-    id: 'lullaby', name: 'Rocking the baby to sleep', wall: '#1f2a4a', floor: '#3a3040', anim: [0.07, 0, 1.3, 0.2],
-    back: (g) => {
-      // glow-in-the-dark stars on the ceiling and a nightlight
-      for (let i = 0; i < 9; i++) { const x = 0.2 + ((i * 0.37) % 2.6), y = 2.4 + ((i * 0.23) % 0.7); poly(g, [x, y + 0.06, x + 0.02, y + 0.02, x + 0.06, y, x + 0.02, y - 0.02, x, y - 0.06, x - 0.02, y - 0.02, x - 0.06, y, x - 0.02, y + 0.02], '#e8f8a0', false); }
-      glowDisc(g, 0.4, 0.5, 0.6, 'rgba(255,200,120,0.45)'); circ(g, 0.4, 0.5, 0.08, '#ffd88a');
-      // a mobile over the cot
-      line(g, 2.2, 3.2, 2.2, 2.3, 0.01, '#aaa', false); line(g, 1.9, 2.3, 2.5, 2.3, 0.015, '#aaa', false);
-      for (const [x, c] of [[1.9, '#ff9ac8'], [2.2, '#9ad8ff'], [2.5, '#f6e04a']] as const) { line(g, x, 2.3, x, 2.1, 0.008, '#aaa', false); circ(g, x, 2.04, 0.07, c); }
-    },
-    front: (g) => {
-      // the cot
-      for (let i = 0; i < 9; i++) line(g, 1.7 + i * 0.1, 0.25, 1.7 + i * 0.1, 0.95, 0.025, '#e8e0d0', false);
-      rect(g, 1.62, 0.2, 0.96, 0.08, '#e8e0d0'); rect(g, 1.62, 0.92, 0.96, 0.06, '#e8e0d0');
-      const p = person(g, { x: 1.0, face: 'r', top: '#9a7ad8', legs: '#4a4a6a', hairdo: 'bun', arms: [0.6, 0.9], bend: [1.9, 1.7], mouth: 'flat' });
-      // the bundle
-      ell(g, (p.l[0] + p.r[0]) / 2 + 0.05, (p.l[1] + p.r[1]) / 2 + 0.04, 0.2, 0.11, '#f6f0e6', true, 0.2);
-      circ(g, (p.l[0] + p.r[0]) / 2 + 0.2, (p.l[1] + p.r[1]) / 2 + 0.08, 0.07, '#f0c8a0');
-      scribbleFree(g, p.head[0] + 0.25, p.head[1] + 0.3);
-    },
-  },
-  {
-    id: 'knitting', name: 'Grandma knitting a very long scarf', wall: '#e8d0b0', floor: '#8a5a3a', anim: [0, 0.01, 2, 0.15],
-    back: (g) => {
-      for (let x = 0.1; x < 3; x += 0.3) for (let y = 0.3; y < 3.1; y += 0.35) circ(g, x + ((y * 10) % 2 ? 0.15 : 0), y, 0.04, '#d8b890', false);
-      frame(g, 0.4, 1.9, 0.45, 0.55, '#f6e8d0', '#c86a5a'); frame(g, 1.1, 2.0, 0.4, 0.4, '#e0e8d0', '#5a8a6a');
-      circ(g, 2.5, 2.3, 0.2, '#fff8e8'); line(g, 2.5, 2.3, 2.5, 2.42, 0.02, INK, false); line(g, 2.5, 2.3, 2.58, 2.3, 0.02, INK, false);
-    },
-    front: (g) => {
-      // armchair
-      rect(g, 0.95, 0.02, 1.1, 0.5, '#5a8a6a'); rect(g, 0.85, 0.02, 0.2, 0.8, '#4a7a5a'); rect(g, 1.95, 0.02, 0.2, 0.8, '#4a7a5a'); rect(g, 1.05, 0.5, 0.9, 0.85, '#4a7a5a');
-      const p = person(g, { x: 1.5, y: 0, sit: true, top: '#c86a8a', dress: true, hairdo: 'bun', hair: '#e0e0e8', arms: [0.7, 0.7], bend: [1.7, 1.7], mouth: 'smile' });
-      ell(g, p.head[0], p.head[1] + 0.01, 0.12, 0.04, 'rgba(255,255,255,0.4)'); // spectacles
-      line(g, p.l[0] - 0.05, p.l[1] - 0.05, p.r[0] + 0.1, p.r[1] + 0.15, 0.015, '#c8a070', false);
-      line(g, p.r[0] - 0.1, p.r[1] - 0.05, p.l[0] + 0.05, p.l[1] + 0.18, 0.015, '#c8a070', false);
-      // the scarf, all the way across the floor
-      poly(g, [1.4, 0.7, 1.6, 0.7, 1.7, 0.1, 2.9, 0.04, 2.9, 0.16, 1.8, 0.22], '#e84a4a');
-      for (let x = 1.9; x < 2.9; x += 0.2) line(g, x, 0.05, x, 0.17, 0.03, '#f6e8d0', false);
-      circ(g, 0.5, 0.12, 0.12, '#4a8ad8'); line(g, 0.6, 0.15, p.l[0], p.l[1], 0.01, '#4a8ad8', false);
-      cat(g, 0.25, 0, '#f6a04a', false);
-    },
-  },
-  {
-    id: 'aquarium', name: 'The fish tank', wall: '#16304a', floor: '#2a2a3a', anim: [0.01, 0, 0.8, 0.4],
-    back: (g) => {
-      glowDisc(g, 1.5, 1.6, 1.6, 'rgba(80,220,255,0.4)');
-      rect(g, 0.3, 0.9, 2.4, 1.4, '#1a6a9a'); rect(g, 0.35, 0.95, 2.3, 1.3, '#3ab8d8', false);
-      rect(g, 0.35, 0.95, 2.3, 0.15, '#e8d090', false);
-      for (let i = 0; i < 6; i++) { const x = 0.5 + i * 0.38; line(g, x, 1.08, x + Math.sin(i) * 0.1, 1.5 + (i % 3) * 0.15, 0.05, '#3ad86a', false); }
-      const fish: [number, number, string][] = [[0.8, 1.7, '#ff8a3a'], [1.6, 1.4, '#f6e04a'], [2.2, 1.9, '#ff4a8a'], [1.2, 2.0, '#4a8aff'], [2.0, 1.3, '#ff8a3a']];
-      for (const [x, y, c] of fish) { ell(g, x, y, 0.11, 0.06, c); poly(g, [x - 0.1, y, x - 0.2, y + 0.06, x - 0.2, y - 0.06], c); }
-      for (let i = 0; i < 8; i++) circ(g, 2.4 + Math.sin(i) * 0.05, 1.2 + i * 0.12, 0.025, '#d8f8ff', false);
-      rect(g, 0.2, 0.02, 2.6, 0.88, '#4a3a2a');
-    },
-    front: (g) => {
-      const p = person(g, { x: 1.4, face: 'b', top: '#f6e04a', legs: '#3a3a5a', hairdo: 'short', arms: [0.2, 2.6], bend: [0, 0.4] });
-      for (let i = 0; i < 5; i++) circ(g, p.r[0] + 0.05 + (i % 2) * 0.04, p.r[1] - 0.05 - i * 0.08, 0.012, '#c86a3a', false);
-      cat(g, 2.5, 0, '#3a3a3a', true, true);
-    },
-  },
-  {
-    id: 'bookworm', name: 'Lost in a book', wall: '#7a4a3a', floor: '#4a2e22', anim: [0, 0, 1, 0.25],
-    back: (g) => {
-      for (let r = 0; r < 4; r++) {
-        shelf(g, 0.1, 0.6 + r * 0.6, 2.8);
-        for (let i = 0, x = 0.15; x < 2.8; i++) { const w = 0.06 + ((i * 7 + r * 3) % 5) * 0.015, h = 0.38 + ((i * 3 + r) % 4) * 0.04; rect(g, x, 0.65 + r * 0.6, w, h, ['#d84a4a', '#4a8ad8', '#e8c84a', '#5aa85a', '#8a5ad8', '#e8e0d0', '#2a2a3a'][(i + r * 2) % 7], false); x += w + 0.01; }
-      }
-    },
-    front: (g) => {
-      rect(g, 0.95, 0.02, 1.1, 0.5, '#8a2a3a'); rect(g, 0.85, 0.02, 0.2, 0.8, '#7a2030'); rect(g, 1.95, 0.02, 0.2, 0.8, '#7a2030'); rect(g, 1.05, 0.5, 0.9, 0.9, '#7a2030');
-      const p = person(g, { x: 1.5, y: 0, sit: true, top: '#5a8a6a', legs: '#4a3a2a', hairdo: 'short', arms: [0.5, 0.5], bend: [1.9, 1.9], mouth: 'open' });
-      const bx = (p.l[0] + p.r[0]) / 2, by = (p.l[1] + p.r[1]) / 2 + 0.08;
-      poly(g, [bx - 0.22, by - 0.12, bx, by - 0.08, bx + 0.22, by - 0.12, bx + 0.22, by + 0.14, bx, by + 0.18, bx - 0.22, by + 0.14], '#f6f0e0');
-      line(g, bx, by - 0.08, bx, by + 0.18, 0.015, INK, false);
-      // a floor lamp, and the pile of what's next
-      line(g, 2.55, 0.02, 2.55, 1.6, 0.035, '#3a3a3a'); poly(g, [2.35, 1.55, 2.75, 1.55, 2.65, 1.8, 2.45, 1.8], '#f6e0a0'); glowDisc(g, 2.55, 1.45, 0.6, 'rgba(255,220,140,0.5)');
-      for (let i = 0; i < 6; i++) rect(g, 0.25 + (i % 2) * 0.03, 0.02 + i * 0.09, 0.42, 0.08, ['#d84a4a', '#4a8ad8', '#e8c84a', '#5aa85a', '#8a5ad8', '#e8e0d0'][i]);
-      ell(g, 2.3, 0.08, 0.08, 0.05, '#fff'); // a mug on the floor
-    },
-  },
-  {
-    id: 'ironing', name: 'The ironing mountain', wall: '#cfe0e8', floor: '#9aa0a8', anim: [0.06, 0, 2.2, 0],
-    back: (g) => {
-      line(g, 0.1, 2.5, 2.9, 2.4, 0.015, '#888', false);
-      for (let i = 0; i < 5; i++) { const x = 0.3 + i * 0.55; poly(g, [x - 0.18, 2.47, x + 0.18, 2.46, x + 0.14, 2.0, x - 0.14, 2.0], ['#ff9ac8', '#9ad8ff', '#fff', '#f6e04a', '#9ae8a0'][i]); }
-    },
-    front: (g) => {
-      // the pile
-      for (let i = 0; i < 9; i++) ell(g, 0.55 + Math.sin(i * 2.1) * 0.25, 0.1 + i * 0.09, 0.32 - i * 0.02, 0.07, ['#ff9ac8', '#4a8ad8', '#fff', '#e84a4a', '#f6e04a', '#5ac05a', '#8a5ad8', '#ffb43a', '#d8d8e8'][i]);
-      // board and iron
-      line(g, 1.5, 0.02, 2.3, 0.85, 0.03, '#888', false); line(g, 2.3, 0.02, 1.5, 0.85, 0.03, '#888', false);
-      poly(g, [1.25, 0.85, 2.5, 0.85, 2.65, 0.92, 2.5, 0.97, 1.25, 0.97], '#9ad8ff');
-      const p = person(g, { x: 1.9, top: '#e86a3a', legs: '#3a3a5a', hairdo: 'curly', arms: [0.5, 0.8], bend: [1.0, 1.0], mouth: 'flat' });
-      poly(g, [p.r[0] - 0.15, 0.98, p.r[0] + 0.15, 0.98, p.r[0] + 0.05, 1.1, p.r[0] - 0.12, 1.08], '#e8e8f0');
-      for (let i = 0; i < 3; i++) circ(g, p.r[0] + 0.1 + i * 0.05, 1.2 + i * 0.12, 0.05 + i * 0.02, 'rgba(255,255,255,0.6)', false);
-    },
-  },
-  {
-    id: 'vr', name: 'Lost in virtual reality', wall: '#2a2a3a', floor: '#3a3a4a', anim: [0.09, 0.05, 5, 0.5],
-    back: (g) => {
-      glowDisc(g, 2.2, 1.4, 0.9, 'rgba(120,255,200,0.3)');
-      rect(g, 1.7, 1.0, 1.0, 0.7, '#101020'); rect(g, 1.75, 1.05, 0.9, 0.6, '#3ae8a0', false);
-      for (let i = 0; i < 4; i++) poly(g, [1.85 + i * 0.2, 1.1, 1.95 + i * 0.2, 1.5, 2.05 + i * 0.2, 1.1], '#2ab880', false);
-      shelf(g, 0.2, 2.0, 0.8); plant(g, 0.5, 0.5);
-    },
-    front: (g) => {
-      const p = person(g, { x: 1.3, top: '#ff6a3a', legs: '#2a3a6a', hairdo: 'short', arms: [2.5, 1.2], bend: [0.5, -0.4], stride: 0.25, mouth: 'open' });
-      rect(g, p.head[0] - 0.15, p.head[1] - 0.04, 0.3, 0.13, '#f6f6f6'); rect(g, p.head[0] - 0.13, p.head[1] - 0.02, 0.26, 0.09, '#2a2a3a', false);
-      rect(g, p.r[0] - 0.04, p.r[1] - 0.08, 0.08, 0.12, '#2a2a3a'); rect(g, p.l[0] - 0.04, p.l[1] - 0.04, 0.08, 0.12, '#2a2a3a');
-      // the lamp they just knocked over
-      g.save(); g.translate(2.4, 0.05); g.rotate(-1.2); line(g, 0, 0, 0, 0.9, 0.035, '#3a3a3a'); poly(g, [-0.18, 0.85, 0.18, 0.85, 0.1, 1.05, -0.1, 1.05], '#f6e0a0'); g.restore();
-      for (let i = 0; i < 3; i++) line(g, 2.1 + i * 0.1, 0.5 + i * 0.05, 2.2 + i * 0.1, 0.65 + i * 0.05, 0.02, '#ffd84a', false);
-    },
-  },
-  {
-    id: 'bikefix', name: 'Fixing the bike in the living room', wall: '#d8d0c0', floor: '#7a6a5a', anim: [0, 0.01, 3, 0],
-    back: (g) => {
-      rect(g, 1.6, 1.2, 1.2, 1.1, '#c8a878');
-      for (let i = 0; i < 6; i++) for (let j = 0; j < 5; j++) circ(g, 1.7 + i * 0.2, 1.3 + j * 0.2, 0.015, '#6a5a48', false);
-      line(g, 1.8, 2.1, 1.8, 1.7, 0.04, '#d84a4a'); line(g, 2.1, 2.1, 2.1, 1.75, 0.03, '#888'); circ(g, 2.4, 1.9, 0.12, '#888'); line(g, 2.6, 2.1, 2.6, 1.6, 0.03, '#4a8ad8');
-    },
-    front: (g) => {
-      // the bike upside down on its saddle and bars, a wheel off
-      circ(g, 1.0, 0.85, 0.34, 'rgba(0,0,0,0)'); g.lineWidth = 0.05; g.strokeStyle = '#2a2a3a'; g.stroke();
-      line(g, 1.0, 0.85, 1.45, 0.62, 0.04, '#2fb0a0'); line(g, 1.45, 0.62, 1.85, 0.85, 0.04, '#2fb0a0'); line(g, 1.0, 0.85, 1.85, 0.85, 0.04, '#2fb0a0');
-      line(g, 1.45, 0.62, 1.4, 0.3, 0.035, '#2fb0a0'); rect(g, 1.28, 0.22, 0.25, 0.08, '#2a2a3a');
-      line(g, 1.85, 0.85, 1.95, 0.25, 0.035, '#2fb0a0'); line(g, 1.85, 0.25, 2.1, 0.25, 0.04, '#2a2a3a');
-      circ(g, 2.55, 0.34, 0.33, 'rgba(0,0,0,0)'); g.lineWidth = 0.05; g.strokeStyle = '#2a2a3a'; g.stroke(); // the wheel, on the floor
-      const p = person(g, { x: 0.68, y: -0.32, sit: true, face: 'r', top: '#6a6a7a', legs: '#3a4a6a', hairdo: 'cap', arms: [1.3, 1.0], bend: [0.3, 0.4], mouth: 'flat' });
-      line(g, p.r[0], p.r[1], p.r[0] + 0.15, p.r[1] + 0.05, 0.035, '#d84a4a');
-      for (let i = 0; i < 4; i++) circ(g, 1.6 + i * 0.12, 0.04, 0.025, '#888', false);
-    },
-  },
-  {
-    id: 'haircut', name: 'A haircut at home', wall: '#f0e0f0', floor: '#c8b8a8', anim: [0.02, 0.02, 4, 0],
-    back: (g) => {
-      ell(g, 1.3, 1.75, 0.45, 0.6, '#c9a25a'); ell(g, 1.3, 1.75, 0.38, 0.53, '#d8f0ff', false);
-      line(g, 1.05, 1.5, 1.25, 2.0, 0.02, 'rgba(255,255,255,0.7)', false);
-      shelf(g, 2.1, 1.6, 0.8); for (let i = 0; i < 4; i++) rect(g, 2.2 + i * 0.17, 1.65, 0.09, 0.2 + (i % 2) * 0.08, ['#ff9ac8', '#9ad8ff', '#f6e04a', '#9ae8a0'][i]);
-    },
-    front: (g) => {
-      chair(g, 1.2, false, '#4a4a5a');
-      const s = person(g, { x: 1.2, y: 0, sit: true, top: '#fff', legs: '#3a3a5a', hairdo: 'wild', arms: [0.2, 0.2], bend: [1.5, 1.5], mouth: 'flat' });
-      poly(g, [s.head[0] - 0.15, s.head[1] - 0.22, s.head[0] + 0.15, s.head[1] - 0.22, s.head[0] + 0.42, 0.45, s.head[0] - 0.42, 0.45], '#5ac8d8');
-      const p = person(g, { x: 2.0, face: 'l', top: '#d84a8a', legs: '#2a2a48', hairdo: 'bun', arms: [2.0, 1.2], bend: [0.6, 0.8], mouth: 'smile' });
-      line(g, p.l[0], p.l[1], p.l[0] - 0.12, p.l[1] + 0.04, 0.02, '#c8c8d0', false); line(g, p.l[0], p.l[1], p.l[0] - 0.12, p.l[1] - 0.02, 0.02, '#c8c8d0', false);
-      for (let i = 0; i < 10; i++) ell(g, 0.6 + (i * 0.17) % 1.3, 0.03, 0.05, 0.015, '#3a2418', false, i);
-    },
-  },
-  {
-    id: 'puzzle', name: 'The 5,000-piece jigsaw', wall: '#e0f0d0', floor: '#b8946a', anim: [0, 0.01, 1, 0],
-    back: (g) => {
-      shelf(g, 0.3, 1.9, 1.0); for (let i = 0; i < 4; i++) rect(g, 0.35 + i * 0.24, 1.95, 0.2, 0.3, ['#d84a4a', '#4a8ad8', '#e8c84a', '#5aa85a'][i]);
-      frame(g, 1.8, 1.6, 0.9, 0.7, '#9ad8ff', '#f6e04a');
-    },
-    front: (g) => {
-      // the puzzle on the floor, nearly done
-      poly(g, [0.6, 0.02, 2.4, 0.02, 2.2, 0.3, 0.8, 0.3], '#c8e8ff');
-      for (let i = 0; i < 6; i++) for (let j = 0; j < 2; j++) if ((i * 3 + j) % 5) poly(g, [0.7 + i * 0.27, 0.03 + j * 0.13, 0.95 + i * 0.27, 0.03 + j * 0.13, 0.95 + i * 0.26, 0.14 + j * 0.13, 0.7 + i * 0.26, 0.14 + j * 0.13], ['#5ac8ff', '#9ae8a0', '#f6e04a', '#ff9ac8'][(i + j) % 4], false);
-      person(g, { x: 0.45, y: -0.32, sit: true, face: 'r', top: '#ff8a3a', hairdo: 'long', arms: [1.4, 1.2], bend: [0.3, 0.2], mouth: 'flat' });
-      person(g, { x: 2.55, y: -0.32, sit: true, face: 'l', top: '#4a6ad8', hairdo: 'bald', arms: [1.0, 2.6], bend: [0.2, 2.4], mouth: 'flat' });
-      for (let i = 0; i < 6; i++) poly(g, [1.2 + i * 0.12, 0.35 + (i % 2) * 0.03, 1.27 + i * 0.12, 0.35, 1.27 + i * 0.12, 0.42, 1.2 + i * 0.12, 0.42], '#5ac8ff', false);
-    },
-  },
-  {
-    id: 'dj', name: 'Bedroom DJ', wall: '#120a24', floor: '#1a1030', anim: [0.02, 0.05, 8, 1],
-    back: (g) => {
-      for (const [c, a] of [['rgba(80,255,120,0.5)', -0.6], ['rgba(255,60,200,0.5)', 0.1], ['rgba(80,160,255,0.5)', 0.7]] as const) line(g, 0.2, 2.9, 0.2 + Math.cos(a) * 3.2, 2.9 - Math.abs(Math.sin(a)) * 2.4 - 0.3, 0.02, c, false);
-      for (const x of [0.15, 2.35]) { rect(g, x, 0.02, 0.5, 1.2, '#1a1a1a'); circ(g, x + 0.25, 0.4, 0.17, '#3a3a3a'); circ(g, x + 0.25, 0.9, 0.1, '#3a3a3a'); }
-    },
-    front: (g) => {
-      table(g, 0.8, 2.2, 0.85, '#2a2a3a');
-      rect(g, 0.9, 0.86, 1.2, 0.12, '#3a3a4a');
-      for (const x of [1.1, 1.9]) { ell(g, x, 1.0, 0.2, 0.05, '#111'); glowDisc(g, x, 1.0, 0.25, 'rgba(80,255,200,0.4)'); }
-      const p = person(g, { x: 1.5, top: '#2a2a2a', legs: '#1a1a2a', hairdo: 'cap', arms: [2.3, 0.6], bend: [2.4, 1.0], mouth: 'open' });
-      // headphones
-      g.beginPath(); g.arc(p.head[0], p.head[1], 0.17, 0.2, Math.PI - 0.2); ink(g, 0.04);
-      circ(g, p.head[0] - 0.16, p.head[1] - 0.02, 0.06, '#e8283a'); circ(g, p.head[0] + 0.16, p.head[1] - 0.02, 0.06, '#e8283a');
-    },
-  },
-  {
-    id: 'miniramp', name: 'A skate ramp in the bedroom', wall: '#ffd8a0', floor: '#a07a5a', anim: [0.12, 0.12, 4, 0],
-    back: (g) => {
-      for (let i = 0; i < 4; i++) { g.save(); g.translate(0.4 + i * 0.32, 2.0); g.rotate(0.1 * (i - 1.5)); ell(g, 0, 0, 0.1, 0.4, ['#ff4a6a', '#4ac8ff', '#7ae84a', '#a75cff'][i]); g.restore(); }
-      rect(g, 1.9, 1.7, 0.8, 0.6, '#2a2a3a'); circ(g, 2.3, 2.0, 0.2, '#ffd84a', false); // a poster
-    },
-    front: (g) => {
-      // a little quarter pipe against the wall
-      g.beginPath(); g.moveTo(1.9, 0.02); g.lineTo(2.95, 0.02); g.lineTo(2.95, 0.75); g.quadraticCurveTo(2.95, 0.02, 1.9, 0.02); g.fillStyle = '#c8a070'; g.fill(); ink(g);
-      rect(g, 2.9, 0.02, 0.06, 0.8, '#8a8a9a');
-      const p = person(g, { x: 1.2, y: 0.45, h: 1.35, face: 'r', top: '#4a8ad8', legs: '#2a2a48', hairdo: 'cap', arms: [1.8, 1.9], bend: [0.3, -0.3], stride: 0.18, mouth: 'open' });
-      rect(g, 1.2 - 0.38, 0.45, 0.76, 0.05, '#e84a6a'); circ(g, 0.92, 0.41, 0.04, '#f6f6f6'); circ(g, 1.48, 0.41, 0.04, '#f6f6f6');
-      void p;
-      for (let i = 0; i < 3; i++) line(g, 0.4 - i * 0.1, 0.55 + i * 0.12, 0.65 - i * 0.1, 0.55 + i * 0.12, 0.02, '#fff', false);
-    },
-  },
-  {
-    id: 'parrot', name: 'Teaching the parrot new words', wall: '#bfe8d0', floor: '#8a6a4a', anim: [0.02, 0.02, 3, 0],
-    back: (g) => {
-      line(g, 2.4, 0.02, 2.4, 1.3, 0.04, '#6a5a4a');
-      g.beginPath(); g.moveTo(2.0, 1.3); g.lineTo(2.8, 1.3); g.lineTo(2.8, 2.0); g.quadraticCurveTo(2.4, 2.5, 2.0, 2.0); g.closePath(); g.fillStyle = 'rgba(255,255,255,0.15)'; g.fill(); ink(g);
-      for (let i = 1; i < 6; i++) line(g, 2.0 + i * 0.13, 1.3, 2.0 + i * 0.13, 2.1 + Math.sin(i / 6 * Math.PI) * 0.25, 0.012, '#c9a25a', false);
-      for (let i = 0; i < 5; i++) ell(g, 0.4 + i * 0.2, 2.2 + Math.sin(i) * 0.2, 0.25, 0.08, '#3a9a4a', true, i - 2);
-    },
-    front: (g) => {
-      const p = person(g, { x: 1.3, face: 'r', top: '#f6a03a', legs: '#4a4a6a', hairdo: 'curly', arms: [0.3, 1.9], bend: [0, 0.8], mouth: 'open' });
-      // the parrot on their hand, beak open
-      const [hx, hy] = p.r;
-      ell(g, hx + 0.03, hy + 0.17, 0.08, 0.14, '#e8283a'); circ(g, hx + 0.05, hy + 0.34, 0.07, '#e8283a');
-      poly(g, [hx + 0.1, hy + 0.36, hx + 0.18, hy + 0.32, hx + 0.1, hy + 0.3], '#f6e04a');
-      ell(g, hx - 0.03, hy + 0.12, 0.05, 0.13, '#3a8ad8', true, 0.3); poly(g, [hx, hy + 0.04, hx - 0.06, hy - 0.2, hx + 0.03, hy - 0.18], '#3a8ad8');
-      g.fillStyle = INK; g.beginPath(); g.arc(hx + 0.07, hy + 0.36, 0.012, 0, 7); g.fill();
-      noteGlyph(g, hx + 0.3, hy + 0.5, '#e8283a');
-    },
-  },
-  {
-    id: 'ballet', name: 'Ballet at the barre', wall: '#f8e8f0', floor: '#c8a888', anim: [0.02, 0.03, 1.5, 0],
-    back: (g) => {
-      rect(g, 0.1, 0.5, 2.8, 1.9, '#d8e8f0'); for (let i = 1; i < 4; i++) line(g, 0.1 + i * 0.7, 0.5, 0.1 + i * 0.7, 2.4, 0.015, '#b8c8d0', false);
-      line(g, 0.1, 1.05, 2.9, 1.05, 0.04, '#c9a25a');
-      person(g, { x: 1.9, h: 1.55, top: '#ff9ac8', dress: true, hairdo: 'bun', arms: [2.6, 2.0], bend: [0.5, 0.4], mouth: 'flat' }); // the reflection
-    },
-    front: (g) => {
-      person(g, { x: 1.1, h: 1.6, top: '#ff9ac8', legs: '#f6d8e8', shoes: '#ff9ac8', dress: true, hairdo: 'bun', arms: [2.6, 2.0], bend: [0.5, 0.4], stride: 0.02, mouth: 'flat' });
-      // the tutu
-      ell(g, 1.1, 0.86 * 1.6 / 1.7 - 0.05, 0.38, 0.07, '#ffc8e0');
-    },
-  },
-  {
-    id: 'mahjong', name: 'Mahjong night', wall: '#8a2a2a', floor: '#4a2a20', anim: [0, 0.01, 4, 0.3],
-    back: (g) => {
-      for (const x of [0.5, 2.5]) { line(g, x, 3.2, x, 2.75, 0.01, '#222', false); ell(g, x, 2.5, 0.2, 0.25, '#e8283a'); glowDisc(g, x, 2.5, 0.5, 'rgba(255,120,60,0.45)'); rect(g, x - 0.12, 2.23, 0.24, 0.04, '#f6c83a', false); }
-      rect(g, 1.2, 1.4, 0.6, 1.0, '#f6ecd8'); rect(g, 1.27, 1.48, 0.46, 0.84, '#e8dcc0', false); circ(g, 1.5, 2.0, 0.12, '#c83a3a', false);
-    },
-    front: (g) => {
-      // the player with their back to us, then the table, then the other two
-      person(g, { x: 0.55, y: 0, sit: true, face: 'r', top: '#4a6ad8', hairdo: 'bald', hair: '#c8c8c8', arms: [1.4, 1.2], bend: [0.4, 0.2], mouth: 'smile' });
-      person(g, { x: 2.45, y: 0, sit: true, face: 'l', top: '#f6e04a', hairdo: 'bun', hair: '#e0e0e8', arms: [1.2, 1.5], bend: [0.3, 0.5], mouth: 'open' });
-      table(g, 0.85, 2.15, 0.78, '#2a6a3a');
-      for (let i = 0; i < 9; i++) rect(g, 0.95 + i * 0.13, 0.79, 0.1, 0.12, '#f6f0e0');
-      for (let i = 0; i < 4; i++) rect(g, 1.25 + i * 0.13, 0.95, 0.1, 0.04, '#5aa85a');
-      person(g, { x: 1.5, y: 0, sit: true, face: 'b', top: '#c83a5a', hairdo: 'short', arms: [1.3, 1.3], bend: [0.6, 0.6] });
-    },
-  },
-  {
-    id: 'tree', name: 'Decorating the tree', wall: '#2a4a3a', floor: '#6a4a3a', anim: [0, 0.02, 3, 0.9],
-    back: (g) => {
-      for (let i = 0; i < 14; i++) { const x = 0.1 + i * 0.21, y = 2.9 - Math.sin(i / 13 * Math.PI) * 0.25; circ(g, x, y, 0.035, ['#ff4a4a', '#f6e04a', '#4ac8ff', '#7ae84a'][i % 4], false); glowDisc(g, x, y, 0.1, 'rgba(255,240,180,0.4)'); }
-      frame(g, 0.3, 1.6, 0.5, 0.6, '#e8d8b0', '#c83a3a');
-    },
-    front: (g) => {
-      for (let k = 0; k < 4; k++) { const y0 = 0.15 + k * 0.45, w = 0.75 - k * 0.15; poly(g, [1.9 - w, y0, 1.9 + w, y0, 1.9, y0 + 0.75], k % 2 ? '#2a8a4a' : '#3aa05a'); }
-      rect(g, 1.8, 0.02, 0.2, 0.15, '#8a5a3a');
-      for (let i = 0; i < 12; i++) { const k = i % 4, y = 0.3 + k * 0.45 + (i % 3) * 0.1, x = 1.9 + Math.sin(i * 2.3) * (0.55 - k * 0.13); circ(g, x, y, 0.05, ['#e8283a', '#f6e04a', '#4ac8ff', '#ff9ac8'][i % 4]); }
-      for (let i = 0; i < 3; i++) rect(g, 2.4 + i * 0.18, 0.02, 0.16, 0.14 + i * 0.03, ['#e8283a', '#4ac8ff', '#f6e04a'][i]);
-      // on the step stool, reaching up with the star
-      rect(g, 0.75, 0.02, 0.45, 0.4, '#c9a25a');
-      const p = person(g, { x: 0.98, y: 0.42, face: 'r', top: '#e8283a', legs: '#2a2a48', hairdo: 'long', arms: [0.3, 2.4], bend: [0, 0.2], mouth: 'smile' });
-      const [sx, sy] = p.r;
-      poly(g, [sx, sy + 0.16, sx + 0.04, sy + 0.05, sx + 0.15, sy + 0.04, sx + 0.06, sy - 0.03, sx + 0.09, sy - 0.14, sx, sy - 0.07, sx - 0.09, sy - 0.14, sx - 0.06, sy - 0.03, sx - 0.15, sy + 0.04, sx - 0.04, sy + 0.05], '#f6e04a');
-      glowDisc(g, sx, sy, 0.3, 'rgba(255,240,120,0.5)');
-    },
-  },
+  { id: 'lab', name: 'Mad scientist', wall: '#2f6a78', floor: [F.hex, '#5a7a90', '#3cc8a0'], ceil: [C.ducts, '#4a8a98'], strip: [L.cove, '#5cff6a'], side: 'biolab.b1', beat: [3, 0.4],
+    back: () => { wall('#2f6a78'); seams([0.75, 2.25], [2.75], '#1f4a58'); screen(0.25, 1.7, 0.95, 0.85, '#5cff6a', '#ffd400', 'wave'); cubbies(1.75, 1.35, 1.05, 1.3, 3, 3, '#8b8fb0', '!d8ffe8', (x, y, w, h, i) => { circ(x + w / 2, y + 0.1, 0.09, cans[i % 6], LINE * 0.6); rect(x + w / 2 - 0.03, y + 0.17, 0.06, h * 0.3, cans[i % 6], LINE * 0.5); }); },
+    set: () => { for (const x of [0.55, 2.45]) { plate(x - 0.24, 0, 0.48, 0.5, G.dark); for (let i = 0; i < 5; i++) ell(x, 0.58 + i * 0.16, 0.15 - i * 0.012, 0.06, i % 2 ? '#d8743c' : '#ff9a4a', LINE * 0.8); circ(x, 1.5, 0.19, '#d6d3ea'); circ(x - 0.06, 1.56, 0.05, '#ffffff', 0); } },
+    act: (f) => { if (f) bolt([0.72, 1.62, 1.0, 1.84, 1.1, 1.66, 1.42, 2.0, 1.62, 1.78, 1.9, 1.96, 2.28, 1.62], '#8ff2ff', 0.055); const p = who({ x: 1.5, top: '#3cc88a', coat: G.white, hairdo: 'wild', hair: f ? '#8ff2ff' : '#d8d0f0', skin: '#f0c09a', eyes: 'visor', light: '#5cff6a', mouth: f ? 'shout' : 'grin', hands: f ? [[0.95, 1.86], [2.05, 1.86]] : [[1.02, 1.3], [2.0, 1.62]], legs: G.dark }); const [x, y] = f ? p.r : p.r; poly([x - 0.05, y + 0.26, x + 0.05, y + 0.26, x + 0.05, y + 0.16, x + 0.14, y, x - 0.14, y, x - 0.05, y + 0.16], '!ff5ab0', LINE * 0.8); puff(x, y + 0.36 + f * 0.08, 0.09, '#ff8fd0'); table(0.55, 1.35, 0.72, '#8b98b8'); rect(0.7, 0.76, 0.12, 0.28, '!5cff6a', LINE * 0.8); circ(1.1, 0.88, 0.12, '!ffd400', LINE * 0.8); } },
+
+  { id: 'argue', name: 'A couple arguing', wall: '#e8784a', floor: [F.planks, '#a85a4a', '#944c44'], ceil: [C.ring, '#ffb08a'], strip: [L.cove, '#ff2e5a'], side: 'mod.b0', beat: [1.1, 0.5],
+    back: () => { wall('#e8784a'); g.save(); g.translate(0.8, 2.0); g.rotate(0.2); rect(-0.32, -0.27, 0.64, 0.54, G.gold); circ(0, 0, 0.17, G.cyan, LINE * 0.7); g.restore(); line([1.9, 1.5, 2.05, 1.75, 1.95, 1.9, 2.2, 2.2, 2.1, 2.4], 0.02, INK, 0); circ(2.05, 1.78, 0.09, '#b84a30', 0); },
+    set: () => { sofa(0.75, 1.5, '#5a4ab8'); },
+    act: (f) => { who({ x: 0.82, face: 'r', top: G.pink, dress: true, hairdo: 'long', hair: '#4a2a20', skin: '#f0c09a', lean: f ? -0.08 : 0.16, eyes: 'mad', mouth: f ? 'flat' : 'shout', hands: f ? [[0.62, 0.86], [1.02, 0.88]] : [[0.5, 0.95], [1.38, 1.45]], elbow: f ? [1, -1] : [-1, -1] }); who({ x: 2.18, face: 'l', top: '#2f9a6a', hairdo: 'short', hair: '#1c1230', skin: '#8a5638', lean: f ? -0.16 : 0.08, eyes: 'mad', mouth: f ? 'shout' : 'flat', hands: f ? [[1.62, 1.5], [2.5, 1.75]] : [[1.98, 0.88], [2.38, 0.86]], elbow: f ? [-1, -1] : [-1, 1] }); const x = f ? 1.68 : 1.32, d = f ? -1 : 1; star(x + d * 0.12, 1.92, 0.2, '!ff2e4a', 8); line([x + d * 0.3, 1.62, x + d * 0.46, 1.66], 0.05, '!ffd400', LINE * 0.7); line([x + d * 0.3, 1.5, x + d * 0.48, 1.47], 0.05, '!ffd400', LINE * 0.7); for (let i = 0; i < 4; i++) poly([1.3 + i * 0.12, 0, 1.4 + i * 0.12, 0, 1.36 + i * 0.12, 0.1], G.white, LINE * 0.7); } },
+
+  { id: 'nosy', name: 'The nosy neighbour with binoculars', wall: '#4a6ab8', floor: [F.planks, '#7a5a78', '#6a4c6c'], ceil: [C.panel, '#7a94d8'], strip: [L.none, '#ffd98a'], side: 'cosmos.b1', beat: [0.35, 0.5],
+    back: () => { wall('#4a6ab8'); plate(0.35, 0.95, 2.3, 1.7, '#8a4a3a', 0.05); rect(0.45, 1.05, 2.1, 1.5, '#d8a060', LINE * 0.6); const pin = [[0.75, 2.2], [1.35, 1.95], [2.1, 2.25], [1.85, 1.4], [0.9, 1.4]]; pin.forEach(([x, y], i) => { rect(x - 0.17, y - 0.15, 0.34, 0.3, cans[i], LINE * 0.7); circ(x, y, 0.08, '#f0c09a', LINE * 0.5); }); for (const [a, b] of [[0, 1], [1, 2], [1, 3], [3, 4], [2, 3]]) line([...pin[a], ...pin[b]], 0.025, '#ff2e4a', 0); },
+    set: () => { bar(2.35, 0, 2.35, 1.0, 0.05, G.steel); bar(2.35, 0.6, 2.1, 0, 0.05, G.steel); bar(2.35, 0.6, 2.6, 0, 0.05, G.steel); plate(2.12, 1.0, 0.46, 0.3, G.dark); plate(1.75, 1.06, 0.4, 0.2, '#5a5f80', 0.03); ell(1.75, 1.16, 0.05, 0.12, '!22e4ff', LINE * 0.7); },
+    act: (f) => { const p = who({ x: 1.4 + f * 0.06, top: '#d8a04a', hairdo: 'bald', skin: '#f0c09a', mouth: f ? 'o' : 'flat', eyes: 'shut', lean: f ? 0.12 : -0.1, hands: [[1.18 + f * 0.24, 1.5], [1.42 + f * 0.24, 1.5]], legs: '#5a3a78' }), [x, y] = p.head; for (const e of [-1, 1]) { plate(x + e * 0.1 - 0.085, y - 0.08, 0.17, 0.2, '#3a3f60', 0.03); circ(x + e * 0.1, y + 0.01, 0.075, '!5ad8ff', LINE * 0.8); circ(x + e * 0.1 - 0.02, y + 0.035, 0.022, '!ffffff', 0); } plate(0.45, 0, 0.5, 0.72, '#5a4ab8'); mug(0.7, 0.72, G.white, f); } },
+
+  { id: 'disco', name: 'Living-room disco', wall: '#3a1f7a', floor: [F.dance, '#2a1458', '#ff2e88'], ceil: [C.hex, '#4a2a90'], strip: [L.corners, '#ff2e88'], side: 'synth.b1', beat: [2.1, 0.5], drift: [0.03, 0, 6.6],
+    back: () => { wall('#3a1f7a', { light: false }); for (const [x, c] of [[0.2, '#ff2e88'], [1.5, '#22c4ff'], [2.8, '#ffd400']] as const) poly([1.42, 2.9, 1.58, 2.9, x + 0.4, 0.1, x - 0.4, 0.1], sh(c, 0.75), 0); bar(1.5, 3.2, 1.5, 2.85, 0.03, INK, 0); circ(1.5, 2.6, 0.3, '#d6d3ea'); for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) if ((i + j) % 2 && Math.hypot(i - 2, j - 2) < 2.4) rect(1.28 + i * 0.09, 2.38 + j * 0.09, 0.075, 0.075, ['!ffffff', '!ff8fd0', '!8ff2ff'][(i * j) % 3], 0); },
+    set: () => { sofa(0.4, 2.2, G.pink); },
+    act: (f) => { who({ x: 0.72, top: G.gold, dress: true, hairdo: 'bun', hair: '#d83a7a', skin: '#6e4230', mouth: 'open', lean: f ? 0.14 : -0.14, hands: f ? [[0.36, 1.15], [1.12, 1.82]] : [[0.3, 1.78], [1.08, 1.05]], feet: f ? [[0.55, 0], [0.98, 0.06]] : [[0.46, 0.06], [0.88, 0]] }); who({ x: 1.5, y: f * 0.05, top: G.cyan, light: '#ffd400', legs: G.pink, hairdo: 'curly', hair: '#ff7a3c', skin: '#f0c09a', eyes: 'visor', mouth: 'grin', hands: f ? [[1.16, 1.9], [1.8, 0.98]] : [[1.2, 0.98], [1.84, 1.9]], feet: [[1.22 - f * 0.05, 0], [1.76 + f * 0.05, 0]], dip: f ? 0 : 0.08 }); who({ x: 2.28, top: '#5a4ab8', light: '#5cff6a', hairdo: 'mohawk', hair: '#5cdf6a', skin: '#d89a6c', mouth: 'open', lean: f ? -0.12 : 0.12, hands: f ? [[1.95, 1.75], [2.62, 1.75]] : [[1.98, 1.2], [2.6, 1.2]], elbow: [-1, -1], feet: f ? [[2.1, 0], [2.42, 0.1]] : [[2.14, 0.1], [2.46, 0]] }); } },
+
+  { id: 'cats', name: 'So many cats', wall: '#e86a9c', floor: [F.checks, '#f4e4f0', '#e890b8'], ceil: [C.panel, '#ffb8d4'], strip: [L.cove, '#ffd98a'], side: 'mural.b1', beat: [0.8, 0.5],
+    back: () => { wall('#e86a9c'); dots(0, 0.3, 3, 2.6, '#f088b0', true); for (const [x, y, w] of [[0.15, 1.3, 0.9], [1.85, 1.55, 1.0], [0.75, 2.05, 1.1]]) { plate(x, y, w, 0.1, '#5a4ab8', 0.03); } cat(0.55, 1.4, '#ff9a3c', 1, 0, 'loaf'); cat(2.3, 1.65, '#4a3a68', -1, 1); cat(1.25, 2.15, '#f4f0ff', 1, 0); },
+    set: () => { armchair(1.5, 1.35, '#2f9a8c', 1.3); plate(2.45, 0, 0.12, 1.4, '#d8a860', 0.02); plate(2.25, 1.35, 0.52, 0.1, G.violet, 0.03); },
+    act: (f) => { who({ x: 1.5, sit: true, top: G.violet, light: '#ffd400', hairdo: 'bun', hair: '#e8e4f8', skin: '#f0c09a', eyes: f ? 'shut' : 'dot', hands: [[1.22, 0.72], [1.78, 0.72]] }); cat(1.5, 0.52, '#ff9a3c', 1, f, 'loaf'); cat(1.52, 1.5, '#4a3a68', f ? 1 : -1, f, 'loaf'); cat(0.72, 0, '#f4f0ff', 1, f); cat(2.32, 0, '#ff9a3c', -1, 1 - f); cat(2.5, 0.0, '#4a3a68', -1, f); } },
+
+  { id: 'birthday', name: 'Birthday party', wall: '#ffb03c', floor: [F.checks, '#ffe8b0', '#ff8f7a'], ceil: [C.ring, '#ffd890'], strip: [L.cove, '#ff5ab0'], hang: 'bulbs', side: 'mural.b0', beat: [1.6, 0.5],
+    back: () => { wall('#ffb03c'); for (let i = 0; i < 8; i++) poly([i * 0.38, 2.75, i * 0.38 + 0.36, 2.75, i * 0.38 + 0.18, 2.42], cans[i % 6], LINE * 0.8); for (const [x, y, c] of [[0.35, 1.9, '#ff2e88'], [0.62, 2.1, '#22c4ff'], [2.35, 2.12, '#5cdf6a'], [2.65, 1.88, '#a46cff']] as const) { bar(x, y - 0.2, x + 0.04, 0.9, 0.015, INK, 0); ell(x, y, 0.17, 0.21, c); ell(x - 0.05, y + 0.08, 0.035, 0.05, '#ffffff', 0); } },
+    act: (f) => { const hat = (p: ReturnType<typeof who>, c: string) => { const [x, y] = p.head; poly([x - 0.13, y + 0.13, x + 0.13, y + 0.13, x, y + 0.44], c); circ(x, y + 0.45, 0.05, '!ffd400', LINE * 0.6); }; hat(who({ x: 0.72, y: f * 0.1, h: 1.3, top: '#5cdf6a', hairdo: 'curly', hair: '#2a1838', skin: '#6e4230', eyes: 'dot', mouth: 'open', hands: [[0.45, 1.35 + f * 0.1], [1.0, 1.35 + f * 0.1]] }), G.pink); hat(who({ x: 2.3, y: (1 - f) * 0.1, h: 1.3, top: G.cyan, hairdo: 'bob', hair: '#e8b03c', skin: '#f0c09a', eyes: 'dot', mouth: 'open', hands: [[2.02, 1.35 - f * 0.1 + 0.1], [2.58, 1.45 - f * 0.1]] }), G.gold); hat(who({ x: 1.5, h: 1.62, top: G.violet, light: '#ff5ab0', hairdo: 'short', hair: '#d83a7a', skin: '#d89a6c', eyes: 'dot', mouth: f ? 'o' : 'grin', hands: [[1.2, 0.95], [1.8, 0.95]] }), G.orange); table(0.95, 2.05, 0.68, G.white, '#ff8fbc'); plate(1.15, 0.72, 0.7, 0.24, '#fff0d8', 0.05); rect(1.15, 0.88, 0.7, 0.07, G.pink, LINE * 0.7); for (let i = 0; i < 4; i++) { rect(1.25 + i * 0.15, 0.95, 0.05, 0.13, G.cyan, LINE * 0.5); flame(1.275 + i * 0.15, 1.08, 0.1, (f + i) % 2); } } },
+
+  { id: 'band', name: 'Band practice', wall: '#8a3a4a', floor: [F.plates, '#5a3a58', '#6a4464'], ceil: [C.ducts, '#a85058'], strip: [L.floor, '#ff7a3c'], hang: 'cables', side: 'synth.b0', beat: [3.2, 0.5],
+    back: () => { wall('#8a3a4a'); for (let j = 0; j < 5; j++) for (let i = 0; i < 6; i++) poly([i * 0.5, 0.95 + j * 0.42, i * 0.5 + 0.48, 0.95 + j * 0.42, i * 0.5 + 0.24, 1.33 + j * 0.42], (i + j) % 2 ? '#a84a58' : '#742f40', 0); star(1.5, 2.0, 0.55, '!ffd400', 5, LINE * 1.4); star(1.5, 2.0, 0.32, '#8a3a4a', 5); },
+    set: () => { for (const x of [0.15, 2.2]) { plate(x, 0, 0.68, 0.9, G.dark); circ(x + 0.34, 0.42, 0.26, '#5a5f80'); circ(x + 0.34, 0.42, 0.1, '!ff7a3c', LINE * 0.7); } },
+    act: (f) => { who({ x: 0.92, y: 0.18, sit: true, top: '#2b2050', light: '#22e4ff', hairdo: 'long', hair: '#22a4c8', skin: '#f0c09a', mouth: 'open', hands: f ? [[0.6, 1.55], [1.2, 0.98]] : [[0.62, 1.0], [1.24, 1.55]] }); circ(0.92, 0.36, 0.34, G.red); circ(0.92, 0.36, 0.25, G.white, LINE * 0.7); star(0.92, 0.36, 0.14, G.gold); line(f ? [0.6, 1.55, 0.44, 1.8] : [0.62, 1.0, 0.44, 0.86], 0.03, '#d8a060', LINE * 0.6); line(f ? [1.2, 0.98, 1.4, 0.86] : [1.24, 1.55, 1.42, 1.8], 0.03, '#d8a060', LINE * 0.6); ell(0.42, 0.84 - (1 - f) * 0.02, 0.2, 0.05, '!ffd400', LINE * 0.8); ell(1.4, 0.84 - f * 0.02, 0.2, 0.05, '!ffd400', LINE * 0.8); const p = who({ x: 2.08, top: G.cyan, light: '#ff5ab0', hairdo: 'mohawk', hair: G.pink, skin: '#8a5638', lean: f ? 0.16 : -0.1, mouth: 'shout', eyes: 'visor', hands: f ? [[1.7, 1.3], [2.2, 0.82]] : [[1.68, 1.24], [2.22, 0.98]], feet: [[1.8, 0], [2.36, f * 0.08]] }); poly([2.08, 0.72, 2.42, 0.62, 2.5, 0.95, 2.28, 0.9, 2.36, 1.1, 2.06, 1.06], G.gold); line([2.1, 0.98, p.l[0] - 0.12, p.l[1] + 0.05], 0.07, '#5a3a2a'); circ(p.r[0], p.r[1], 0.066, '#8a5638', LINE * 0.8); } },
+
+  { id: 'yoga', name: 'Yoga, and getting off the ground', wall: '#4ab8a0', floor: [F.planks, '#d8b088', '#c8a07c'], ceil: [C.ring, '#90e0cc'], strip: [L.floor, '#ffd98a'], hang: 'plants', side: 'dojo.b0', beat: [0.5, 0.5], drift: [0, 0.14, 1.1],
+    back: () => { wall('#4ab8a0'); circ(1.5, 1.7, 0.95, '#ffb08a'); circ(1.5, 1.7, 0.72, '!ffd98a', LINE * 0.8); g.save(); g.beginPath(); g.arc(1.5, 1.7, 0.72, 0, 7); g.clip(); poly([0.6, 0.9, 1.2, 1.7, 1.6, 1.25, 2.0, 1.6, 2.5, 0.9], '#5a4ab8'); g.restore(); },
+    set: () => { plant(0.55, 0, 1.15, 0, '#f4f0ff'); plant(2.5, 0, 0.95, 2, G.orange); },
+    act: (f) => { ell(1.5, 0.06, 0.66, 0.07, '!ff5ab0', LINE * 0.8); for (const [x, h] of [[1.15, 0.24], [1.5, 0.3], [1.85, 0.24]]) bar(x, 0.14, x, 0.14 + h - f * 0.08, 0.025, '!ff8fd0', 0); who({ x: 1.5, y: 0.36, sit: true, top: G.pink, light: '#ffd400', legs: '#5a4ab8', hairdo: 'bun', hair: '#2a1838', skin: '#b87850', eyes: 'shut', mouth: 'smile', hands: [[1.08, 0.98 + f * 0.02], [1.92, 0.98 + f * 0.02]], feet: [[1.78, 0.5], [1.22, 0.5]] }); for (const [x, y, a] of [[0.92, 1.62, 0], [2.08, 1.62, 1]] as const) ring(x, y + (a ^ f ? 0.05 : 0), 0.08, 0.03, '!ffd98a', LINE * 0.7); } },
+
+  { id: 'gamer', name: 'Up all night gaming', wall: '#46246e', floor: [F.grid, '#241344', '#22e4ff'], ceil: [C.hex, '#3a2060'], strip: [L.corners, '#22e4ff'], hang: 'cables', side: 'den.b0', beat: [2.6, 0.4],
+    back: () => { wall('#46246e', { light: false }); plate(0.3, 0.8, 2.4, 1.6, G.dark, 0.14); rect(0.42, 0.92, 2.16, 1.36, '!22c4ff', LINE * 0.8); poly([0.42, 0.92, 2.58, 0.92, 2.58, 1.1, 1.9, 1.32, 1.2, 1.08, 0.42, 1.25], '#2f9a4a', LINE * 0.8); circ(2.1, 1.88, 0.17, '!ffd400', LINE * 0.7); for (const [x, y] of [[0.8, 1.62], [1.4, 1.5]]) { plate(x, y, 0.36, 0.12, '#c8743c', 0.02, LINE * 0.7); } star(1.0, 1.92, 0.13, '!ff2e88'); poly([1.5, 1.68, 1.66, 1.68, 1.72, 1.85, 1.58, 1.95, 1.44, 1.85], '!ff2e88', LINE * 0.7); },
+    set: () => { desk(0.35, 2.3, 0.72, '#3a2a68'); for (let i = 0; i < 4; i++) rect(0.5 + i * 0.13, 0.8, 0.1, 0.2, cans[i], LINE * 0.6); poly([2.1, 0.8, 2.5, 0.8, 2.56, 0.88, 2.04, 0.88], '#d8a060'); },
+    act: (f) => { const p = who({ x: 1.5 + f * 0.05, y: 0.12, sit: true, face: 'b', top: G.pink, hairdo: 'mohawk', hair: '#22c4ff', skin: '#d89a6c', lean: f ? 0.18 : -0.06, hands: f ? [[1.3, 1.2], [1.98, 1.32]] : [[1.2, 1.02], [1.8, 1.02]], elbow: [1, 1] }); plate(1.1, 0.42, 0.8, 0.78, G.gold, 0.16); for (const x of [1.3, 1.7]) bar(x, 0.6, x, 1.05, 0.05, '#ff7a3c', 0); bar(1.5, 0.05, 1.5, 0.42, 0.09, G.steel); for (const e of [-0.3, 0.3]) bar(1.5, 0.12, 1.5 + e, 0.04, 0.07, G.steel); cans2(p.head[0], p.head[1], 1.05, lit('#ff2e88')); } },
+
+  { id: 'painter', name: 'A robot sits for its portrait', wall: '#e4dcec', floor: [F.planks, '#c8a890', '#b89880'], ceil: [C.bars, '#f4ecf8'], strip: [L.none, '#ffffff'], side: 'mural.b1', beat: [0.9, 0.35],
+    back: () => { wall('#e4dcec', { light: false }); for (const [x, y, w, h, a, b] of [[0.2, 1.6, 0.75, 0.95, '#5a4ab8', '#ffd400'], [1.15, 1.95, 0.6, 0.65, '#ff5a4a', '#2b2050'], [1.95, 1.55, 0.85, 0.75, '#22a4c8', '#ff8fbc']] as const) { rect(x, y, w, h, '#d8a04a'); rect(x + 0.07, y + 0.07, w - 0.14, h - 0.14, a, LINE * 0.6); circ(x + w * 0.58, y + h * 0.55, Math.min(w, h) * 0.25, b, 0); poly([x + 0.1, y + 0.1, x + w * 0.6, y + 0.1, x + w * 0.3, y + h * 0.55], sh(b, 0.7), 0); } },
+    set: () => { plate(1.98, 0, 0.62, 0.5, '#5a4ab8', 0.05); robot(2.3, 0.5, 2, '#22a4c8', '#ffd400'); },
+    act: (f) => { line([0.98, 0, 1.24, 1.75], 0.05, G.wood); line([1.72, 0, 1.44, 1.75], 0.05, G.wood); plate(0.95, 0.72, 0.8, 0.95, '#ffffff', 0.01); plate(1.2, 0.92, 0.32, 0.3, '#22a4c8', 0.02, LINE * 0.7); plate(1.24, 1.26, 0.24, 0.2, '#e8e4f8', 0.02, LINE * 0.7); rect(1.28, 1.33, 0.16, 0.06, '#ffd400', LINE * 0.5); if (f) line([1.0, 0.85, 1.12, 1.0, 1.05, 1.15], 0.05, G.pink, 0); const p = who({ x: 0.62, face: 'r', top: G.gold, legs: '#3a4a9c', hairdo: 'bob', hair: '#d83a7a', skin: '#f0c09a', eyes: 'dot', mouth: f ? 'o' : 'smile', hands: [[0.52, 0.92], f ? [1.08, 1.2] : [0.98, 1.62]] }); ell(p.l[0] - 0.02, p.l[1], 0.17, 0.12, '#d8a060'); for (let i = 0; i < 3; i++) circ(p.l[0] - 0.1 + i * 0.08, p.l[1] + 0.03, 0.03, cans[i], 0); line([p.r[0], p.r[1], p.r[0] + 0.12, p.r[1] + (f ? 0 : 0.14)], 0.03, G.wood, LINE * 0.6); circ(p.r[0] + 0.13, p.r[1] + (f ? 0 : 0.15), 0.035, G.pink, LINE * 0.5); ell(p.head[0] - 0.02, p.head[1] + 0.17, 0.2, 0.08, G.dark); } },
+
+  { id: 'chef', name: 'Flambé gone big', wall: '#3aa0a8', floor: [F.checks, '#f4f0ff', '#2f6a78'], ceil: [C.bars, '#90dce0'], strip: [L.cove, '#ff7a3c'], side: 'galley.b0', beat: [2.4, 0.5],
+    back: () => { wall('#3aa0a8'); for (let j = 0; j < 4; j++) for (let i = 0; i < 6; i++) rect(i * 0.5 + 0.02, 0.9 + j * 0.25, 0.46, 0.21, (i + j) % 5 ? '#5ac0c4' : '#8ae0dc', 0); bar(0.2, 2.5, 2.8, 2.5, 0.05, G.steel); for (let i = 0; i < 4; i++) { bar(0.5 + i * 0.66, 2.48, 0.5 + i * 0.66, 2.3, 0.025, INK, 0); circ(0.5 + i * 0.66, 2.1, 0.19, ['#d8743c', '#8b8fb0', '#d8743c', '#5a5f80'][i]); } },
+    set: () => { robot(2.42, 0, 0, '#ffd400', '#ff2e4a'); },
+    act: (f) => { plate(0.35, 0, 1.25, 0.82, '#d6d3ea', 0.06); rect(0.5, 0.14, 0.95, 0.42, '!ff7a3c', LINE); for (let i = 0; i < 4; i++) circ(0.55 + i * 0.28, 0.7, 0.045, G.dark, 0); flame(0.95, 0.94, f ? 0.95 : 0.6, f); plate(0.65, 0.84, 0.62, 0.12, G.dark, 0.03); line([1.27, 0.9, 1.6, 0.94], 0.05, G.dark); const p = who({ x: 2.0, face: 'l', top: '#f4f0ff', coat: '#f4f0ff', legs: '#5a5f80', hairdo: 'bald', skin: '#d89a6c', eyes: 'wide', mouth: f ? 'shout' : 'o', lean: f ? 0.22 : 0.08, hands: f ? [[1.62, 1.72], [2.42, 1.72]] : [[1.64, 1.05], [2.3, 1.5]] }); const [x, y] = p.head; plate(x - 0.17, y + 0.1, 0.34, 0.16, '#f4f0ff', 0.02); puff(x, y + 0.34, 0.15); } },
+
+  { id: 'ghost', name: 'Something in the old flat', wall: '#3a4a7a', floor: [F.planks, '#4a3a68', '#3e305a'], ceil: [C.ducts, '#4a5a8a'], strip: [L.none, '#8ff2ff'], side: 'pod.b0', beat: [0.6, 0.35], drift: [0, 0, 1],
+    back: () => { wall('#3a4a7a', { light: false }); for (let i = 0; i < 5; i++) rect(0.2 + i * 0.6, 0.16, 0.22, 3.0, '#465890', 0); g.save(); g.translate(1.5, 2.05); g.rotate(-0.22); rect(-0.4, -0.45, 0.8, 0.9, '#d8a04a'); rect(-0.31, -0.36, 0.62, 0.72, '#241446', LINE * 0.7); circ(0, 0.06, 0.16, '#8a94c8', LINE * 0.6); for (const e of [-0.06, 0.06]) rect(e - 0.025, 0.06, 0.05, 0.04, '!ff2e4a', 0); g.restore(); for (let i = 0; i < 5; i++) line([0, 3.2, Math.cos(i * 0.38) * 0.8, 3.2 - Math.sin(i * 0.38) * 0.8], 0.02, '#c8d0f0', 0); for (const r of [0.3, 0.55]) ring(0, 3.2, r, 0.02, '#c8d0f0', 0, -1.5, 0); },
+    set: () => { armchair(0.95, 1.2, '#8a3a6a', 1.15); },
+    act: (f) => { who({ x: 0.95, y: f ? 0.02 : -0.16, h: 1.55, top: G.gold, hairdo: 'wild', hair: '#4a2a20', skin: '#f0c09a', eyes: 'wide', mouth: f ? 'shout' : 'o', hands: [[0.66, 0.98], [1.24, 0.98]] }); armchair(0.95, 1.15, '#a84a7c', 0.95); const x = 2.02 - f * 0.12, y = 0.34 + f * 0.14, c = '!8ff2ff'; g.beginPath(); g.moveTo(x - 0.42, y); g.quadraticCurveTo(x - 0.46, y + 1.45, x, y + 1.5); g.quadraticCurveTo(x + 0.46, y + 1.45, x + 0.42, y); for (let i = 0; i < 6; i++) g.lineTo(x + 0.42 - (i + 0.5) * 0.14, y + (i % 2 === f ? 0.16 : -0.03)); g.closePath(); g.fillStyle = col(c); g.fill(); ink(LINE * 1.1); for (let i = 0; i < 5; i++) rect(x - 0.36, y + 0.3 + i * 0.16, 0.72, 0.035, '#5ab8e0', 0); for (const e of [-0.14, 0.14]) ell(x + e - 0.05, y + 1.08, 0.065, 0.1, INK, 0); ell(x - 0.05, y + 0.8, 0.1, f ? 0.15 : 0.07, INK, 0); for (const e of [-1, 1]) line([x + e * 0.36, y + 0.8, x + e * 0.58, y + (f ? 1.25 : 0.9)], 0.14, c); } },
+
+  { id: 'treadmill', name: 'Treadmill marathon', wall: '#3a6ac8', floor: [F.plates, '#4a5488', '#424a7a'], ceil: [C.bars, '#8aa8f0'], strip: [L.floor, '#5cff6a'], side: 'dojo.b1', beat: [3.4, 0.5],
+    back: () => { wall('#3a6ac8'); screen(0.45, 1.25, 2.1, 1.15, '#ff8f5a', '#ffd400', 'sun'); bar(1.5, 1.2, 1.35, 1.72, 0.05, '!ffffff', 0); },
+    act: (f) => { plate(0.55, 0.02, 1.8, 0.2, G.dark, 0.05); tube(0.7, 0.12, 2.15, 0.12, '#5cff6a', 0.05); line([2.25, 0.2, 2.12, 1.1], 0.08, G.steel); plate(1.88, 1.05, 0.46, 0.2, G.dark, 0.04); rect(1.95, 1.1, 0.3, 0.09, '!5cff6a', 0); who({ x: 1.38, y: 0.2, face: 'r', top: G.orange, light: '#ffffff', legs: '#2b2050', hairdo: 'bun', hair: '#e8b03c', skin: '#b87850', lean: 0.2, mouth: 'open', dip: f * 0.05, hands: f ? [[1.24, 0.98], [1.9, 1.32]] : [[1.86, 1.3], [1.26, 1.0]], elbow: f ? [-1, -1] : [1, 1], feet: f ? [[0.86, 0.5], [1.74, 0.24]] : [[1.62, 0.46], [1.12, 0.22]] }); for (const [x, y] of f ? [[1.0, 1.72], [0.86, 1.5]] : [[1.06, 1.88], [0.92, 1.66], [0.8, 1.42]]) ell(x, y, 0.035, 0.055, '!8ff2ff', LINE * 0.6); } },
+
+  { id: 'opera', name: 'Aria practice', wall: '#a82e5a', floor: [F.hex, '#d8a04a', '#8a2a4a'], ceil: [C.ring, '#d86a8a'], strip: [L.cove, '#ffd98a'], hang: 'rings', side: 'archive.b1', beat: [1.2, 0.5],
+    back: () => { wall('#a82e5a'); for (const e of [0, 1]) { const x = e ? 2.15 : 0; poly(e ? [2.3, 3.2, 3, 3.2, 3, 0.16, 2.62, 0.16] : [0, 3.2, 0.7, 3.2, 0.38, 0.16, 0, 0.16], '#5a1a4a'); for (let i = 0; i < 3; i++) bar(x + 0.12 + i * 0.22 + (e ? 0.22 : 0), 3.1, x + 0.1 + i * 0.12 + (e ? 0.45 : 0), 0.3, 0.03, '#7a2a60', 0); } ell(1.5, 2.05, 0.42, 0.5, '#d8a04a'); ell(1.5, 2.05, 0.32, 0.4, '#8fc8e0', LINE * 0.7); poly([1.3, 2.1, 1.55, 2.38, 1.65, 2.33, 1.27, 1.95], '#d6f0f8', 0); },
+    act: (f) => { robot(0.52, 0.42, 0, '#5a4ab8', '#ffd400'); poly([0.72, 0.62, 1.42, 0.62, 1.42, 0.98, 1.2, 1.02, 0.95, 0.9, 0.72, 0.88], G.dark); poly([0.92, 0.94, 1.42, 1.0, 1.5, 1.5, 1.02, 1.2], '#3a2f6a'); rect(0.62, 0.66, 0.36, 0.07, '#ffffff', LINE * 0.7); for (const x of [0.82, 1.35]) bar(x, 0, x, 0.6, 0.06, G.dark); who({ x: 2.05, h: 1.82, face: 'l', top: G.gold, dress: true, hairdo: 'bun', hair: '#2a1838', skin: '#8a5638', eyes: 'shut', mouth: f ? 'shout' : 'open', light: '#ff2e88', lean: f ? 0.1 : -0.04, hands: f ? [[1.62, 1.62], [2.52, 1.62]] : [[1.72, 1.15], [2.42, 1.15]] }); note(1.62 - f * 0.12, 1.86, '!ffd400', 1.1); note(1.2, 1.72 + f * 0.12, '!ff8fd0'); if (f) for (const p of [[2.4, 1.98, 2.5, 2.08], [2.52, 1.9, 2.64, 1.93]]) line(p, 0.04, '!ffffff', LINE * 0.6); } },
+
+  { id: 'jungle', name: 'Houseplant jungle, and one is hungry', wall: '#2f8f7a', floor: [F.hex, '#a8d8b8', '#5ab890'], ceil: [C.bars, '#90d8bc'], strip: [L.none, '#ff7ad8'], side: 'grow.b0', beat: [1.1, 0.4],
+    back: 'grow.b0',
+    set: () => { plant(0.5, 0, 1.7, 0, G.orange, '#28a860'); plant(1.35, 0, 1.3, 1, G.gold, '#5cc83f'); },
+    act: (f) => { plate(1.95, 0, 0.66, 0.5, G.pink, 0.08); curve([2.28, 0.5, 2.5, 0.95, 2.1, 1.05, 2.18, 1.45], 0.09, '#2fa866'); for (const e of [-1, 1]) ell(2.28 + e * 0.24, 0.72, 0.22, 0.08, '#28a860', LINE * 0.8, e * 0.5); const o = f ? 0.32 : 0.08; for (const e of [-1, 1]) { g.save(); g.translate(2.2, 1.5); g.rotate(Math.PI * 0.94 + e * o); g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(0.12, e * 0.32, 0.55, e * 0.1); g.lineTo(0.52, 0); g.closePath(); g.fillStyle = col('#5cdf6a'); g.fill(); ink(); poly([0.12, 0, 0.52, 0, 0.5, e * 0.05, 0.14, e * 0.06], G.pink, 0); for (let i = 0; i < 4; i++) poly([0.18 + i * 0.09, 0, 0.26 + i * 0.09, 0, 0.22 + i * 0.09, -e * 0.09], '#ffffff', LINE * 0.4); g.restore(); } const p = who({ x: 1.02 - f * 0.08, face: 'r', top: G.violet, light: '#ffd400', hairdo: 'curly', hair: '#4a2a20', skin: '#6e4230', eyes: f ? 'wide' : 'dot', mouth: f ? 'shout' : 'smile', lean: f ? -0.24 : 0.02, hands: f ? [[0.7, 1.4], [1.2, 1.3]] : [[0.82, 0.82], [1.4, 1.15]] }), [x, y] = p.r; plate(x - 0.1, y - 0.16, 0.26, 0.22, G.cyan, 0.03); line([x + 0.14, y - 0.06, x + 0.3, y + 0.08], 0.045, G.cyan); if (!f) for (let i = 0; i < 3; i++) ell(x + 0.36 + i * 0.03, y - 0.02 - i * 0.13, 0.025, 0.045, '!8ff2ff', LINE * 0.4); } },
+
+  { id: 'trains', name: 'The model railway', wall: '#c89a5a', floor: [F.planks, '#8a5a4a', '#784c42'], ceil: [C.panel, '#e8c890'], strip: [L.none, '#ffd98a'], hang: 'pendants', side: 'workshop.b0', beat: [0.7, 0.5],
+    back: () => { wall('#c89a5a'); cubbies(0.25, 1.5, 2.5, 1.15, 4, 2, '#8a4a3a', '!ffe0a0', (x, y, w, h, i) => { plate(x + 0.04, y + 0.06, w - 0.08, h * 0.45, cans[i % 6], 0.03, LINE * 0.6); circ(x + 0.14, y + 0.07, 0.05, INK, 0); circ(x + w - 0.14, y + 0.07, 0.05, INK, 0); }); },
+    act: (f) => { who({ x: 1.95, face: 'l', top: '#3a5ac0', light: '#ffd400', hairdo: 'cap', hair: G.red, skin: '#f0c09a', mouth: f ? 'grin' : 'smile', eyes: 'dot', lean: -0.14, hands: [[1.5, 1.06], [2.3, 1.02]] }); plate(1.38, 0.94, 0.2, 0.13, G.dark, 0.02); rect(1.44, 1.03, 0.06, 0.05, f ? '!5cff6a' : '!ff4a4a', 0); table(0.3, 2.7, 0.72, '#5cb86a'); poly([0.42, 0.76, 0.72, 1.28, 0.95, 0.95, 1.1, 1.12, 1.32, 0.76], '#5a4ab8'); poly([0.61, 1.09, 0.72, 1.28, 0.81, 1.15, 0.72, 1.08], '#ffffff', 0); rect(0.68, 0.76, 0.2, 0.2, INK, 0); tube(0.35, 0.79, 2.65, 0.79, '#22e4ff', 0.035); const x = f ? 0.95 : 1.5; for (let i = 0; i < 3; i++) plate(x + i * 0.32, 0.84, 0.29, 0.18, [G.red, G.gold, G.cyan][i], 0.05, LINE * 0.8); rect(x + 0.06, 0.92, 0.1, 0.05, '!ffffff', 0); plant(2.52, 0.76, 0.36, 1, G.orange, '#2fa866'); } },
+
+  { id: 'stargazer', name: 'Stargazer, and somebody waving back', wall: '#2a2c78', floor: [F.plates, '#3a3a80', '#44449a'], ceil: [C.ring, '#4a4ca8'], strip: [L.floor, '#a46cff'], hang: 'mobile', side: 'cosmos.b1', beat: [0.8, 0.5],
+    back: () => { wall('#2a2c78', { light: false }); pane(0.4, 0.95, 2.2, 1.65, '#8a94d8', '#12103a'); for (let i = 0; i < 16; i++) star(0.5 + ((i * 0.618) % 1) * 2.0, 1.05 + ((i * 0.377) % 1) * 1.45, 0.035 + (i % 3) * 0.012, '!ffffff', 4, 0); circ(2.05, 2.15, 0.27, '!ffb35a', LINE * 0.7); bar(1.65, 2.05, 2.45, 2.27, 0.045, '!ff5ab0', LINE * 0.6); },
+    set: () => { poly([0.55, 1.72, 0.85, 1.72, 1.15, 0.3, 0.25, 0.3], '#4a4ab0', 0); ell(0.7, 1.74, 0.46, 0.13, '#8b98d8'); g.beginPath(); g.arc(0.7, 1.79, 0.23, 0, Math.PI); g.closePath(); g.fillStyle = col('!8fffc8'); g.fill(); ink(); circ(0.7, 1.89, 0.09, '#2f9a5a', LINE * 0.5); for (const e of [-0.035, 0.035]) circ(0.7 + e, 1.9, 0.022, INK, 0); for (let i = 0; i < 4; i++) circ(0.4 + i * 0.2, 1.71, 0.035, '!ffd400', LINE * 0.4); },
+    act: (f) => { for (const d of [-0.28, 0.02, 0.3]) bar(1.45, 0.92, 1.45 + d, 0, 0.05, G.steel); g.save(); g.translate(1.45, 1.0); g.rotate(-0.5); plate(-0.5, -0.1, 0.95, 0.2, '#f4f0ff', 0.03); plate(-0.62, -0.13, 0.18, 0.26, G.pink, 0.03); plate(0.42, -0.06, 0.16, 0.12, G.dark, 0.02); g.restore(); who({ x: 2.15, face: 'l', top: G.violet, light: '#ffd400', hairdo: 'long', hair: '#ff7a3c', skin: '#f0c09a', eyes: f ? 'wide' : 'dot', mouth: 'open', hands: f ? [[1.72, 1.76], [2.42, 0.9]] : [[1.92, 1.82], [2.42, 0.9]] }); } },
+
+  { id: 'pillows', name: 'Pillow fight', wall: '#4aa8e0', floor: [F.planks, '#d8a878', '#c89868'], ceil: [C.ring, '#90d0f4'], strip: [L.cove, '#ffd400'], hang: 'bulbs', side: 'cosmos.b0', beat: [1.8, 0.5],
+    back: 'cosmos.b0',
+    set: () => { plate(0.45, 0.05, 2.1, 0.42, '#5a4ab8', 0.1); plate(0.5, 0.36, 2.0, 0.2, G.white, 0.06); },
+    act: (f) => { const pil = (x: number, y: number, a: number, c: string) => { g.save(); g.translate(x, y); g.rotate(a); plate(-0.3, -0.19, 0.6, 0.38, c, 0.1); g.restore(); }; const a = who({ x: 0.9, y: 0.3 + f * 0.14, h: 1.35, face: 'r', top: G.pink, hairdo: 'long', hair: '#e8b03c', skin: '#f0c09a', eyes: 'dot', mouth: 'open', lean: f ? 0.18 : -0.14, hands: f ? [[1.2, 1.25], [1.32, 1.2]] : [[0.62, 1.72], [0.78, 1.78]] }), b = who({ x: 2.1, y: 0.44 - f * 0.14, h: 1.35, face: 'l', top: '#5cdf6a', hairdo: 'curly', hair: '#2a1838', skin: '#6e4230', eyes: 'dot', mouth: 'grin', lean: f ? 0.14 : -0.18, hands: f ? [[2.22, 1.78], [2.4, 1.72]] : [[1.68, 1.28], [1.8, 1.32]] }); pil(a.r[0] + (f ? 0.2 : -0.04), a.r[1] + (f ? 0.02 : 0.16), f ? 0.2 : -0.7, '#ffffff'); pil(b.l[0] - (f ? -0.06 : 0.2), b.l[1] + (f ? 0.17 : 0.02), f ? 0.6 : -0.2, G.gold); for (let i = 0; i < 9; i++) ell(0.7 + ((i * 0.618 + f * 0.05) % 1) * 1.6, 0.75 + ((i * 0.41 + 1 - f * 0.05) % 1) * 1.2, 0.055, 0.022, '#ffffff', LINE * 0.5, i + f); } },
+
+  { id: 'magic', name: 'The magician rehearses', wall: '#5a2a8a', floor: [F.checks, '#3a1f68', '#7a3aa8'], ceil: [C.ring, '#7a44b0'], strip: [L.cove, '#ffd400'], side: 'dojo.b1', beat: [0.7, 0.5],
+    back: () => { wall('#5a2a8a', { light: false }); for (const e of [0, 1]) { poly(e ? [2.2, 3.2, 3, 3.2, 3, 0.16, 2.6, 0.16] : [0, 3.2, 0.8, 3.2, 0.4, 0.16, 0, 0.16], G.red); for (let i = 0; i < 3; i++) bar(e ? 2.4 + i * 0.22 : 0.12 + i * 0.22, 3.1, e ? 2.68 + i * 0.12 : 0.08 + i * 0.12, 0.3, 0.035, '#a81c3c', 0); } for (let i = 0; i < 7; i++) star(0.95 + ((i * 0.618) % 1) * 1.15, 1.1 + ((i * 0.41) % 1) * 1.5, 0.09 + (i % 2) * 0.05, ['!ffd400', '!ff8fd0', '!8ff2ff'][i % 3], 4); },
+    act: (f) => { table(1.6, 2.5, 0.62, G.gold, '#22a4c8'); if (f) { for (const e of [-1, 1]) ell(2.05 + e * 0.075, 1.52, 0.05, 0.19, '#ffffff', LINE * 0.8, -e * 0.15); ell(2.05, 1.22, 0.17, 0.17, '#ffffff'); for (const e of [-0.06, 0.06]) circ(2.05 + e, 1.25, 0.024, INK, 0); circ(2.05, 1.19, 0.022, G.pink, 0); star(2.05, 1.86, 0.13, '!ffd400', 4); } rect(1.85, 0.66, 0.4, 0.4, G.dark); rect(1.85, 0.74, 0.4, 0.08, G.pink, LINE * 0.6); ell(2.05, 1.06, 0.3, 0.05, G.dark); const p = who({ x: 1.0, face: 'r', top: G.dark, coat: '#a81c5a', legs: G.dark, hairdo: 'bald', skin: '#d89a6c', eyes: 'dot', mouth: f ? 'open' : 'smile', hands: f ? [[0.62, 1.72], [1.55, 1.5]] : [[0.72, 1.05], [1.45, 1.3]] }), [x, y] = p.head; rect(x - 0.14, y + 0.14, 0.28, 0.3, G.dark); rect(x - 0.14, y + 0.18, 0.28, 0.06, G.pink, LINE * 0.5); plate(x - 0.24, y + 0.1, 0.48, 0.07, G.dark, 0.02); line([p.r[0], p.r[1], p.r[0] + 0.24, p.r[1] - 0.02], 0.035, G.white, LINE * 0.7); star(p.r[0] + 0.28, p.r[1] - 0.02, f ? 0.15 : 0.08, '!ffffff', 4, LINE * 0.6); } },
+
+  { id: 'dinner', name: 'Candlelit dinner, one of them a hologram', wall: '#7a2a52', floor: [F.planks, '#6a2f4a', '#5a2842'], ceil: [C.ring, '#b05a7a'], strip: [L.floor, '#ff5ab0'], hang: 'bulbs', side: 'zen.b1', beat: [0.7, 0.5],
+    back: () => { wall('#7a2a52'); pane(0.55, 1.05, 1.9, 1.5, '#d8a04a', '#241446'); for (let i = 0; i < 8; i++) { const h = 0.35 + 0.55 * Math.abs(Math.sin(i * 1.9 + 0.6)); rect(0.57 + i * 0.236, 1.05, 0.22, h, '#4a2a78', LINE * 0.5); for (let k = 0; k * 0.14 < h - 0.18; k++) rect(0.62 + i * 0.236 + (k % 2) * 0.07, 1.12 + k * 0.14, 0.05, 0.05, '!ffd98a', 0); } circ(1.95, 2.25, 0.17, '!ffe8c0', 0); },
+    set: () => { seat(0.72, 0, G.violet, 1); seat(2.28, 0, G.violet, -1); },
+    act: (f) => { who({ x: 0.78, sit: true, face: 'r', top: '#2f3a78', light: '#ffd400', hairdo: 'short', hair: '#1c1230', skin: '#8a5638', eyes: 'dot', mouth: 'smile', hands: [[0.95, 0.8], f ? [1.22, 1.24] : [1.18, 0.96]] }); const X = 2.2; ell(X, 0.44, 0.22, 0.05, '!22e4ff', LINE * 0.8); g.globalAlpha = 0.95; who({ x: X, sit: true, face: 'l', top: '!5ad8ff', dress: true, hairdo: 'bob', hair: '!b8f4ff', skin: '!8ff2ff', legs: '!22c4ff', shoes: '!22c4ff', eyes: 'dot', mouth: 'smile', hands: [f ? [1.78, 1.24] : [1.82, 0.96], [2.05, 0.8]] }); g.globalAlpha = 1; for (let i = 0; i < 7; i++) rect(X - 0.32, 0.55 + i * 0.13 + f * 0.05, 0.64, 0.022, '#2a80c8', 0); table(1.08, 1.92, 0.68, G.white, '#ffffff'); for (const x of [1.4, 1.6]) { rect(x - 0.03, 0.72, 0.06, 0.24, G.gold, LINE * 0.6); flame(x, 0.96, 0.14, x > 1.5 ? f : 1 - f); } for (const [x, c] of [[1.24, '#ff2e88'], [1.76, '!8ff2ff']] as const) { const y = f ? 1.24 : 0.98; poly([x - 0.07, y + 0.2, x + 0.07, y + 0.2, x + 0.02, y + 0.06, x - 0.02, y + 0.06], c, LINE * 0.7); bar(x, y + 0.06, x, y - 0.04, 0.02, INK, 0); } heart(1.5, 1.72 + f * 0.05, f ? 0.19 : 0.15, '!ff2e88', LINE); } },
+
+  { id: 'boxer', name: 'Training for the big fight', wall: '#b8583c', floor: [F.mats, '#3a6ac8', '#2f58a8'], ceil: [C.ducts, '#c87850'], strip: [L.none, '#ffd400'], hang: 'bars', side: 'workshop.b1', beat: [2.2, 0.45],
+    back: () => { wall('#b8583c'); for (let j = 0; j < 12; j++) for (let i = 0; i < 5; i++) if ((i * 7 + j * 5) % 6 < 2) rect(i * 0.62 + (j % 2) * 0.3, 0.3 + j * 0.24, 0.52, 0.17, (i + j) % 2 ? '#d87a4a' : '#943f36', LINE * 0.6); plate(1.75, 1.35, 0.9, 1.15, G.gold, 0.03); circ(2.2, 2.0, 0.24, '#d89a6c'); rect(1.96, 2.02, 0.48, 0.12, '!ff2e4a', LINE * 0.6); poly([1.8, 1.4, 2.6, 1.4, 2.45, 1.75, 1.95, 1.75], '#2f3a78', LINE * 0.8); },
+    act: (f) => { const a = f ? -0.3 : 0.04; g.save(); g.translate(0.85, 2.9); g.rotate(a); bar(0, 0.3, 0, -0.75, 0.035, G.steel); plate(-0.22, -1.95, 0.44, 1.2, G.red, 0.1); rect(-0.22, -1.2, 0.44, 0.1, '#ffffff', LINE * 0.7); rect(-0.22, -1.75, 0.44, 0.1, '#ffffff', LINE * 0.7); g.restore(); const p = who({ x: f ? 1.68 : 1.82, face: 'l', top: '#ffffff', light: '#ff2e4a', legs: '#5a4ab8', hairdo: 'mohawk', hair: '#1c1230', skin: '#6e4230', eyes: 'mad', mouth: 'flat', lean: f ? -0.26 : 0.06, dip: 0.08, hands: f ? [[0.98, 1.4], [1.6, 1.36]] : [[1.48, 1.42], [1.72, 1.4]], feet: [[1.45, 0], [2.12, f * 0.05]] }); for (const [x, y] of [p.r, p.l]) { circ(x, y, 0.12, G.gold); ell(x - 0.03, y + 0.04, 0.03, 0.02, '#fff4b0', 0); } if (f) star(0.98, 1.42, 0.28, '!ffffff', 8, LINE), circ(p.l[0], p.l[1], 0.12, G.gold); } },
+
+  { id: 'moving', name: 'Moving day', wall: '#6ab8b0', floor: [F.planks, '#c89a78', '#b88a6c'], ceil: [C.ducts, '#a0dcd4'], strip: [L.none, '#fff0c0'], side: 'mural.b1', beat: [1.3, 0.5],
+    back: () => { wall('#6ab8b0'); for (const [x, y, w, h] of [[0.35, 1.5, 0.6, 0.75], [1.3, 1.75, 0.45, 0.55], [2.1, 1.4, 0.6, 0.9]]) rect(x, y, w, h, '#88d0c4', 0); bar(1.5, 3.2, 1.5, 2.72, 0.025, INK, 0); circ(1.5, 2.62, 0.11, '!fff0b0'); },
+    set: () => { box(0.25, 0, 0.7, 0.5); box(0.32, 0.5, 0.55, 0.42, '#c88a50'); box(0.38, 0.92, 0.42, 0.34); },
+    act: (f) => { const p = who({ x: 1.12 + f * 0.05, face: 'r', top: G.orange, hairdo: 'cap', hair: '#3a5ac0', skin: '#d89a6c', eyes: 'wide', mouth: f ? 'o' : 'flat', lean: f ? 0.08 : -0.12, hands: [[1.32, 0.86], [1.52, 0.82]], feet: f ? [[0.88, 0.05], [1.36, 0]] : [[1.0, 0], [1.3, 0.05]] }); const d = f ? 0.05 : -0.05; box(1.24, 0.86, 0.52, 0.4); g.save(); g.translate(1.5 + d, 1.26); g.rotate(-d * 1.6); box(-0.22, 0, 0.44, 0.34, '#c88a50'); g.translate(d, 0.34); g.rotate(-d * 1.6); box(-0.17, 0, 0.34, 0.26); plant(0, 0.26, 0.3, 3, G.pink); g.restore(); void p; robot(2.3, 0, 2, '#22a4c8', '#ffd400'); for (const e of [-1, 1]) line([2.3 + e * 0.28, 0.95, 2.3 + e * 0.46, 1.15, 2.3 + e * 0.36, 1.4 + f * 0.04], 0.1, G.steel); g.save(); g.translate(2.3, 1.4 + f * 0.04); plate(-0.55, 0, 1.1, 0.24, G.violet); plate(-0.55, 0.24, 0.2, 0.18, G.violet); plate(0.35, 0.24, 0.2, 0.18, G.violet); g.restore(); } },
+
+  { id: 'dogtv', name: 'The dog has the remote', wall: '#c8743c', floor: [F.planks, '#7a4a5a', '#6a3e4e'], ceil: [C.panel, '#e8a870'], strip: [L.none, '#22e4ff'], hang: 'pendants', side: 'mod.b1', beat: [0.9, 0.3],
+    back: 'mod.b0',
+    set: () => { bar(2.55, 0, 2.55, 1.5, 0.05, '#d8a04a'); poly([2.28, 1.45, 2.82, 1.45, 2.7, 1.85, 2.4, 1.85], '!ffd98a'); },
+    act: (f) => { sofa(0.45, 2.1, '#2f9a8c', 1.05); dog(1.5, 0.42, '#d8904a', 1, f, 0); line([1.7, 0.92, 1.92, 0.98 + f * 0.05], 0.11, '#d8904a'); plate(1.86, 0.96 + f * 0.05, 0.13, 0.3, G.dark, 0.03, LINE * 0.8); circ(1.925, 1.18 + f * 0.05, 0.03, f ? '!ff2e4a' : '#8a2a4a', 0); if (f) for (let i = 0; i < 2; i++) ring(1.925, 1.28, 0.1 + i * 0.1, 0.03, '!ff8fd0', LINE * 0.4, 0.9, 2.3); poly([0.78, 0.52, 1.08, 0.52, 1.14, 0.82, 0.72, 0.82], G.red); for (let i = 0; i < 6; i++) circ(0.78 + i * 0.063, 0.86 + (i % 2) * 0.05, 0.05, '#fff0c0', LINE * 0.5); cat(2.3, 0.5, '#5a4a78', -1, f, 'loaf'); plate(0.55, 0, 1.9, 0.28, '#5a3a68', 0.05); mug(2.2, 0.28, G.gold, f); } },
+
+  { id: 'office', name: 'Still at work at 3 a.m.', wall: '#4a5aa8', floor: [F.plates, '#5a6090', '#50567f'], ceil: [C.bars, '#8a98d8'], strip: [L.none, '#8ff2ff'], side: 'ops.b0', beat: [0.6, 0.5],
+    back: () => { wall('#4a5aa8'); pane(0.35, 1.05, 1.5, 1.4, '#8a94d8', '#1a1444'); circ(1.4, 2.1, 0.17, '!ffe8b0', 0); for (let i = 0; i < 6; i++) rect(0.37 + i * 0.245, 1.05, 0.22, 0.3 + ((i * 7) % 4) * 0.13, '#3a3580', LINE * 0.5); circ(2.4, 2.05, 0.3, G.white); bar(2.4, 2.05, 2.62, 2.05, 0.035, INK, 0); bar(2.4, 2.05, 2.4, 2.26, 0.03, G.red, 0); },
+    act: (f) => { robot(2.4, 0, 0, G.gold); line([2.18, 0.5, 2.02, 0.78], 0.06, G.steel); who({ x: 1.35, y: 0.05, sit: true, top: '#f4f0ff', light: '#ff5ab0', hairdo: 'wild', hair: '#4a2a20', skin: '#f0c09a', eyes: 'shut', mouth: f ? 'o' : 'flat', lean: -0.34, hands: [[0.92, 0.86], [1.62, 0.86]] }); desk(0.4, 1.75, 0.74, '#d6d3ea'); plate(1.25, 0.82, 0.58, 0.42, G.dark, 0.05); rect(1.3, 0.87, 0.48, 0.32, '#5a5f90', LINE * 0.6); for (let i = 0; i < 6; i++) rect(0.45 + (i % 2) * 0.03, 0.82 + i * 0.07, 0.34, 0.07, i % 3 ? '#ffffff' : G.gold, LINE * 0.6); mug(1.98, 0.8, G.pink, f); snore(1.3 + f * 0.04, 1.66 + f * 0.06, 0.06, '!8ff2ff'); snore(1.55 + f * 0.05, 1.88 + f * 0.07, 0.095, '!ffffff'); } },
+
+  { id: 'karaoke', name: 'Karaoke night', wall: '#8a2a8a', floor: [F.plates, '#3a1f58', '#4a2668'], ceil: [C.hex, '#a84aa8'], strip: [L.corners, '#ff5ab0'], hang: 'bulbs', side: 'synth.b0', beat: [1.6, 0.5],
+    back: () => { wall('#8a2a8a', { light: false }); screen(0.55, 1.05, 1.9, 1.25, '#ff5ab0', '#ffd400', 'sun'); for (let i = 0; i < 3; i++) { rect(0.75, 1.98 - i * 0.18, 1.3 - i * 0.28, 0.09, '!ffffff', LINE * 0.5); if (i < 2) rect(0.75, 1.98 - i * 0.18, i ? 0.5 : 1.3, 0.09, '!22e4ff', LINE * 0.5); } },
+    act: (f) => { sofa(0.4, 1.25, G.violet, 1.0); who({ x: 0.92, y: 0.05, sit: true, top: G.gold, hairdo: 'curly', hair: '#2a1838', skin: '#d89a6c', eyes: 'shut', mouth: 'sad', hands: [[0.74, 1.34], [1.1, 1.34]], elbow: [-1, -1] }); const p = who({ x: 2.02, face: 'l', top: G.cyan, light: '#ff5ab0', legs: G.pink, hairdo: 'long', hair: '#ff7a3c', skin: '#f0c09a', eyes: 'shut', mouth: 'shout', lean: f ? 0.2 : -0.06, hands: f ? [[1.82, 1.42], [2.5, 1.78]] : [[1.72, 1.34], [2.4, 1.05]], feet: [[1.8, 0], [2.3, f * 0.08]] }), [x, y] = p.l; line([x, y - 0.12, x + 0.01, y + 0.06], 0.06, G.dark, LINE * 0.7); circ(x + 0.01, y + 0.12, 0.075, '#d6d3ea', LINE * 0.8); for (const [a, b, c] of [[1.5, 1.78, '!ffd400'], [1.28, 1.98, '!8ff2ff']] as const) note(a - f * 0.08, b + f * 0.05, c); } },
+
+  { id: 'lullaby', name: 'Rocking the baby to sleep', wall: '#3a3a98', floor: [F.mats, '#5a5ab8', '#4a4aa0'], ceil: [C.ring, '#5a5ac0'], strip: [L.floor, '#ffb35a'], hang: 'mobile', side: 'cosmos.b1', beat: [0.45, 0.5],
+    back: () => { wall('#3a3a98', { light: false }); for (let i = 0; i < 12; i++) star(0.2 + ((i * 0.618) % 1) * 2.6, 1.0 + ((i * 0.377) % 1) * 1.8, 0.07 + (i % 3) * 0.03, i % 2 ? '!fff0a0' : '!b8c8ff', 5, 0, i); circ(2.1, 2.05, 0.38, '!fff0b0'); circ(2.26, 2.14, 0.32, '#3a3a98', 0); },
+    set: () => { plate(1.72, 0.2, 1.05, 0.12, G.white, 0.03); plate(1.72, 0.86, 1.05, 0.1, G.white, 0.03); for (let i = 0; i < 7; i++) bar(1.79 + i * 0.15, 0.3, 1.79 + i * 0.15, 0.88, 0.04, G.white, LINE * 0.7); for (const x of [1.78, 2.71]) bar(x, 0, x, 1.05, 0.07, G.white); },
+    act: (f) => { const d = f ? 0.05 : -0.05; who({ x: 1.12, top: '#ff8f7a', hairdo: 'bun', hair: '#4a2a20', skin: '#b87850', eyes: 'shut', mouth: 'smile', lean: d * 2, hands: [[1.0 + d, 0.98], [1.4 + d, 1.06]] }); g.save(); g.translate(1.2 + d, 1.1); g.rotate(0.3 + d); ell(0, 0, 0.3, 0.14, '!fff0d0'); circ(0.2, 0.05, 0.1, '#d89a6c', LINE * 0.8); for (const e of [-0.03, 0.04]) { g.beginPath(); g.arc(0.21 + e, 0.06, 0.018, 3.4, 6.0); ink(0.016); } g.restore(); circ(1.42 + d, 1.05, 0.066, '#b87850', LINE * 0.8); note(1.62, 1.6 + f * 0.07, '!ffb35a', 0.8); note(0.62, 1.52 - f * 0.07 + 0.07, '!8ff2ff', 0.7); } },
+
+  { id: 'knitting', name: 'Grandma knitting a very long scarf', wall: '#b85a5a', floor: [F.planks, '#8a5a4a', '#784c42'], ceil: [C.panel, '#d88a78'], strip: [L.none, '#ffd98a'], hang: 'pendants', side: 'mod.b1', beat: [2.2, 0.5],
+    back: () => { wall('#b85a5a'); dots(0, 0.3, 3, 2.6, '#c86c66', true, 0.2); for (const [x, y, r, c, d] of [[0.55, 2.0, 0.27, '#2f9a8c', '#ffd400'], [2.35, 2.05, 0.3, '#5a4ab8', '#ff8fbc'], [1.45, 2.4, 0.2, '#ffd400', '#e83a4a']] as const) { circ(x, y, r, '#d8a04a'); circ(x, y, r * 0.8, c, LINE * 0.6); circ(x, y + r * 0.1, r * 0.35, d, 0); } },
+    act: (f) => { armchair(1.45, 1.25, '#2f8a8c', 1.4); const p = who({ x: 1.45, y: 0.05, sit: true, top: G.violet, dress: true, hairdo: 'bun', hair: '#e8e4f8', skin: '#f0c09a', eyes: 'visor', light: '#ffd400', mouth: 'smile', hands: [[1.28, 0.92 + f * 0.05], [1.62, 0.97 - f * 0.05]] }); const [l, r] = [p.l, p.r]; const sc = [1.3, 0.92, 1.62, 0.92, 1.66, 0.5, 1.9, 0.16, 2.95, 0.1, 2.95, -0.06, 1.72, -0.06, 1.36, 0.4]; poly(sc, G.pink); g.save(); g.beginPath(); for (let i = 0; i < sc.length; i += 2) g.lineTo(sc[i], sc[i + 1]); g.clip(); for (let i = 0; i < 4; i++) rect(1.2, 0.5 + i * 0.13, 0.6, 0.06, G.gold, 0); for (let i = 0; i < 6; i++) rect(1.95 + i * 0.17, -0.1, 0.08, 0.35, G.gold, 0); g.restore(); line([l[0] - 0.12, l[1] - 0.06, l[0] + 0.26, l[1] + 0.16 + f * 0.05], 0.035, '!8ff2ff', LINE * 0.6); line([r[0] + 0.12, r[1] - 0.06, r[0] - 0.26, r[1] + 0.2 - f * 0.05], 0.035, '!8ff2ff', LINE * 0.6); robot(0.45, 0, 0, G.gold); circ(0.72, 0.62, 0.15, G.pink); ring(0.72, 0.62, 0.09, 0.02, '#a81c5a', 0); line([0.84, 0.68, 1.1, 0.8, 1.26, 0.88], 0.022, G.pink, 0); cat(2.4, 0.08, '#ff9a3c', -1, f, 'loaf'); } },
+
+  { id: 'aquarium', name: 'Who is watching whom', wall: '#1f6a98', floor: [F.plates, '#2f5a88', '#366698'], ceil: [C.ring, '#3a90b8'], strip: [L.floor, '#22e4ff'], side: 'tank.b0', beat: [0.6, 0.5],
+    back: () => { rect(0, 0, 3, 3.2, '#16365a', 0); plate(0.1, 0.45, 2.8, 2.2, '#8b98d8', 0.16); rect(0.24, 0.6, 2.52, 1.9, '!22b8e8', LINE); poly([0.24, 0.6, 2.76, 0.6, 2.76, 0.82, 2.0, 0.92, 1.1, 0.78, 0.24, 0.95], '#ffd98a', LINE * 0.7); for (let i = 0; i < 6; i++) curve([0.45 + i * 0.42, 0.8, 0.3 + i * 0.42, 1.1, 0.65 + i * 0.42, 1.3, 0.45 + i * 0.42, 1.45 + (i % 3) * 0.25], 0.07, i % 2 ? '#2fa866' : '#ff5a7a', LINE * 0.7); for (let i = 0; i < 6; i++) circ(2.5 + (i % 2) * 0.09, 1.0 + i * 0.24, 0.045, '!ffffff', LINE * 0.4); for (const [x, y, c, d] of [[0.7, 2.2, '#ff7a3c', 1], [2.25, 1.35, '#ffd400', -1], [0.62, 1.35, '#ff2e88', 1]] as const) { poly([x - d * 0.12, y, x - d * 0.28, y + 0.11, x - d * 0.28, y - 0.11], c, LINE * 0.8); ell(x, y, 0.17, 0.1, c, LINE * 0.8); circ(x + d * 0.08, y + 0.02, 0.025, INK, 0); } },
+    act: (f) => { const y = 1.62 + f * 0.05, x = 1.86 - f * 0.05; ell(x, y, 0.62, 0.34, '#5a6ac8', LINE * 1.2); poly([x + 0.5, y + 0.05, x + 0.86, y + 0.32, x + 0.8, y, x + 0.88, y - 0.24], '#5a6ac8'); ell(x - 0.08, y - 0.15, 0.44, 0.15, '#d6e4ff', 0); poly([x, y + 0.3, x + 0.28, y + 0.62, x + 0.3, y + 0.24], '#5a6ac8'); circ(x - 0.33, y + 0.1, 0.09, '#ffffff', LINE * 0.7); circ(x - 0.36, y + 0.09, 0.04, INK, 0); poly([x - 0.56, y - 0.07, x - 0.1, y - 0.07 - f * 0.06, x - 0.2, y - 0.2 - f * 0.05, x - 0.48, y - 0.18], '#8a1238', LINE * 0.8); for (let i = 0; i < 4; i++) poly([x - 0.52 + i * 0.1, y - 0.075, x - 0.44 + i * 0.1, y - 0.08, x - 0.48 + i * 0.1, y - 0.15], '#ffffff', 0); who({ x: 0.85, face: 'b', top: G.gold, light: '#ff2e88', hairdo: 'bob', hair: '#d83a7a', skin: '#b87850', lean: f ? -0.1 : 0, hands: f ? [[0.6, 1.05], [1.12, 1.3]] : [[0.62, 0.8], [1.22, 1.42]] }); cat(1.62, 0, '#4a3a68', 1, f); } },
+
+  { id: 'bookworm', name: 'Lost in a book', wall: '#5a2f4a', floor: [F.planks, '#8a4a4a', '#743c44'], ceil: [C.ring, '#9a5a6a'], strip: [L.none, '#ffd98a'], hang: 'bulbs', side: 'archive.b1', beat: [0.5, 0.3],
+    back: 'archive.b1',
+    set: () => { for (let i = 0; i < 9; i++) plate(0.3 + (i % 2) * 0.05, i * 0.13, 0.55, 0.13, cans[(i * 5) % 6], 0.02, LINE * 0.8); for (let i = 0; i < 6; i++) plate(2.25 - (i % 2) * 0.04, i * 0.13, 0.5, 0.13, cans[(i * 5 + 3) % 6], 0.02, LINE * 0.8); cat(2.5, 0.78, '#f4f0ff', -1, 0); },
+    act: (f) => { armchair(1.5, 1.25, '#d8904a', 1.45); const p = who({ x: 1.5, y: 0.08, sit: true, top: '#2f9a6a', light: '#ffd400', hairdo: 'bob', hair: '#8a3ac8', skin: '#6e4230', eyes: 'glow', mouth: f ? 'o' : 'smile', hands: [[1.22, 0.98], [1.78, 0.98]] }); void p; poly([1.12, 0.86, 1.5, 0.92, 1.88, 0.86, 1.88, 1.2, 1.5, 1.27, 1.12, 1.2], G.red); poly([1.17, 0.95, 1.5, 1.0, 1.83, 0.95, 1.83, 1.24, 1.5, 1.31, 1.17, 1.24], '!fff0c0', LINE * 0.7); bar(1.5, 0.99, 1.5, 1.29, 0.025, INK, 0); if (f) poly([1.5, 1.0, 1.62, 1.12, 1.6, 1.5, 1.5, 1.31], '#ffffff', LINE * 0.7); for (const [x, y, c, n] of [[0.98, 1.72, '!8ff2ff', 4], [2.05, 1.8, '!ff8fd0', 4], [1.98, 1.42, '!ffd400', 5]] as const) star(x, y + (f ? 0.06 : 0), 0.09, c, n); poly([1.08, 1.45 + f * 0.06, 0.78, 1.4 + f * 0.06, 0.98, 1.56 + f * 0.06], '!8ff2ff', LINE * 0.6); } },
+
+  { id: 'ironing', name: 'The robot has been ironing for days', wall: '#4ab0c8', floor: [F.checks, '#d8f0f4', '#6ac4d4'], ceil: [C.bars, '#98dce8'], strip: [L.cove, '#ff7a3c'], side: 'spa.b0', beat: [1.2, 0.5], 
+    back: () => { wall('#4ab0c8'); line([0, 2.62, 1.5, 2.48, 3, 2.62], 0.03, G.white, LINE * 0.6); for (let i = 0; i < 5; i++) { const x = 0.35 + i * 0.57, y = 2.56 - 0.05 * Math.sin(i * 0.8), c = cans[i]; if (i % 2) poly([x - 0.18, y, x + 0.18, y, x + 0.2, y - 0.75, x + 0.03, y - 0.75, x, y - 0.3, x - 0.03, y - 0.75, x - 0.2, y - 0.75], c); else poly([x - 0.16, y, x + 0.16, y, x + 0.32, y - 0.2, x + 0.2, y - 0.3, x + 0.17, y - 0.7, x - 0.17, y - 0.7, x - 0.2, y - 0.3, x - 0.32, y - 0.2], c); } },
+    act: (f) => { for (let i = 0; i < 11; i++) ell(0.72 + Math.sin(i * 2.1) * 0.09, 0.1 + i * 0.15, 0.4 - i * 0.018, 0.1, cans[(i * 5) % 6], LINE * 0.8); robot(1.92, 0.42, 2, '#5a4ab8', '#ff7a3c'); const x = f ? 1.45 : 2.05; line([2.2, 0.86, x + 0.22, 0.98], 0.1, G.steel); line([1.4, 0.62, 2.5, 0], 0.05, G.steel); line([2.4, 0.62, 1.3, 0], 0.05, G.steel); poly([1.2, 0.66, 2.45, 0.66, 2.68, 0.72, 2.45, 0.8, 1.2, 0.8], G.gold); poly([1.35, 0.8, 1.75, 0.8, 1.75, 0.6, 1.35, 0.55], G.pink); poly([x - 0.18, 0.82, x + 0.2, 0.82, x + 0.18, 0.98, x - 0.02, 1.0], '#f4f0ff'); bar(x, 0.86, x + 0.14, 0.86, 0.03, '!ff5a2c', 0); puff(1.42, 1.22 + f * 0.1, 0.1); puff(1.5, 1.6 - f * 0.08, 0.07); } },
+
+  { id: 'vr', name: 'Lost in virtual reality', wall: '#3a3a90', floor: [F.grid, '#22205a', '#5cff6a'], ceil: [C.hex, '#4a4ab0'], strip: [L.corners, '#5cff6a'], side: 'den.b1', beat: [1.5, 0.45], drift: [0.06, 0, 4],
+    back: () => { wall('#3a3a90', { light: false }); screen(0.45, 1.0, 2.1, 1.4, '#5cff6a', '#ff2e88', 'game'); },
+    set: () => { g.save(); g.translate(2.5, 0.12); g.rotate(0.95); bar(0, 0, 0, 1.0, 0.06, '#d8a04a'); poly([-0.25, 0.95, 0.25, 0.95, 0.15, 1.3, -0.15, 1.3], '!ffd98a'); g.restore(); },
+    act: (f) => { const p = who({ x: 1.4, top: G.orange, light: '#5cff6a', hairdo: 'short', hair: '#2a1838', skin: '#f0c09a', mouth: f ? 'shout' : 'open', eyes: 'dot', lean: f ? 0.3 : -0.22, dip: 0.08, hands: f ? [[1.05, 1.0], [2.12, 1.55]] : [[0.78, 1.68], [1.86, 1.0]], feet: f ? [[1.05, 0.12], [1.6, 0]] : [[1.15, 0], [1.75, 0.1]] }), [x, y] = p.head; plate(x - 0.2, y - 0.07, 0.4, 0.2, '#f4f0ff', 0.05); rect(x - 0.15, y - 0.015, 0.3, 0.08, '!5cff6a', LINE * 0.5); const h = f ? p.r : p.l, d = f ? 0.55 : -0.55; line([h[0], h[1], h[0] + d * 0.5, h[1] + 0.3], 0.07, '!ff2e88', LINE); const q = f ? p.l : p.r; circ(q[0], q[1], 0.08, G.dark, LINE * 0.7); cat(2.3, 0, '#ff9a3c', -1, f, 'walk'); } },
+
+  { id: 'bikefix', name: 'Fixing the hoverbike in the living room', wall: '#c8783c', floor: [F.plates, '#8a7a90', '#7a6c82'], ceil: [C.ducts, '#d89a68'], strip: [L.none, '#ffd400'], hang: 'bars', side: 'workshop.b0', beat: [1.8, 0.5],
+    back: 'workshop.b0',
+    set: () => { plate(0.2, 0, 0.75, 0.55, G.red); rect(0.28, 0.3, 0.59, 0.06, INK, 0); rect(0.28, 0.14, 0.59, 0.06, INK, 0); mug(0.5, 0.55, G.white, 0); },
+    act: (f) => { const y = 0.36 + f * 0.03; for (const x of [1.35, 2.35]) { poly([x - 0.12, y - 0.1, x + 0.12, y - 0.1, x + 0.05, 0.02, x - 0.05, 0.02], f ? '!8ff2ff' : '!22e4ff', 0); ell(x, y, 0.27, 0.13, G.dark); ell(x, y - 0.02, 0.17, 0.05, '!22e4ff', LINE * 0.6); } poly([1.2, y + 0.18, 1.55, y + 0.52, 2.0, y + 0.42, 2.45, y + 0.6, 2.55, y + 0.34, 2.3, y + 0.1, 1.4, y + 0.08], '#22a4c8'); poly([1.4, y + 0.08, 2.3, y + 0.08, 2.42, y + 0.22, 1.3, y + 0.24], '#1a7898', 0); plate(1.85, y + 0.46, 0.55, 0.12, G.dark, 0.04); line([1.5, y + 0.48, 1.42, y + 0.8, 1.28, y + 0.84], 0.06, G.steel); const p = who({ x: 0.92, face: 'r', dip: 0.34, top: G.gold, light: '#ff2e4a', legs: '#5a4ab8', hairdo: 'cap', hair: G.red, skin: '#8a5638', eyes: 'dot', mouth: 'flat', lean: 0.24, hands: [[0.98, 0.82], [1.42, f ? 0.86 : 0.72]], feet: [[0.72, 0], [1.1, 0]] }), [x, z] = p.r; line([x - 0.02, z - 0.06, x + 0.14, z + 0.16], 0.055, '#d6d3ea'); ring(x + 0.17, z + 0.2, 0.05, 0.035, '#d6d3ea', LINE * 0.6, f, f + 5); if (f) for (const q of [[1.66, 0.92, 1.78, 1.04], [1.7, 0.82, 1.86, 0.84], [1.56, 0.98, 1.58, 1.14]]) line(q, 0.035, '!ffd400', LINE * 0.6); } },
+
+  { id: 'haircut', name: 'A haircut at home', wall: '#e86a9c', floor: [F.checks, '#f4f0ff', '#f0a0c0'], ceil: [C.ring, '#ffb8d4'], strip: [L.cove, '#ffffff'], side: 'spa.b1', beat: [2.4, 0.5],
+    back: () => { wall('#e86a9c'); ell(1.35, 1.75, 0.62, 0.82, '!ffe8f4'); ell(1.35, 1.75, 0.51, 0.71, '#8fc8e0'); poly([1.0, 1.9, 1.4, 2.4, 1.56, 2.36, 0.93, 1.55], '#d6f0f8', 0); cubbies(2.2, 1.2, 0.6, 1.2, 2, 3, G.white, null, (x, y, w, _h, i) => { rect(x + w * 0.25, y, w * 0.5, 0.22, cans[i % 6], LINE * 0.5); }); },
+    act: (f) => { const s = who({ x: 1.12, y: 0.05, sit: true, top: '#22a4c8', hairdo: 'wild', hair: '#5cdf6a', skin: '#f0c09a', eyes: 'wide', mouth: f ? 'sad' : 'flat', hands: [[0.95, 0.75], [1.3, 0.75]] }), [x, y] = s.head; circ(x + 0.02, y + 0.16, 0.1, '#f0c09a', 0); poly([x - 0.12, y - 0.19, x + 0.12, y - 0.19, x + 0.46, 0.42, x - 0.46, 0.42], G.gold); poly([x + 0.05, y - 0.19, x + 0.12, y - 0.19, x + 0.46, 0.42, x + 0.2, 0.42], sh(G.gold), 0); bar(x, 0.05, x, 0.4, 0.12, G.steel); ell(x, 0.05, 0.3, 0.05, G.steel); const p = who({ x: 1.98, face: 'l', top: G.violet, light: '#ff5ab0', hairdo: 'bun', hair: G.pink, skin: '#8a5638', eyes: 'visor', mouth: 'grin', hands: [[1.42, 1.5], [1.62, 1.68]] }), [a, b] = p.l; for (const e of [-1, 1]) line([a, b, a - 0.2, b + 0.02 + e * (f ? 0.09 : 0.02)], 0.03, '#d6d3ea', LINE * 0.6); for (let i = 0; i < 6; i++) { const q = [0.6, 1.62, 0.52, 1.7, 0.68, 1.56][i], z = i < 3 ? 0.02 + i * 0.01 : 0.35 + ((i * 0.37 + f * 0.12) % 1) * 0.8; poly([q, z, q + 0.13, z + 0.03, q + 0.05, z + 0.13], '#5cdf6a', LINE * 0.6); } } },
+
+  { id: 'puzzle', name: 'The 5,000-piece jigsaw, and the cat', wall: '#5ca85a', floor: [F.planks, '#c89a6a', '#b88a5c'], ceil: [C.panel, '#98d890'], strip: [L.none, '#ffd98a'], hang: 'pendants', side: 'galley.b1', beat: [0.6, 0.4],
+    back: () => { wall('#5ca85a'); rect(0.6, 1.3, 1.8, 1.25, '#d8a04a'); rect(0.68, 1.38, 1.64, 1.09, '#22a4c8', LINE * 0.7); poly([0.68, 1.38, 1.2, 2.05, 1.6, 1.6, 1.95, 1.9, 2.32, 1.38], '#5a4ab8', LINE * 0.7); circ(1.95, 2.2, 0.14, '!ffd400', LINE * 0.6); for (let i = 1; i < 5; i++) bar(0.68 + i * 0.328, 1.38, 0.68 + i * 0.328, 2.47, 0.018, INK, 0); for (let i = 1; i < 4; i++) bar(0.68, 1.38 + i * 0.272, 2.32, 1.38 + i * 0.272, 0.018, INK, 0); rect(1.664, 1.652, 0.328, 0.272, INK, 0); },
+    act: (f) => { stool(0.68, G.gold); stool(2.32, G.gold); who({ x: 0.68, sit: true, face: 'r', top: G.orange, hairdo: 'long', hair: '#1c1230', skin: '#d89a6c', eyes: f ? 'wide' : 'dot', mouth: f ? 'shout' : 'flat', hands: f ? [[0.62, 1.42], [1.02, 1.4]] : [[0.92, 0.84], [1.12, 0.86]] }); who({ x: 2.32, sit: true, face: 'l', top: '#3a5ac0', light: '#ffd400', hairdo: 'bald', skin: '#f0c09a', eyes: f ? 'wide' : 'dot', mouth: f ? 'o' : 'smile', hands: f ? [[2.12, 1.36], [2.42, 1.34]] : [[1.92, 0.86], [2.12, 0.82]] }); table(0.95, 2.05, 0.7, G.white); for (let i = 0; i < 7; i++) poly([0.97 + i * 0.155, 0.75, 1.1 + i * 0.155, 0.75, 1.1 + i * 0.155, 0.82, 0.97 + i * 0.155, 0.82], cans[(i * 5) % 6], LINE * 0.5); cat(1.5, 0.8, '#4a3a68', f ? -1 : 1, f, 'loaf'); if (f) for (let i = 0; i < 4; i++) { const x = 1.1 + i * 0.27, y = 0.42 + (i % 2) * 0.16; g.save(); g.translate(x, y); g.rotate(i); plate(-0.06, -0.05, 0.12, 0.1, cans[i], 0.02, LINE * 0.6); g.restore(); } } },
+
+  { id: 'dj', name: 'Bedroom DJ', wall: '#2a1a68', floor: [F.dance, '#1c1048', '#22e4ff'], ceil: [C.hex, '#3a2488'], strip: [L.corners, '#22e4ff'], hang: 'cables', side: 'synth.b1', beat: [2.2, 0.5],
+    back: () => { rect(0, 0, 3, 3.2, '#2a1a68', 0); for (let i = 0; i < 9; i++) { const h = 0.5 + 1.5 * Math.abs(Math.sin(i * 1.3 + 0.7)); for (let j = 0; j * 0.17 < h; j++) rect(0.2 + i * 0.295, 0.85 + j * 0.17, 0.25, 0.13, j * 0.17 > h - 0.35 ? '!ff2e88' : j % 5 > 2 ? '!a46cff' : '!22c4ff', LINE * 0.5); } },
+    set: () => { for (const x of [0.12, 2.28]) for (let j = 0; j < 2; j++) { plate(x, j * 0.8, 0.6, 0.78, '#4a2a8a', 0.06); circ(x + 0.3, 0.38 + j * 0.8, 0.22, G.steel); circ(x + 0.3, 0.38 + j * 0.8, 0.09, j ? '!22e4ff' : '!ff2e88', LINE * 0.6); } },
+    act: (f) => { const p = who({ x: 1.5, y: 0.08 + f * 0.05, top: G.gold, light: '#ff2e88', hairdo: 'mohawk', hair: '#22e4ff', skin: '#8a5638', eyes: 'visor', mouth: f ? 'open' : 'grin', lean: f ? 0.12 : -0.08, hands: f ? [[1.12, 1.05], [2.0, 1.86]] : [[1.38, 1.66], [1.86, 1.05]] }); cans2(p.head[0], p.head[1], 1.05, G.pink); plate(0.8, 0, 1.4, 0.82, '#5a2a9a', 0.14); poly([1.2, 0.2, 1.8, 0.2, 1.5, 0.62], '!ff2e88'); plate(0.72, 0.8, 1.56, 0.12, G.dark, 0.03); for (const x of [1.05, 1.95]) { ell(x, 0.95, 0.26, 0.075, '#1c1238'); ell(x + (f ? 0.08 : -0.08), 0.96, 0.1, 0.025, '!22e4ff', 0); } for (let i = 0; i < 4; i++) rect(1.36 + i * 0.075, 0.94, 0.045, 0.06 + ((i + f) % 2) * 0.05, cans[i], LINE * 0.4); } },
+
+  { id: 'miniramp', name: 'A skate ramp in the bedroom', wall: '#ff8f3c', floor: [F.planks, '#c88a6a', '#b87c5e'], ceil: [C.panel, '#ffc088'], strip: [L.none, '#22e4ff'], hang: 'bulbs', side: 'mural.b0', beat: [0.9, 0.5],
+    back: () => { wall('#ff8f3c'); tag(0.7, 1.35, 1.2, '#22c4ff', '#ffd400'); },
+    set: () => { for (const e of [0, 1]) { const X = (x: number) => (e ? 3 - x : x); g.beginPath(); g.moveTo(X(-0.1), 0); g.lineTo(X(-0.1), 0.95); g.lineTo(X(0.32), 0.95); g.quadraticCurveTo(X(0.42), 0.05, X(1.4), 0.02); g.lineTo(X(1.4), 0); g.closePath(); g.fillStyle = col('#8a5ac8'); g.fill(); ink(); bar(X(-0.1), 0.95, X(0.34), 0.95, 0.07, '!22e4ff'); } },
+    act: (f) => { const x = f ? 2.08 : 0.92, y = 0.5, a = f ? 0.62 : -0.62, d = f ? 1 : -1; g.save(); g.translate(x, y); g.rotate(a); plate(-0.42, 0.06, 0.84, 0.07, G.pink, 0.02); for (const e of [-0.27, 0.27]) circ(e, 0.03, 0.06, '!ffd400', LINE * 0.7); g.restore(); const cx = Math.cos(a), sx = Math.sin(a); who({ x: x - sx * 0.45, y: y + 0.05, face: f ? 'r' : 'l', h: 1.45, top: '#22a4c8', light: '#ffd400', legs: '#2f3a78', hairdo: 'cap', hair: G.red, skin: '#d89a6c', eyes: 'dot', mouth: 'open', dip: 0.1, lean: -a * 0.5, hands: [[x - sx * 0.6 - 0.46, y + 1.05 - d * 0.18], [x - sx * 0.6 + 0.46, y + 1.05 + d * 0.18]], feet: [[x - 0.22 * cx - sx * 0.12, y - 0.22 * sx + 0.12], [x + 0.22 * cx - sx * 0.12, y + 0.22 * sx + 0.12]] }); for (let i = 0; i < 3; i++) line([x - d * (0.45 + i * 0.1), 0.34 + i * 0.14, x - d * (0.68 + i * 0.12), 0.27 + i * 0.13], 0.035, '!ffffff', LINE * 0.5); dog(f ? 0.7 : 2.3, 0, '#d8904a', f ? 1 : -1, 1); } },
+
+  { id: 'parrot', name: 'Teaching the parrot new words', wall: '#2f9a8c', floor: [F.hex, '#d8c8a8', '#5ac0a8'], ceil: [C.ring, '#80d4c4'], strip: [L.cove, '#ffd400'], side: 'grow.b1', beat: [0.9, 0.5],
+    back: 'grow.b1',
+    act: (f) => { const p = who({ x: 1.02, face: 'r', top: G.orange, light: '#8ff2ff', hairdo: 'curly', hair: '#8a2a5a', skin: '#b87850', eyes: 'dot', mouth: f ? 'flat' : 'open', hands: [[0.78, f ? 0.9 : 1.32], [1.62, 1.12]] }), [x, y] = p.r; const X = x + 0.1, up = f ? 1 : 0; poly([X - 0.06, y + 0.12, X - 0.16, y - 0.42, X + 0.08, y - 0.4, X + 0.1, y + 0.1], '#22a4c8'); if (up) for (const e of [-1, 1]) poly([X, y + 0.42, X + e * 0.58, y + 0.78, X + e * 0.5, y + 0.38, X + e * 0.2, y + 0.18], e < 0 ? G.gold : '#22a4c8'); ell(X, y + 0.32, 0.17, 0.27, G.red); if (!up) ell(X - 0.06, y + 0.28, 0.09, 0.22, '#22a4c8', LINE * 0.7, 0.15); circ(X + 0.0, y + 0.66, 0.155, G.red); circ(X - 0.04, y + 0.69, 0.065, '#ffffff', LINE * 0.6); circ(X - 0.05, y + 0.69, 0.026, INK, 0); poly([X - 0.13, y + 0.72, X - 0.3, y + 0.64, X - 0.13, y + 0.6], G.gold, LINE * 0.8); if (up) poly([X - 0.12, y + 0.58, X - 0.25, y + 0.5, X - 0.08, y + 0.52], G.gold, LINE * 0.8); const s = f ? [2.3, 1.78] : [1.42, 1.86]; g.beginPath(); g.ellipse(s[0], s[1], 0.27, 0.17, 0, 0, 7); g.fillStyle = col(f ? '!ffd400' : '!ffffff'); g.fill(); ink(); star(s[0], s[1], 0.09, f ? G.pink : '#5a4ab8', f ? 5 : 4, 0); } },
+
+  { id: 'ballet', name: 'Ballet at the barre', wall: '#c88ae0', floor: [F.planks, '#e0b080', '#d8a474'], ceil: [C.panel, '#e0b8f0'], strip: [L.cove, '#ff8fbc'], side: 'dojo.b0', beat: [0.6, 0.5],
+    back: 'dojo.b0',
+    set: () => { bar(0.1, 0.92, 2.9, 0.92, 0.07, '#d8a860'); for (const x of [0.4, 2.6]) bar(x, 0, x, 0.92, 0.06, '#d8a860'); robot(2.35, 0, 2, '#5a4ab8', '#ff8fbc'); poly([1.92, 0.42, 2.78, 0.42, 2.6, 0.62, 2.1, 0.62], '#ffffff'); },
+    act: (f) => { const y = f ? 0.12 : 0; who({ x: 1.15, y, h: 1.68, top: G.pink, light: '#ffffff', legs: '#ffd8e8', shoes: G.pink, hairdo: 'bun', hair: '#2a1838', skin: '#8a5638', eyes: 'shut', mouth: 'smile', dip: f ? 0 : 0.14, lean: f ? 0.06 : 0, hands: f ? [[1.0, 1.96], [1.34, 1.96]] : [[0.62, 1.1], [1.7, 1.1]], elbow: f ? [1, 1] : [-1, -1], feet: f ? [[1.15, y], [1.78, 0.62]] : [[0.95, 0], [1.35, 0]] }); const w = y + 0.82 - (f ? 0 : 0.14); for (const [r, c] of [[0.5, '#ffb8d8'], [0.4, '#ffffff'], [0.28, G.pink]] as const) ell(1.15, w + (0.5 - r) * 0.3, r, r * 0.17, c, LINE * 0.8, f ? 0.12 : 0); } },
+
+  { id: 'mahjong', name: 'Mahjong night', wall: '#a82e3c', floor: [F.planks, '#6a2f3a', '#5a2832'], ceil: [C.ring, '#d85a5a'], strip: [L.cove, '#ffd400'], side: 'zen.b0', beat: [0.8, 0.35],
+    back: () => { wall('#a82e3c'); for (const x of [0.5, 2.5]) { bar(x, 3.2, x, 2.6, 0.02, INK, 0); ell(x, 2.32, 0.25, 0.3, '!ff6a3c'); rect(x - 0.13, 2.58, 0.26, 0.06, G.gold, LINE * 0.6); rect(x - 0.13, 2.0, 0.26, 0.06, G.gold, LINE * 0.6); } circ(1.5, 1.95, 0.55, '#d8a04a'); circ(1.5, 1.95, 0.44, '#2f8a6a', LINE * 0.7); for (let i = 0; i < 8; i++) { const a = i * 0.785; bar(1.5 + Math.cos(a) * 0.15, 1.95 + Math.sin(a) * 0.15, 1.5 + Math.cos(a) * 0.38, 1.95 + Math.sin(a) * 0.38, 0.05, '#d8a04a', 0); } },
+    act: (f) => { who({ x: 1.5, y: 0.1, sit: true, top: G.gold, hairdo: 'bun', hair: '#e8e4f8', skin: '#f0c09a', eyes: f ? 'dot' : 'mad', mouth: f ? 'shout' : 'flat', hands: f ? [[1.2, 0.98], [1.88, 1.72]] : [[1.22, 0.96], [1.72, 0.96]] }); stool(0.62, G.wood); who({ x: 0.62, sit: true, face: 'r', top: '#3a5ac0', hairdo: 'bald', skin: '#d89a6c', eyes: f ? 'wide' : 'shut', mouth: f ? 'o' : 'smile', hands: [[0.86, 0.82], [1.06, 0.84]] }); stool(2.42, G.wood, 0.3); robot(2.42, 0.3, 2, '#2f9a6a', '#ff2e4a'); table(0.95, 2.1, 0.74, '#2f8a5a'); for (let i = 0; i < 7; i++) { rect(1.0 + i * 0.15, 0.79, 0.12, 0.16, G.white, LINE * 0.7); circ(1.06 + i * 0.15, 0.87, 0.03, cans[i % 6], 0); } if (f) { rect(1.86, 1.76, 0.14, 0.18, '!ffffff', LINE * 0.8); circ(1.93, 1.85, 0.035, G.red, 0); for (const q of [[2.08, 1.95, 2.2, 2.03], [2.1, 1.82, 2.24, 1.82], [1.8, 1.99, 1.72, 2.08]]) line(q, 0.04, '!ffd400', LINE * 0.6); } } },
+
+  { id: 'tree', name: 'Decorating the tree', wall: '#2f6a5a', floor: [F.planks, '#a86a4a', '#985c42'], ceil: [C.ring, '#5a9a80'], strip: [L.cove, '#ff4a5a'], hang: 'bulbs', side: 'galley.b1', beat: [1.1, 0.5],
+    back: () => { wall('#2f6a5a'); pane(0.35, 1.1, 1.0, 1.3, '#f4f0ff', '#241a58'); for (let i = 0; i < 9; i++) circ(0.42 + ((i * 0.618) % 1) * 0.86, 1.18 + ((i * 0.37) % 1) * 1.15, 0.035, '!ffffff', 0); bar(0.85, 1.1, 0.85, 2.4, 0.04, '#f4f0ff', LINE * 0.6); bar(0.35, 1.75, 1.35, 1.75, 0.04, '#f4f0ff', LINE * 0.6); },
+    act: (f) => { plate(1.72, 0, 0.36, 0.24, G.red); for (let k = 0; k < 4; k++) { const y = 0.22 + k * 0.4, w = 0.74 - k * 0.15; poly([1.9 - w, y, 1.9 + w, y, 1.9, y + 0.68], k % 2 ? '#28a860' : '#1f8a50'); } for (let i = 0; i < 13; i++) { const k = i % 4, y = 0.32 + k * 0.4 + (i % 3) * 0.08, x = 1.9 + Math.sin(i * 2.3) * (0.5 - k * 0.12); circ(x, y, 0.065, (i + f) % 2 ? ['!ff4a5a', '!ffd400', '!22e4ff', '!ff5ab0'][k] : ['#a81c3c', '#b8901c', '#1a78a0', '#a83a78'][k], LINE * 0.7); } for (let i = 0; i < 3; i++) { const x = 1.25 + i * 0.52; plate(x, 0, 0.36, 0.24 + (i % 2) * 0.1, cans[i], 0.02); rect(x + 0.15, 0, 0.06, 0.24 + (i % 2) * 0.1, G.white, LINE * 0.4); } plate(0.52, 0, 0.62, 0.42, G.wood, 0.03); const p = who({ x: 0.85, y: 0.42, h: 1.4, face: 'r', top: G.red, light: '#ffffff', hairdo: 'bob', hair: '#e8b03c', skin: '#f0c09a', eyes: 'dot', mouth: 'open', lean: f ? 0.28 : 0.12, feet: f ? [[0.72, 0.5], [0.98, 0.42]] : [[0.74, 0.42], [0.98, 0.42]], hands: [[0.62, 1.0], f ? [1.62, 1.82] : [1.45, 1.72]] }); star(p.r[0] + 0.06, p.r[1] + 0.14, 0.2, '!ffd400'); } },
+
+  // ---- things that didn't use to happen ----------------------------------------------------------
+  { id: 'selfie', name: 'A robot looking for its own head', wall: '#4a7ab0', floor: [F.plates, '#5a6a90', '#506084'], ceil: [C.ducts, '#7aa0d0'], strip: [L.floor, '#ff7a3c'], side: 'mecha.b0', beat: [0.8, 0.5],
+    back: 'mecha.b1',
+    act: (f) => { table(0.5, 1.3, 0.72, G.steel); g.save(); g.translate(0.9, 0.77); g.rotate(f ? 0.12 : -0.08); plate(-0.24, 0, 0.48, 0.4, '#e8e4f8', 0.08); rect(-0.17, 0.15, 0.34, 0.12, f ? '!ff2e4a' : '!22e4ff', LINE * 0.7); bar(0, 0.4, 0, 0.55, 0.03, INK, 0); circ(0, 0.58, 0.05, '!ff5ab0', LINE * 0.6); g.restore(); const x = 1.98; for (const e of [-1, 1]) { bar(x + e * 0.17, 0.05, x + e * 0.17, 0.5, 0.13, G.steel); plate(x + e * 0.17 - 0.14, 0, 0.28, 0.12, G.dark, 0.03); } plate(x - 0.36, 0.48, 0.72, 0.78, G.gold, 0.12); circ(x, 0.9, 0.12, '!ff7a3c'); bar(x, 1.26, x, 1.36, 0.14, G.steel); curve([x, 1.38, x - 0.05, 1.55, x + 0.12, 1.55, x + (f ? 0.16 : -0.1), 1.72], 0.035, G.red, LINE * 0.6); curve([x, 1.38, x + 0.05, 1.5, x - 0.12, 1.5, x - 0.14, 1.62], 0.035, G.cyan, LINE * 0.6); star(x + (f ? 0.18 : -0.1), 1.76, 0.1, '!ffffff', 4, LINE * 0.6); line(f ? [x - 0.38, 1.1, x - 0.62, 1.3, x - 0.42, 1.62] : [x - 0.38, 1.1, x - 0.6, 0.98, x - 0.5, 1.3], 0.11, G.steel); line(f ? [x + 0.38, 1.1, x + 0.6, 0.98, x + 0.5, 1.3] : [x + 0.38, 1.1, x + 0.62, 1.3, x + 0.36, 1.6], 0.11, G.steel); } },
+
+  { id: 'foam', name: 'Too much washing powder', wall: '#2f8ac0', floor: [F.checks, '#d8f0f8', '#5ab0e0'], ceil: [C.bars, '#80c4e8'], strip: [L.cove, '#ff5ab0'], side: 'spa.b0', beat: [1.4, 0.5],
+    back: () => { wall('#2f8ac0'); for (let j = 0; j < 2; j++) for (let i = 0; i < 3; i++) { const x = 0.12 + i * 0.95, y = 0.95 + j * 0.95; plate(x, y, 0.86, 0.9, G.white, 0.07); circ(x + 0.43, y + 0.38, 0.28, G.steel); circ(x + 0.43, y + 0.38, 0.2, '!5ad8ff', LINE * 0.7); rect(x + 0.1, y + 0.74, 0.32, 0.08, '!ffd400', LINE * 0.5); } },
+    act: (f) => { const p = who({ x: 1.45, y: 0.12, top: G.gold, hairdo: 'bob', hair: '#d83a7a', skin: '#d89a6c', eyes: 'wide', mouth: f ? 'shout' : 'o', lean: f ? 0.1 : -0.1, hands: [[1.02, 1.75 - f * 0.1], [1.9, 1.65 + f * 0.1]] }); puff(p.head[0], p.head[1] + 0.2, 0.13, '#ffffff'); for (let i = 0; i < 9; i++) { const x = 0.15 + i * 0.34, h = 0.36 + 0.28 * Math.abs(Math.sin(i * 1.7 + 0.5)) + ((i + f) % 2) * 0.06; for (const o of [LINE * 1.6, 0]) circ(x, h, 0.27, i % 2 ? '#ffffff' : '#e0f0ff', o); } rect(-0.1, -0.1, 3.2, 0.5, '#f4f8ff', 0); for (let i = 0; i < 7; i++) ring(0.35 + i * 0.38, 0.3 + (i % 3) * 0.1, 0.07, 0.022, '#9ac8f0', 0); cat(2.35, 0.62, '#ff9a3c', -1, f, 'loaf'); for (const [x, y, r] of [[0.55, 1.35, 0.09], [2.3, 1.5, 0.12], [0.78, 1.72, 0.06], [2.05, 1.95, 0.07]]) { circ(x, y + f * 0.07, r, '#8fdcff', LINE * 0.7); circ(x - r * 0.3, y + r * 0.35 + f * 0.07, r * 0.25, '!ffffff', 0); } } },
+
+  { id: 'teleport', name: 'A teleporter mishap', wall: '#3a2a80', floor: [F.hex, '#4a3a98', '#22a4c8'], ceil: [C.hex, '#5a48b0'], strip: [L.cove, '#22e4ff'], hang: 'cables', side: 'biolab.b0', beat: [1.2, 0.5],
+    back: () => { wall('#3a2a80'); seams([1.0, 2.0], [2.6], '#2a1c60'); screen(1.12, 1.45, 0.76, 0.6, '#ff2e4a', '#ffd400', 'bars'); for (const x of [0.6, 2.4]) curve([x, 2.4, x, 2.9, 1.5, 2.5, 1.5, 2.1], 0.08, G.gold); },
+    act: (f) => { for (const [x, c] of [[0.82, '#22e4ff'], [2.18, '#ff5ab0']] as const) { plate(x - 0.46, 0, 0.92, 0.2, '#d6d3ea', 0.05); plate(x - 0.46, 1.92, 0.92, 0.2, '#d6d3ea', 0.05); rect(x - 0.36, 0.2, 0.72, 1.72, sh(c, 0.45)); tube(x - 0.32, 0.24, x + 0.32, 0.24, c, 0.06); for (const e of [-0.42, 0.42]) bar(x + e, 0.2, x + e, 1.92, 0.07, G.steel); } g.save(); g.beginPath(); g.rect(0.2, 0.95, 1.2, 1.2); g.clip(); who({ x: 0.82, y: 0.12, h: 1.68, top: G.orange, light: '#ffffff', hairdo: 'mohawk', hair: '#5cdf6a', skin: '#f0c09a', eyes: 'wide', mouth: f ? 'shout' : 'o', hands: f ? [[0.56, 1.72], [1.08, 1.72]] : [[0.54, 1.15], [1.1, 1.15]] }); g.restore(); ell(0.82, 0.97, 0.22, 0.055, '!22e4ff', LINE * 0.8); g.save(); g.beginPath(); g.rect(1.6, 0, 1.2, 0.98); g.clip(); who({ x: 2.18, y: 0.24, h: 1.68, top: G.orange, legs: '#2f3a78', hands: [[2.1, 1.3], [2.26, 1.3]], feet: f ? [[1.95, 0.24], [2.45, 0.42]] : [[1.9, 0.42], [2.4, 0.24]] }); g.restore(); ell(2.18, 0.99, 0.2, 0.05, '!ff5ab0', LINE * 0.8); for (const x of [0.62, 1.02]) bar(x, 0.78 - f * 0.1, x, 0.68 - f * 0.1, 0.03, '!8ff2ff', 0); } },
+
+  { id: 'pizza', name: 'Midnight pizza, by drone', wall: '#7a3a9c', floor: [F.planks, '#5a3a78', '#4e306a'], ceil: [C.panel, '#a86ac8'], strip: [L.none, '#ffd98a'], side: 'sunset.b1', beat: [5, 0.5], drift: [0.05, 0.05, 1.6],
+    back: () => { wall('#7a3a9c'); pane(0.4, 0.95, 2.2, 1.6, '#ffd400', '#1c1450'); for (let i = 0; i < 8; i++) { const h = 0.3 + 0.7 * Math.abs(Math.sin(i * 1.7 + 0.4)); rect(0.42 + i * 0.273, 0.95, 0.25, h, '#3a2a80', LINE * 0.5); for (let k = 0; k * 0.15 < h - 0.2; k++) rect(0.48 + i * 0.273 + (k % 2) * 0.08, 1.03 + k * 0.15, 0.055, 0.055, ['!ffd98a', '!22e4ff'][(i + k) % 2], 0); } },
+    act: (f) => { const y = 1.52; for (const e of [-1, 1]) { bar(1.95, y, 1.95 + e * 0.42, y + 0.12, 0.06, G.steel); ell(1.95 + e * 0.44, y + 0.2, f ? 0.27 : 0.16, 0.035, '!b8f4ff', LINE * 0.6); } plate(1.72, y - 0.12, 0.46, 0.27, G.cyan); circ(1.95, y, 0.08, G.dark, LINE * 0.7); circ(1.95, y, 0.04, '!ff2e4a', 0); for (const e of [-0.2, 0.2]) bar(1.95 + e, y - 0.12, 1.95 + e * 1.3, y - 0.36, 0.02, INK, 0); plate(1.56, y - 0.54, 0.78, 0.2, '#f4e4d0', 0.02); ell(1.95, y - 0.36, 0.34, 0.07, '#ffb03c'); for (const e of [-0.16, 0.02, 0.18]) ell(1.95 + e, y - 0.35, 0.05, 0.02, G.red, 0); curve([1.95, y - 0.22, 1.88, y - 0.17, 2.02, y - 0.14, 1.93, y - 0.13], 0.025, '#ffffff', 0); who({ x: 0.92, face: 'r', top: '#22a4a8', legs: '#ff8fbc', shoes: G.pink, hairdo: 'wild', hair: '#4a2a20', skin: '#f0c09a', eyes: 'dot', mouth: 'grin', lean: 0.1, hands: [[1.22, 1.22], [1.42, 1.08]] }); dog(2.2, 0, '#d8904a', -1, f); } },
+
+  { id: 'vacuum', name: 'The cat rides again', wall: '#d85a6a', floor: [F.checks, '#f4e4e8', '#e890a0'], ceil: [C.ring, '#f09aa4'], strip: [L.floor, '#ffd400'], side: 'mod.b0', beat: [3, 0.5], drift: [0.16, 0, 1.3],
+    back: () => { wall('#d85a6a'); for (let i = 0; i < 3; i++) { const x = 0.55 + i * 0.95; ring(x, 1.95, 0.32, 0.1, [G.gold, '#22a4c8', G.white][i]); circ(x, 1.95, 0.13, [G.violet, G.gold, G.pink][i]); } },
+    set: () => { sofa(0.45, 2.1, '#22a4a8', 0.95); who({ x: 1.5, y: 0.42, h: 1.6, top: G.violet, light: '#ffd400', hairdo: 'wild', hair: '#ff7a3c', skin: '#f0c09a', eyes: 'wide', mouth: 'shout', legs: '#5a3a68', hands: [[1.08, 1.75], [1.92, 1.75]] }); },
+    act: (f) => { g.scale(1.2, 1.2); g.translate(-0.12, 0); const x = 1.5; ell(x, 0.13, 0.42, 0.13, G.dark); ell(x, 0.18, 0.36, 0.09, '#5a5f90', LINE * 0.7); tube(x - 0.28, 0.1, x + 0.28, 0.1, '#5cff6a', 0.04); cat(x, 0.22, '#ff9a3c', 1, f); poly([x - 0.12, 0.42, x + 0.1, 0.44, x - 0.38, 0.72 + f * 0.05, x - 0.52, 0.52 - f * 0.04], G.red, LINE * 0.8); plate(x - 0.08, 0.735, 0.26, 0.09, '!22e4ff', 0.03, LINE * 0.7); dog(0.66, 0, '#c8783c', 1, f); for (let i = 0; i < 3; i++) line([x + 0.52 + i * 0.09, 0.1 + i * 0.11, x + 0.68 + i * 0.09, 0.1 + i * 0.11], 0.035, '#ffffff', LINE * 0.6); } },
+
+  { id: 'zerog', name: 'Somebody switched the gravity off', wall: '#3a8ab8', floor: [F.plates, '#4a90b8', '#4284ac'], ceil: [C.ring, '#70b8dc'], strip: [L.corners, '#ff5ab0'], side: 'pod.b1', beat: [0.5, 0.5], drift: [0.08, 0.16, 0.9],
+    back: () => { wall('#3a8ab8'); pane(0.6, 0.95, 1.8, 1.5, '#f4f0ff', '#12103a'); circ(1.9, 1.35, 0.42, '!5ad8ff', LINE * 0.7); poly([1.66, 1.4, 1.85, 1.62, 2.02, 1.5, 1.92, 1.3, 1.72, 1.24], '#2fa866', 0); for (const [x, y] of [[0.8, 2.2], [1.15, 1.85], [0.85, 1.4], [1.5, 2.25], [1.3, 1.15]]) star(x, y, 0.05, '!ffffff', 4, 0); },
+    act: (f) => { g.save(); g.translate(1.38, 1.2); g.rotate(f ? 1.95 : 1.8); g.translate(-1.38, -1.0); who({ x: 1.38, y: 0.12, top: G.gold, light: '#ff5ab0', legs: '#5a4ab8', hairdo: 'long', hair: '#ff7a3c', skin: '#b87850', eyes: 'wide', mouth: f ? 'o' : 'open', hands: f ? [[0.85, 1.55], [1.95, 1.35]] : [[0.9, 1.35], [1.92, 1.55]], feet: f ? [[1.1, 0.2], [1.62, 0.32]] : [[1.18, 0.32], [1.68, 0.18]] }); g.restore(); g.save(); g.translate(2.2, 0.72); g.rotate(f ? 0.5 : 0.35); cat(0, -0.2, '#4a3a68', 1, f, 'fly'); g.restore(); g.save(); g.translate(0.68, 0.62 + f * 0.04); g.rotate(-0.6); mug(0, 0, G.red); g.restore(); for (const [x, y, r] of [[0.78, 0.9, 0.06], [0.9, 1.02, 0.04]]) circ(x, y + f * 0.04, r, '#8a4a2a', LINE * 0.7); g.save(); g.translate(2.3, 1.75); g.rotate(f ? 0.7 : 0.5); plate(-0.16, -0.12, 0.32, 0.24, G.pink, 0.02); g.restore(); plant(0.55, 1.5 - f * 0.05, 0.4, 2, G.orange); } },
+
+  { id: 'bath', name: 'Singing in the bath', wall: '#5a7ad8', floor: [F.hex, '#e8f0ff', '#8ab0f0'], ceil: [C.ring, '#98b4f4'], strip: [L.cove, '#ffffff'], hang: 'rings', side: 'spa.b1', beat: [1.3, 0.5],
+    back: 'spa.b0',
+    act: (f) => { const p = who({ x: 1.35, y: 0.0, top: '#f0c09a', hairdo: 'bald', skin: '#f0c09a', eyes: 'shut', mouth: 'shout', light: '#f0c09a', lean: f ? 0.12 : -0.06, dip: 0.25, feet: [[1.2, 0.3], [1.5, 0.3]], hands: f ? [[0.82, 1.6], [1.62, 1.18]] : [[0.9, 1.3], [1.58, 1.14]] }), [x, y] = p.head; plate(x - 0.19, y + 0.09, 0.38, 0.16, G.pink, 0.06); line([p.r[0], p.r[1] - 0.12, p.r[0], p.r[1] + 0.1], 0.05, G.wood); plate(p.r[0] - 0.08, p.r[1] + 0.1, 0.16, 0.16, G.white, 0.03); for (let i = 0; i < 9; i++) circ(0.72 + i * 0.2, 0.78 + (i % 2) * 0.07 + ((i + f) % 3) * 0.025, 0.14, i % 3 ? '#ffffff' : '#d8e8ff', LINE * 0.9); g.beginPath(); g.moveTo(0.45, 0.78); g.lineTo(2.62, 0.78); g.quadraticCurveTo(2.6, 0.12, 2.2, 0.12); g.lineTo(0.9, 0.12); g.quadraticCurveTo(0.5, 0.12, 0.45, 0.78); g.closePath(); g.fillStyle = col(G.white); g.fill(); ink(); poly([0.85, 0.14, 2.25, 0.14, 2.45, 0.32, 0.65, 0.32], '#b8c0e8', 0); plate(0.38, 0.72, 2.32, 0.11, '#ffffff', 0.04); for (const q of [0.95, 2.1]) circ(q, 0.07, 0.08, G.gold); const d = 2.22; ell(d, 0.97 + f * 0.04, 0.17, 0.12, G.gold, LINE * 0.8); circ(d - 0.09, 1.13 + f * 0.04, 0.1, G.gold, LINE * 0.8); poly([d - 0.17, 1.14 + f * 0.04, d - 0.29, 1.1 + f * 0.04, d - 0.17, 1.07 + f * 0.04], G.orange, LINE * 0.6); circ(d - 0.11, 1.16 + f * 0.04, 0.018, INK, 0); note(1.95, 1.62 + f * 0.08, '!ffd400'); note(2.25, 1.8 - f * 0.05, '!ff8fd0', 0.85); } },
+
+  { id: 'hide', name: 'Hide and seek', wall: '#e0903c', floor: [F.planks, '#a86a5a', '#985e50'], ceil: [C.panel, '#f4bc78'], strip: [L.none, '#ffd98a'], hang: 'pendants', side: 'galley.b0', beat: [0.5, 0.35],
+    back: () => { wall('#e0903c'); plate(1.7, 0.35, 1.15, 2.2, '#5a4ab8', 0.05); rect(1.8, 0.45, 0.95, 2.0, '#8fc8e8', LINE * 0.7); for (const [x, c] of [[0.35, '#2f9a8c'], [0.95, '#e83a4a']] as const) { rect(x, 1.55, 0.46, 0.6, G.gold); rect(x + 0.06, 1.61, 0.34, 0.48, c, LINE * 0.6); circ(x + 0.23, 1.87, 0.1, G.white, 0); } },
+    set: () => { bar(1.5, 2.3, 3.0, 2.3, 0.06, '#d8a04a'); for (let i = 0; i < 4; i++) { poly([1.62 + i * 0.32, 2.3, 1.94 + i * 0.32, 2.3, 1.96 + i * 0.32, 0.22, 1.6 + i * 0.32, 0.22], i % 2 ? '#c82a5a' : '#e03a6a'); } ell(2.12, 0.95, 0.2, 0.62, '#f05a84', 0); for (const e of [-0.1, 0.1]) { plate(2.12 + e - 0.08, 0, 0.17, 0.13, G.gold, 0.04); bar(2.12 + e, 0.13, 2.12 + e, 0.24, 0.08, '#8a5638', LINE * 0.7); } },
+    act: (f) => { who({ x: 1.0, face: f ? 'l' : 'r', top: '#22a4a8', light: '#ffd400', legs: '#5a3a68', hairdo: 'short', hair: '#1c1230', skin: '#8a5638', eyes: 'dot', mouth: f ? 'flat' : 'o', lean: f ? -0.08 : 0.16, hands: f ? [[0.72, 1.6], [1.24, 0.95]] : [[0.8, 1.0], [1.1, 1.72]] }); if (!f) for (const q of [[1.22, 1.88, 1.3, 1.98], [1.06, 1.96, 1.06, 2.08]]) line(q, 0.035, '#ffffff', LINE * 0.6); plate(0.35, 0, 0.42, 0.5, G.violet); plant(0.56, 0.5, 0.6, 2, G.white); dog(1.72, 0, '#d8904a', 1, f); } },
+
+  { id: 'chess', name: 'Losing at chess to a robot', wall: '#2f7a6a', floor: [F.checks, '#e8e0f0', '#3a5a68'], ceil: [C.ring, '#70b8a4'], strip: [L.cove, '#ff2e4a'], side: 'council.b0', beat: [0.7, 0.4],
+    back: () => { wall('#2f7a6a'); cubbies(0.35, 1.35, 2.3, 1.2, 4, 2, '#d8a04a', '!d8ffe8', (x, y, w, _h, i) => { poly([x + w * 0.3, y, x + w * 0.7, y, x + w * 0.6, y + 0.22, x + w * 0.75, y + 0.34, x + w * 0.25, y + 0.34, x + w * 0.4, y + 0.22], i % 2 ? G.gold : G.steel, LINE * 0.6); }); },
+    act: (f) => { stool(0.72, G.gold); stool(2.35, G.gold, 0.32); who({ x: 0.72, y: 0.05, sit: true, face: 'r', top: '#8a5ac8', light: '#ffd400', hairdo: 'wild', hair: '#e8b03c', skin: '#f0c09a', eyes: 'wide', mouth: f ? 'sad' : 'flat', hands: f ? [[0.62, 1.4], [0.9, 1.42]] : [[0.95, 0.88], [0.92, 1.18]] }); for (const [x, y] of [[0.42, 1.62], [0.4, 1.42]]) ell(x, y - f * 0.06, 0.035, 0.06, '!8ff2ff', LINE * 0.6); robot(2.35, 0.32, 2, G.red, '#ffd400'); line([2.1, 1.08, 1.86, 1.2, f ? 1.62 : 1.74, f ? 1.06 : 1.22], 0.09, G.steel); table(1.02, 1.98, 0.72, G.wood); rect(1.1, 0.77, 0.8, 0.05, '#ffffff', LINE * 0.7); for (let i = 0; i < 4; i++) rect(1.1 + i * 0.2, 0.77, 0.1, 0.05, INK, 0); const pc = (x: number, y: number, c: string, h: number) => { poly([x - 0.05, y, x + 0.05, y, x + 0.025, y + h * 0.6, x - 0.025, y + h * 0.6], c, LINE * 0.6); circ(x, y + h * 0.75, 0.045, c, LINE * 0.6); }; pc(1.17, 0.82, G.violet, 0.2); pc(1.42, 0.82, G.gold, 0.2); pc(1.82, 0.82, G.gold, 0.24); pc(1.62 + (f ? 0 : 0.12), f ? 0.82 : 0.98, G.gold, 0.26); if (f) star(1.62, 1.16, 0.09, '!ff2e4a', 4, LINE * 0.6); holo(2.35, 1.72, 0.12, '#ffd400', 'heart'); } },
+
+  { id: 'tango', name: 'Dancing with the robot', wall: '#a83a5a', floor: [F.planks, '#d89a60', '#c88c54'], ceil: [C.ring, '#d87a8a'], strip: [L.floor, '#ffd98a'], hang: 'rings', side: 'sunset.b0', beat: [0.9, 0.5], drift: [0.14, 0, 2.8],
+    back: 'sunset.b0',
+    act: (f) => { const X = 1.95; for (const [e, y] of [[-1, f ? 0.1 : 0], [1, 0]] as const) { bar(X + e * 0.13, y + 0.06, X + e * 0.12, 0.5, 0.1, G.steel); plate(X + e * 0.13 - 0.13, y, 0.26, 0.11, G.dark, 0.03); } plate(X - 0.27, 0.48, 0.54, 0.68, '#22a4c8', 0.1); poly([X - 0.06, 1.12, X - 0.16, 1.18, X - 0.16, 1.02, X + 0.04, 1.18, X + 0.04, 1.02], G.red, LINE * 0.7); plate(X - 0.23, 1.24, 0.46, 0.36, '#e8e4f8', 0.08); for (const e of [-0.1, 0.06]) heart(X + e, 1.42, 0.055, '!ff2e88', 0); bar(X, 1.6, X, 1.72, 0.03, INK, 0); circ(X, 1.75, 0.045, '!ffd400', LINE * 0.6); who({ x: 1.2, face: 'r', top: G.gold, light: '#ff2e88', dress: true, hairdo: 'bun', hair: '#1c1230', skin: '#8a5638', eyes: 'shut', mouth: 'smile', lean: f ? -0.34 : 0.04, hands: f ? [[0.78, 1.72], [1.55, 1.1]] : [[0.98, 1.0], [1.62, 1.42]], feet: f ? [[0.85, 0.34], [1.36, 0]] : [[1.1, 0], [1.34, 0]] }); line([X - 0.25, 1.0, 1.6, 0.98, f ? 1.36 : 1.42, f ? 0.98 : 1.0], 0.09, G.steel); poly([1.42, 1.5, 1.46, 1.62, 1.54, 1.56, 1.6, 1.64, 1.6, 1.5], f ? '!ff2e88' : '#ff2e88', LINE * 0.5); note(0.62, 1.55 + f * 0.1, '!ffd98a'); note(2.52, 1.75 - f * 0.1, '!ff8fd0', 0.85); } },
 ];
 
-let atlas: THREE.Texture | null = null;
-let animTable: THREE.Vector4[] | null = null;
+// ---- for the shader ----------------------------------------------------------------------------
 
-/** scenes with no writing in them, which may be shown mirrored */
-const flippable: boolean[] = [];
-
-/** the scene atlas (built once): back layers in the top half of the rows, front layers in the bottom half */
-export function sceneAtlas(): THREE.Texture {
-  if (atlas) return atlas;
-  const c = document.createElement('canvas');
-  c.width = CELL * COLS; c.height = CELL * ROWS;
-  const g = c.getContext('2d')!;
-  SCENES.forEach((sc, i) => {
-    const col = i % COLS, row = Math.floor(i / COLS);
-    wrote = false; castN = i * 7;
-    for (const layer of [0, 1]) {
-      const ox = col * CELL, oy = (row + layer * HALF) * CELL;
-      g.save();
-      g.beginPath(); g.rect(ox, oy, CELL, CELL); g.clip();
-      g.setTransform(SX, 0, 0, -SY, ox, oy + CELL);
-      if (layer === 0) {
-        rect(g, -0.1, -0.1, 3.2, 3.4, sc.wall, false);
-        sc.back?.(g);
-        // the floor colour lives in the bottom strip, a skirting board to the eye
-        rect(g, -0.1, -0.1, 3.2, 0.16, sc.floor, false);
-        // and the wall colour in the top-left corner, kept clean for the shader to read
-        rect(g, -0.1, 3.08, 0.16, 0.2, sc.wall, false);
-      } else sc.front(g);
-      g.restore();
-    }
-    flippable[i] = !wrote;
-  });
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.generateMipmaps = false;
-  t.minFilter = THREE.LinearFilter;
-  atlas = t;
-  return t;
-}
-
-/** per-scene motion for the shader: sway, bob, speed, flicker (+10 if the scene may be mirrored) */
-export function sceneAnims(): THREE.Vector4[] {
-  sceneAtlas();
-  return (animTable ??= SCENES.map((s, i) => { const a = s.anim ?? [0, 0, 1, 0]; return new THREE.Vector4(a[0], a[1], a[2], a[3] + (flippable[i] ? 10 : 0)); }));
-}
-
-if (SCENES.length > COLS * HALF) throw new Error('window scenes: atlas too small');
 export const SCENE_COUNT = SCENES.length;
-export const SCENE_ATLAS = { cols: COLS, rows: ROWS, half: HALF };
+/** the pictures, in the order they're layered, and each scene's four for the shader: back, halfway in, one pose and the other (-1: none; these pictures count from 1000, a kit's own from 0) */
+const PAINT: (() => void)[] = [];
+const LAYERS = SCENES.map((s, i) => {
+  const add = (f: () => void) => { PAINT.push(() => { cast(i * 3); f(); }); return PAINT.length + 999; };
+  const back = typeof s.back === 'string' ? kitLayer(s.back) : add(s.back), set = s.set ? add(s.set) : -1, a = add(() => s.act(0));
+  return [back, set, a, s.still ? a : add(() => s.act(1))];
+});
+export const SCENE_LAYERS = PAINT.length;
+/** paints one of them on the canvas set with paintOn() */
+export const paintScene = (i: number) => PAINT[i]();
+/** the scenes' rows in the shader's table: the room's first five texels as any other's, then the pictures, the motion, and the beat and the side walls */
+export const sceneRows = (): number[][] => SCENES.map((s, i) => {
+  const side = kitLayer(s.side);
+  if (side < 0 || LAYERS[i][0] < 0) throw new Error(`window scene ${s.id}: no such picture`);
+  return [...shellRow(s, 1), ...LAYERS[i], ...(s.drift ?? [0, 0, 1]), 0, ...(s.beat ?? [1, 0.5]), side, 0];
+});

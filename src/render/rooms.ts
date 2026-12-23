@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { keepAlive } from './dispose';
 import type { WallSet } from './layers';
 import { GPU } from '../core/gpu';
-import { SCENE_ATLAS, SCENE_COUNT, sceneAnims, sceneAtlas } from './windowscenes';
-import { KIT_ROW, STORE_GENERIC, RECIPE_NAMES, bigIndex, bigRoomTexture } from './bigrooms';
+import { SCENE_COUNT } from './windowscenes';
+import { KIT_ROW, SCENE_ROW, STORE_GENERIC, RECIPE_NAMES, bigIndex, bigRoomTexture } from './bigrooms';
 import { HANG_LAYER, HOME_KITS, KIT_COUNT } from './roomkits';
-import { roomArt } from './roomart';
+import { ROOM_ART, SCENE_ART } from './roomart';
 
 // Interior mapping: the rooms behind the windows. Every 3 x 3.2 m bay of a facade texture is the
 // front of an imaginary box-shaped room; the fragment shader casts the view ray into it and paints
@@ -41,7 +41,7 @@ uniform highp sampler2DArray uKits; uniform float uKitPx;
 uniform float uStoreKinds[24];
 uniform sampler2D uKindSigns;
 vec3 signCol = vec3(0.0); float signHit = 0.0, menuOpen = 0.0;
-uniform sampler2D uScenes; uniform vec4 uSceneAnim[${SCENE_COUNT}]; uniform float uSceneRate; uniform float uSceneForce;
+uniform highp sampler2DArray uScenes; uniform float uSceneRate; uniform float uSceneForce;
 vec3 roomEmit = vec3(0.0); float roomMask = 0.0;
 float rh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float box2(vec2 p, vec2 lo, vec2 hi) { return step(lo.x, p.x) * step(p.x, hi.x) * step(lo.y, p.y) * step(p.y, hi.y); }
@@ -49,10 +49,12 @@ float capD(vec2 p, vec2 a, vec2 b, float r) { vec2 pa = p - a, ba = b - a; retur
 float boxD(vec2 p, vec2 c, vec2 h) { vec2 d = abs(p - c) - h; return max(d.x, d.y); }
 const vec3 R_INK = vec3(0.012, 0.003, 0.03);
 // ---- the painted room kits (roomkits.ts): layer l at a point in metres, lod from the ray's footprint
+// (from 1000 up, a slice of life's: windowscenes.ts)
 float kitLod = 0.0;
 vec4 kit(float l, vec2 m, float flip) {
   vec2 uv = clamp(m / vec2(3.0, 3.2), 0.004, 0.996);
   if (flip > 0.5) uv.x = 1.0 - uv.x;
+  if (l > 999.0) return textureLod(uScenes, vec3(uv, l - 1000.0), kitLod + log2(float(textureSize(uScenes, 0).x) / float(textureSize(uKits, 0).x)));
   return textureLod(uKits, vec3(uv, l), kitLod);
 }
 /** how much of a painted colour is light rather than paint */
@@ -138,14 +140,6 @@ float figure(vec2 p, float w) {
   // hips and legs, the feet a stride apart
   float dl = min(boxD(p, vec2(0.0, 0.8), vec2(0.155, 0.1)), min(capD(p, vec2(-0.08, 0.78), vec2(-0.09 + 0.12 * w, 0.06), 0.072), capD(p, vec2(0.08, 0.78), vec2(0.09 - 0.12 * w, 0.06), 0.072)));
   return dl < 0.0 ? (p.y < 0.09 ? 7.0 : 3.0) : dl < o ? 5.0 : 0.0;
-}
-// (a scene with no writing in it can be shown mirrored, so two windows with the same scene differ)
-float sceneFlip = 0.0;
-vec4 scn(float i, vec2 uv, float layer) {
-  uv = clamp(uv, vec2(0.004), vec2(0.996));
-  if (sceneFlip > 0.5 && uv.y > 0.06 && (uv.x > 0.06 || uv.y < 0.92)) uv.x = 1.0 - uv.x;
-  vec2 c = vec2(mod(i, ${SCENE_ATLAS.cols}.0), floor(i / ${SCENE_ATLAS.cols}.0) + layer * ${SCENE_ATLAS.half}.0);
-  return texture2D(uScenes, vec2((c.x + uv.x) / ${SCENE_ATLAS.cols}.0, 1.0 - (c.y + 1.0 - uv.y) / ${SCENE_ATLAS.rows}.0));
 }
 // (the game's own colours, evenly: a hue wheel gave a crowd all in lilac and lime)
 vec3 clothCol(float k) {
@@ -307,11 +301,10 @@ if (uRoomsOn > 0.5) {
       if (span < 1.5 && !duplex && rh(rid * 0.71 + 19.0 + seed * 2.9) < sr && rh(rid.yx * 1.93 + 41.0 + seed * 0.37) < sr)
         scene = uSceneForce >= 0.0 ? uSceneForce : floor(rh(rid * 1.37 + 3.3 + seed * 0.5) * ${SCENE_COUNT}.0 * 0.9999);
       isScene = scene >= 0.0;
-      sceneFlip = isScene && uSceneAnim[int(scene)].w >= 5.0 && h5 < 0.5 ? 1.0 : 0.0;
       // (floors sit higher than the storey's own, so from the street you see what's in the room, not
       // just its ceiling; where the glass comes down that far, the slab shows)
-      float lift = isScene ? 0.75 : 0.3;
-      sz = vec3(span * 3.0, (duplex ? 6.4 : 3.2) - (isScene ? 0.0 : lift), isScene ? 3.2 : roomDepth * mix(0.7, 1.4, h4) * (span > 2.5 ? 1.4 : 1.0));
+      float lift = isScene ? 0.45 : 0.3;
+      sz = vec3(span * 3.0, (duplex ? 6.4 : 3.2) - (isScene ? 0.0 : lift), isScene ? 3.6 : roomDepth * mix(0.7, 1.4, h4) * (span > 2.5 ? 1.4 : 1.0));
       p = vec3((id.x - rid.x + f.x) * 3.0, (id.y - ry + f.y) * 3.2 - lift, 0.0);
     }
     float tx = d.x > 0.0 ? (sz.x - p.x) / max(d.x, 1e-4) : -p.x / min(d.x, -1e-4);
@@ -320,41 +313,31 @@ if (uRoomsOn > 0.5) {
     t = min(tx, min(ty, tz));
     vec3 hp = p + d * t;
     ft = px0 * (dist + max(t, 0.0)) / dist;
-    if (isScene) {
-      lit = true;
-      if (t == tz) col = scn(scene, hp.xy / sz.xy, 0.0).rgb;
-      else if (t == tx) col = scn(scene, vec2(0.01, 0.99), 0.0).rgb * 0.72;
-      else if (d.y < 0.0) col = scn(scene, vec2(0.5, 0.01), 0.0).rgb;
-      else col = abs(fract(hp.x / 3.0) - 0.5) * 3.0 < 0.5 && abs(hp.z - sz.z * 0.5) < 0.18 ? vec3(1.4, 1.35, 1.2) : vec3(0.8, 0.79, 0.86);
-      // the scene's cut-out layer stands partway in, moving a little
-      vec4 an = uSceneAnim[int(scene)];
-      float ph = uRoomTime * an.z + h4 * 6.28;
-      float tc = (sz.z * 0.3) / d.z;
-      if (tc < t) {
-        vec2 cp = (p + d * tc).xy - vec2(sin(ph) * an.x, abs(sin(ph)) * an.y);
-        vec4 fr = scn(scene, cp / sz.xy, 1.0);
-        if (fr.a > 0.5 && cp.x > 0.0 && cp.x < sz.x && cp.y > 0.0) { col = fr.rgb; t = tc; }
-      }
-      // lamps, screens and flames in the scene flicker
-      glow = mod(an.w, 10.0) * (0.5 + 0.5 * sin(uRoomTime * 11.0 + h5 * 30.0) * sin(uRoomTime * 4.3));
-    } else {
+    {
       // ---- a painted room: a big one (bigrooms.ts), or a kit (roomkits.ts), its two back walls and
       // two sets of furniture, a pair to a bay, turned about and with the colours leaning one way
       // or another. The table's first five texels are the same for both
       float kd = officeB ? ${HOME_KITS}.0 + floor(h2 * ${(KIT_COUNT - HOME_KITS).toFixed(1)} * 0.9999) : floor(h2 * ${HOME_KITS}.0 * 0.9999), kl = kd * 4.0, row = big ? mode : ${KIT_ROW}.0 + kd;
-      vec4 k0 = bigP(row, 0), k1 = bigP(row, 1), k2 = bigP(row, 2), k3 = bigP(row, 3), k4 = bigP(row, 4);
+      if (isScene) row = ${SCENE_ROW}.0 + scene;
+      vec4 k0 = bigP(row, 0), k1 = bigP(row, 1), k2 = bigP(row, 2), k3 = bigP(row, 3), k4 = bigP(row, 4), s0 = vec4(0.0), s1 = s0, s2 = s0;
+      // (a slice of life's own pictures, how they move, and its side walls)
+      if (isScene) { s0 = bigP(row, 5); s1 = bigP(row, 6); s2 = bigP(row, 7); }
       // (by day most have a light on)
-      lit = h3 < mix(big ? 0.92 : 0.8, k4.a, uRoomNight);
-      float hue = big ? (h1 - 0.5) * 0.36 : (floor(fract(h1 * 17.3) * 4.0) - 1.5) * 0.3, v0 = floor(fract(h4 * 9.7) * 2.0);
-      float hit = 0.0, tm = sz.z * 0.55 / d.z, tf = !big && lit && h5 > 0.8 ? sz.z * mix(0.3, 0.8, fract(h5 * 31.0)) / d.z : 1e9;
+      lit = isScene || h3 < mix(big ? 0.92 : 0.8, k4.a, uRoomNight);
+      float hue = isScene ? 0.0 : big ? (h1 - 0.5) * 0.36 : (floor(fract(h1 * 17.3) * 4.0) - 1.5) * 0.3, v0 = floor(fract(h4 * 9.7) * 2.0);
+      float hit = 0.0, tm = sz.z * 0.55 / d.z, tf = !big && !isScene && lit && h5 > 0.8 ? sz.z * mix(0.3, 0.8, fract(h5 * 31.0)) / d.z : 1e9;
       // What stands in it, nearest first: what hangs from the ceiling, then a big room's three cards
       // and the staff behind its counter, or a kit's furniture with someone about before or behind
       // it. (The loop's bound is a uniform, so a compiler can't copy the figure out five times)
       // (nothing's left of the furniture in a window a dozen pixels wide)
-      int its = afar > 0.99 ? 0 : big ? uRoomIter : tf < 1e8 ? 3 : 2;
+      int its = afar > 0.99 ? 0 : big ? uRoomIter : isScene || tf < 1e8 ? 3 : 2;
       for (int it = 0; it < its; it++) {
         float lay = -1.0, who = 0.0, full = 1.0, tc = 1e9, share = 1.0;
-        if (it == 0) { if (k2.a > -0.5 && h5 < 0.75) { lay = ${HANG_LAYER}.0 + k2.a; tc = sz.z * (big ? 0.18 : 0.3) / d.z; } }
+        if (isScene) {
+          // who it's about, in one pose or the other, what hangs behind them, what stands behind that
+          lay = it == 0 ? (fract(uRoomTime * s2.x + h4) < s2.y ? s0.w : s0.z) : it == 1 ? (k2.a > -0.5 ? ${HANG_LAYER}.0 + k2.a : -1.0) : s0.y;
+          tc = sz.z * (it == 0 ? 0.28 : it == 1 ? 0.42 : 0.6) / d.z;
+        } else if (it == 0) { if (k2.a > -0.5 && h5 < 0.75) { lay = ${HANG_LAYER}.0 + k2.a; tc = sz.z * (big ? 0.18 : 0.3) / d.z; } }
         else if (big) {
           if (it < 4) { vec4 cr = bigP(mode, 9 + it); lay = cr.x; who = cr.y; full = cr.z; share = cr.a; tc = sz.z * (0.05 + 0.25 * float(it)) / d.z; }
           else if (c7.a > 0.0 && t == tz) { who = 11.0; full = c7.a; tc = tz * 0.998; }
@@ -368,10 +351,11 @@ if (uRoomsOn > 0.5) {
         vec4 c = vec4(0.0);
         if (lay > -0.5) {
           vec2 m = vec2(q.x - bi * 3.0, it == 0 ? q.y + 3.2 - sz.y : q.y);
-          if (!big && it > 0) lay += 2.0 * mod(bi + v0, 2.0);
-          if (it == 0 && abs(k2.a - 4.0) < 0.5) m += vec2(sin(uRoomTime * 0.5 + rb * 30.0) * 0.5, sin(uRoomTime * 1.7 + rb * 9.0) * 0.09); // a drone, hovering
+          if (isScene) { if (it == 0) m -= vec2(sin(uRoomTime * s1.z + h4 * 6.28) * s1.x, (0.5 + 0.5 * sin(uRoomTime * s1.z * 0.7 + h1 * 6.28)) * s1.y); }
+          else if (!big && it > 0) lay += 2.0 * mod(bi + v0, 2.0);
+          if (!isScene && it == 0 && abs(k2.a - 4.0) < 0.5) m += vec2(sin(uRoomTime * 0.5 + rb * 30.0) * 0.5, sin(uRoomTime * 1.7 + rb * 9.0) * 0.09); // a drone, hovering
           kitLod = log2(max(px0 * (dist + tc) / dist * uKitPx, 1e-3));
-          if (m.y > 0.02 && m.y < 3.18) c = kit(lay, m, mod(who, 20.0) > 4.5 && mod(who, 20.0) < 5.5 ? 0.0 : step(0.5, rb));
+          if (m.y > 0.02 && m.y < 3.18 && m.x > 0.0 && m.x < 3.0) c = kit(lay, m, isScene ? step(h5, 0.5) : mod(who, 20.0) > 4.5 && mod(who, 20.0) < 5.5 ? 0.0 : step(0.5, rb));
         }
         if (who > 0.5 && (who < 19.5 || c.a < 0.5) && peep(mod(who, 20.0), q, full, float(it), sz.x, h5)) {
           vec4 fc = person(q, pAt.x, pAt.y, pAt.z, pAt.w, pWho.x, pWho.y, pWho.z);
@@ -391,7 +375,8 @@ if (uRoomsOn > 0.5) {
             // the picture that makes the place in the middle, the other either side and round the sides
             bool main = !side && bi == floor((sz.x / 3.0 - 1.0) * 0.5);
             lay = up > 0.5 ? c8.z : main ? c8.x : c8.y; fl = c8.a > 0.5 || main ? 0.0 : mod(bi, 2.0);
-          } else {
+          } else if (isScene) { lay = side ? s2.z : s0.x; fl = step(h5, 0.5); }
+          else {
             // (the side walls wear the other version, and a loft's upper floor too)
             lay = kl + 2.0 * mod(bi + v0 + up + (side ? 1.0 : 0.0), 2.0); fl = step(0.5, fract(h4 * 3.3 + bi * 0.5 + (side ? 0.3 : 0.0)));
             if (!duplex) my *= ${(3.2 / 2.9).toFixed(4)};
@@ -465,10 +450,10 @@ if (uRoomsOn > 0.5) {
     // at night the lit rooms shine, the rest go nearly black (but a screen or a lamp still shows)
     col *= mix(1.0, lit ? 1.0 : 0.18, uRoomNight);
     glow = clamp(glow, 0.0, 1.0);
-    if (!isScene) col = mix(col, raw * vec3(0.92, 0.96, 1.0), glow);
+    col = mix(col, raw * vec3(0.92, 0.96, 1.0), glow);
     // (a light shows by day too; never so bright that its colour burns out)
-    roomEmit = col * (isScene ? 0.9 + glow * 0.3 : mix(lit ? 0.85 : 0.0, 1.15, glow)) * uRoomNight * roomMask;
-    if (!isScene) roomEmit += col * glow * 0.55 * (1.0 - uRoomNight) * (1.0 - 0.8 * afar) * roomMask;
+    roomEmit = col * mix(lit ? 0.85 : 0.0, 1.15, glow) * uRoomNight * roomMask;
+    roomEmit += col * glow * 0.55 * (1.0 - uRoomNight) * (1.0 - 0.8 * afar) * roomMask;
     // the glass: its painted reflection streak on top, stronger at grazing angles
     // (where a curtain came down, the painted curtain isn't the reflection: plain glass instead)
     vec3 refl = undressed && mode > 0.5 ? vec3(0.5, 0.58, 0.82) : diffuseColor.rgb;
@@ -552,7 +537,7 @@ export function addRooms(m: THREE.MeshToonMaterial, set: WallSet, depth = 3.6, d
     shader.uniforms.uStoreKinds = { value: store ? store.kinds : NO_KINDS };
     shader.uniforms.uKindSigns = { value: store ? store.signs : noSigns };
     shader.uniforms.uBig = { value: plain ? noSigns : bigRoomTexture() };
-    const art = plain ? null : roomArt();
+    const art = plain ? null : ROOM_ART.get();
     shader.uniforms.uKits = { value: art };
     // (texels to the metre, for the pictures' mipmaps)
     shader.uniforms.uKitPx = { value: art ? art.image.width / 3 : 1 };
@@ -560,8 +545,7 @@ export function addRooms(m: THREE.MeshToonMaterial, set: WallSet, depth = 3.6, d
     shader.uniforms.uRoomsOn = ROOMS.uRoomsOn;
     shader.uniforms.uRoomDepth = { value: depth };
     shader.uniforms.uRoomTime = ROOMS.uRoomTime;
-    shader.uniforms.uScenes = { value: plain ? noSigns : sceneAtlas() };
-    shader.uniforms.uSceneAnim = { value: sceneAnims() };
+    shader.uniforms.uScenes = { value: plain ? null : SCENE_ART.get() };
     shader.uniforms.uSceneRate = ROOMS.uSceneRate;
     shader.uniforms.uSceneForce = ROOMS.uSceneForce;
     shader.vertexShader = shader.vertexShader
