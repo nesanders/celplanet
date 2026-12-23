@@ -3,6 +3,7 @@ import { clamp } from '../core/math';
 import { pointInRing, Pts, bounds } from '../geo/geom';
 import type { Heightfield } from '../geo/elevation';
 import type { Room } from './interiors';
+export type { Room } from './interiors';
 
 // The city is a height field, as in Tokyo Sky Riot: the ground at (x, z) is the highest surface
 // covering that point, and vertical jumps in it are walls. A square mile holds thousands of

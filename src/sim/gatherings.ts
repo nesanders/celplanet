@@ -4,6 +4,9 @@ import { pointInRing, lineLength } from '../geo/geom';
 import type { World } from '../world/collision';
 import { openGround, type RoadIndex } from '../world/props';
 import type { DensityMap } from './density';
+import type { Room } from '../world/interiors';
+import type { Loop } from './indoors';
+import type { Carry } from './outfits';
 
 // Groups of people doing something together, in the places a city gathers: plazas, pedestrian
 // streets and parks. What kind turns up depends on where on Earth you are: b-boy cyphers in New
@@ -13,9 +16,12 @@ import type { DensityMap } from './density';
 
 export type GatherKind = 'cypher' | 'capoeira' | 'speech' | 'protest' | 'taichi' | 'drums' | 'dance'
   // everyday life (life.ts): who's out depends on the place, the weather and the hour
-  | 'picnic' | 'beach' | 'yard' | 'pickup' | 'cafe' | 'yoga' | 'busstop' | 'chess' | 'market' | 'fishing';
+  | 'picnic' | 'beach' | 'yard' | 'pickup' | 'cafe' | 'yoga' | 'busstop' | 'chess' | 'market' | 'fishing'
+  // everyone in a room (indoors.ts)
+  | 'indoor';
 export type Role = 'clap' | 'bboy' | 'capo' | 'speaker' | 'listener' | 'marcher' | 'sign' | 'taichi' | 'drummer' | 'dancer'
-  | 'sitter' | 'lounger' | 'swimmer' | 'kid' | 'parent' | 'baller' | 'diner' | 'yogi' | 'queuer' | 'player' | 'kibitz' | 'vendor' | 'browser' | 'angler';
+  | 'sitter' | 'lounger' | 'swimmer' | 'kid' | 'parent' | 'baller' | 'diner' | 'yogi' | 'queuer' | 'player' | 'kibitz' | 'vendor' | 'browser' | 'angler'
+  | 'passer' | 'clerk' | 'gazer' | 'leaner';
 
 /** how a member is dressed, when the part calls for it */
 export type Look = 'swim' | 'sport' | 'kid' | 'apron';
@@ -26,6 +32,10 @@ export interface Slot {
   /** which variation of the part (sitting cross-legged or lying back, …) */
   v?: number;
   look?: Look;
+  /** what's in their hands */
+  carry?: Carry;
+  /** a round walk, joined s seconds in and kept lat m to one side */
+  loop?: Loop;
 }
 
 /** a thing that belongs to a scene: a picnic blanket, a parasol, a café table */
@@ -43,6 +53,8 @@ export interface Gathering {
   routeLen?: number;
   /** everyday scenes: no cheering, and a few things set out */
   life?: boolean;
+  /** the room they're in: out only while that's drawn */
+  room?: Room;
   props?: GProp[];
   /** a ball in play: basketball or football */
   ball?: 'basket' | 'soccer';

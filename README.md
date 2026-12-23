@@ -255,7 +255,14 @@ The doorways have lit signs, and the street map marks them (WAY IN). See `src/wo
   inside is lit to match.
 - *Paint.* A spot on a wall where a doorway goes moves along to the wall beside it, and keeps its
   saved tag.
-- *Cost.* A few draw calls and about 3,500 triangles a room, drawn only within 75 m.
+- *People.* Rooms are busy: about one person to every 8 or 9 square metres (60% of the places on phone
+  settings). Queues and clerks at a station's desk, people under the departure boards and on the
+  benches, shoppers at windows and stalls, a guide and a party in a gallery, crews and a b-boy
+  cypher in a warehouse, people leaning on the balcony rail, and streams walking door to door round
+  the furniture. They dive, duck behind the counter and cheer tricks. Each room publishes its seats,
+  counters and walking rounds (`Folk` in interiors.ts); `src/sim/indoors.ts` fills them.
+- *Cost.* A few draw calls and about 3,500 triangles a room, drawn only within 75 m. Its people are
+  instances in the street crowd's meshes, with the simpler bodies used from 15 m indoors.
 
 ### Power-up trade-ins
 

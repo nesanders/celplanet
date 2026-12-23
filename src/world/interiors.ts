@@ -6,6 +6,7 @@ import { BoxGrid } from '../geo/boxgrid';
 import { soup, weld, type Soup } from '../render/soup';
 import { RoadIndex } from './props';
 import { keepAlive } from '../render/dispose';
+import type { Anchor } from '../sim/indoors';
 
 // Rooms you skate into straight off the street: an arcade running through a block from one street
 // to the next, or a big hall with doorways on two or three sides. They're cut out of real buildings:
@@ -45,6 +46,11 @@ export interface RoomPlan {
   need: number;
 }
 
+/** a corner of someone's round through a room: how long they stop there, looking which way */
+export interface Stop { x: number; z: number; wait?: number; face?: number }
+/** where a room's people go (src/sim/indoors.ts puts them there) */
+export interface Folk { anchors: Anchor[]; loops: Stop[][]; rings: { x: number; z: number }[] }
+
 /** a room as the game sees it: what's inside it, how high it is, where its doors are */
 export interface Room {
   minX: number; maxX: number; minZ: number; maxZ: number;
@@ -54,6 +60,7 @@ export interface Room {
   /** the lowest floor and the highest ceiling */
   y0: number; y1: number;
   group: THREE.Group;
+  look: Look; folk: Folk;
 }
 
 const DOOR_H = 4.6, ARC_DOOR_H = 5.2;
@@ -375,6 +382,14 @@ class Kit {
   readonly s: Soup = soup();
   constructor(public cx: number, public cz: number, public ang: number) { this.c = Math.cos(ang); this.n = Math.sin(ang); }
   readonly c: number; readonly n: number;
+  readonly folk: Folk = { anchors: [], loops: [], rings: [] };
+  /** things in the room worth stopping for */
+  readonly sights: Stop[] = [];
+  /** which way (du, dv) is, as a heading */
+  yaw(du: number, dv: number) { return Math.atan2(du * this.c - dv * this.n, du * this.n + dv * this.c); }
+  /** somebody belongs here, facing (du, dv) */
+  who(role: Anchor['role'], u: number, v: number, y: number, du: number, dv: number, o: Partial<Anchor> = {}) { const [x, , z] = this.W(u, v, 0); this.folk.anchors.push({ role, x, y, z, yaw: this.yaw(du, dv), ...o }); }
+  stop(u: number, v: number, wait = 0, du = 0, dv = 0): Stop { const [x, , z] = this.W(u, v, 0); return wait ? { x, z, wait, face: this.yaw(du, dv) } : { x, z }; }
   W(u: number, v: number, y: number) { return [this.cx + u * this.c - v * this.n, y, this.cz + u * this.n + v * this.c]; }
   /** a flat quad with its light baked in: `k` darkens each corner */
   quad(P: number[][], c: C3, k: number | number[] = 1) {
@@ -451,7 +466,7 @@ export class Interiors {
     g.visible = false;
     this.group.add(g);
     this.voids.push({ polys, top, mine });
-    const room: Room = { ...box, polys, kind: p.kind, name: p.name, doors: p.doors.map((d) => ({ x: d.x, z: d.z, nx: d.nx, nz: d.nz, y: d.y, w: d.s1 - d.s0, top: d.top })), y0: Math.min(p.floor, ...p.doors.map((d) => d.y)), y1: ceil, group: g };
+    const room: Room = { ...box, polys, kind: p.kind, name: p.name, doors: p.doors.map((d) => ({ x: d.x, z: d.z, nx: d.nx, nz: d.nz, y: d.y, w: d.s1 - d.s0, top: d.top })), y0: Math.min(p.floor, ...p.doors.map((d) => d.y)), y1: ceil, group: g, look: p.look, folk: k.folk };
     this.rooms.push(room); world.rooms.push(room);
     return g;
   }
@@ -561,6 +576,17 @@ export class Interiors {
       // a globe lamp over each
       k.box(u, 0, 0.02, 0.02, ys + 0.1, ceil, C.rib); k.drum(u, 0, 0.1, 0.36, ys - 0.5, ys - 0.2, C.glow, 8, false); k.drum(u, 0, 0.36, 0.1, ys - 0.2, ys + 0.1, C.glow, 8);
     }
+    // people: at the windows, and two streams up one side and down the other, against each other
+    const wv = p.hw - 0.95, bay = len / bays;
+    for (let b = 0; b < bays; b++) for (const g of [-1, 1]) {
+      const u = (b + 0.5) * bay; if (u < 4 || u > len - 4) continue;
+      k.who('browser', u - 1.1, g * wv, yf(u / len), 0, g, { p: 0.7 }); if ((b + (g > 0 ? 1 : 0)) % 2) k.who('kibitz', u + 1.6, g * wv, yf(u / len), 0, g, { p: 0.6 });
+    }
+    const lane = p.hw * 0.5;
+    for (const g of [1, -1]) {
+      const at = (f: number, s: number) => k.stop(len * f, s * (wv - 0.5), 4, 0, s);
+      k.folk.loops.push([k.stop(-1.4, g * lane * 0.7), at(0.22 + g * 0.05, g), at(0.62 + g * 0.07, g), k.stop(len + 1.4, g * lane * 0.7), k.stop(len + 1.4, -g * lane * 0.7), at(0.74 - g * 0.05, -g), at(0.34 + g * 0.04, -g), k.stop(-1.4, -g * lane * 0.7)]);
+    }
     return k;
   }
 
@@ -630,6 +656,18 @@ export class Interiors {
       if (d.len > 2) { const px = -d.nz * 0.35, pz = d.nx * 0.35, a = [d.x - d.nx * 0.6, d.z - d.nz * 0.6]; k.quad([[a[0] - px, d.top - 0.05, a[1] - pz], [a[0] + px, d.top - 0.05, a[1] + pz], [m0[0] + px, d.top - 0.05, m0[1] + pz], [m0[0] - px, d.top - 0.05, m0[1] - pz]], C.glow, 1); }
     }
     furnish(k, p, own, world, y, ys, ceil, freeSide, (u, v, r) => doorLoc.every((q) => { const m = [(q.c[0] + q.d[0]) / 2, (q.c[1] + q.d[1]) / 2]; return Math.hypot(u - m[0], v - m[1]) > r; }));
+    // people passing through: in at one door, by way of a sight or two, and out at the next
+    const n = p.doors.length, S = k.sights, rounds = hl * hw > 160 && p.look !== 'warehouse' ? 3 : 2; // (a warehouse has crews at work rather than a throng)
+    for (let i = 0; i < rounds; i++) {
+      const stops: Stop[] = [];
+      for (let j = 0; j < n; j++) {
+        const d = p.doors[i % 2 ? n - 1 - j : (i + j) % n], side = 0.9;
+        // (in on the one side of the doorway and out on the other)
+        for (const s of [1, -1]) stops.push({ x: d.x + d.nx * 1.4 - d.nz * side * s, z: d.z + d.nz * 1.4 + d.nx * side * s });
+        for (let q = 0; q < (S.length > 5 ? 2 : 1) && S.length; q++) stops.push(S[(i * 5 + j * 3 + q * 2 + (i * 7 + j)) % S.length]);
+      }
+      k.folk.loops.push(stops);
+    }
     return k;
   }
 }
@@ -658,6 +696,7 @@ function bench(k: Kit, own: Own, world: World, u: number, v: number, hu: number,
   for (const g of [-0.72, 0, 0.72]) k.box(u + g * hu * c, v + g * hu * s, 0.07, hv * 0.8, y, y + 0.38, leg, turn);
   solid(k, own, u, v, hu, hv, y, 0.48, 'bench', turn);
   edgeRails(k, world, u, v, hu, hv, y + 0.5, 'bench', turn);
+  for (const g of [-1, 1]) for (const a of [-0.68, 0, 0.68]) k.who('diner', u + a * hu * c - g * 0.14 * s, v + a * hu * s + g * 0.14 * c, y, -g * s, g * c, { v: (Math.round(a) + g + 3) % 3, p: 0.5 });
 }
 
 function tub(k: Kit, own: Own, u: number, v: number, y: number, C: Palette) {
@@ -694,6 +733,7 @@ function furnish(k: Kit, p: RoomPlan, own: Own, world: World, y: number, ys: num
     k.box((a + hl) / 2, vr, (hl - a) / 2, 0.05, y + BH + 0.9, y + BH + 1, C.accent);
     for (let u = a; u <= hl; u += 1.1) k.box(u, vr, 0.03, 0.03, y + BH, y + BH + 0.92, C.rib);
     { const h = (w: number, yy: number, u: number) => k.W(u, vr + w, yy); for (const w of [-0.05, 0.05]) k.quad([h(w, y + 0.8, u0 - 0.2), h(w, y + BH + 0.9, a), h(w, y + BH + 1, a), h(w, y + 0.9, u0 - 0.2)], C.accent, 0.85); k.quad([h(-0.05, y + 0.9, u0 - 0.2), h(0.05, y + 0.9, u0 - 0.2), h(0.05, y + BH + 1, a), h(-0.05, y + BH + 1, a)], C.accent); for (let i = 0; i <= 5; i++) { const u = u0 + (RUN * i) / 5.2; k.box(u, vr, 0.03, 0.03, y + ((u - u0) / RUN) * BH, y + 0.85 + ((u - u0) / RUN) * BH, C.rib); } }
+    for (let u = a + 1.6, i = 0; u < hl - 1; u += 1.45, i++) k.who('leaner', u, vr + g * 0.42, y + BH, 0, -g, { p: i % 5 === 4 ? 0.15 : 0.55, v: i % 3 });
     // posts under it
     for (let u = a + 1.5; u < hl - 0.5; u += 5.2) { k.box(u, g > 0 ? v0 + 0.3 : v1 - 0.3, 0.16, 0.16, y, y + BH - 0.4, C.rib); solid(k, own, u, g > 0 ? v0 + 0.3 : v1 - 0.3, 0.16, 0.16, y, BH - 0.45, 'post'); }
   }
@@ -706,6 +746,15 @@ function furnish(k: Kit, p: RoomPlan, own: Own, world: World, y: number, ys: num
       const cy = y + 3.7; k.box(0, mid, 0.62, 0.62, cy - 0.7, cy + 0.7, C.rib); k.drum(0, mid, 0.62, 0, cy + 0.7, cy + 1.2, C.rib, 8, false);
       for (const g of [-1, 1]) { k.disc(0, mid + g * 0.64, cy, 0.54, C.trim); clockHands(k, 0, mid + g * 0.66, cy, 0.5, false); k.disc(g * 0.64, mid, cy, 0.54, C.trim, true); clockHands(k, g * 0.66, mid, cy, 0.5, true); }
       solid(k, own, 0, mid, 1.6, 1.6, y, 1.15, 'desk'); edgeRails(k, world, 0, mid, 1.6, 1.6, y + 1.17, 'desk'); solid(k, own, 0, mid, 0.6, 0.6, y, 4.9, 'clock');
+      // two at the desk, a queue for each, and people under the boards working out their platform
+      for (const g of [-1, 1]) {
+        k.who('clerk', g * 1.05, mid, y, g, 0, { v: g > 0 ? 0 : 1 });
+        for (let i = 0; i < 4; i++) k.who('queuer', g * (2.35 + i * 0.85), mid + g * i * 0.12, y, -g, 0, { p: i < 2 ? 0.95 : 0.65, carry: i % 2 ? 'case' : 'none' });
+        const b = Math.min(hl - 3, 9);
+        for (let i = 0; i < 6; i++) k.who('gazer', g * (b - 3.4 - (i % 2) * 0.9), mid + (i - 2.5) * 1.25, y, g, 0, { p: 0.6, carry: i % 3 ? 'case' : 'none' });
+        for (let i = 0; i < 3; i++) if (b + 3 < hl - 1) k.who('gazer', g * (b + 3), mid + (i - 1) * 1.6, y, -g, 0, { p: 0.6, carry: i % 2 ? 'case' : 'none' });
+        k.sights.push(k.stop(g * (b - 4), mid + half * 0.72, 5, g, -0.5), k.stop(g * (b - 4), mid - half * 0.72, 5, g, 0.5), k.stop(g * 2.9, mid + g * 1.6, 4, -g, -0.5));
+      }
       // the board: a dozen trains nobody's catching
       const bu = Math.min(hl - 3, 9), by = y + 5, w = 3.6; if (ys - by > 1.2) for (const g of [-1, 1]) {
         k.box(g * bu, mid, 0.14, w, by, by + 1.9, hex('#1c2030')); for (const q of [-w + 0.5, w - 0.5]) k.box(g * bu, mid + q, 0.03, 0.03, by + 1.9, ceil - 0.3, C.rib);
@@ -715,6 +764,14 @@ function furnish(k: Kit, p: RoomPlan, own: Own, world: World, y: number, ys: num
       k.box(0, mid, 1.3, 1.3, y, y + 0.7, C.trim); solid(k, own, 0, mid, 1.3, 1.3, y, 0.7, 'plinth'); edgeRails(k, world, 0, mid, 1.3, 1.3, y + 0.72, 'plinth');
       const cs = [C.accent, hex('#ff6a5a'), hex('#ffc83a')]; for (let i = 0; i < 3; i++) k.box(0, mid, 0.75 - i * 0.18, 0.18, y + 0.7 + i * 0.95, y + 1.7 + i * 0.95, cs[i], i * 0.9 + 0.3);
       solid(k, own, 0, mid, 0.5, 0.5, y, 3.4, 'sculpture');
+      // a ring of people deciding what it means, a guide with a party, and a few strays along the walls
+      for (let i = 0; i < 9; i++) { const a = i * 0.698 + 0.3, R = 2.5 + (i % 3) * 0.5; k.who('gazer', Math.cos(a) * R, mid + Math.sin(a) * R, y, -Math.cos(a), -Math.sin(a), { p: 0.75, carry: i % 4 === 1 ? 'camera' : 'none' }); k.sights.push(k.stop(Math.cos(a) * 3.9, mid + Math.sin(a) * 3.9, 5, -Math.cos(a), -Math.sin(a))); }
+      for (const g of [-1, 1]) {
+        const gu = g * Math.min(hl - 4.5, 10), gv = mid - g * half * 0.1;
+        k.who('vendor', gu + g * 1.6, gv, y, -g, 0, { v: 0 });
+        for (let i = 0; i < 8; i++) { const a = (i - 3.5) * 0.3, R = 2 + (i % 2) * 0.9; k.who('listener', gu + g * 1.6 - g * Math.cos(a) * R, gv + Math.sin(a) * R, y, g * Math.cos(a), -Math.sin(a), { p: 0.85 }); }
+        for (let u = 3; u < hl - 2; u += 4.4) k.who('gazer', g * u, mid + g * (half - 1.3), y, 0, g, { p: 0.6 });
+      }
     }
     for (const r of half > 6 ? [-half * 0.42, half * 0.42] : [0]) for (let u = 5.4; u < hl - 3.4; u += 6.4) for (const g of [-1, 1]) if (open(g * u, mid + r, 5)) bench(k, own, world, g * u, mid + r, 1.9, 0.36, y, C.bench, C.rib, 0);
   } else if (p.look === 'market') {
@@ -728,14 +785,20 @@ function furnish(k: Kit, p: RoomPlan, own: Own, world: World, y: number, ys: num
       for (let q = 0; q < 4; q++) k.box(u - 1.35 + q * 0.9, v, 0.36, 0.45, y + 1.03, y + 1.25, goods[(i + q) % goods.length]);
       for (const a of [-1.9, 1.9]) for (const b of [-0.62, 0.62]) k.box(u + a, v + b, 0.05, 0.05, y, y + 2.75, C.rib);
       for (let q = 0; q < 6; q++) { const a = u - 2.1 + q * 0.7, col = q % 2 ? C.trim : c; for (const g of [-1, 1]) k.quad([k.W(a, v, y + 3.2), k.W(a + 0.7, v, y + 3.2), k.W(a + 0.7, v + g * 1.05, y + 2.7), k.W(a, v + g * 1.05, y + 2.7)], col, g > 0 ? 1 : 0.85); }
+      { const o = r > 0 ? 1 : -1; k.who('vendor', u - 0.5, v + o * 1.1, y, 0, -o, { v: i % 2, look: 'apron' }); if (i % 2) k.who('vendor', u + 1.1, v + o * 1.15, y, 0, -o, { v: 1, look: 'apron', p: 0.5 });
+        k.who('browser', u - 0.9, v - o * 1.2, y, 0, o, { p: 0.95 }); k.who('browser', u + 0.9, v - o * 1.55, y, 0, o, { p: 0.75 }); k.who('kibitz', u + 2.5, v - o * 0.7, y, -1, o * 0.6, { p: 0.4, look: i % 3 ? undefined : 'kid' }); k.sights.push(k.stop(u + 0.2, v - o * 1.9, 4, 0, o)); }
       solid(k, own, u, v, 1.95, 0.65, y, 1.05, 'stall'); edgeRails(k, world, u, v, 1.95, 0.65, y + 1.07, 'stall');
     } });
   } else {
+    k.folk.rings.push(...[[0, mid], [-hl * 0.45, mid], [hl * 0.45, mid], [-hl * 0.7, mid], [hl * 0.7, mid]].map(([u, v]) => k.stop(u, v)));
     // crates to climb, pallets to jump and a loading ramp up to them
     const wood = [hex('#d8a45c'), hex('#c08a48'), hex('#e0b878')];
     for (let u = -hl + 5.5, i = 0; u < hl - 5; u += 7.4, i++) for (const r of half > 6 ? [-half * 0.45, half * 0.45] : [0]) {
       const v = mid + r; if (!open(u, v, 5.5)) continue;
-      const t = (i + (r > 0 ? 1 : 0)) % 3;
+      const t = (i + (r > 0 ? 1 : 0)) % 3, o = r > 0 ? 1 : -1;
+      k.sights.push(k.stop(u + 0.4, v - o * 2.1, 3, 0, o));
+      k.who('kibitz', u - 1.4, v - o * 1.75, y, 0.3, o, { p: 0.7, look: 'apron' }); k.who(i % 2 ? 'vendor' : 'queuer', u + 1.5, v + o * 1.75, y, 0, -o, { v: 1, p: 0.75, look: 'apron' });
+      if (t === 0) for (const a of [-1.5, -0.5, 0.6, 1.6]) k.who('diner', u + a, v - o * 0.45, y + 0.27, 0, -o, { v: a > 0 ? 0 : 2, p: 0.65, look: 'apron' });
       if (t === 0) { // a long box, the height of a good ledge
         k.box(u, v, 2.3, 0.7, y, y + 0.75, wood[0]); k.box(u, v, 2.34, 0.74, y + 0.3, y + 0.42, wood[1]); solid(k, own, u, v, 2.3, 0.7, y, 0.75, 'crate'); edgeRails(k, world, u, v, 2.3, 0.7, y + 0.77, 'crate');
       } else if (t === 1) { // a ramp up to a stack

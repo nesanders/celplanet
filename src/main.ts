@@ -1228,7 +1228,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     // one-of-a-kind characters: a few per square, never the same one twice in it
     locals = new Locals(md, c.world, region.id, themeFor(settings.time, p.lon).night, seedFor(p.lat, p.lon), c.spawn, (def, first, total) =>
       hud.announce(def.name.toUpperCase(), '#b4ff3a', `${def.blurb} · ${first ? 'new local! ' : ''}${total}/${CHARACTERS.length} met`, 3.6), q.get('locals')?.split(',') ?? [],
-      crowd.gatherings.flatMap((st) => {
+      crowd.gatherings.filter((st) => !st.g.room).flatMap((st) => {
         const g = st.g, out = [{ x: g.x, z: g.z, r: g.r + 2 }];
         // a march: every 8 m of its route
         if (g.route) for (let i = 0; i + 3 < g.route.length; i += 2) {
