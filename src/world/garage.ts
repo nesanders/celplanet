@@ -46,16 +46,19 @@ const SCHEMES: { stripe: string; floors: string[] }[] = [
 // planning
 // ---------------------------------------------------------------------------------------------
 
+/** (a car park mapped inside one of these is in its basement) */
+const HOME = /^(hotel|apartments|residential|dormitory|hospital|house|retail|mall|office)$/;
+
 export function planGarages(md: MapData, world: World, other: Other, street: Street, tagsIn: Map<Building, string[]>, taken: Map<Building, unknown>, out: Map<Building, RoomPlan>, built: number, share: number) {
   const fits = (b: Building) => b.area >= 600 && b.area < 14000 && !b.part && !b.solid && !b.landmark && b.minHeight <= 0.5 && b.kind !== 'roof' && !b.arena && !b.holes.length && !taken.has(b) && !out.has(b)
     && (!b.roofShape || b.roofShape === 'flat') && !(b.height < 6.4) && !(b.height > 46);
   const at = (b: Building) => { const [x, z] = ringCentroid(b.outer); return { x, z, d: Math.hypot(x, z) }; };
   // the middling ones first: three to six floors is a good climb, eleven is a commute
   const like = (b: Building) => -at(b).d / 40 - Math.abs((isFinite(b.height) ? b.height : 12) - 17) * 0.7 - (isFinite(b.height) ? 0 : 6);
-  const real = md.buildings.filter((b) => fits(b) && (b.use === 'parking' || b.kind === 'parking' || (tagsIn.get(b) ?? []).includes('parking'))).sort((a, b) => like(b) - like(a)).slice(0, 24);
+  const real = md.buildings.filter((b) => fits(b) && (b.use === 'parking' || b.kind === 'parking' || (!b.name && !b.use && !HOME.test(b.kind) && (tagsIn.get(b) ?? []).includes('parking')))).sort((a, b) => like(b) - like(a)).slice(0, 24);
   // where there's none on the map, but cars and big plain blocks: one of those is a garage
   const cars = md.roads.reduce((n, r) => { if (r.car && r.width >= 6) for (let i = 2; i < r.pts.length; i += 2) n += Math.hypot(r.pts[i] - r.pts[i - 2], r.pts[i + 1] - r.pts[i - 1]); return n; }, 0) / (2 * md.half);
-  const plain = cars > 4 && built > 1 ? md.buildings.filter((b) => fits(b) && !b.use && !b.name && !(tagsIn.get(b) ?? []).length && b.area < 5000 && b.height >= 10 && b.height <= 30
+  const plain = cars > 4 && built > 1 ? md.buildings.filter((b) => fits(b) && !b.use && !b.name && !(tagsIn.get(b) ?? []).length && b.area < 5000 && !(b.height < 10) && !(b.height > 30)
     && /^(yes|commercial|retail|office|industrial|warehouse|building)?$/.test(b.kind)).sort((a, b) => like(b) - like(a)).slice(0, 16) : [];
   const want = Math.max(1, Math.round((built > 4 ? (real.length > 7 ? 3 : 2) : 1) * share));
   let made = 0;
@@ -65,7 +68,7 @@ export function planGarages(md: MapData, world: World, other: Other, street: Str
       if (out.has(b) || dead.has(b)) continue;
       const c = at(b);
       if ([...out.values()].some((r) => { const q = at(r.b); return Math.hypot(q.x - c.x, q.z - c.z) < (r.kind === 'garage' ? gap : Math.min(gap, 60)); })) continue;
-      const p = planGarage(b, world, other, street, md.half);
+      const p = under(b, md, other) ? null : planGarage(b, world, other, street, md.half);
       if (!p) { dead.add(b); continue; }
       p.garage!.scheme = made % SCHEMES.length;
       out.set(b, p); made++;
@@ -74,6 +77,22 @@ export function planGarages(md: MapData, world: World, other: Other, street: Str
   const dead = new Set<Building>();
   go(real, want);
   if (!made) go(plain, 1);
+}
+
+/** something the map puts over it or through it: a tower standing on top, a footbridge or a railway through its floors */
+function under(b: Building, md: MapData, other: Other) {
+  const q = bounds(b.outer), st = Math.max(2, Math.sqrt(b.area) / 24);
+  let hit = 0, all = 0;
+  for (let x = q.minX + st / 2; x < q.maxX; x += st) for (let z = q.minZ + st / 2; z < q.maxZ; z += st) if (pointInRing(x, z, b.outer)) { all++; if (other(x, z, b, Infinity)) hit++; }
+  if (hit > all * 0.015) return true;
+  for (const r of [...md.roads, ...md.railways]) {
+    if (!r.bridge && !(r.layer > 0)) continue;
+    for (let i = 2; i < r.pts.length; i += 2) {
+      const L = Math.hypot(r.pts[i] - r.pts[i - 2], r.pts[i + 1] - r.pts[i - 1]), n = Math.ceil(L / 2);
+      for (let k = 0; k <= n; k++) if (pointInRing(r.pts[i - 2] + ((r.pts[i] - r.pts[i - 2]) * k) / (n || 1), r.pts[i - 1] + ((r.pts[i + 1] - r.pts[i - 1]) * k) / (n || 1), b.outer)) return true;
+    }
+  }
+  return false;
 }
 
 function planGarage(b: Building, world: World, other: Other, street: Street, half: number): RoomPlan | null {
@@ -278,7 +297,7 @@ export function buildGarage(p: RoomPlan, ctx: RoomCtx, own: Own): { room: Room; 
     let s = 0;
     for (const q of [...gaps, { s0: L, s1: L, top: H1 }]) {
       put(s, q.s0, Y(0), H1, 0, C.wall, [0.74, 0.74, 0.94, 0.94]); put(s, q.s0, Y(0) + 0.9, Y(0) + 1.25, 0.012, tone(0), 0.95); put(q.s0, q.s1, q.top, H1, 0, C.wall, 0.86);
-      if (q.s0 - s > 3) { wallRide(world, a[0] + tx * s, a[1] + tz * s, a[0] + tx * q.s0, a[1] + tz * q.s0, nn[0], nn[1], Y(0), H1); blank.push({ a: [a[0] + tx * s, a[1] + tz * s], b: [a[0] + tx * q.s0, a[1] + tz * q.s0], n: nn, L: q.s0 - s }); }
+      if (q.s0 - s > 3) { if (H1 - Y(0) > 3.2) wallRide(world, a[0] + tx * s, a[1] + tz * s, a[0] + tx * q.s0, a[1] + tz * q.s0, nn[0], nn[1], Y(0), H1 - 2.05); /* (a head's height under the ceiling) */ blank.push({ a: [a[0] + tx * s, a[1] + tz * s], b: [a[0] + tx * q.s0, a[1] + tz * q.s0], n: nn, L: q.s0 - s }); }
       s = q.s1;
     }
   }
@@ -319,6 +338,8 @@ export function buildGarage(p: RoomPlan, ctx: RoomCtx, own: Own): { room: Room; 
     const folk: Folk = { anchors: [], loops: [], rings: [] }, blocks: Floor['blocks'] = [], y = Y(lv), R0: Pts = lv ? ring : polys[0];
     const block = (u: number, v: number, turn: number, hu: number, hv: number) => { const [x, z] = P2(u, v); blocks.push({ x, z, ang: ang + turn, hu, hv }); };
     block(0, 0, 0, mid.u, mid.v); block(lift.u, lift.v, 0, lift.hu, lift.hv);
+    // (nothing so tall there's no room for you on top of it)
+    const types = lv === n ? CARS : CARS.filter((q) => q.H + 1.5 <= F - SLAB + 0.08);
     const lane = lv === jumpAt && g.jump ? g.jump : null, placed: { u: number; v: number; e: number; car: boolean; a: number }[] = [];
     const len = R0.length / 2, fullness = lv === 0 ? 0.62 : lv === n ? 0.24 : 0.58 - 0.2 * (lv / n);
     const rows: { au: number; av: number; tu: number; tv: number; nu: number; nv: number; L: number; du: number; mid: boolean }[] = [];
@@ -349,7 +370,7 @@ export function buildGarage(p: RoomPlan, ctx: RoomCtx, own: Own): { room: Room; 
         run++;
         const car = rnd() < fullness; placed.push({ u, v, e, car, a: turn });
         if (car) {
-          const type = CARS[Math.floor(rnd() * CARS.length)], nose = rnd() < 0.7 ? Math.PI : 0, a = turn + nose, o = (rnd() - 0.5) * 0.3, [cu, cv] = q(-0.1 + o, (rnd() - 0.5) * 0.2);
+          const type = types[Math.floor(rnd() * types.length)], nose = rnd() < 0.7 ? Math.PI : 0, a = turn + nose, o = (rnd() - 0.5) * 0.3, [cu, cv] = q(-0.1 + o, (rnd() - 0.5) * 0.2);
           parked(k, cu, cv, a, y + 0.02, type, hex(PAINTS[Math.floor(rnd() * PAINTS.length)]));
           const [c0, c1] = type.cab;
           stands(lv, cu, cv, a, -type.L / 2, type.L / 2, -type.W / 2, type.W / 2, (w) => (w > c0 && w < c1 ? type.H : type.hood), 'parked car', type.H + SLAB);
@@ -388,6 +409,12 @@ export function buildGarage(p: RoomPlan, ctx: RoomCtx, own: Own): { room: Room; 
       if (a !== b) stops.push(park(b, 3));
       if (!lv) { const d = p.doors[i % p.doors.length]; for (const s of [1, -1]) stops.push({ x: d.x + d.nx * 1.4 - d.nz * 0.9 * s, z: d.z + d.nz * 1.4 + d.nx * 0.9 * s }); }
       folk.loops.push(stops);
+    }
+    // (a narrow one's lift has no room to wait by: round the ramps instead, by way of a door or a car)
+    if (lv < n && hw - W < 7.5) {
+      const q = [1, 1, -1, 1, -1, -1, 1, -1], round: Stop[] = [0, 2, 4, 6].map((i) => stop(q[i] * (R / 2 + 2.7), q[i + 1] * (W + 1.5)));
+      if (!lv) { const d = p.doors[0]; round.push({ x: d.x + d.nx * 1.4, z: d.z + d.nz * 1.4 }); } else if (cars.length) round.push(park(cars[0], 4));
+      folk.loops.push(round);
     }
     // the roof is where the b-boys go: open sky and a flat floor
     if (lv === n) for (const g2 of [1, -1]) for (const [u, v] of [[g2 * (hl - 4.4), 0], [g2 * hl * 0.6, W + (hw - W) * 0.5], [g2 * hl * 0.6, -W - (hw - W) * 0.5]]) folk.rings.push(stop(u, v));

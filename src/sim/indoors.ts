@@ -78,7 +78,8 @@ export class Nav {
     for (const s of this.floors) { const y = s.height(x, z); if (y > -1e6) return y; }
     let y = this.room.y0, bd = Infinity;
     for (const d of this.room.doors) { const q = (x - d.x) ** 2 + (z - d.z) ** 2; if (q < bd) { bd = q; y = d.y; } }
-    return this.world.groundAt(x, z, y + 0.5);
+    const g = this.world.groundAt(x, z, y + 0.5);
+    return g > y + 1 ? y : g; // (the top of the wall beside a doorway isn't its floor)
   }
   private sample(f: Float32Array, x: number, z: number) {
     const u = (x - this.ox) / STEP - 0.5, v = (z - this.oz) / STEP - 0.5, i = Math.floor(u), j = Math.floor(v);
@@ -161,10 +162,12 @@ export function onLoop(lp: Loop, t: number, side: number, out: { x: number; y: n
   out.yaw = f === 0 && lp.face[i] !== null ? lp.face[i]! : Math.atan2(dx, dz);
 }
 
-export function planIndoors(rooms: Room[], world: World, seed: number, fill: number): Gathering[] {
+export function planIndoors(rooms: Room[], world: World, seed: number, full: number): Gathering[] {
   const out: Gathering[] = [];
   for (const [ri, room] of rooms.entries()) for (const [fi, level] of (room.floors ?? [undefined]).entries()) {
     const r = mulberry32(seed ^ (0x51ab7 + ri * 7919 + fi * 104729)), nav = new Nav(room, world, level), folk = level?.folk ?? room.folk;
+    // (it's busiest at street level)
+    const fill = level?.ring ? full * 0.6 : full;
     const cx = (room.minX + room.maxX) / 2, cz = (room.minZ + room.maxZ) / 2;
     const g: Gathering = { kind: 'indoor', x: cx, z: cz, y: level?.y ?? room.y0, r: Math.hypot(room.maxX - room.minX, room.maxZ - room.minZ) / 2, slots: [], room, nav, life: true, roof: level?.roof };
     // whoever has a place: most seats, every counter, some of the rest
@@ -213,7 +216,7 @@ export function planIndoors(rooms: Room[], world: World, seed: number, fill: num
       const n = lp.x.length, wide = Math.max(0, slack - 0.3);
       lp.total = t + Math.hypot(lp.x[0] - lp.x[n - 1], lp.z[0] - lp.z[n - 1]) / speed;
       // evenly spaced (further apart than the longest stop, so nobody walks into whoever's stopped), some in pairs
-      const count = Math.max(2, Math.floor((lp.total / (longest + 2.6)) * fill)), gap = lp.total / count;
+      const count = Math.max(2, Math.floor((lp.total / (longest + (room.look === 'garage' ? 4.6 : 2.6))) * fill)), gap = lp.total / count;
       for (let i = 0; i < count; i++) {
         const off = i * gap + r() * Math.min(1.5, gap * 0.2), pair = r() < 0.3, side = pair ? Math.min(0.38, wide) : (r() - 0.5) * 2 * Math.min(0.35, wide), k = r();
         const kid = pair && r() < 0.35;
