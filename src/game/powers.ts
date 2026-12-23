@@ -77,7 +77,7 @@ export class PowerTrade implements Actor {
   nearestShop: (id: PowerId) => { name: string; d: number } | null = () => null;
   /** the cars HITCH can grab */
   cars: () => Hitchable[] = () => [];
-  private el: HTMLElement;
+  private el: HTMLElement | null;
   private html = '';
   private bars = document.createElement('div');
   private charges: { id: PowerId; box: HTMLElement; fill: HTMLElement; was: string }[] = [];
@@ -85,9 +85,7 @@ export class PowerTrade implements Actor {
   constructor(private mag: MagPower, private ladder: LadderPower, hudRoot: HTMLElement, private announce: (text: string, color: string, sub?: string) => void) {
     mag.fireSecs = MAG_BURST;
     mag.onFire = () => { this.magCharge = 0; };
-    this.el = document.createElement('div');
-    this.el.className = 'powerbox';
-    hudRoot.appendChild(this.el);
+    this.el = hudRoot.querySelector('.style .spend');
     // the charges, in a row over the boost bar
     this.bars.className = 'charges';
     (hudRoot.querySelector('.meters') ?? hudRoot).prepend(this.bars);
@@ -102,7 +100,7 @@ export class PowerTrade implements Actor {
     }
   }
 
-  dispose() { this.el.remove(); this.bars.remove(); }
+  dispose() { if (this.el) this.el.innerHTML = ''; this.bars.remove(); }
 
   on(id: PowerId) { return this.owned.has(id) && this.equipped.has(id); }
   canAfford(p: PowerDef) { return !this.owned.has(p.id) && this.points >= p.cost; }
@@ -304,11 +302,11 @@ export class PowerTrade implements Actor {
     if (c.v > 6 && Math.random() < dt * 20) { tmp2.set((Math.random() - 0.5) * 2, 1 + Math.random(), (Math.random() - 0.5) * 2); ses.particles.emit(P.pos, tmp2, 0.6, YELLOW, 0.25, 3); }
   }
 
-  /** points to spend and what's next (what you own is in the pause menu), and the charges */
+  /** points to spend and what's next, beside the style score (what you own is in the pause menu), and the charges */
   private drawHud(magLeft: number) {
     const nx = this.next;
-    const html = this.free ? '' : `<div class="pts">◆ ${this.points} PTS${nx ? `<small>NEXT: ${nx.name} ${nx.cost}</small>` : ''}</div>`;
-    if (html !== this.html) { this.html = html; this.el.innerHTML = html; }
+    const html = this.free ? '' : `${nx ? `<small>NEXT: ${nx.name} ${nx.cost}</small>` : ''}<b>◆ ${this.points} PTS</b>`;
+    if (html !== this.html && this.el) { this.html = html; this.el.innerHTML = html; }
     for (const c of this.charges) {
       const on = this.on(c.id);
       // (MAG runs down while it's on, then fills up again)

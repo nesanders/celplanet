@@ -107,7 +107,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .ldist { font-size: 13px; color: #fff; -webkit-text-stroke: 1px var(--ink); paint-order: stroke fill; text-shadow: 2px 2px 0 var(--ink); letter-spacing: 0.04em; }
 .lcoord { display: none; font-family: var(--mono); font-size: 11px; color: var(--cya); text-shadow: 1px 1px 0 var(--ink); }
 .style { position: absolute; right: 18px; top: 12px; font-size: clamp(24px, 3.6vw, 40px); color: var(--cream); -webkit-text-stroke: 2px var(--ink); paint-order: stroke fill; text-shadow: 3px 3px 0 var(--mag); transform: skewX(-8deg); line-height: 1.1; }
-.style::after { content: 'STYLE'; display: block; font-family: var(--mono); font-size: 10px; -webkit-text-stroke: 0; text-shadow: 1px 1px 0 var(--ink); color: var(--cya); text-align: right; }
+.style .score { text-align: right; }
+.style .slabel { display: flex; justify-content: flex-end; align-items: baseline; gap: 10px; white-space: nowrap; font-family: var(--mono); font-size: 10px; letter-spacing: 0; -webkit-text-stroke: 0; text-shadow: 1px 1px 0 var(--ink); color: var(--cya); }
+/* points to spend on power-ups, and what they're going towards */
+.style .spend { display: flex; gap: 8px; }
+.style .spend:empty { display: none; }
+.style .spend b { color: var(--yel); }
+.style .spend small { font-size: 9px; color: var(--cream); }
+@media (max-width: 640px) { .style .spend small { display: none; } }
 .style.live { color: var(--yel); }
 .meters { position: absolute; left: 18px; bottom: 18px; display: flex; flex-direction: column; gap: 6px; }
 .meter { display: flex; align-items: center; gap: 8px; transform: skewX(-14deg); }
@@ -580,11 +587,6 @@ body.has-rocket .b-rocket { display: flex; }
 .keyhints div.lit span { color: var(--yel); }
 @keyframes khPulse { 50% { transform: translateY(-1px) scale(1.06); } }
 @media (max-height: 560px) { .keyhints { display: none !important; } }
-
-/* power-up trade-ins: points to spend */
-.powerbox { position: absolute; left: 18px; top: calc(12px + clamp(24px, 3.6vw, 40px) * 1.2 + 70px); display: flex; flex-direction: column; align-items: flex-start; gap: 3px; pointer-events: none; font-family: var(--mono); font-size: 11px; letter-spacing: 1px; }
-.powerbox .pts { color: var(--cream); background: var(--ink); border: 2px solid var(--ink); border-radius: 4px; padding: 1px 6px; transform: skewX(-8deg); display: flex; gap: 8px; align-items: baseline; }
-.powerbox .pts small { color: #b9a9e0; font-size: 9px; }
 
 /* what SUPER JUMP, MAG and ROCKET have left: slim bars over the boost bar, for the ones you have on */
 .charges { display: flex; gap: 5px; margin-left: 68px; transform: skewX(-14deg); }

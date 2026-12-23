@@ -85,7 +85,12 @@ export class HUD {
     this.place = el('div', 'lplace', loc);
     this.coords = el('div', 'lcoord', loc);
     this.district = el('div', 'ldist', loc);
-    this.scoreEl = el('div', 'style', this.root, '0');
+    const style = el('div', 'style', this.root);
+    this.scoreEl = el('div', 'score', style, '0');
+    // (what there is to spend goes beside the label: game/powers.ts)
+    const under = el('div', 'slabel', style);
+    el('span', 'spend', under);
+    el('span', '', under, 'STYLE');
     const meters = el('div', 'meters', this.root);
     const bm = el('div', 'meter boost', meters);
     el('div', 'mlabel', bm, 'BOOST');
@@ -481,7 +486,7 @@ export class HUD {
     this.shownScore += (live - this.shownScore) * Math.min(1, dt * 8);
     const sc = Math.round(this.shownScore);
     if (sc !== this.lastScore) { this.scoreEl.textContent = sc.toLocaleString(); this.lastScore = sc; }
-    this.scoreEl.classList.toggle('live', p.combo.active);
+    this.scoreEl.parentElement!.classList.toggle('live', p.combo.active);
     if (this.hintT > 0) { this.hintT -= dt; if (this.hintT <= 0) this.hintEl.classList.remove('show'); }
     this.updatePaint();
     this.mapT -= dt;
