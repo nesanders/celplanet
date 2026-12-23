@@ -321,8 +321,8 @@ Two modes, picked on the select screen under TIME (or Settings > MODE, from the 
 yours from the start, there are no shops, and the POWER-UPS page just switches them on and off.
 `?trade=0` in the URL gives the older game, with MAG and ladders lying about. In GAME, instead of finding power-ups lying about, you earn them by
 tagging this square: a tag is 1 point, a piece (wall or rooftop) 3, and twice, three or five times that up high. Points are spent at the
-square's **shops**, in any order you can afford, and what you trade for lasts until you leave the
-square. All of it lives in `src/game/powers.ts` (costs, charges and refill times are constants at
+square's **shops**, in any order you can afford, and what you trade for is yours in that square
+from then on. All of it lives in `src/game/powers.ts` (costs, charges and refill times are constants at
 the top) and `src/game/stores.ts`; the skater, MAG and ladder code only expose small hooks, so
 `?trade=0` gives back the old game exactly (scattered MAG and ladder pickups, the
 glider always there).
@@ -454,6 +454,14 @@ by number, are read against the spots as they were); the globe screen lists your
 is also kept by latitude and longitude, so a square mile picked a few streets away still shows the
 paint you left where the two overlap: its own spot on the same wall counts as done, and anything
 else stays up where you sprayed it.
+
+So are your points, power-ups, ladders, cans and style (`src/game/progress.ts`): written as you earn
+them, every few seconds, and when the page or installed app is hidden or closed. A save covers any
+square centred within half a mile of where it was made, since two picks of one place are seldom quite
+the same point. Free skate earns points too, and leaves what you've traded for in GAME as it was. A
+square with walls of yours but no save of its own starts with the points those walls were worth. A
+browser and an app installed from it can keep separate storage (iPhones and iPads do), and private
+browsing keeps none: the game says so if it can't save.
 
 On a keyboard, **KEY HINTS** (pause menu › Settings, on by default, not offered on touch screens)
 lists the keys for your layout down the left edge: skating, jumping, boost, tricks, spray, the

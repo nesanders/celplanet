@@ -6,8 +6,8 @@ import type { LadderPower } from './ladder';
 // Power-up trade-ins: instead of finding power-ups lying about the square, you earn points by
 // tagging (a tag is 1, a piece or a rooftop piece 3; twice or three times that up high) and trade them in at the square's shops
 // (src/game/stores.ts: real shops off the map, rooftop stalls and vendor vans, each selling its own
-// line). What you trade for lasts as long as you stay in this square; the pause menu equips and
-// unequips it, and says where each is sold. Turned off (Settings > POWER-UP TRADE-INS, or
+// line). What you trade for is yours in this square from then on (src/game/progress.ts keeps it
+// between visits); the pause menu equips and unequips it, and says where each is sold. Turned off (Settings > POWER-UP TRADE-INS, or
 // ?trade=0), the square goes back to the scattered MAG and ladder pickups and the glider is always
 // there.
 
@@ -105,11 +105,15 @@ export class PowerTrade implements Actor {
   on(id: PowerId) { return this.owned.has(id) && this.equipped.has(id); }
   canAfford(p: PowerDef) { return !this.owned.has(p.id) && this.points >= p.cost; }
 
+  /** something earned, traded or switched on or off: time to save */
+  onChange: () => void = () => {};
+
   /** points for a spot just tagged */
   earn(n: number) {
     const before = this.points;
     this.points += n;
     this.earned += n;
+    this.onChange();
     // a trade-in just came within reach: say so, and where it's sold (once per crossing)
     if (this.free) return;
     const now = POWERS.filter((p) => !this.owned.has(p.id) && p.cost > before && p.cost <= this.points);
@@ -126,13 +130,17 @@ export class PowerTrade implements Actor {
     if (!this.canAfford(p)) return false;
     this.points -= p.cost;
     this.grant(id);
+    this.onChange();
     this.announce(p.name, p.color, 'TRADED IN');
     return true;
   }
 
   /** free skate: everything, from the start, nothing to earn */
   free = false;
+  /** what's been traded for in game mode, kept aside meanwhile */
+  private aside: Pick<ReturnType<PowerTrade['pack']>, 'owned' | 'equipped' | 'ladders'> | null = null;
   unlockAll() {
+    if (!this.free) this.aside = { owned: [...this.owned], equipped: [...this.equipped], ladders: this.ladder.stock ?? 0 };
     this.free = true;
     for (const p of POWERS) this.grant(p.id);
   }
@@ -153,10 +161,13 @@ export class PowerTrade implements Actor {
       ladders: (this.ladder.stock ?? 0) + this.ladder.placed.length, superCharge: this.superCharge, magCharge: this.magCharge, rocketCharge: this.rocketCharge,
     };
   }
+  /** the same to save: in free skate, the points as they stand and what game mode had */
+  toSave() { return this.aside ? { ...this.pack(), ...this.aside } : this.pack(); }
   unpack(p: ReturnType<PowerTrade['pack']>) {
     this.points = p.points; this.earned = p.earned;
     this.owned.clear(); this.equipped.clear();
-    p.owned.forEach((id) => this.owned.add(id)); p.equipped.forEach((id) => this.equipped.add(id));
+    for (const id of p.owned) if (POWER_BY_ID.has(id)) this.owned.add(id);
+    for (const id of p.equipped) if (this.owned.has(id)) this.equipped.add(id);
     if (this.ladder.stock !== null) this.ladder.stock = p.ladders;
     this.superCharge = p.superCharge; this.magCharge = p.magCharge; this.rocketCharge = p.rocketCharge;
   }
@@ -165,6 +176,7 @@ export class PowerTrade implements Actor {
   toggle(id: PowerId) {
     if (!this.owned.has(id)) return;
     if (this.equipped.has(id)) this.equipped.delete(id); else this.equipped.add(id);
+    this.onChange();
   }
 
   /** for the pause menu */

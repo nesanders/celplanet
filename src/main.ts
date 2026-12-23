@@ -37,10 +37,11 @@ import { Districts } from './sim/districts';
 import { SCENES } from './render/windowscenes';
 import { Fauna } from './sim/fauna';
 import { Clutter } from './sim/clutter';
-import { Graffiti } from './game/graffiti';
+import { Graffiti, CAN_MAX } from './game/graffiti';
 import { MagPower } from './game/magnet';
 import { LadderPower } from './game/ladder';
-import { PowerTrade, POWERS, TAG_POINTS } from './game/powers';
+import { PowerTrade, POWERS, POWER_BY_ID, TAG_POINTS } from './game/powers';
+import { Progress } from './game/progress';
 import { Stores } from './game/stores';
 import { Sights } from './game/sights';
 import { cullNear, clearNear } from './render/nearinst';
@@ -1014,7 +1015,14 @@ let boomboxes: Boomboxes | null = null;
 let secrets: Secrets | null = null;
 /** (what the points buy is said after what they were for) */
 let sayAfter = 0;
-addEventListener('pagehide', () => route?.save());
+/** points, power-ups, cans and style in this square, as kept between visits */
+let progress: Progress | null = null;
+/** (from the moment play starts to the moment it's torn down; a half-built square has nothing to say) */
+const saveProgress = () => { if (progress && powers && graffiti && session) progress.save({ power: powers.toSave(), cans: graffiti.held, style: session.styleTotal, best: session.bestCombo }); };
+setInterval(() => { if (mode === 'play') saveProgress(); }, 5000);
+addEventListener('pagehide', () => { route?.save(); saveProgress(); });
+// (an installed app that's swiped away may only ever hear that it was hidden)
+document.addEventListener('visibilitychange', () => { if (document.hidden) { route?.save(); saveProgress(); } });
 let design: TagDesign = loadDesign();
 let sky: THREE.Mesh | null = null;
 /** how bright the sky's fill is out of doors, and how far into a lit room you are (0..1) */
@@ -1070,6 +1078,7 @@ function applyTime() {
 }
 
 function teardown() {
+  saveProgress(); progress = null;
   audio?.setRoom(0);
   abort?.abort();
   city?.near.dispose();
@@ -1340,8 +1349,22 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     ladder = new LadderPower(c, dens, seedFor(p.lat, p.lon) ^ 0x1add, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4), !trade);
     powers = trade ? new PowerTrade(mag, ladder, hud.root, (t, col, sub) => { const wait = sayAfter - performance.now(), of = session; if (wait > 0) setTimeout(() => { if (session === of) hud.announce(t, col, sub, 2.4); }, wait); else hud.announce(t, col, sub, 2.4); }) : null;
     { const pw = powers; graffiti.onTagged = (s) => pw?.earn(TAG_POINTS[s.kind] * s.mult); }
-    if (powers && free) powers.unlockAll();
-    if (powers && carry?.power) powers.unpack(carry.power);
+    // what you had here last time
+    const kept = powers ? new Progress(p.lat, p.lon) : null;
+    let back = '';
+    if (powers && kept) {
+      if (kept.had) powers.unpack(kept.had.power);
+      else if (!carry) {
+        // walls already yours, from before points were kept or from a square that overlaps this one: they still count
+        const pts = graffiti.spots.reduce((n, s) => n + (s.tagged ? TAG_POINTS[s.kind] * s.mult : 0), 0);
+        powers.points = powers.earned = pts;
+      }
+      if (carry?.power) powers.unpack(carry.power);
+      if (!carry && !free && (powers.points || powers.owned.size)) back = [`${powers.points} PTS`, ...[...powers.owned].map((id) => POWER_BY_ID.get(id)!.name)].slice(0, 4).join(' · ') + (powers.owned.size > 3 ? ` +${powers.owned.size - 3}` : '');
+      if (free) powers.unlockAll();
+      powers.onChange = saveProgress;
+      kept.onFail = () => hud.announce('CAN’T SAVE', '#ff4d2e', 'this browser is not keeping progress (private browsing?)', 4);
+    }
     stores = powers && !free ? new Stores(c, powers, seedFor(p.lat, p.lon), hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4),
       [...graffiti.cans.map((o) => ({ x: o.pos.x, z: o.pos.z })), ...graffiti.spots.map((o) => ({ x: o.stand.x, z: o.stand.z })), ...clutter.items.map((o) => ({ x: o.x, z: o.z }))]) : null;
     // the mouse is free at a counter (to click, and so Esc reaches the game), and taken back after
@@ -1396,7 +1419,11 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       session.camera.snapBehind(session.player);
       session.styleTotal = carry.style; session.bestCombo = carry.best;
       graffiti.held = carry.cans;
+    } else if (kept?.had) {
+      session.styleTotal = kept.had.style; session.bestCombo = kept.had.best;
+      graffiti.held = Math.max(0, Math.min(CAN_MAX, kept.had.cans));
     }
+    progress = kept;
     // warm up shaders and the first few frames of street life
     for (let i = 0; i < 20; i++) session.update(1 / 60, null);
     prof.mark('warm-up sim');
@@ -1476,7 +1503,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     walkman?.show(true);
     if (walkman) { const was = walkman.playing; if (!carry) walkman.shuffleFor(region.id); if (!was) walkman.play(); }
     if (carry && !osm.fromTiles) hud.announce('FULL MAP', '#b4ff3a', here.name.split(',')[0]);
-    else hud.announce(here.name.split(',')[0].toUpperCase(), '#ffd400');
+    else hud.announce(here.name.split(',')[0].toUpperCase(), '#ffd400', back && `welcome back · ${back}`);
     // on the simple map: say so, and keep trying for the full one (?src=tiles asked for it: don't)
     if (osm.fromTiles) fullMap = new FullMapWatch(p.lat, p.lon, hud.root, q.get('src') !== 'tiles', () => input.lastDevice === 'touch', switchToFullMap, () => { if (paused && menuPage === 'main') { buildMenu('main'); drawMenu(); } });
   } catch (e) {
