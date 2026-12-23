@@ -3,11 +3,13 @@ import type { MapData, Building } from '../geo/mapdata';
 import { World, PolySurface, Oriented, Rail, WallSeg, type Surface } from './collision';
 import { pointInRing, ringCentroid, segDist, minRect, bounds, type Pts } from '../geo/geom';
 import { BoxGrid } from '../geo/boxgrid';
-import { soup, weld, type Soup } from '../render/soup';
+import { pour, soup, weld, type Soup } from '../render/soup';
 import { RoadIndex } from './props';
 import { keepAlive } from '../render/dispose';
 import type { Anchor } from '../sim/indoors';
 import { planGarages, buildGarage, type GaragePlan } from './garage';
+import { planMalls, buildMall, type GlassRoof, type Ride } from './mall';
+import type { SpringPad } from './skatekit';
 
 // Rooms you skate into straight off the street: an arcade running through a block from one street
 // to the next, or a big hall with doorways on two or three sides. They're cut out of real buildings:
@@ -29,10 +31,10 @@ export interface Door {
   /** the floor at the facade, and the top of the opening */
   y: number; top: number;
 }
-export type Look = 'station' | 'gallery' | 'market' | 'warehouse' | 'garage';
+export type Look = 'station' | 'gallery' | 'market' | 'warehouse' | 'garage' | 'mall';
 export interface RoomPlan {
   b: Building;
-  kind: 'arcade' | 'hall' | 'garage';
+  kind: 'arcade' | 'hall' | 'garage' | 'mall';
   look: Look;
   name: string;
   doors: Door[];
@@ -47,7 +49,7 @@ export interface RoomPlan {
   /** how high it would like to be inside, and the least it takes */
   clear: number;
   need: number;
-  /** which of the arcade colourings */
+  /** which of the arcade (or mall) colourings */
   tint?: number;
 }
 
@@ -62,11 +64,13 @@ export interface Board { x: number; y: number; z: number; nx: number; nz: number
 export interface Room {
   minX: number; maxX: number; minZ: number; maxZ: number;
   polys: Pts[];
-  kind: 'arcade' | 'hall' | 'garage'; name: string;
-  /** a garage's floors, each with its own people */
+  kind: 'arcade' | 'hall' | 'garage' | 'mall'; name: string;
+  /** the floors of a garage or a mall, each with its own people */
   floors?: Floor[];
   /** what stands in for the inside when it's too far off to draw */
   far?: THREE.Object3D;
+  /** a mall's glass roof, its escalators (where people get on and off, and their moving steps) and its fountain */
+  sky?: GlassRoof; rides?: Ride[]; steps?: { pos: number[]; uv: number[] }; pads?: SpringPad[];
   doors: { x: number; z: number; nx: number; nz: number; y: number; w: number; top: number }[];
   /** the lowest floor and the highest ceiling */
   y0: number; y1: number;
@@ -77,7 +81,7 @@ export interface Room {
   cans: { x: number; y: number; z: number }[];
 }
 
-/** one floor of a garage: its outline, what stands on it, and who's there */
+/** one floor of a garage or a mall: its outline, what stands on it, and who's there */
 export interface Floor { y: number; ring: Pts | null; blocks: { x: number; z: number; ang: number; hu: number; hv: number }[]; folk: Folk; roof?: boolean }
 
 const DOOR_H = 4.6, ARC_DOOR_H = 5.2;
@@ -204,8 +208,11 @@ export function planInteriors(md: MapData, world: World, taken: Map<Building, un
   const far = (b: Building, d: number) => { const [x, z] = ringCentroid(b.outer); return [...out.values()].every((r) => { const [u, w] = ringCentroid(r.b.outer); return Math.hypot(x - u, z - w) > d; }); };
   const want = roomsFor(md, wish.share);
 
+  // --- malls, where the map has them
+  planMalls(md, world, other, street, tagsIn, taken, out, n0(md), wish.share, true);
+
   // --- halls: the biggest box that fits, with ways out on two sides or more
-  const halls = usable.filter((b) => b.area >= 900).map((b) => { const [look, w] = hallLook(b, tagsIn.get(b) ?? []); return { b, look, sure: w > 10, s: w + Math.min(b.area, 4000) / 200 - away(b) / 40 + sure(b) }; }).sort((a, c) => c.s - a.s).slice(0, 80);
+  const halls = usable.filter((b) => b.area >= 900 && !out.has(b)).map((b) => { const [look, w] = hallLook(b, tagsIn.get(b) ?? []); return { b, look, sure: w > 10, s: w + Math.min(b.area, 4000) / 200 - away(b) / 40 + sure(b) }; }).sort((a, c) => c.s - a.s).slice(0, 80);
   const tried = new Map<Building, RoomPlan | null>(), looks: Partial<Record<Look, number>> = {};
   let made = 0;
   // (spread over the square if they'll go, and only then closer together)
@@ -251,6 +258,7 @@ export function planInteriors(md: MapData, world: World, taken: Map<Building, un
     out.set(best.p.b, best.p);
   }
   planGarages(md, world, other, street, tagsIn, taken, out, n0(md), wish.share);
+  if (![...out.values()].some((p) => p.kind === 'mall')) planMalls(md, world, other, street, tagsIn, taken, out, n0(md), wish.share, false);
   for (const p of out.values()) settle(p, world);
   return out;
 }
@@ -437,6 +445,7 @@ export interface Palette { floorA: C3; floorB: C3; edge: C3; dado: C3; wall: C3;
 const pal = (o: Record<keyof Palette, string>): Palette => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, hex(v)])) as unknown as Palette;
 export const LOOKS: Record<Look | 'arcade', Palette> = {
   garage: pal({ floorA: '#c6c3cc', floorB: '#d2cfd6', edge: '#8a8698', dado: '#8a8698', wall: '#dcd8d2', trim: '#f2efe8', ceil: '#a09cae', rib: '#6a6680', glow: '#fff8dc', accent: '#ffc21a', bench: '#8a5a38' }),
+  mall: pal({ floorA: '#f8f2ea', floorB: '#ead9e2', edge: '#8a7ac0', dado: '#d8c8e8', wall: '#fbeee4', trim: '#ffffff', ceil: '#f2ecf8', rib: '#8a90b0', glow: '#fff6d0', accent: '#ff5c8a', bench: '#b8764a' }),
   arcade: pal({ floorA: '#f2e7d2', floorB: '#c96f5a', edge: '#5a4a78', dado: '#3a5a68', wall: '#f4dfb8', trim: '#fff6e0', ceil: '#a8e4f6', rib: '#4c6f86', glow: '#ffe7a0', accent: '#ff5c8a', bench: '#a8643a' }),
   station: pal({ floorA: '#efe6d6', floorB: '#cdb9a4', edge: '#7a5a50', dado: '#3f7a6c', wall: '#f3e4c4', trim: '#fff5dc', ceil: '#6fb7ae', rib: '#e8c860', glow: '#fff0b4', accent: '#e8574a', bench: '#9a5a34' }),
   gallery: pal({ floorA: '#d9b98a', floorB: '#cba873', edge: '#6a4a38', dado: '#ece6e0', wall: '#fbf7f0', trim: '#ffffff', ceil: '#e8eef4', rib: '#b8c2d0', glow: '#ffffff', accent: '#5a7ae0', bench: '#3a3a4c' }),
@@ -532,6 +541,7 @@ export class Interiors {
   /** hollow the building out (its solid roof and the slab over the room), then furnish it */
   build(p: RoomPlan, ctx: RoomCtx): THREE.Group {
     if (p.kind === 'garage') return this.garage(p, ctx);
+    if (p.kind === 'mall') return this.mall(p, ctx);
     const { world, top } = ctx, polys = roomPolys(p), all = polys.flat(), bb = bounds(all);
     const ceil = Math.min(p.floor + p.clear, top - 0.9);
     for (const d of p.doors) d.top = Math.min(d.top, ceil - 0.4);
@@ -581,6 +591,34 @@ export class Interiors {
     return g;
   }
 
+  private stepMat: THREE.MeshBasicMaterial | null = null;
+  private mall(p: RoomPlan, ctx: RoomCtx) {
+    const mine = new Set<Surface>(), own: Own = (s) => { mine.add(s); return ctx.world.add(s); };
+    const { room, near, glass, far, roof } = buildMall(p, ctx, own), g = room.group;
+    for (const d of p.doors) portal(near, p, d);
+    g.add(new THREE.Mesh(weld([near.s])!, lit()));
+    const pane = new THREE.Mesh(weld([glass.s])!, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide }));
+    pane.renderOrder = 1; g.add(pane);
+    // the escalators' steps, going by
+    const geo = new THREE.BufferGeometry(), S = room.steps!;
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(S.pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(S.uv, 2)); geo.computeBoundingSphere(); room.steps = undefined;
+    g.add(new THREE.Mesh(geo, (this.stepMat ??= new THREE.MeshBasicMaterial({ map: stepTexture(), side: THREE.DoubleSide }))));
+    // from outside: the frame of the roof and the glass in it, and a glow under it when the inside isn't drawn
+    pour(ctx.shell, roof.s);
+    this.group.add(room.sky!.mesh);
+    room.far = new THREE.Mesh(weld([far.s])!, lit()); this.group.add(room.far);
+    const signs = doorSigns(p);
+    if (signs) this.group.add(signs);
+    g.visible = false;
+    this.group.add(g);
+    this.voids.push({ polys: roomPolys(p), top: ctx.top, mine });
+    this.rooms.push(room); ctx.world.rooms.push(room);
+    return g;
+  }
+
+  /** what moves in the rooms */
+  tick(dt: number) { const t = this.stepMat?.map; if (t) t.offset.y = (t.offset.y - dt * 1.9 + 1) % 1; }
+
   /**
    * What later stages stand on the roof over a room (tanks, tiers, billboards' feet) is solid all
    * the way down as far as the world knows: over a room it only goes down to the roof.
@@ -604,6 +642,10 @@ export class Interiors {
   update(eye: THREE.Vector3) {
     for (const r of this.rooms) {
       const dx = Math.max(r.minX - eye.x, 0, eye.x - r.maxX), dz = Math.max(r.minZ - eye.z, 0, eye.z - r.maxZ);
+      if (r.kind === 'mall') { // (seen from inside, down through the glass, or in at a door)
+        const d2 = dx * dx + dz * dz; r.group.visible = d2 < 80 * 80 && (d2 < 81 || eye.y > r.y1 - 3 || r.doors.some((d) => { const x = eye.x - d.x, z = eye.z - d.z; return x * d.nx + z * d.nz > -6 && x * x + z * z < 70 * 70; }));
+        r.far!.visible = !r.group.visible; continue;
+      }
       if (r.far) { // (a garage is open all round, so it's what's in it or a dark stand-in for it)
         r.group.visible = dx * dx + dz * dz < 110 * 110 && eye.y < r.y1 + 90; r.far.visible = !r.group.visible; continue;
       }
@@ -766,17 +808,7 @@ export class Interiors {
       k.quad(Q(0, 0, 0.02), s === 4 || s === 5 ? C.rib : C.ceil, s === 4 || s === 5 ? 0.85 : 0.72);
       k.quad(Q(0.28, 0.012, 0), s === 4 || s === 5 ? C.glow : C.ceil, s === 4 || s === 5 ? 1 : 0.92);
     }
-    // the passages: a floor, two walls and a low ceiling with a lamp along it
-    for (const d of p.doors) {
-      const m0 = [(d.C[0] + d.D[0]) / 2, (d.C[1] + d.D[1]) / 2], q = (a: V2, yy: number) => [a[0], yy, a[1]], n = Math.max(1, Math.round(d.len / 1.6));
-      const mix = (a: V2, b: V2, t: number): V2 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], fy = (t: number) => d.y + (y - d.y) * t;
-      for (let i = 0; i < n; i++) { const t0 = i / n, t1 = (i + 1) / n; k.quad([q(mix(d.A, d.D, t0), fy(t0) + 0.01), q(mix(d.B, d.C, t0), fy(t0) + 0.01), q(mix(d.B, d.C, t1), fy(t1) + 0.01), q(mix(d.A, d.D, t1), fy(t1) + 0.01)], i % 2 ? C.floorA : C.floorB, 0.88); }
-      for (const [a, b] of [[d.A, d.D], [d.B, d.C]] as const) {
-        k.quad([q(a, d.y), q(b, y), q(b, y + 1.5), q(a, d.y + 1.5)], C.dado, [0.7, 0.7, 0.9, 0.9]); k.quad([q(a, d.y + 1.5), q(b, y + 1.5), q(b, d.top), q(a, d.top)], C.wall, 0.88);
-      }
-      k.quad([q(d.A, d.top), q(d.B, d.top), q(d.C, d.top), q(d.D, d.top)], C.ceil, 0.7);
-      if (d.len > 2) { const px = -d.nz * 0.35, pz = d.nx * 0.35, a = [d.x - d.nx * 0.6, d.z - d.nz * 0.6]; k.quad([[a[0] - px, d.top - 0.05, a[1] - pz], [a[0] + px, d.top - 0.05, a[1] + pz], [m0[0] + px, d.top - 0.05, m0[1] + pz], [m0[0] - px, d.top - 0.05, m0[1] - pz]], C.glow, 1); }
-    }
+    passages(k, p, C, y);
     furnish(k, p, own, world, y, ys, ceil, freeSide, (u, v, r) => doorLoc.every((q) => { const m = [(q.c[0] + q.d[0]) / 2, (q.c[1] + q.d[1]) / 2]; return Math.hypot(u - m[0], v - m[1]) > r; }));
     // boards to paint: a big one on the widest wall there is, and a few for a quick tag
     const bal = k.balcony, taken: [number, number, number][] = [];
@@ -810,6 +842,20 @@ export class Interiors {
   }
 }
 
+/** the passages: a floor, two walls and a low ceiling with a lamp along it */
+export function passages(k: Kit, p: RoomPlan, C: Palette, y: number) {
+  for (const d of p.doors) {
+    const m0 = [(d.C[0] + d.D[0]) / 2, (d.C[1] + d.D[1]) / 2], q = (a: V2, yy: number) => [a[0], yy, a[1]], n = Math.max(1, Math.round(d.len / 1.6));
+    const mix = (a: V2, b: V2, t: number): V2 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], fy = (t: number) => d.y + (y - d.y) * t;
+    for (let i = 0; i < n; i++) { const t0 = i / n, t1 = (i + 1) / n; k.quad([q(mix(d.A, d.D, t0), fy(t0) + 0.01), q(mix(d.B, d.C, t0), fy(t0) + 0.01), q(mix(d.B, d.C, t1), fy(t1) + 0.01), q(mix(d.A, d.D, t1), fy(t1) + 0.01)], i % 2 ? C.floorA : C.floorB, 0.88); }
+    for (const [a, b] of [[d.A, d.D], [d.B, d.C]] as const) {
+      k.quad([q(a, d.y), q(b, y), q(b, y + 1.5), q(a, d.y + 1.5)], C.dado, [0.7, 0.7, 0.9, 0.9]); k.quad([q(a, d.y + 1.5), q(b, y + 1.5), q(b, d.top), q(a, d.top)], C.wall, 0.88);
+    }
+    k.quad([q(d.A, d.top), q(d.B, d.top), q(d.C, d.top), q(d.D, d.top)], C.ceil, 0.7);
+    if (d.len > 2) { const px = -d.nz * 0.35, pz = d.nx * 0.35, a = [d.x - d.nx * 0.6, d.z - d.nz * 0.6]; k.quad([[a[0] - px, d.top - 0.05, a[1] - pz], [a[0] + px, d.top - 0.05, a[1] + pz], [m0[0] + px, d.top - 0.05, m0[1] + pz], [m0[0] - px, d.top - 0.05, m0[1] - pz]], C.glow, 1); }
+  }
+}
+
 /** a wall inside, to ride: the normal given points into the room */
 export function wallRide(world: World, ax: number, az: number, bx: number, bz: number, nx: number, nz: number, y0: number, y1: number) {
   const len = Math.hypot(bx - ax, bz - az);
@@ -828,7 +874,7 @@ function edgeRails(k: Kit, world: World, u: number, v: number, hu: number, hv: n
   for (const g of [-1, 1]) world.addRail(new Rail(P(-hu, hv * g), P(hu, hv * g), name, 'coping'));
 }
 
-function bench(k: Kit, own: Own, world: World, u: number, v: number, hu: number, hv: number, y: number, seat: C3, leg: C3, turn: number) {
+export function bench(k: Kit, own: Own, world: World, u: number, v: number, hu: number, hv: number, y: number, seat: C3, leg: C3, turn: number) {
   const c = Math.cos(turn), s = Math.sin(turn);
   k.box(u, v, hu, hv, y + 0.38, y + 0.48, seat, turn);
   for (const g of [-0.72, 0, 0.72]) k.box(u + g * hu * c, v + g * hu * s, 0.07, hv * 0.8, y, y + 0.38, leg, turn);
@@ -837,7 +883,7 @@ function bench(k: Kit, own: Own, world: World, u: number, v: number, hu: number,
   for (const g of [-1, 1]) for (const a of [-0.68, 0, 0.68]) k.who('diner', u + a * hu * c - g * 0.14 * s, v + a * hu * s + g * 0.14 * c, y, -g * s, g * c, { v: (Math.round(a) + g + 3) % 3, p: 0.5 });
 }
 
-function tub(k: Kit, own: Own, u: number, v: number, y: number, C: Palette) {
+export function tub(k: Kit, own: Own, u: number, v: number, y: number, C: Palette) {
   k.drum(u, v, 0.62, 0.78, y, y + 0.62, C.trim, 10); k.drum(u, v, 0.66, 0.66, y + 0.6, y + 0.64, hex('#5a4030'), 10);
   k.drum(u, v, 0.55, 0.9, y + 0.62, y + 1.3, hex('#3f9a5a'), 9, false); k.drum(u, v, 0.9, 0.15, y + 1.3, y + 2.3, hex('#58b86a'), 9);
   solid(k, own, u, v, 0.66, 0.66, y, 1.4, 'planter');
@@ -966,12 +1012,22 @@ function portal(k: Kit, p: RoomPlan, d: Door) {
   bar(-0.12, 0.02, d.y - 0.6, d.top, 0.34, C.accent); bar(W - 0.02, W + 0.12, d.y - 0.6, d.top, 0.34, C.accent);
 }
 
+/** an escalator's steps: half the picture for the ones going up, half for the ones coming down */
+function stepTexture() {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 32;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#6a6e86'; g.fillRect(0, 0, 64, 32); g.fillStyle = '#c9ccdc'; g.fillRect(0, 7, 64, 25);
+  g.fillStyle = '#a4a8bc'; for (let x = 1; x < 64; x += 4) g.fillRect(x, 10, 1.6, 20); g.fillStyle = '#ffd23a'; g.fillRect(0, 5, 64, 2.5); g.fillStyle = '#4a4e66'; g.fillRect(0, 0, 64, 5);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+  return t;
+}
+
 /** the lit name over each doorway */
 function doorSigns(p: RoomPlan): THREE.Mesh | null {
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 96;
   const g = cv.getContext('2d'); if (!g) return null;
-  const bg = p.kind === 'arcade' ? '#4a2a78' : p.look === 'station' ? '#1f5a50' : p.look === 'gallery' ? '#2c3c8a' : p.look === 'market' ? '#a8362a' : p.look === 'garage' ? '#1f4fc0' : '#3a3440';
-  const text = (p.name && p.name.length <= 30 ? p.name : p.kind === 'arcade' ? 'ARCADE' : p.look === 'station' ? 'STATION' : p.look === 'gallery' ? 'GALLERY' : p.look === 'market' ? 'MARKET HALL' : p.look === 'garage' ? 'PARKING' : 'WAREHOUSE').toUpperCase();
+  const bg = p.kind === 'arcade' ? '#4a2a78' : p.look === 'station' ? '#1f5a50' : p.look === 'gallery' ? '#2c3c8a' : p.look === 'market' ? '#a8362a' : p.look === 'garage' ? '#1f4fc0' : p.look === 'mall' ? '#b82a72' : '#3a3440';
+  const text = (p.name && p.name.length <= 30 ? p.name : p.kind === 'arcade' ? 'ARCADE' : p.look === 'station' ? 'STATION' : p.look === 'gallery' ? 'GALLERY' : p.look === 'market' ? 'MARKET HALL' : p.look === 'garage' ? 'PARKING' : p.look === 'mall' ? 'SHOPPING MALL' : 'WAREHOUSE').toUpperCase();
   g.fillStyle = bg; g.fillRect(0, 0, 512, 96); g.strokeStyle = '#ffd84a'; g.lineWidth = 7; g.strokeRect(6, 6, 500, 84);
   g.fillStyle = '#fff6d8'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '700 56px "Bungee", "Arial Black", sans-serif';
   const w = g.measureText(text).width; if (w > 452) g.font = `700 ${Math.floor((56 * 452) / w)}px "Bungee", "Arial Black", sans-serif`;

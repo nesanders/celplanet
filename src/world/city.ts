@@ -163,6 +163,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   const features = buildFeatures(md, world, buildings.infos, roads, BF, kit.pads, Math.round(md.proj.lat0 * 1e4) ^ Math.round(md.proj.lon0 * 1e4) * 31);
   const hseed = Math.abs(Math.round(md.proj.lat0 * 1e4) * 13 ^ Math.round(md.proj.lon0 * 1e4));
   const parks = buildParks(md, world, roads, kit.pads, Math.abs(Math.round(md.proj.lat0 * 1e4) ^ Math.round(md.proj.lon0 * 1e4) * 17));
+  if (interiors) for (const r of interiors.rooms) if (r.pads) kit.pads.push(...r.pads); // (a mall's fountain)
   kit.showPads();
   group.add(features.group, parks.group);
   prof.mark('map features');
@@ -231,7 +232,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   progress(0.9, 'ready');
   return {
     md, world, group, el, buildings, props, kit, features, parks, high, roads, spawn, stats, near: nearGround, extras: [...street.where, ...banners.where], cull,
-    update(dt, t, who) { props.update(dt, t); kit.update(dt, t); features.update(dt, t); parks.update(dt, t, who ?? null, cull.view); boards.update(t); high.update(dt); if (who) interiors?.update(who); },
+    update(dt, t, who) { props.update(dt, t); kit.update(dt, t); features.update(dt, t); parks.update(dt, t, who ?? null, cull.view); boards.update(t); high.update(dt); if (who) interiors?.update(who); interiors?.tick(dt); },
     setNight(k) { ring?.setNight(k); buildings.setNight(k); props.setNight(k); features.setNight(k); parks.setNight(k); signs.setNight(k); boards.setNight(k); },
   };
 }

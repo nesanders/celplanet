@@ -68,7 +68,7 @@ export function planGarages(md: MapData, world: World, other: Other, street: Str
       if (out.has(b) || dead.has(b)) continue;
       const c = at(b);
       if ([...out.values()].some((r) => { const q = at(r.b); return Math.hypot(q.x - c.x, q.z - c.z) < (r.kind === 'garage' ? gap : Math.min(gap, 60)); })) continue;
-      const p = under(b, md, other) ? null : planGarage(b, world, other, street, md.half);
+      const p = spanned(b, md, other) ? null : planGarage(b, world, other, street, md.half);
       if (!p) { dead.add(b); continue; }
       p.garage!.scheme = made % SCHEMES.length;
       out.set(b, p); made++;
@@ -80,7 +80,7 @@ export function planGarages(md: MapData, world: World, other: Other, street: Str
 }
 
 /** something the map puts over it or through it: a tower standing on top, a footbridge or a railway through its floors */
-function under(b: Building, md: MapData, other: Other) {
+export function spanned(b: Building, md: MapData, other: Other) {
   const q = bounds(b.outer), st = Math.max(2, Math.sqrt(b.area) / 24);
   let hit = 0, all = 0;
   for (let x = q.minX + st / 2; x < q.maxX; x += st) for (let z = q.minZ + st / 2; z < q.maxZ; z += st) if (pointInRing(x, z, b.outer)) { all++; if (other(x, z, b, Infinity)) hit++; }

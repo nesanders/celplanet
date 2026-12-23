@@ -174,7 +174,7 @@ export function planIndoors(rooms: Room[], world: World, seed: number, full: num
   for (const [ri, room] of rooms.entries()) for (const [fi, level] of (room.floors ?? [undefined]).entries()) {
     const r = mulberry32(seed ^ (0x51ab7 + ri * 7919 + fi * 104729)), nav = new Nav(room, world, level), folk = level?.folk ?? room.folk;
     // (it's busiest at street level)
-    const fill = level?.ring ? full * 0.6 : full;
+    const fill = level?.ring ? full * (room.kind === 'mall' ? 0.85 : 0.6) : full;
     const cx = (room.minX + room.maxX) / 2, cz = (room.minZ + room.maxZ) / 2;
     const g: Gathering = { kind: 'indoor', x: cx, z: cz, y: level?.y ?? room.y0, r: Math.hypot(room.maxX - room.minX, room.maxZ - room.minZ) / 2, slots: [], room, nav, life: true, roof: level?.roof };
     // whoever has a place: most seats, every counter, some of the rest
@@ -227,12 +227,24 @@ export function planIndoors(rooms: Room[], world: World, seed: number, full: num
       for (let i = 0; i < count; i++) {
         const off = i * gap + r() * Math.min(1.5, gap * 0.2), pair = r() < 0.3, side = pair ? Math.min(0.38, wide) : (r() - 0.5) * 2 * Math.min(0.35, wide), k = r();
         const kid = pair && r() < 0.35;
-        const carry = room.look === 'garage' ? (k < 0.4 ? 'bags' : k < 0.6 ? 'phone' : k < 0.7 ? 'cup' : 'none') : room.kind === 'arcade' || room.look === 'market' ? (k < 0.5 ? 'bags' : k < 0.62 ? 'cup' : 'none') : room.look === 'station' ? (k < 0.4 ? 'case' : k < 0.55 ? 'phone' : k < 0.65 ? 'cup' : 'none')
+        const carry = room.look === 'garage' ? (k < 0.4 ? 'bags' : k < 0.6 ? 'phone' : k < 0.7 ? 'cup' : 'none') : room.kind === 'arcade' || room.look === 'market' || room.look === 'mall' ? (k < 0.5 ? 'bags' : k < 0.62 ? 'cup' : 'none') : room.look === 'station' ? (k < 0.4 ? 'case' : k < 0.55 ? 'phone' : k < 0.65 ? 'cup' : 'none')
           : room.look === 'gallery' ? (k < 0.35 ? 'camera' : k < 0.5 ? 'phone' : 'none') : k < 0.55 ? 'parcel' : 'none';
         const look: Look | undefined = room.look === 'warehouse' && room.kind === 'hall' ? 'apron' : undefined;
         g.slots.push({ role: 'passer', x: lp.x[0], y: lp.y[0], z: lp.z[0], yaw: 0, loop: lp, s: off, lat: side, carry, look });
         if (pair) g.slots.push({ role: 'passer', x: lp.x[0], y: lp.y[0], z: lp.z[0], yaw: 0, loop: lp, s: off + (side < 0.3 ? 0.75 : 0.15), lat: -side, look: kid ? 'kid' : look });
       }
+    }
+    // up the escalator, across, and down the one beside it
+    for (const e of room.rides ?? []) if (room.floors![e.level] === level) {
+      const lp: Loop = { x: [], y: [], z: [], t0: [], t1: [], face: [], total: 0 }; let t = 0;
+      const ends = [e.up[0], e.up[1], e.down[1], e.down[0]], ys = [e.y0, e.y1, e.y1, e.y0];
+      // (a step on, the slope itself, and a step off)
+      const pts: [number, number, number][] = []; for (const [i, j] of [[0, 1], [2, 3]]) { const a = ends[i], b = ends[j], L = Math.hypot(b[0] - a[0], b[1] - a[1]), P = (d: number): [number, number] => [a[0] + ((b[0] - a[0]) * d) / L, a[1] + ((b[1] - a[1]) * d) / L]; pts.push([...a, ys[i]], [...P(1), ys[i]], [...P(L - 1), ys[j]], [...b, ys[j]]); }
+      pts.forEach((q, i) => { if (i) t += Math.hypot(q[0] - pts[i - 1][0], q[1] - pts[i - 1][1], q[2] - pts[i - 1][2]) / 1.15; lp.x.push(q[0]); lp.z.push(q[1]); lp.y.push(q[2]); lp.t0.push(t); lp.t1.push(t); lp.face.push(null); });
+      lp.total = t + Math.hypot(pts[0][0] - pts[7][0], pts[0][1] - pts[7][1]) / 1.15;
+      for (const q of pts) nav.stand(q[0], q[1], 0.6);
+      const count = Math.max(3, Math.round((lp.total / 2.6) * fill)), gap = lp.total / count;
+      for (let i = 0; i < count; i++) if (r() < 0.8) g.slots.push({ role: 'passer', x: lp.x[0], y: lp.y[0], z: lp.z[0], yaw: 0, loop: lp, s: i * gap + r() * 0.8, lat: (r() - 0.5) * 0.3, carry: r() < 0.55 ? 'bags' : 'none', look: r() < 0.12 ? 'kid' : undefined });
     }
     if (g.slots.length) out.push(g);
   }

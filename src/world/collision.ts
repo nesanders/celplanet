@@ -161,6 +161,8 @@ export interface Updraft { x: number; z: number; r: number; y0: number; y1: numb
 
 export class World {
   updrafts: Updraft[] = [];
+  /** strips of floor that carry you along (escalators): the part of `on` between v0 and v1, which way, and how fast */
+  belts: { on: Oriented; v0: number; v1: number; dx: number; dz: number; speed: number }[] = [];
   /** the updraft round a point, if any */
   updraftAt(x: number, y: number, z: number): Updraft | null {
     for (const u of this.updrafts) { const dx = x - u.x, dz = z - u.z; if (y > u.y0 && y < u.y1 + 3 && dx * dx + dz * dz < u.r * u.r) return u; }

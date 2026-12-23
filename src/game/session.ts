@@ -280,6 +280,7 @@ export class Session implements SkateCtx {
       case 'hitPlastic': a.fx('bounce', 0.5 * v, 0.9 + Math.random() * 0.4, pan); a.fx('tick', 0.15 * v, 0.6, pan); break;
       case 'hitWood': a.fx('thump', 0.45 * v, 1.5 + Math.random() * 0.4, pan); a.fx('tick', 0.2 * v, 0.45, pan); break;
       case 'hitPaper': a.fx('swish', 0.35 * v, 1.4 + Math.random() * 0.4, pan); break;
+      case 'shatter': for (const [r, g] of [[2.1, 0.3], [2.7, 0.24], [3.3, 0.2]]) a.fx('ding', g * v, r + Math.random() * 0.3, pan); a.fx('sfxRattle', 0.55 * v, 1.9, pan); a.fx('tick', 0.5 * v, 1.2, pan); break;
       case 'hitGlass': a.fx('ding', 0.3 * v, 2.2 + Math.random() * 0.6, pan); a.fx('tick', 0.3 * v, 1.4, pan); break;
       case 'spray': a.fx('whoosh', 0.7 * v, 0.6, pan); a.fx('sfxHiss', 0.22 * v, 1, pan); break;
       case 'clunk': a.fx('thump', 0.6 * v, 1.1, pan); a.fx('clank', 0.3 * v, 0.6, pan); break;
