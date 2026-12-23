@@ -154,14 +154,15 @@ throwing routes for American football, catch for baseball, fielding practice in 
 bounce passes for basketball, sticks out for hockey, laps for athletics, with the coach in the
 middle on the whistle.
 
-**Through the windows:** every window looks into a room. Rooms come in different depths, some wide
-open-plan floors span two windows, there's furniture (desks, sofas, beds, wardrobes, a telly that
-flickers, a lamp, a fish tank, a piano, a kitchen, bunk beds, a gaming desk, a bike, the washing on
-an airer…) against painted, striped, patterned, tiled or panelled walls. Most towers (and the odd
-block of flats) are offices instead: grey carpet tiles, a grid of ceiling lights, desks with glowing
-monitors, cubicles with sticky notes, meeting tables, filing cabinets, water coolers, whiteboards.
-There's someone walking about in some lit rooms, and at night the
-lit ones glow. Very rarely (about one window in fifteen hundred) a window shows a slice of life
+**Through the windows:** every window looks into a room, painted in the same thick ink and neon as
+the rest of the world. There are sixteen kinds of home (a bunk pod, a neon gamer den, a grow room, a
+galley, a synth studio, a sunset lounge, a wall-sized aquarium, a robot workshop, a tea room, a
+sneaker shrine, a rocket bedroom, a space-age sitting room, a dojo, a tiled spa, a library with
+ladders, a graffiti studio) and eight kinds of office for most towers (an ops room, server racks, a
+hologram boardroom, work pods, a bio lab, a mech bay, a canteen, a vault), each with its own floor,
+ceiling, strip of light and things hanging overhead. They come in different depths and widths, their
+colours lean different ways, there's someone walking about in some of them, and at night the lit
+ones glow. Very rarely (about one window in fifteen hundred) a window shows a slice of life
 instead: a mad scientist's lab, a couple arguing, the nosy neighbour with binoculars, a living-room
 disco, a dog with the remote, a ghost, a flambé gone big, karaoke night, a bedroom DJ, a skate
 ramp in someone's bedroom, mahjong, a parrot learning words and thirty more. Scenes with no writing
@@ -773,11 +774,20 @@ an icon. Every wall you've hit shows your current tag.
   only animated within 260 m. `?locals=juggler,kite` puts chosen ones near the start, for testing.
 - **Rooms behind the windows** (`src/render/rooms.ts`, `src/render/windowscenes.ts`): interior
   mapping. Each facade texture is painted with a glass mask; the wall shader casts the view ray into
-  a box room behind each 3 × 3.2 m bay and paints the wall, floor or ceiling it hits in cel colours,
-  plus a furniture card and sometimes someone walking across the room (a rounded figure with skin,
-  hair, a coloured top and trousers, arms and legs swinging as they go), all from per-room dice (no
-  extra geometry). Rooms come in many sizes: a floor splits into rooms one, two, three or (in
-  offices, open-plan with a desk in every bay) six bays wide, and now and then a home is a loft two
+  a box room behind each 3 × 3.2 m bay. What's in the room is painted, not computed: a canvas
+  drawing kit (`roompaint.ts`: two-tone shapes in ink, lit tubes, screens, holograms, plants,
+  robots, sofas) draws the 24 room kits' back walls and furniture and the things that hang from
+  ceilings (`roomkits.ts`) and the big rooms' (`bigart.ts`) into one mipmapped texture array
+  (`roomart.ts`), a picture at a time while the map downloads. What glows is said by the paint
+  alone: paint is kept under a brightness that only light is painted above, and the shader lights
+  up whatever is over it. The shader adds what depends on the view: the floor (plates, planks, hex
+  tiles, checks, mats, a lit grid, a dance floor, a pool), the ceiling and its lights, ink where the
+  surfaces meet, the strip of light, shade in hard bands, what stands on cards at different depths,
+  and the people (inked, two-tone, some with a visor, legs swinging as they go). Every bay may be
+  mirrored, a kit has two versions, and each room's hues lean one of four ways. As a window shrinks
+  to a few dozen pixels its room loses its ink and glare and the glass takes over, so a far tower
+  stays calm. Rooms come in many sizes: a floor splits into rooms one, two, three or (in
+  offices, open-plan with desks all along) six bays wide, and now and then a home is a loft two
   storeys high with a gallery and stairs. Some buildings' lower floors open into big rooms
   instead, about forty kinds of them (`render/bigrooms.ts`): lobbies, hotel lobbies, banking halls,
   post offices, coworking floors, school cafeterias, gyms and classrooms, kindergartens, bistros,
@@ -785,12 +795,12 @@ an icon. Every wall you've hit shows your current tag.
   boutiques, electronics shops, pharmacies, bakeries, salons, launderettes, museums, galleries,
   cinemas, theatres, assembly halls, gyms, dance studios, swimming pools, clinics and wards,
   station concourses, factories, warehouses, market halls, car showrooms and arcades. Each kind is
-  a recipe (wall, floor and ceiling finish, a back-wall feature, three rows of cut-outs, paint and
-  accent colours, how many bays wide and storeys high, what's on the floors above, other rooms
-  that turn up in the same building, how many stay lit at night, how the windows are dressed),
-  packed into a small float texture the shader reads; the rooms add soft shade in the corners,
-  pools of light under the lamps, ceilings reflected in polished floors and shadows at the foot of
-  the furniture. `buildings.ts` picks the kind from what's mapped inside the footprint (a cinema,
+  a recipe (floor, ceiling, colours and strip of light, the picture that makes the place on the
+  back wall and the one either side of it, three cards of what stands there and what the people on
+  it do, how many bays wide and storeys high, what's on the floors above, other rooms that turn up
+  in the same building, how many stay lit at night, how the windows are dressed), packed with the
+  kits into a small float texture the shader reads, so one piece of code draws every
+  room. `buildings.ts` picks the kind from what's mapped inside the footprint (a cinema,
   a pool, a bakery), else from the building itself, flags the wall with 1024 on its texture u and
   puts the kind in the wall colour's red below the 8-bit step. A shop or eatery with shop fronts
   shows through those instead: the shop windows' glass mask opens onto the shop inside. The sign

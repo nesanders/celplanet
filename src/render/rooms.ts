@@ -350,14 +350,16 @@ if (uRoomsOn > 0.5) {
       // What stands in it, nearest first: what hangs from the ceiling, then a big room's three cards
       // and the staff behind its counter, or a kit's furniture with someone about before or behind
       // it. (The loop's bound is a uniform, so a compiler can't copy the figure out five times)
-      for (int it = 0; it < uRoomIter; it++) {
+      // (nothing's left of the furniture in a window a dozen pixels wide)
+      int its = afar > 0.99 ? 0 : big ? uRoomIter : tf < 1e8 ? 3 : 2;
+      for (int it = 0; it < its; it++) {
         float lay = -1.0, who = 0.0, full = 1.0, tc = 1e9, share = 1.0;
         if (it == 0) { if (k2.a > -0.5 && h5 < 0.75) { lay = ${HANG_LAYER}.0 + k2.a; tc = sz.z * (big ? 0.18 : 0.3) / d.z; } }
         else if (big) {
           if (it < 4) { vec4 cr = bigP(mode, 9 + it); lay = cr.x; who = cr.y; full = cr.z; share = cr.a; tc = sz.z * (0.05 + 0.25 * float(it)) / d.z; }
           else if (c7.a > 0.0 && t == tz) { who = 11.0; full = c7.a; tc = tz * 0.998; }
-        } else if (it == 2) { lay = kl + 1.0; tc = tm; }
-        else if (it < 4 && (it == 1) == (tf < tm)) { who = 2.0; tc = tf; }
+        } else if ((it == 1) == (tf < tm)) { who = 2.0; tc = tf; }
+        else { lay = kl + 1.0; tc = tm; }
         if (tc >= t || (lay < -0.5 && who < 0.5)) continue;
         vec2 q = (p + d * tc).xy;
         float bi = floor(q.x / 3.0), rb = rh(vec2(bi, rid.y + float(it)) + seed * 0.9);
@@ -366,7 +368,7 @@ if (uRoomsOn > 0.5) {
         vec4 c = vec4(0.0);
         if (lay > -0.5) {
           vec2 m = vec2(q.x - bi * 3.0, it == 0 ? q.y + 3.2 - sz.y : q.y);
-          if (!big && it == 2) lay += 2.0 * mod(bi + v0, 2.0);
+          if (!big && it > 0) lay += 2.0 * mod(bi + v0, 2.0);
           if (it == 0 && abs(k2.a - 4.0) < 0.5) m += vec2(sin(uRoomTime * 0.5 + rb * 30.0) * 0.5, sin(uRoomTime * 1.7 + rb * 9.0) * 0.09); // a drone, hovering
           kitLod = log2(max(px0 * (dist + tc) / dist * uKitPx, 1e-3));
           if (m.y > 0.02 && m.y < 3.18) c = kit(lay, m, mod(who, 20.0) > 4.5 && mod(who, 20.0) < 5.5 ? 0.0 : step(0.5, rb));
