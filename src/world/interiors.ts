@@ -44,12 +44,16 @@ export interface RoomPlan {
   /** how high it would like to be inside, and the least it takes */
   clear: number;
   need: number;
+  /** which of the arcade colourings */
+  tint?: number;
 }
 
 /** a corner of someone's round through a room: how long they stop there, looking which way */
 export interface Stop { x: number; z: number; wait?: number; face?: number }
 /** where a room's people go (src/sim/indoors.ts puts them there) */
 export interface Folk { anchors: Anchor[]; loops: Stop[][]; rings: { x: number; z: number }[] }
+/** a board on a wall inside to paint on: its middle, which way it faces, and how big a picture it takes */
+export interface Board { x: number; y: number; z: number; nx: number; nz: number; w: number; h: number; big: boolean; floor: number }
 
 /** a room as the game sees it: what's inside it, how high it is, where its doors are */
 export interface Room {
@@ -61,6 +65,9 @@ export interface Room {
   y0: number; y1: number;
   group: THREE.Group;
   look: Look; folk: Folk;
+  boards: Board[];
+  /** where cans of paint hang */
+  cans: { x: number; y: number; z: number }[];
 }
 
 const DOOR_H = 4.6, ARC_DOOR_H = 5.2;
@@ -126,7 +133,17 @@ function hallLook(b: Building, tags: string[]): [Look, number] {
   return [isFinite(b.height) && b.height > 16 ? 'market' : 'warehouse', 4];
 }
 
-export interface InteriorWish { arcades: number; halls: number }
+/** how much of what a square has room for to make (1: a city gets eight or so; phones get half) */
+export interface InteriorWish { share: number }
+
+/** how many arcades and halls suit a square this built up: 6 to 8 in a dense city, 1 or 2 in a town */
+function roomsFor(md: MapData, share: number) {
+  // floors stacked over each square metre of ground: 0.5-0.8 in a town, 1.3 in Venice, 4 in Manhattan
+  let floors = 0;
+  for (const b of md.buildings) if (!b.part) floors += b.area * Math.max(1, (isFinite(b.height) ? b.height : 7) / 3.4);
+  const n = Math.max(1, Math.round(Math.min(8, 0.3 + (2.6 * floors) / (4 * md.half * md.half)) * share));
+  return { halls: Math.ceil(n / 2), arcades: Math.max(n > 1 ? 1 : 0, Math.floor(n / 2)) };
+}
 
 /** choose the buildings and cut the plans; `taken` are buildings already cut for something else */
 export function planInteriors(md: MapData, world: World, taken: Map<Building, unknown>, wish: InteriorWish): Map<Building, RoomPlan> {
@@ -168,31 +185,54 @@ export function planInteriors(md: MapData, world: World, taken: Map<Building, un
   const away = (b: Building) => { const [x, z] = ringCentroid(b.outer); return Math.hypot(x, z); };
   /** (a house's roof may be pitched, and a building of unknown height may turn out low) */
   const sure = (b: Building) => (isFinite(b.height) ? 0 : -6) + (b.area < 1400 && !(b.height >= 20) ? -14 : 0);
-  const far = (b: Building) => { const [x, z] = ringCentroid(b.outer); return [...out.values()].every((r) => { const [u, w] = ringCentroid(r.b.outer); return Math.hypot(x - u, z - w) > 110; }); };
+  /** a good way from any room there is already */
+  const far = (b: Building, d: number) => { const [x, z] = ringCentroid(b.outer); return [...out.values()].every((r) => { const [u, w] = ringCentroid(r.b.outer); return Math.hypot(x - u, z - w) > d; }); };
+  const want = roomsFor(md, wish.share);
 
   // --- halls: the biggest box that fits, with ways out on two sides or more
-  const halls = usable.filter((b) => b.area >= 900).map((b) => { const [look, w] = hallLook(b, tagsIn.get(b) ?? []); return { b, look, s: w + Math.min(b.area, 4000) / 200 - away(b) / 40 + sure(b) }; }).sort((a, c) => c.s - a.s);
+  const halls = usable.filter((b) => b.area >= 900).map((b) => { const [look, w] = hallLook(b, tagsIn.get(b) ?? []); return { b, look, sure: w > 10, s: w + Math.min(b.area, 4000) / 200 - away(b) / 40 + sure(b) }; }).sort((a, c) => c.s - a.s).slice(0, 80);
+  const tried = new Map<Building, RoomPlan | null>(), looks: Partial<Record<Look, number>> = {};
   let made = 0;
-  for (const h of halls.slice(0, 60)) {
-    if (made >= wish.halls) break;
-    if (!far(h.b)) continue;
-    const p = planHall(h.b, h.look, world, other, street);
-    if (p) { out.set(h.b, p); made++; }
+  // (spread over the square if they'll go, and only then closer together)
+  for (const gap of [210, 110]) while (made < want.halls) {
+    // (each one of a kind makes the next of it less wanted: a square's rooms shouldn't all be stations)
+    let best: (typeof halls)[number] | null = null, bs = -Infinity;
+    for (const h of halls) {
+      const s = h.s - (h.sure ? 24 : 0) * (looks[h.look] ?? 0);
+      if (s <= bs || out.has(h.b) || tried.get(h.b) === null || !far(h.b, gap)) continue;
+      best = h; bs = s;
+    }
+    if (!best) break;
+    let p = tried.get(best.b);
+    if (p === undefined) tried.set(best.b, (p = planHall(best.b, best.look, world, other, street)));
+    if (!p) continue;
+    // where the map doesn't say what a building's for, whatever there's least of so far
+    const h = best, liked = (l: Look) => (looks[l] ?? 0) - (l === h.look ? 0.5 : 0);
+    if (!h.sure) p.look = (['market', 'gallery', 'warehouse'] as Look[]).filter((l) => l !== 'warehouse' || !(h.b.height > 16)).sort((a, c) => liked(a) - liked(c))[0];
+    looks[p.look] = (looks[p.look] ?? 0) + 1;
+    out.set(h.b, p); made++;
   }
 
   // --- arcades: straight through from one street to another
   const arcs = usable.filter((b) => b.area <= 20000 && !out.has(b)).map((b) => {
     const t = (tagsIn.get(b) ?? []).join(' ') + ' ' + b.kind;
     return { b, s: (walked.has(b) ? 34 : 0) + (/mall|retail|department_store|marketplace|commercial/.test(t) ? 18 : /hotel|office|shop|clothes|gift|cafe/.test(t) ? 8 : 0) - away(b) / 32 + sure(b) };
-  }).sort((a, c) => c.s - a.s);
-  for (made = 0; made < wish.arcades; made++) {
+  }).sort((a, c) => c.s - a.s).slice(0, 110);
+  const cut = new Map<Building, { s: number; p: RoomPlan } | null>();
+  for (made = 0; made < want.arcades; made++) {
     let best: { s: number; p: RoomPlan } | null = null;
-    for (const a of arcs.slice(0, 90)) {
-      if (out.has(a.b) || !far(a.b) || (best && a.s + 22 < best.s)) continue;
-      const p = planArcade(a.b, world, other, street);
-      if (p && (!best || a.s + p.s > best.s)) best = { s: a.s + p.s, p: p.p };
+    for (const gap of [190, 110]) {
+      for (const a of arcs) {
+        if (best && a.s + 22 < best.s) break;
+        if (out.has(a.b) || !far(a.b, gap)) continue;
+        let p = cut.get(a.b);
+        if (p === undefined) cut.set(a.b, (p = planArcade(a.b, world, other, street)));
+        if (p && (!best || a.s + p.s > best.s)) best = { s: a.s + p.s, p: p.p };
+      }
+      if (best) break;
     }
     if (!best) break;
+    best.p.tint = made % ARCADES.length;
     out.set(best.p.b, best.p);
   }
   for (const p of out.values()) settle(p, world);
@@ -358,6 +398,13 @@ function hallFloor(p: RoomPlan, x: number, z: number) {
 const hex = (h: string): C3 => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
 const mul = (c: C3, k: number): C3 => [c[0] * k, c[1] * k, c[2] * k];
 
+/** arcades come in a few colourings, so two in one square aren't the same */
+const ARCADES: Partial<Record<keyof Palette, string>>[] = [
+  {},
+  { floorA: '#f4efe2', floorB: '#4f8f86', edge: '#28505a', wall: '#f7e6cf', ceil: '#bdeed8', rib: '#2f6a62', accent: '#ffb52e', bench: '#7a4a2c' },
+  { floorA: '#f6e6c8', floorB: '#6d63b8', edge: '#3a2f6a', wall: '#f3dfe8', ceil: '#b8d2ff', rib: '#5a4a9a', accent: '#2ee6c8', bench: '#8a5a3a' },
+  { floorA: '#efe9dc', floorB: '#d79a3a', edge: '#6a4420', wall: '#f8ecd4', ceil: '#ffe0b0', rib: '#8a5a2a', accent: '#e8475a', bench: '#5a3a28' },
+];
 interface Palette { floorA: C3; floorB: C3; edge: C3; dado: C3; wall: C3; trim: C3; ceil: C3; rib: C3; glow: C3; accent: C3; bench: C3 }
 const pal = (o: Record<keyof Palette, string>): Palette => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, hex(v)])) as unknown as Palette;
 const LOOKS: Record<Look | 'arcade', Palette> = {
@@ -369,6 +416,8 @@ const LOOKS: Record<Look | 'arcade', Palette> = {
 };
 
 /** what buildBuildings lends for the shop fronts along an arcade: a stretch of them from P to Q */
+const coloursOf = (p: RoomPlan): Palette => (p.kind === 'hall' ? LOOKS[p.look] : p.tint ? { ...LOOKS.arcade, ...Object.fromEntries(Object.entries(ARCADES[p.tint]).map(([k, v]) => [k, hex(v)])) } : LOOKS.arcade);
+
 export interface RoomCtx {
   world: World; top: number;
   shops(px: number, pz: number, qx: number, qz: number, nx: number, nz: number, y: number, u: number): void;
@@ -383,6 +432,21 @@ class Kit {
   constructor(public cx: number, public cz: number, public ang: number) { this.c = Math.cos(ang); this.n = Math.sin(ang); }
   readonly c: number; readonly n: number;
   readonly folk: Folk = { anchors: [], loops: [], rings: [] };
+  /** the side with a balcony over it (0 or 1), if there is one */
+  balcony = -1;
+  readonly boards: Board[] = [];
+  readonly cans: { x: number; y: number; z: number }[] = [];
+  can(u: number, v: number, y: number) { const [x, , z] = this.W(u, v, 0); this.cans.push({ x, y, z }); }
+  /** a blank board standing `o` proud of a wall, for painting on: its middle at (x, z) on the wall, n into the room */
+  board(x: number, z: number, nx: number, nz: number, w: number, h: number, y: number, o: number, big: boolean, floor: number, c: C3, rim: C3) {
+    const tx = nz, tz = -nx, P = (s: number, d: number, yy: number) => [x + tx * s + nx * d, yy, z + tz * s + nz * d];
+    const W = w / 2 + 0.28, y0 = y - h / 2 - 0.2, y1 = y + h / 2 + 0.2;
+    this.quad([P(-W, o, y0), P(W, o, y0), P(W, o, y1), P(-W, o, y1)], rim, 0.95);
+    this.quad([P(-W + 0.12, o + 0.02, y0 + 0.12), P(W - 0.12, o + 0.02, y0 + 0.12), P(W - 0.12, o + 0.02, y1 - 0.12), P(-W + 0.12, o + 0.02, y1 - 0.12)], c, [0.86, 0.86, 1, 1]);
+    for (const s of [-W, W]) this.quad([P(s, 0, y0), P(s, o, y0), P(s, o, y1), P(s, 0, y1)], rim, 0.7);
+    this.quad([P(-W, 0, y1), P(W, 0, y1), P(W, o, y1), P(-W, o, y1)], rim, 1); this.quad([P(-W, 0, y0), P(W, 0, y0), P(W, o, y0), P(-W, o, y0)], rim, 0.5);
+    this.boards.push({ x: x + nx * (o + 0.05), y, z: z + nz * (o + 0.05), nx, nz, w, h, big, floor });
+  }
   /** things in the room worth stopping for */
   readonly sights: Stop[] = [];
   /** which way (du, dv) is, as a heading */
@@ -466,7 +530,7 @@ export class Interiors {
     g.visible = false;
     this.group.add(g);
     this.voids.push({ polys, top, mine });
-    const room: Room = { ...box, polys, kind: p.kind, name: p.name, doors: p.doors.map((d) => ({ x: d.x, z: d.z, nx: d.nx, nz: d.nz, y: d.y, w: d.s1 - d.s0, top: d.top })), y0: Math.min(p.floor, ...p.doors.map((d) => d.y)), y1: ceil, group: g, look: p.look, folk: k.folk };
+    const room: Room = { ...box, polys, kind: p.kind, name: p.name, doors: p.doors.map((d) => ({ x: d.x, z: d.z, nx: d.nx, nz: d.nz, y: d.y, w: d.s1 - d.s0, top: d.top })), y0: Math.min(p.floor, ...p.doors.map((d) => d.y)), y1: ceil, group: g, look: p.look, folk: k.folk, boards: k.boards, cans: k.cans };
     this.rooms.push(room); world.rooms.push(room);
     return g;
   }
@@ -494,13 +558,15 @@ export class Interiors {
   update(eye: THREE.Vector3) {
     for (const r of this.rooms) {
       const dx = Math.max(r.minX - eye.x, 0, eye.x - r.maxX), dz = Math.max(r.minZ - eye.z, 0, eye.z - r.maxZ);
-      r.group.visible = dx * dx + dz * dz < 75 * 75 && eye.y < r.y1 + 60;
+      r.group.visible = dx * dx + dz * dz < 75 * 75 && eye.y < r.y1 + 60 && (dx * dx + dz * dz < 81 && eye.y < r.y1 + 1
+        // (from the street, the only way to see in is through a doorway: is one of them facing you, or nearly?)
+        || r.doors.some((d) => { const x = eye.x - d.x, z = eye.z - d.z, o = x * d.nx + z * d.nz; return o > -6 && x * x + z * z < 80 * 80 && eye.y < d.top + 4 + Math.max(0, o) * 1.2; }));
     }
   }
 
   // --- an arcade: shop fronts down both sides, a gallery over them, a glass vault
   private arcade(p: RoomPlan, ctx: RoomCtx, ceil: number, own: <T extends Surface>(s: T) => T): Kit {
-    const { world } = ctx, [d, e] = p.doors, C = LOOKS.arcade;
+    const { world } = ctx, [d, e] = p.doors, C = coloursOf(p);
     const len = Math.hypot(e.x - d.x, e.z - d.z), ang = Math.atan2(e.z - d.z, e.x - d.x), k = new Kit(d.x, d.z, ang);
     // each side's own start and end (the far wall may not be square to the near one)
     const side = (x: number, z: number) => [(x - d.x) * k.c + (z - d.z) * k.n, -(x - d.x) * k.n + (z - d.z) * k.c];
@@ -573,13 +639,20 @@ export class Interiors {
       const u = 5 + ((len - 10) * (i + 0.5)) / items, y = yf(u / len);
       if (i % 2 === 0) bench(k, own, world, u, 0, 1.9, 0.34, y, C.bench, C.rib, 0);
       else tub(k, own, u, 0, y, C);
+      if (i % 3 === 0) k.can(u, i % 2 ? 1.6 : 0, y + (i % 2 ? 0.9 : 1.7));
       // a globe lamp over each
       k.box(u, 0, 0.02, 0.02, ys + 0.1, ceil, C.rib); k.drum(u, 0, 0.1, 0.36, ys - 0.5, ys - 0.2, C.glow, 8, false); k.drum(u, 0, 0.36, 0.1, ys - 0.2, ys + 0.1, C.glow, 8);
     }
     // people: at the windows, and two streams up one side and down the other, against each other
-    const wv = p.hw - 0.95, bay = len / bays;
+    const wv = p.hw - 0.95, bay = len / bays, B0 = Math.round((bays - 1) * 0.35), shut = new Map<string, boolean>([[`${B0},1`, true]]);
+    if (bays > 3) shut.set(`${Math.round((bays - 1) * 0.7)},-1`, false);
+    if (bays > 7) { shut.set(`${Math.round((bays - 1) * 0.12)},-1`, false); shut.set(`${Math.round((bays - 1) * 0.88)},1`, false); }
+    for (const [key, big] of shut) {
+      const [b, g] = key.split(',').map(Number), t = (b + 0.5) / bays, m = P(t, g > 0 ? 1 : 0, 0), w = big ? Math.min(bay - 1.1, 7) : Math.min(bay - 1.4, 3.2), y = yf(t);
+      k.board(m[0], m[2], k.n * g, -k.c * g, w, w / 2, y + (big ? 0.55 + w / 4 : 1 + w / 4), 0.14, big, y, C.wall, C.rib);
+    }
     for (let b = 0; b < bays; b++) for (const g of [-1, 1]) {
-      const u = (b + 0.5) * bay; if (u < 4 || u > len - 4) continue;
+      const u = (b + 0.5) * bay; if (u < 4 || u > len - 4 || shut.has(`${b},${g}`)) continue;
       k.who('browser', u - 1.1, g * wv, yf(u / len), 0, g, { p: 0.7 }); if ((b + (g > 0 ? 1 : 0)) % 2) k.who('kibitz', u + 1.6, g * wv, yf(u / len), 0, g, { p: 0.6 });
     }
     const lane = p.hw * 0.5;
@@ -604,7 +677,7 @@ export class Interiors {
     // the four walls, open where a passage comes in
     const rise = Math.min(2.6, (ceil - y) * 0.24), ys = ceil - rise;
     const doorLoc = p.doors.map((d) => ({ c: loc(d.C[0], d.C[1]), d: loc(d.D[0], d.D[1]), door: d }));
-    const freeSide: boolean[] = [];
+    const freeSide: boolean[] = [], blank: { S: (typeof sides)[number]; si: number; a: number; b: number }[] = [];
     const sides: { P: (s: number, o: number, y: number) => number[]; L: number; long: boolean; v: number }[] = [
       { P: (s, o, yy) => k.W(-hl + s, -hw + o, yy), L: 2 * hl, long: true, v: -1 }, { P: (s, o, yy) => k.W(-hl + s, hw - o, yy), L: 2 * hl, long: true, v: 1 },
       { P: (s, o, yy) => k.W(-hl + o, -hw + s, yy), L: 2 * hw, long: false, v: -1 }, { P: (s, o, yy) => k.W(hl - o, -hw + s, yy), L: 2 * hw, long: false, v: 1 },
@@ -618,7 +691,7 @@ export class Interiors {
       for (const g of gaps) { spans.push([at, g.a]); at = g.b; }
       spans.push([at, S.L]);
       for (const [a, b] of spans) { rect(a, b, y, y + DADO, 0, C.dado, [0.7, 0.7, 0.92, 0.92]); rect(a, b, y + DADO, y + DADO + 0.18, 0.06, C.trim); rect(a, b, y + DADO, ys, 0, C.wall, [0.8, 0.8, 0.98, 0.98]);
-        const p0 = S.P(a, 0, 0), p1 = S.P(b, 0, 0), q = S.P(a, 1, 0); if (b - a > 3) wallRide(world, p0[0], p0[2], p1[0], p1[2], q[0] - p0[0], q[2] - p0[2], y, ys); }
+        const p0 = S.P(a, 0, 0), p1 = S.P(b, 0, 0), q = S.P(a, 1, 0); if (b - a > 4.4) blank.push({ S, si, a, b }); if (b - a > 3) wallRide(world, p0[0], p0[2], p1[0], p1[2], q[0] - p0[0], q[2] - p0[2], y, ys); }
       for (const g of gaps) {
         rect(g.a, g.b, g.top, ys, 0, C.wall, [0.85, 0.85, 0.98, 0.98]);
         rect(g.a - 0.35, g.a, y, g.top + 0.35, 0.1, C.trim); rect(g.b, g.b + 0.35, y, g.top + 0.35, 0.1, C.trim); rect(g.a - 0.35, g.b + 0.35, g.top, g.top + 0.35, 0.1, C.trim);
@@ -656,6 +729,22 @@ export class Interiors {
       if (d.len > 2) { const px = -d.nz * 0.35, pz = d.nx * 0.35, a = [d.x - d.nx * 0.6, d.z - d.nz * 0.6]; k.quad([[a[0] - px, d.top - 0.05, a[1] - pz], [a[0] + px, d.top - 0.05, a[1] + pz], [m0[0] + px, d.top - 0.05, m0[1] + pz], [m0[0] - px, d.top - 0.05, m0[1] - pz]], C.glow, 1); }
     }
     furnish(k, p, own, world, y, ys, ceil, freeSide, (u, v, r) => doorLoc.every((q) => { const m = [(q.c[0] + q.d[0]) / 2, (q.c[1] + q.d[1]) / 2]; return Math.hypot(u - m[0], v - m[1]) > r; }));
+    // boards to paint: a big one on the widest wall there is, and a few for a quick tag
+    const bal = k.balcony, taken: [number, number, number][] = [];
+    const hang = (q: (typeof blank)[number], s: number, big: boolean, w: number) => {
+      const m = q.S.P(s, 0, 0), i = q.S.P(s, 1, 0), low = big ? 0.55 : 1;
+      k.board(m[0], m[2], i[0] - m[0], i[2] - m[2], w, w / 2, y + low + w / 4, 0.26, big, y, C.wall, C.rib); taken.push([q.si, s - w / 2 - 1.2, s + w / 2 + 1.2]);
+    };
+    const wide = blank.filter((q) => q.si !== bal).sort((a, b) => b.b - b.a - (a.b - a.a))[0];
+    if (wide) { const w = Math.min(wide.b - wide.a - 1.4, 8.4, (ys - y - 1.2) * 2); hang(wide, (wide.a + wide.b) / 2, w > 4.4, w > 4.4 ? w : Math.min(w, 3.2)); }
+    let small = 0;
+    for (const f of [0.5, 0.2, 0.8]) for (const q of blank) {
+      if (small >= 3) break;
+      const s = q.a + (q.b - q.a) * f, w = Math.min(3.2, q.b - q.a - 1.2);
+      // (not behind the stairs, and one to a wall)
+      if (s - w / 2 < q.a + 0.5 || s + w / 2 > q.b - 0.5 || (q.si === bal && s < 11) || taken.some(([i, a, b]) => i === q.si && (small < 2 || (s + w / 2 > a && s - w / 2 < b)))) continue;
+      hang(q, s, false, w); small++;
+    }
     // people passing through: in at one door, by way of a sight or two, and out at the next
     const n = p.doors.length, S = k.sights, rounds = hl * hw > 160 && p.look !== 'warehouse' ? 3 : 2; // (a warehouse has crews at work rather than a throng)
     for (let i = 0; i < rounds; i++) {
@@ -720,6 +809,7 @@ function furnish(k: Kit, p: RoomPlan, own: Own, world: World, y: number, ys: num
   const bal = ys - y > 5.6 && hl > 12 && hw > 7.5 ? (freeSide[1] ? 1 : freeSide[0] ? -1 : 0) : 0;
   const D = 3.6, BH = 3.4, RUN = 7.2, u0 = -hl + 1.2, stairV = (g: number) => g * (hw - D / 2);
   if (bal) {
+    k.balcony = bal > 0 ? 1 : 0; k.can((-hl + 1.2 + 7.2 + hl) / 2, bal * (hw - 1.6), y + BH + 0.9);
     const g = bal, v0 = g > 0 ? hw - D : -hw, v1 = v0 + D, a = u0 + RUN;
     const [x, , z] = k.W(0, 0, 0);
     const deck = own(new Oriented(x, z, k.ang, y, a, hl, v0, v1, () => BH, 'balcony', false, true)); deck.under = 0.4;
@@ -737,6 +827,7 @@ function furnish(k: Kit, p: RoomPlan, own: Own, world: World, y: number, ys: num
     // posts under it
     for (let u = a + 1.5; u < hl - 0.5; u += 5.2) { k.box(u, g > 0 ? v0 + 0.3 : v1 - 0.3, 0.16, 0.16, y, y + BH - 0.4, C.rib); solid(k, own, u, g > 0 ? v0 + 0.3 : v1 - 0.3, 0.16, 0.16, y, BH - 0.45, 'post'); }
   }
+  k.can(hl - 3, -(bal || 1) * (hw - 2.4), y + 0.9);
   // the floor left over: from wall to balcony
   const lo = bal < 0 ? -hw + D : -hw, hi = bal > 0 ? hw - D : hw, mid = (lo + hi) / 2, half = (hi - lo) / 2;
   if (p.look === 'station' || p.look === 'gallery') {
@@ -814,7 +905,7 @@ function furnish(k: Kit, p: RoomPlan, own: Own, world: World, y: number, ys: num
 
 /** the doorway from outside: a frame standing a little proud of the wall, and its lintel */
 function portal(k: Kit, p: RoomPlan, d: Door) {
-  const C = LOOKS[p.kind === 'arcade' ? 'arcade' : p.look], ex = (d.B[0] - d.A[0]) / (d.s1 - d.s0), ez = (d.B[1] - d.A[1]) / (d.s1 - d.s0);
+  const C = coloursOf(p), ex = (d.B[0] - d.A[0]) / (d.s1 - d.s0), ez = (d.B[1] - d.A[1]) / (d.s1 - d.s0);
   const wx = -ez, wz = ex, g = wx * d.nx + wz * d.nz > 0 ? 1 : -1, nx = wx * g, nz = wz * g, W = d.s1 - d.s0;
   const P = (s: number, o: number, y: number) => [d.A[0] + ex * s + nx * o, y, d.A[1] + ez * s + nz * o];
   const bar = (a: number, b: number, y0: number, y1: number, o: number, c: C3) => {

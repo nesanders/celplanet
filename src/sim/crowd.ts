@@ -78,6 +78,8 @@ class Ped {
   baseSpeed = 1.3;
   /** walking with their hands in their pockets against the cold */
   pockets = false;
+  /** corners still to turn on the way back to their place in a room */
+  way: [number, number][] | null = null;
   /** ducked behind something: seconds left */
   duck = 0;
   /** a little unsteady (late at night) */
@@ -450,7 +452,7 @@ export class Crowd implements Actor {
         // stall to stall: look a while, then move on along the row
         const u = t * 0.08 + p.act, k = Math.floor(u), f = u - k;
         const sm = Math.min(1, Math.max(0, (f - 0.7) / 0.3)), e2 = sm * sm * (3 - 2 * sm);
-        const at = (i: number) => Math.sin(i * 12.9898 + p.act * 3.1) * 1.8;
+        const at = (i: number) => Math.sin(i * 12.9898 + p.act * 3.1) * (sl.reach ?? 1.8);
         const o = at(k) + (at(k + 1) - at(k)) * e2;
         out.x = sl.x + Math.cos(sl.yaw) * o; out.z = sl.z - Math.sin(sl.yaw) * o;
         out.y = this.world.groundAt(out.x, out.z, gy + (g.room ? 0.4 : 1));
@@ -863,7 +865,7 @@ export class Crowd implements Actor {
         for (let j = (i === 0 ? 0 : 1); j <= k; j++) {
           const t = j / k, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
           let y: number;
-          let ok = Math.abs(x) < this.md.half - 1 && Math.abs(z) < this.md.half - 1;
+          let ok = Math.abs(x) < this.md.half - 1 && Math.abs(z) < this.md.half - 1 && !(this.world.rooms.length && this.world.roomAt(x, this.world.terrainAt(x, z) + 1, z));
           if (deck && ys) y = ys[i] + (ys[i + 1] - ys[i]) * t;
           else {
             const g = this.world.terrainAt(x, z);
@@ -981,6 +983,16 @@ export class Crowd implements Actor {
     p.x = this.pt.x + nx * p.off; p.y = this.pt.y; p.z = this.pt.z + nz * p.off;
     p.yawT = Math.atan2(this.pt.dx * p.dir, this.pt.dz * p.dir);
   }
+  /** knocked flying in a room: along whatever's in the way rather than through it */
+  private slide(p: Ped, dt: number, r: number) {
+    const nav = p.gs!.g.nav!, dx = p.vx * dt, dz = p.vz * dt;
+    if (!nav.covers(p.x + dx, p.z + dz) && !nav.covers(p.x, p.z)) { p.x += dx; p.z += dz; return; } // (out in the street)
+    const now = nav.space(p.x, p.z), ok = (x: number, z: number) => { const s = nav.space(x, z); return s >= r || s > now || (now === 0 && s === 0); };
+    if (ok(p.x + dx, p.z + dz)) { p.x += dx; p.z += dz; }
+    else if (Math.abs(dx) > Math.abs(dz) ? ok(p.x + dx, p.z) : !ok(p.x, p.z + dz) && ok(p.x + dx, p.z)) { p.x += dx; p.vz *= 0.5; }
+    else if (ok(p.x, p.z + dz)) { p.z += dz; p.vx *= 0.5; }
+    else { p.vx *= 0.3; p.vz *= 0.3; }
+  }
   /** turn toward the walking heading at a human rate rather than snapping at every bend */
   private steer(p: Ped, dt: number) {
     let d = p.yawT - p.yaw;
@@ -1061,6 +1073,9 @@ export class Crowd implements Actor {
           let side = Math.sign(pvx * rz - pvz * rx) || (this.rnd() < 0.5 ? 1 : -1);
           let dx = (-pvz / sp) * side, dz = (pvx / sp) * side;
           if (ps2 <= 25) { dx = rx / (d || 1); dz = rz / (d || 1); side = 1; }
+          // (in a room: to the side with somewhere to land)
+          const nav = p.gs?.g.nav;
+          if (nav && ps2 > 25 && nav.space(p.x + dx * 1.4, p.z + dz * 1.4) < 0.5 && nav.space(p.x - dx * 1.4, p.z - dz * 1.4) > 0.5) { dx = -dx; dz = -dz; }
           const k = 4.2 + this.rnd() * 1.8;
           p.vx = dx * k + (pvx / sp) * 1.2; p.vz = dz * k + (pvz / sp) * 1.2; p.vy = 3.6 + this.rnd() * 1.2;
           p.yaw = Math.atan2(p.vx, p.vz);
@@ -1117,7 +1132,7 @@ export class Crowd implements Actor {
           p.vy -= 16 * dt;
           const nx = p.x + p.vx * dt, nz = p.z + p.vz * dt;
           const g = this.world.groundAt(nx, nz, p.y + 0.6);
-          if (g - p.y > 0.6) { p.vx *= -0.2; p.vz *= -0.2; } else { p.x = nx; p.z = nz; }
+          if (p.gs?.g.nav) this.slide(p, dt, 0.42); else if (g - p.y > 0.6) { p.vx *= -0.2; p.vz *= -0.2; } else { p.x = nx; p.z = nz; }
           p.y += p.vy * dt;
           p.pitch = Math.min(1.45, p.pitch + dt * 5.5);
           p.arms = Math.min(1, p.arms + dt * 6);
@@ -1133,7 +1148,8 @@ export class Crowd implements Actor {
           p.t -= dt;
           p.vx *= Math.exp(-dt * 6); p.vz *= Math.exp(-dt * 6);
           const nx = p.x + p.vx * dt, nz = p.z + p.vz * dt;
-          if (this.world.groundAt(nx, nz, p.y + 0.6) - p.y < 0.4) { p.x = nx; p.z = nz; p.y = this.world.groundAt(p.x, p.z, p.y + 0.5); }
+          if (p.gs?.g.nav) { this.slide(p, dt, 0.42); p.y = this.world.groundAt(p.x, p.z, p.y + 0.5); }
+          else if (this.world.groundAt(nx, nz, p.y + 0.6) - p.y < 0.4) { p.x = nx; p.z = nz; p.y = this.world.groundAt(p.x, p.z, p.y + 0.5); }
           p.pitch = Math.min(1.5, p.pitch + dt * 4);
           p.arms *= 0.95;
           if (p.t <= 0) { p.state = 'getup'; p.t = 0.7; }
@@ -1143,15 +1159,20 @@ export class Crowd implements Actor {
           p.t -= dt;
           p.pitch = Math.max(0, p.pitch - dt * 2.4);
           p.arms *= 0.9;
-          if (p.t <= 0) { p.state = 'return'; p.cd = 1.5; p.t = 0; }
+          if (p.t <= 0) {
+            p.state = 'return'; p.cd = 1.5; p.t = 0;
+            const nav = p.gs?.g.nav; // round the furniture, not over it
+            if (nav) { const o = this.slotPos(p, this.spos); p.way = nav.way(p.x, p.z, o.x, o.z, 0.42) ?? nav.way(p.x, p.z, o.x, o.z, 0.25); }
+          }
           break;
         }
         case 'return': {
           if (p.role) {
             // back to their place in the group
-            const o = this.slotPos(p, this.spos);
-            const dx = o.x - p.x, dz = o.z - p.z, l = Math.hypot(dx, dz);
-            if (l < 0.3 || p.t < -8) { p.state = 'gather'; break; }
+            const o = this.slotPos(p, this.spos), w = p.way;
+            let dx = o.x - p.x, dz = o.z - p.z, l = Math.hypot(dx, dz);
+            if (l < 0.3 || p.t < (w ? -25 : -8)) { p.state = 'gather'; p.way = null; break; }
+            if (w?.length) { dx = w[0][0] - p.x; dz = w[0][1] - p.z; l = Math.hypot(dx, dz); if (l < 0.05) { w.shift(); break; } }
             const step = Math.min(l, 1.6 * dt);
             p.x += (dx / l) * step; p.z += (dz / l) * step; p.y = this.world.groundAt(p.x, p.z, p.y + 0.5);
             p.yawT = Math.atan2(dx, dz); this.steer(p, dt);
@@ -1218,7 +1239,7 @@ export class Crowd implements Actor {
     // (a full room has a hundred people in it: only those close by need the smooth ones)
     const coarse = this.world.rooms.length && this.world.roomAt(cp.x, cp.y, cp.z, 9) ? COARSE_IN : COARSE;
     for (const p of this.peds) {
-      if (!p.active) continue;
+      if (!p.active || (p.gs?.g.room && !p.gs.g.room.group.visible)) continue;
       const dx = p.x - cp.x, dz = p.z - cp.z;
       if (dx * dx + dz * dz > this.drawDist * this.drawDist || !view.sees(p.x, p.y + 1, p.z, p.carry === 'leash' || p.carry === 'stroller' ? 3.4 : 2)) continue;
       const far = dx * dx + dz * dz + (p.y - cp.y) ** 2 > coarse * coarse;

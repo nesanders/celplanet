@@ -128,6 +128,31 @@ export class AudioEngine {
     this.delayNode.delayTime.setTargetAtTime((60 / bpm) * 0.75, this.ctx.currentTime, 0.05);
   }
 
+  private echo: { sfx: GainNode; street: GainNode } | null = null;
+  private echoNow = 0;
+  /**
+   * Indoors: wheels, grinds, voices and boom boxes ring off the walls (0 outside, 1 a big hall). The
+   * music on your headphones doesn't. The echo's only built the first time you go in somewhere.
+   */
+  setRoom(k: number) {
+    if (Math.abs(k - this.echoNow) < 0.02) return;
+    if (!this.echo) {
+      const c = this.ctx, verb = c.createConvolver(), hp = stereo(c.createBiquadFilter()), lp = stereo(c.createBiquadFilter()), pre = c.createDelay(0.1);
+      hp.type = 'highpass'; hp.frequency.value = 220; lp.type = 'lowpass'; lp.frequency.value = 4200; pre.delayTime.value = 0.022;
+      const b = this.impulse(2.1);
+      // a few hard early slaps off the nearest walls before the wash
+      for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); for (const [t, g] of [[0.019, 0.9], [0.037, 0.7], [0.061, 0.55], [0.093, 0.4]]) d[Math.floor((t + ch * 0.004) * b.sampleRate)] += g * (ch ? -4 : 4); }
+      verb.buffer = b;
+      const sfx = c.createGain(), street = c.createGain(); sfx.gain.value = street.gain.value = 0;
+      this.sfx.connect(sfx).connect(pre); this.street.connect(street).connect(pre);
+      pre.connect(hp).connect(lp).connect(verb).connect(this.master);
+      this.echo = { sfx, street };
+    }
+    this.echoNow = k;
+    const t = this.ctx.currentTime;
+    this.echo.sfx.gain.setTargetAtTime(1.3 * k, t, 0.12); this.echo.street.gain.setTargetAtTime(0.7 * k, t, 0.15);
+  }
+
   private impulse(seconds: number): AudioBuffer {
     const c = this.ctx;
     const len = Math.floor(seconds * c.sampleRate);

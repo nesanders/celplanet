@@ -413,7 +413,7 @@ export class HUD {
     const n = gr.near;
     if (n && !gr.rhythm) {
       const cost = n.kind === 'tag' ? 1 : 3, ok = gr.held >= cost;
-      this.promptEl.innerHTML = `<kbd>${this.sprayKey}</kbd> ${n.kind === 'tag' ? 'TAG IT' : n.kind === 'roof' ? 'ROOFTOP PIECE' : 'PIECE'} <small class="${ok ? '' : 'short'}">${cost} CAN${cost > 1 ? 'S' : ''}${ok ? '' : ' · NEED MORE PAINT'}</small>${n.mult > 1 ? `<small class="pays">${n.crown ? 'CROWN PIECE' : 'UP HIGH'} · PAYS ×${n.mult}</small>` : ''}`;
+      this.promptEl.innerHTML = `<kbd>${this.sprayKey}</kbd> ${n.kind === 'tag' ? 'TAG IT' : n.kind === 'roof' ? 'ROOFTOP PIECE' : 'PIECE'} <small class="${ok ? '' : 'short'}">${cost} CAN${cost > 1 ? 'S' : ''}${ok ? '' : ' · NEED MORE PAINT'}</small>${n.mult > 1 ? `<small class="pays">${n.crown ? 'CROWN PIECE' : n.room ? 'INDOORS' : 'UP HIGH'} · PAYS ×${n.mult}</small>` : ''}`;
       this.promptEl.classList.add('show');
     } else this.promptEl.classList.remove('show');
     // the beat bar while spraying a piece: notes slide in from the right to the line

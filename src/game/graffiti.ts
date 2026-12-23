@@ -1,3 +1,4 @@
+import type { Room } from '../world/interiors';
 import * as THREE from 'three';
 import { mulberry32 } from '../core/math';
 import { bounds, pointInRing, ringCentroid } from '../geo/geom';
@@ -35,6 +36,8 @@ export interface Spot {
   mult: number;
   /** it's on a plain panel put up over whatever the wall has there (windows, mostly) */
   panel?: boolean;
+  /** it's in a room (interiors.ts): only from in there */
+  room?: Room;
   /** the one at the top of the square */
   crown?: boolean;
   art: THREE.Mesh | null;
@@ -49,7 +52,7 @@ const home = (s: Spot) => s.was ?? s.c;
 /** a tag saved by where it is on Earth (dy: height above the ground in front of it) */
 interface GeoTag { la: number; lo: number; dy: number; nx: number; ny: number; nz: number; ux: number; uz: number; w: number; h: number; k: SpotKind; t: number }
 
-type CanSpot = 'rail' | 'roof' | 'ground' | 'air' | 'park' | 'steps' | 'water' | 'path';
+type CanSpot = 'room' | 'rail' | 'roof' | 'ground' | 'air' | 'park' | 'steps' | 'water' | 'path';
 interface Can { pos: THREE.Vector3; away: number; where: CanSpot }
 /** what's coming up, for the on-screen helper tips (the HUD words it) */
 export interface Ahead { key: string; what: SpotKind; dist: number; dir: number; need: number }
@@ -57,6 +60,8 @@ export interface Ahead { key: string; what: SpotKind; dist: number; dir: number;
 export const CAN_MAX = 10;
 /** metres up that a spot pays double and triple from, and what the crown piece pays */
 export const HIGH = 12, HIGHER = 35, CROWN_PAYS = 5;
+/** and what the big board inside a room pays */
+export const ROOM_PAYS = 2;
 const COST: Record<SpotKind, number> = { tag: 1, piece: 3, roof: 3 };
 const NOTES = 4;
 
@@ -297,7 +302,7 @@ export class Graffiti implements Actor {
     const gap: Record<SpotKind, number> = { piece: 70 / Math.sqrt(m), roof: 90 / Math.sqrt(m), tag: 38 / Math.sqrt(m) };
     const taken: Record<SpotKind, number> = { piece: 0, roof: 0, tag: 0 };
     const chosen: Spot[] = [];
-    const add = (s: ReturnType<Cand['make']>) => chosen.push({ ...s, id: 0, mult: 1, tagged: false, art: null, reveal: { value: 0 }, framed: true, marker: null as unknown as THREE.Sprite });
+    const add = (s: ReturnType<Cand['make']>) => { const q: Spot = { ...s, id: 0, mult: 1, tagged: false, art: null, reveal: { value: 0 }, framed: true, marker: null as unknown as THREE.Sprite }; chosen.push(q); return q; };
     for (const kind of ['piece', 'roof', 'tag'] as SpotKind[]) {
       for (const cd of cands) {
         if (cd.extra || cd.kind !== kind || taken[kind] >= want[kind]) continue;
@@ -324,6 +329,7 @@ export class Graffiti implements Actor {
     this.clearDoors(chosen);
     // stable ids: by position, so the same square gives the same numbering
     chosen.sort((a, b) => home(a).x - home(b).x || home(a).z - home(b).z);
+    this.roomSpots(add); // (after the rest: their numbers stay as they were)
     const buffMat = new THREE.MeshToonMaterial({ map: frameTexture(), gradientMap: GRADIENT_3, alphaTest: 0.4, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
     const pins = new Map<string, THREE.SpriteMaterial>();
     const pin = (k: SpotKind, mult: number) => {
@@ -373,6 +379,14 @@ export class Graffiti implements Actor {
     }
   }
 
+  /** the boards in the rooms: a few tags in each, and a big piece that pays double */
+  private roomSpots(add: (s: Omit<Spot, 'id' | 'tagged' | 'mult' | 'art' | 'reveal' | 'framed' | 'marker'>) => Spot) {
+    for (const r of this.city.world.rooms) for (const b of r.boards) {
+      const s = add({ kind: b.big ? 'piece' : 'tag', w: b.w, h: b.h, room: r, c: new THREE.Vector3(b.x, b.y, b.z), n: new THREE.Vector3(b.nx, 0, b.nz), u: new THREE.Vector3(b.nz, 0, -b.nx), stand: new THREE.Vector3(b.x + b.nx * 2, b.floor, b.z + b.nz * 2) });
+      if (b.big) s.mult = ROOM_PAYS;
+    }
+  }
+
   /** how far up a spot is over the street below */
   private heightOf(s: { c: THREE.Vector3; n: THREE.Vector3; stand: THREE.Vector3 }) { return s.stand.y - this.city.world.terrainAt(s.stand.x, s.stand.z); }
 
@@ -382,7 +396,7 @@ export class Graffiti implements Actor {
    * there by. They pay double, and triple from 35 m. The highest roof there's a way up to gets the
    * crown piece. (They have dice of their own, so the walls below stay where they were.)
    */
-  private highSpots(chosen: Spot[], add: (s: Omit<Spot, 'id' | 'tagged' | 'mult' | 'art' | 'reveal' | 'framed' | 'marker'>) => void, roofPlace: (i: BuildingInfo, most: number) => { cx: number; cz: number; ux: number; uz: number; w: number } | null) {
+  private highSpots(chosen: Spot[], add: (s: Omit<Spot, 'id' | 'tagged' | 'mult' | 'art' | 'reveal' | 'framed' | 'marker'>) => unknown, roofPlace: (i: BuildingInfo, most: number) => { cx: number; cz: number; ux: number; uz: number; w: number } | null) {
     const { world, buildings, high } = this.city, r = mulberry32(this.place.seed ^ 0x3b1e), UP = new THREE.Vector3(0, 1, 0);
     const over = (i: BuildingInfo) => i.top - world.terrainAt(i.cx, i.cz);
     const byAir = (x: number, z: number, y: number) => high.drafts.list.some((u) => u.y1 > y + 4 && Math.hypot(u.x - x, u.z - z) < 150);
@@ -534,6 +548,8 @@ export class Graffiti implements Actor {
     this.texTag.needsUpdate = this.texPiece.needsUpdate = true;
   }
 
+  private roomOf(p: THREE.Vector3) { const w = this.city.world; return w.rooms.length ? w.roomAt(p.x, p.y + 0.5, p.z) : null; }
+
   /** the nearest thing worth a tip: an open spot you're heading for, else a can you could grab */
   private lookAhead(P: { pos: THREE.Vector3; facing: number }): Ahead | null {
     const dirTo = (x: number, z: number) => {
@@ -541,8 +557,9 @@ export class Graffiti implements Actor {
       return Math.atan2(Math.sin(a), Math.cos(a));
     };
     let best: Ahead | null = null;
+    const inn = this.roomOf(P.pos);
     for (const s of this.spots) {
-      if (s.tagged) continue;
+      if (s.tagged || (s.room ?? null) !== inn) continue;
       const tx = s.kind === 'roof' ? s.c.x : s.stand.x, tz = s.kind === 'roof' ? s.c.z : s.stand.z;
       const d = Math.hypot(P.pos.x - tx, P.pos.z - tz);
       if (d > 28 || (best && d >= best.dist) || (s.mult > 1 && Math.abs(P.pos.y - s.stand.y) > 14)) continue;
@@ -652,6 +669,9 @@ export class Graffiti implements Actor {
       const [cx, cz] = ringCentroid(i.i.b.outer);
       if (Math.abs(world.groundAt(cx + 3, cz) - i.i.top) < 0.3 && add(new THREE.Vector3(cx + 3, i.i.top + 0.9, cz), 14)) n++;
     }
+    // a couple in every room
+    where = 'room';
+    for (const q of world.rooms) for (const c of q.cans) add(new THREE.Vector3(c.x, c.y, c.z), 5);
     this.cans = out.map((pos, i) => ({ pos, away: 0, where: wh[i] }));
   }
 
@@ -852,8 +872,9 @@ export class Graffiti implements Actor {
     // what's in reach?
     this.near = null;
     let bestD = Infinity;
+    const inn = this.roomOf(P.pos);
     for (const s of this.spots) {
-      if (s.tagged) continue;
+      if (s.tagged || (s.room ?? null) !== inn) continue; // (not through a wall)
       let d: number;
       if (s.kind === 'roof') {
         d = Math.hypot(P.pos.x - s.c.x, P.pos.z - s.c.z);
@@ -877,7 +898,7 @@ export class Graffiti implements Actor {
         s.tagged = true;
         this.quick = { spot: s, t: 0 };
         this.hiss(ses, 0.6, 0.5);
-        P.addTrick(ses, s.mult > 1 ? `HIGH TAG ×${s.mult}` : 'TAG', 300 * s.mult);
+        P.addTrick(ses, s.mult > 1 ? `${s.room ? 'INSIDE' : 'HIGH'} TAG ×${s.mult}` : 'TAG', 300 * s.mult);
         this.afterTag(ses);
         this.onTagged(s);
       } else this.startPiece(ses, s);

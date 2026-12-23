@@ -5,7 +5,7 @@ import type { World } from '../world/collision';
 import { openGround, type RoadIndex } from '../world/props';
 import type { DensityMap } from './density';
 import type { Room } from '../world/interiors';
-import type { Loop } from './indoors';
+import type { Loop, Nav } from './indoors';
 import type { Carry } from './outfits';
 
 // Groups of people doing something together, in the places a city gathers: plazas, pedestrian
@@ -36,6 +36,8 @@ export interface Slot {
   carry?: Carry;
   /** a round walk, joined s seconds in and kept lat m to one side */
   loop?: Loop;
+  /** how far a browser drifts either way (1.8 m if not said) */
+  reach?: number;
 }
 
 /** a thing that belongs to a scene: a picnic blanket, a parasol, a café table */
@@ -55,6 +57,8 @@ export interface Gathering {
   life?: boolean;
   /** the room they're in: out only while that's drawn */
   room?: Room;
+  /** and its floor, for finding their way about */
+  nav?: Nav;
   props?: GProp[];
   /** a ball in play: basketball or football */
   ball?: 'basket' | 'soccer';

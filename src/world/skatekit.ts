@@ -227,8 +227,9 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
       if (!inSquare(a.x, a.z) || !inSquare(b.x, b.z) || !openGround(world, a.x, a.z) || !openGround(world, b.x, b.z)) continue;
       if (!freeOf((a.x + b.x) / 2, (a.z + b.z) / 2, L / 2)) continue;
       a.y = world.terrainAt(a.x, a.z) + 0.8; b.y = world.terrainAt(b.x, b.z) + 0.8;
-      addRail(a, b, 'guard rail', railMat, true);
       claim((a.x + b.x) / 2, (a.z + b.z) / 2, L / 2);
+      if (world.acrossDoorway(a.x, a.z, b.x, b.z)) continue; // (its place stays taken: nothing else goes there either)
+      addRail(a, b, 'guard rail', railMat, true);
       count('guard rails');
     }
   }

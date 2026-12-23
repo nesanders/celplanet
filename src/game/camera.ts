@@ -116,7 +116,12 @@ export class ChaseCamera {
     let px = this.look.x + (fx - this.look.x) * this.frac;
     let py = this.look.y + (fy - this.look.y) * this.frac + 0.25 * (1 - this.frac);
     let pz = this.look.z + (fz - this.look.z) * this.frac;
-    py = Math.max(py, world.groundAt(px, pz, room ? py - 1.2 : py) + 0.45);
+    // (indoors, flat against a wall: what's behind is solid right up to the roof. Closer in, not up.)
+    for (let f = this.frac * 0.6; room && world.groundAt(px, pz, py - 1.2) > py + 0.8; f = f > 0.04 ? f * 0.6 : 0) {
+      px = this.look.x + (fx - this.look.x) * f; pz = this.look.z + (fz - this.look.z) * f;
+      if (f === 0) { px = s.pos.x; pz = s.pos.z; py = this.look.y + 0.5; break; }
+    }
+    if (!room || world.groundAt(px, pz, py - 1.2) < py + 0.8) py = Math.max(py, world.groundAt(px, pz, room ? py - 1.2 : py) + 0.45);
     // walls squeezed the boom right up against the skater (a narrow slot, a tight corner): widen
     // the lens rather than swinging overhead, and only rise a little, smoothly, where the sky's open
     const boom = Math.hypot(px - s.pos.x, pz - s.pos.z);
@@ -137,6 +142,7 @@ export class ChaseCamera {
     }
     if (this.pos.lengthSq() === 0) this.pos.set(px, py, pz);
     this.pos.set(damp(this.pos.x, px, 18, dt), damp(this.pos.y, py, 10, dt), damp(this.pos.z, pz, 18, dt));
+    if (room && world.groundAt(this.pos.x, this.pos.z, this.pos.y - 1.2) > this.pos.y + 0.8) { this.pos.x = px; this.pos.z = pz; } // (no easing through a wall)
     if (room) this.pos.y = Math.min(this.pos.y, world.ceilingAt(this.pos.x, this.pos.z, Math.min(this.look.y, this.pos.y) - 1.2) - 0.2);
     this.cam.position.copy(this.pos);
 

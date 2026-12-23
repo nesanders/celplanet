@@ -204,6 +204,17 @@ export class World {
     }
     return null;
   }
+  /** does this line cross the way in to a room, up to `far` metres out from its doorway? */
+  acrossDoorway(ax: number, az: number, bx: number, bz: number, far = 9) {
+    for (const r of this.rooms) for (const d of r.doors) {
+      const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5);
+      for (let i = 0; i <= n; i++) {
+        const x = ax + ((bx - ax) * i) / n - d.x, z = az + ((bz - az) * i) / n - d.z, o = x * d.nx + z * d.nz;
+        if (o > -1 && o < far && Math.abs(-x * d.nz + z * d.nx) < d.w / 2 + 0.6) return true;
+      }
+    }
+    return false;
+  }
   readonly surfaces: Grid<Surface>;
   readonly railGrid: Grid<Rail>;
   readonly wallGrid: Grid<WallSeg>;

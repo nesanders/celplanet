@@ -229,10 +229,11 @@ Lifts, updrafts, the route and the starred pins are on the minimap and the stree
 its legend. On phone settings there are fewer of each, and together they add about 4% to the draw
 calls.
 
-### Rooms inside (trial)
+### Rooms inside
 
-Turn on **ROOMS INSIDE** in the settings (or open the game with `?interiors=1`) and the next square
-you load has two rooms cut into its real buildings, with open doorways you skate straight through:
+A square has rooms cut into its real buildings, with open doorways you skate straight through: 6 to 8
+in a dense city, 1 or 2 in a town, half as many on low quality (phones). **ROOMS INSIDE** in the
+settings turns them off from the next square (`?interiors=0` or `1` overrides it):
 
 - **An arcade**: a glass-vaulted walk through a block from one street to the next, shop fronts down
   both sides, benches to grind and planters to dodge down the middle.
@@ -244,7 +245,8 @@ The doorways have lit signs, and the street map marks them (WAY IN). See `src/wo
 
 - *Which buildings.* Any big enough footprint will do; what the map says about it (a station, a
   market, a mall, a covered way mapped through it) only makes it likelier, so squares where nothing
-  is labelled still get both. Nothing is cut where a doorway would open onto a wall, water, a steep
+  is labelled still get them. How many goes by the floors stacked over each square metre of ground
+  (`roomsFor`). They're spread out, and each one of a kind makes another of it less wanted. Nothing is cut where a doorway would open onto a wall, water, a steep
   bank or nowhere near a street. A square with no big buildings gets no rooms.
 - *How it's cut.* The footprint stays as it was. The solid building gets a hole the shape of the room,
   a slab goes over it from the ceiling to the roof, and the facade is drawn with the doorways cut
@@ -255,13 +257,21 @@ The doorways have lit signs, and the street map marks them (WAY IN). See `src/wo
   inside is lit to match.
 - *Paint.* A spot on a wall where a doorway goes moves along to the wall beside it, and keeps its
   saved tag.
+- *Paint and cans.* Each room has blank boards on its walls: one big enough for a piece, which pays
+  double, and up to three for a tag, plus a can or two. They can only be painted from inside. They're
+  numbered after the square's other walls, so saved tags stay where they were.
+- *Sound.* Wheels, grinds, voices and boom boxes echo (`setRoom` in audio/engine.ts); the music on your
+  headphones doesn't.
 - *People.* Rooms are busy: about one person to every 8 or 9 square metres (60% of the places on phone
   settings). Queues and clerks at a station's desk, people under the departure boards and on the
   benches, shoppers at windows and stalls, a guide and a party in a gallery, crews and a b-boy
   cypher in a warehouse, people leaning on the balcony rail, and streams walking door to door round
   the furniture. They dive, duck behind the counter and cheer tricks. Each room publishes its seats,
   counters and walking rounds (`Folk` in interiors.ts); `src/sim/indoors.ts` fills them.
-- *Cost.* A few draw calls and about 3,500 triangles a room, drawn only within 75 m. Its people are
+  They keep out of the furniture: a map of the space round everything in the room (`Nav`) plans
+  the rounds, the way back to their place after a dive, and where a dive can land.
+- *Cost.* A few draw calls and about 3,500 triangles a room, drawn only within 75 m and,
+  from the street, only when a doorway faces you. Choosing and filling eight takes about 0.1 s. Its people are
   instances in the street crowd's meshes, with the simpler bodies used from 15 m indoors.
 
 ### Power-up trade-ins
@@ -1255,7 +1265,7 @@ tools/        fetch_presets.ts: bundles the menu presets' map data into public/p
 
 - Overpass servers can be slow or busy; the loader retries other servers, and fetched squares are
   cached for the next visit. The bundled preset maps are a snapshot from when they were fetched. Very dense squares (central Tokyo, Manhattan) take longer to build.
-- Building interiors are skipped apart from the trial rooms (see Rooms inside), and so are tunnels and underground roads. Untagged building heights are
+- Building interiors are skipped apart from the rooms you can skate into (see Rooms inside), and so are tunnels and underground roads. Untagged building heights are
   estimates.
 - Turning traffic doesn't yield to oncoming cars on green; unsignalised junctions are
   first-come, first-served.
