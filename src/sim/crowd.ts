@@ -499,7 +499,7 @@ export class Crowd implements Actor {
       const g = st.g, rm = g.room, up = P.pos.y - g.y;
       // (a room's people are out when the room is drawn: how far to its walls, not its middle)
       let d = rm ? Math.hypot(Math.max(rm.minX - P.pos.x, 0, P.pos.x - rm.maxX), Math.max(rm.minZ - P.pos.z, 0, P.pos.z - rm.maxZ)) : Math.hypot(g.x - P.pos.x, g.z - P.pos.z);
-      if (rm?.floors) d += Math.max(0, Math.abs(up) - 9) * 3; // (floors a long way up or down aren't worth the walking about)
+      if (rm?.floors) d += Math.max(0, Math.abs(up) - 6) * 12; // (floors a long way up or down aren't worth the walking about)
       st.t += dt; st.cheer -= dt; st.cd -= dt;
       if (g.route) {
         // march up the street and back

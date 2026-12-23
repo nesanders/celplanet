@@ -284,7 +284,7 @@ export class Graffiti implements Actor {
       // flat roofs big enough for a piece seen from above
       if (!info.pitched && height >= 5 && height < 45 && b.area >= 220 && !b.holes.length) {
         const at = roofPlace(info, 10);
-        if (!at) continue;
+        if (!at) { if (info.garage) r(); continue; } // (its ramps come out in the middle: the dice go on as if they didn't)
         const { cx, cz, ux, uz, w } = at;
         cands.push({
           kind: 'roof', score: r() * 0.8 + 0.4, make: () => ({

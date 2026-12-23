@@ -115,31 +115,10 @@ export function buildHighRoute(md: MapData, world: World, infos: BuildingInfo[],
     let bridges = 0;
     for (const e of links) {
       // short level hops get a bridge, about one link in three at most
-      if (e.gap <= 34 && Math.abs(e.pa.y - e.pb.y) < 4 && bridges * 2.5 <= links.length) { bridge(e); bridges++; } else wire(e);
+      if (e.gap <= 34 && Math.abs(e.pa.y - e.pb.y) < 4 && bridges * 2.5 <= links.length) { bridge(e); bridges++; } else hangWire(world, P, lit, out.links, e.pa, e.pb);
     }
   }
   return out;
-
-  function wire(e: Edge) {
-    for (const p of [e.pa, e.pb]) world.openEdge(p.x, p.y, p.z, 1.9);
-    const a = e.pa.clone(), b = e.pb.clone(); a.y += 0.95; b.y += 0.95;
-    const n = Math.max(3, Math.round(e.gap / 14)), sag = Math.min(2.2, e.gap * 0.03);
-    let prev = a;
-    for (let k = 1; k <= n; k++) {
-      const f = k / n, q = new THREE.Vector3().lerpVectors(a, b, f); q.y -= sag * 4 * f * (1 - f);
-      // (it keeps you moving uphill too, so a chain can be ridden either way)
-      const r = new Rail(prev, q, 'high wire', 'wire'); r.lift = 9;
-      world.addRail(r); lit.bar(prev, q, 0.1, GOLD, 4); prev = q;
-      // gold lanterns along it, to find it by from the street
-      if (k < n) { lit.geo(new THREE.OctahedronGeometry(0.42).scale(1, 1.35, 1), GOLD, new THREE.Matrix4().setPosition(q.x, q.y - 0.75, q.z)); }
-    }
-    for (const p of [a, b]) {
-      P.bar(new THREE.Vector3(p.x, p.y - 0.97, p.z), new THREE.Vector3(p.x, p.y + 0.45, p.z), 0.11, DARK, 5);
-      lit.geo(new THREE.OctahedronGeometry(0.42), GOLD, new THREE.Matrix4().setPosition(p.x, p.y + 0.7, p.z));
-      world.add(new Oriented(p.x, p.z, 0, p.y - 0.97, -0.13, 0.13, -0.13, 0.13, () => 1.4, 'pole'));
-    }
-    out.links.push({ a, b, kind: 'wire' });
-  }
 
   function bridge(e: Edge) {
     for (const p of [e.pa, e.pb]) world.openEdge(p.x, p.y, p.z, 2.6);
@@ -164,4 +143,110 @@ export function buildHighRoute(md: MapData, world: World, infos: BuildingInfo[],
     }
     out.links.push({ a: a.clone(), b: b.clone(), kind: 'bridge' });
   }
+}
+
+/** a wire from roof to roof on a post at each end, ridden either way: it keeps you moving uphill too */
+function hangWire(world: World, P: Paint, lit: Paint, links: HighLink[], pa: THREE.Vector3, pb: THREE.Vector3) {
+  const gap = Math.hypot(pb.x - pa.x, pb.z - pa.z);
+  for (const p of [pa, pb]) world.openEdge(p.x, p.y, p.z, 1.9);
+  const a = pa.clone(), b = pb.clone(); a.y += 0.95; b.y += 0.95;
+  const n = Math.max(3, Math.round(gap / 14)), sag = Math.min(2.2, gap * 0.03);
+  let prev = a;
+  for (let k = 1; k <= n; k++) {
+    const f = k / n, q = new THREE.Vector3().lerpVectors(a, b, f); q.y -= sag * 4 * f * (1 - f);
+    // (so a chain can be ridden either way)
+    const r = new Rail(prev, q, 'high wire', 'wire'); r.lift = 9;
+    world.addRail(r); lit.bar(prev, q, 0.1, GOLD, 4); prev = q;
+    // gold lanterns along it, to find it by from the street
+    if (k < n) { lit.geo(new THREE.OctahedronGeometry(0.42).scale(1, 1.35, 1), GOLD, new THREE.Matrix4().setPosition(q.x, q.y - 0.75, q.z)); }
+  }
+  for (const p of [a, b]) {
+    P.bar(new THREE.Vector3(p.x, p.y - 0.97, p.z), new THREE.Vector3(p.x, p.y + 0.45, p.z), 0.11, DARK, 5);
+    lit.geo(new THREE.OctahedronGeometry(0.42), GOLD, new THREE.Matrix4().setPosition(p.x, p.y + 0.7, p.z));
+    world.add(new Oriented(p.x, p.z, 0, p.y - 0.97, -0.13, 0.13, -0.13, 0.13, () => 1.4, 'pole'));
+  }
+  links.push({ a, b, kind: 'wire' });
+}
+
+/**
+ * The ways off a garage's roof: its ramps are a way up that needs no power-up, so a wire goes on from
+ * there to a taller roof (one on the high route if there's one in reach), and another down to a lower one.
+ * Returns the roofs they go to.
+ */
+export function garageWays(world: World, infos: BuildingInfo[], route: HighRoute, P: Paint, lit: Paint, half: number): BuildingInfo[] {
+  const high = new Set(route.groups.flat()), out: BuildingInfo[] = [];
+  /** points round the edge of a roof, a step in from it, with the way out */
+  const rim = (i: BuildingInfo, step: number) => {
+    const r = i.b.outer, n = r.length / 2, l: { x: number; z: number; nx: number; nz: number }[] = [];
+    for (let e = 0; e < n; e++) {
+      const f = (e + 1) % n, ax = r[e * 2], az = r[e * 2 + 1], L = Math.hypot(r[f * 2] - ax, r[f * 2 + 1] - az);
+      if (L < 3.4) continue;
+      const dx = (r[f * 2] - ax) / L, dz = (r[f * 2 + 1] - az) / L;
+      let nx = -dz, nz = dx; if (pointInRing(ax + dx * L / 2 + nx * 0.1, az + dz * L / 2 + nz * 0.1, r)) { nx = -nx; nz = -nz; }
+      const c = Math.max(1, Math.round((L - 3) / step));
+      for (let k = 0; k <= c; k++) { const s = 1.5 + ((L - 3) * k) / c; l.push({ x: ax + dx * s - nx * 1.2, z: az + dz * s - nz * 1.2, nx, nz }); }
+    }
+    return l;
+  };
+  /** room to skate up to it (or off it): bare roof for a few metres back along the way it goes */
+  const run = (i: BuildingInfo, x: number, z: number, dx: number, dz: number) => {
+    for (const s of [0, 1.5, 3, 4.5]) for (const v of [-0.9, 0.9]) { const px = x + dx * s - dz * v, pz = z + dz * s + dx * v; if (s && !pointInRing(px, pz, i.b.outer) || pointInRing(px, pz, i.b.outer) && Math.abs(world.groundAt(px, pz, i.top + 0.6) - i.top) > 0.25) return false; }
+    return roofClear(i, x + dx * 3, z + dz * 3, 1.4);
+  };
+  /** how far a roof is from the nearest one on the high route */
+  const off = (i: BuildingInfo) => { let d = Infinity; for (const h of high) d = Math.min(d, Math.hypot(h.cx - i.cx, h.cz - i.cz)); return d; };
+  type P2 = { x: number; z: number; nx: number; nz: number };
+  type Way = { s: number; to: BuildingInfo; p: P2; q: P2; L: number; dx: number; dz: number };
+  /** every wire there might be off a roof, likeliest first */
+  const from = (g: BuildingInfo, good: (o: BuildingInfo, dy: number) => number) => {
+    const start = rim(g, 7), ways: Way[] = [];
+    for (const o of infos) {
+      const dy = o.top - g.top;
+      if (o === g || o.pitched || o.crowned || o.b.solid || o.b.minHeight > 1 || o.b.area < 150 || dy < -26 || dy > 66 || Math.abs(dy) < 1.5 || Math.hypot(o.cx - g.cx, o.cz - g.cz) > 190 || Math.abs(o.cx) > half - 20 || Math.abs(o.cz) > half - 20) continue;
+      const w = good(o, dy);
+      if (w === -Infinity) continue;
+      for (const q of rim(o, 9)) for (const p of start) {
+        const L = Math.hypot(q.x - p.x, q.z - p.z);
+        if (L < 9 || L > 125 || Math.abs(dy) > L * 0.62) continue;
+        const dx = (q.x - p.x) / L, dz = (q.z - p.z) / L, a = dx * p.nx + dz * p.nz, b = -(dx * q.nx + dz * q.nz);
+        if (a > 0.4 && b > 0.4) ways.push({ s: L / 30 + (Math.abs(dy) / L) * 2 - a - b - w, to: o, p, q, L, dx, dz });
+      }
+    }
+    return ways.sort((a, b) => a.s - b.s);
+  };
+  const fits = (g: BuildingInfo, w: Way) => {
+    if (!run(g, w.p.x, w.p.z, -w.dx, -w.dz) || !run(w.to, w.q.x, w.q.z, w.dx, w.dz)) return false;
+    for (let s = 2.2; s < w.L - 2; s += 1.6) for (const v of [-1.3, 1.3]) {
+      const x = w.p.x + w.dx * s - w.dz * v, z = w.p.z + w.dz * s + w.dx * v, y = g.top + ((w.to.top - g.top) * s) / w.L;
+      if (pointInRing(x, z, g.b.outer) || pointInRing(x, z, w.to.b.outer) ? s > 4 && s < w.L - 4 : world.groundAt(x, z) > y - 2.4) return false;
+    }
+    return true;
+  };
+  const hang = (g: BuildingInfo, w: Way) => { hangWire(world, P, lit, route.links, new THREE.Vector3(w.p.x, g.top, w.p.z), new THREE.Vector3(w.q.x, w.to.top, w.q.z)); out.push(w.to); };
+  for (const g of infos) if (g.garage) {
+    const made: { w: Way; up: boolean }[] = [];
+    const had = new Map<BuildingInfo, number>(), again = (i: BuildingInfo, most: number) => { const n = (had.get(i) ?? 0) + 1; had.set(i, n); return n <= most; };
+    for (const w of from(g, (o, dy) => (high.has(o) ? 8 : dy > 0 && high.size ? 3 - Math.min(8, off(o) / 40) : 0) + (dy > 0 && o.top - world.terrainAt(o.cx, o.cz) >= MIN ? 1 : 0) + Math.min(20, Math.abs(dy)) / 20)) {
+      if (made.length >= 3) break;
+      // two up (well apart), one down
+      const up = w.to.top > g.top;
+      if (made.filter((m) => m.up === up).length >= (up ? 2 : 1) || made.some((m) => m.w.to === w.to || m.w.dx * w.dx + m.w.dz * w.dz > 0.6)) continue;
+      if (again(w.to, 30) && fits(g, w)) { hang(g, w); made.push({ w, up }); }
+    }
+    // and on from there, a roof at a time, till it's on the high route (or there's no getting nearer)
+    const first = made.filter((m) => m.up).sort((a, b) => off(a.w.to) - off(b.w.to))[0];
+    if (!first || off(first.w.to) > 520) continue;
+    for (let cur = first.w.to, came = first.w, leg = 0; leg < 6 && !high.has(cur); leg++) {
+      const d = off(cur);
+      let next: Way | null = null;
+      had.clear();
+      for (const w of from(cur, (o, dy) => { const e = high.has(o) ? 0 : off(o); return e > d - 12 || out.includes(o) || (!high.has(o) && dy < -8) ? -Infinity : (d - e) / 25; })) {
+        if (w.dx * came.dx + w.dz * came.dz < -0.5 || (Math.hypot(w.p.x - came.q.x, w.p.z - came.q.z) < 3)) continue;
+        if (again(w.to, 30) && fits(cur, w)) { next = w; break; }
+      }
+      if (!next) break;
+      hang(cur, next); cur = next.to; came = next;
+    }
+  }
+  return out;
 }

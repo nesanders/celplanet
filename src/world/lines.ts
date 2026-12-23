@@ -1,3 +1,4 @@
+import { mulberry32 } from '../core/math';
 import * as THREE from 'three';
 import type { MapData } from '../geo/mapdata';
 import type { BuildingInfo } from './buildings';
@@ -73,7 +74,8 @@ function reach(v: number, dh: number) {
 }
 
 export function buildLines(T: LineTools): Lines {
-  const { world, infos, roads, B, rnd } = T;
+  const { world, infos, roads, B } = T;
+  let rnd = T.rnd;
   const out: Lines = { lines: [], roofs: [], railKey: new Map(), gaps: new Map() };
   // flat roofs a skater can use
   const cands = infos.filter((i) => !i.pitched && !i.crowned && i.b.minHeight <= 1 && i.height >= 3 && i.height <= 45 && i.b.area >= 90);
@@ -214,9 +216,13 @@ export function buildLines(T: LineTools): Lines {
   const want = Math.max(3, Math.round(16 * T.detail));
   const starts = cands.filter((i) => i.height <= 26).sort(() => rnd() - 0.5);
   // a garage is the best way up there is: a line starts on the roof of each one that has somewhere to go
-  const decks = cands.filter((i) => i.garage); starts.unshift(...decks); for (const d of decks) { const k = starts.lastIndexOf(d); if (k >= decks.length) starts.splice(k, 1); }
-  for (let attempt = 0; attempt < starts.length && attempt < 400 && out.lines.length < want; attempt++) {
-    const s0 = starts[attempt];
+  // (after the rest and with dice of their own, so the others come out as they would have)
+  const decks = cands.filter((i) => i.garage), usual = Math.min(starts.length, 400);
+  for (let attempt = 0; attempt < usual + decks.length; attempt++) {
+    const extra = attempt >= usual;
+    if (!extra && out.lines.length >= want) { attempt = usual - 1; continue; }
+    if (attempt === usual) rnd = mulberry32(0x6a7a9e ^ infos.length);
+    const s0 = extra ? decks[attempt - usual] : starts[attempt];
     if (used.has(s0)) continue;
     // ---- walk the roofs
     const path: { roof: BuildingInfo; hop: Hop | null }[] = [{ roof: s0, hop: null }];
