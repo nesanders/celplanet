@@ -1,6 +1,6 @@
 import type { MapData } from '../geo/mapdata';
 import type { RegionId } from '../geo/region';
-import { pointInRing, ringArea, lineLength } from '../geo/geom';
+import { pointInRing, ringArea, ringCentroid, lineLength } from '../geo/geom';
 import type { World } from '../world/collision';
 import { openGround, type RoadIndex } from '../world/props';
 import type { DensityMap } from './density';
@@ -114,6 +114,8 @@ export function planLife(md: MapData, world: World, roads: RoadIndex | undefined
       }
     }
   }
+  // playgrounds: more kids running about, beside what the others are swinging on
+  for (const g of md.playgrounds) { const [x, z] = ringCentroid(g.outer), r = Math.min(14, Math.sqrt(Math.abs(ringArea(g.outer))) / 2 + 2), a = rnd() * Math.PI * 2; for (let k = 0; k < 3; k++) add({ kind: 'yard', x: x + Math.cos(a + k * 2.1) * r, z: z + Math.sin(a + k * 2.1) * r, w: 1.2 }); }
   for (const p of md.pois) {
     if (p.kind === 'food' && /^(cafe|restaurant|bar|pub|ice_cream|fast_food|biergarten)?$/.test(p.sub ?? '')) add({ kind: 'cafe', x: p.x, z: p.z, w: 0.5 });
     else if (p.kind === 'bus') add({ kind: 'busstop', x: p.x, z: p.z, w: 0.6 });

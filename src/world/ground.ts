@@ -561,6 +561,16 @@ export class GroundArt {
         }
       });
     }
+    // playgrounds: soft ground, and a patch under each swing and slide
+    for (const a of md.playPaint?.grounds ?? []) if (P.sees(bbox(a, a.outer), 2)) { P.poly(a, a.fill); g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = Math.max(1, 0.24 * k); g.beginPath(); P.ring(a.outer); g.stroke(); }
+    for (const q of md.playPaint?.pads ?? []) {
+      const R = Math.hypot(q.hu, q.hv);
+      if (q.x < P.x0 - R || q.x > P.x0 + P.span + R || q.z < P.z0 - R || q.z > P.z0 + P.span + R) continue;
+      g.save(); g.translate(P.px(q.x), P.pz(q.z)); g.rotate(q.ang);
+      g.fillStyle = q.fill; g.strokeStyle = 'rgba(255,255,255,0.5)'; g.lineWidth = Math.max(0.6, 0.12 * k);
+      g.beginPath(); g.roundRect(-q.hu * k, -q.hv * k, q.hu * 2 * k, q.hv * 2 * k, Math.min(q.hu, q.hv) * 0.8 * k); g.fill(); g.stroke();
+      g.restore();
+    }
     for (const wl of md.waterlines) if (P.sees(bbox(wl, wl.pts), wl.width)) P.line(wl.pts, wl.width, PAINT.water);
     yield;
 

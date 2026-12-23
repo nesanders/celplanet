@@ -1144,6 +1144,14 @@ The full map comes from free public servers, which are sometimes slow or turn re
 Parks everywhere come from the map (`src/geo/parks.ts`): the grounds (`tourism=theme_park`,
 `leisure=water_park`), every piece of coaster track, slides, and rides by kind.
 
+- **Playgrounds** (`src/geo/playgrounds.ts`, `src/world/playground.ts`): equipment in every
+  `leisure=playground`, outline or point. What's mapped (`playground=swing`, `slide`, `structure`…)
+  stands where it's mapped; where little or nothing is, the place gets a set to suit its size:
+  towers with slides and rope bridges, swings, basket swings, climbing domes and nets, seesaws,
+  spring riders, roundabouts, sandpits, zip wires, playhouses, balance beams, monkey bars and
+  trampolines, on soft ground, clear of walks, walls and steep ground. By day children ride what
+  moves. All of it skates: slides are ramps, bars and edges grind, a net's ropes carry you to the
+  top and trampolines bounce.
 - **Roller coasters** (`src/world/coasters.ts`): the map has the real route from above, in dozens of
   short pieces, but not its height, only which piece passes over which (`layer=`). The pieces are
   joined into circuits and the heights made up to fit: a lift hill, falling hills, at least 4.6 m
@@ -1151,7 +1159,10 @@ Parks everywhere come from the map (`src/geo/parks.ts`): the grounds (`tourism=t
   than about 50 degrees, banked into the turns. Both rails can be ground, uphill too (a full lap is
   over a kilometre at Cedar Point), and spring pads beside the low stretches lob you on. Trains run
   the circuits at speeds worked out from the drop; they stop at the station and hold back while
-  you're on the track ahead. Track in tunnels or indoors isn't drawn.
+  you're on the track ahead. Track inside a building isn't drawn; under an open-sided roof it is,
+  and a mapped tunnel with only sky over it gets hoops. A few metres missing between two ends that
+  point at each other are filled in, sidings meet the main line at its height, and track that stops
+  in the open comes down to a buffer.
 - **Rides** (`src/world/rides.ts`): big wheels, carousels, drop towers, chair swings, pirate ships,
   pendulums, spinning cups, little planes, dodgems, water slides and log flumes (their lips grind).
 - **Buildings** in a park get their own painted walls (picture-book fronts, striped big tops, show

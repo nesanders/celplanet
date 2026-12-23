@@ -4,6 +4,8 @@
 import type { OsmData, OsmWay, OsmRel } from './overpass';
 import { Proj } from './project';
 import { Pts, assembleRings, clipRing, clipLine, ringArea, orient, simplifyRing, bounds, lineLength, pointInRing, ringCentroid, segDist, minRect } from './geom';
+import { gearAt, gearKind, patchAt, settlePlay, type Gear, type Playground } from './playgrounds';
+import type { PlayPaint } from '../world/playground';
 import { joinTrack, rideKind, settleParks, trackWay, type CoasterRun, type Park, type Ride, type SlideLine, type TrackWay } from './parks';
 
 export interface Building {
@@ -188,6 +190,8 @@ export interface MapData {
   artLines: ArtLine[];
   /** amusement parks, and what's in them (or on a pier, or in a square) */
   parks: Park[]; coasters: CoasterRun[]; slides: SlideLine[]; rides: Ride[];
+  /** playgrounds, and the equipment mapped in each; and what the ground's painter draws under it */
+  playgrounds: Playground[]; playPaint?: PlayPaint;
   /** a nearby place name for the HUD */
   label: string;
   /** the bus, trolleybus and tram routes through the square: how many of each, and who runs them ('operator|network') */
@@ -401,8 +405,8 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
     if (cur.length >= 4) parts.push(cur);
     return parts;
   };
-  const md: MapData = { proj, half, buildings: [], roads: [], areas: [], waterlines: [], railways: [], pois: [], barriers: [], places: [], structures: [], artLines: [], parks: [], coasters: [], slides: [], rides: [], label: '' };
-  const track: TrackWay[] = [];
+  const md: MapData = { proj, half, buildings: [], roads: [], areas: [], waterlines: [], railways: [], pois: [], barriers: [], places: [], structures: [], artLines: [], parks: [], coasters: [], slides: [], rides: [], playgrounds: [], label: '' };
+  const track: TrackWay[] = [], gear: Gear[] = [];
   const closed = (p: Pts) => p.length >= 8 && Math.abs(p[0] - p[p.length - 2]) < 0.01 && Math.abs(p[1] - p[p.length - 1]) < 0.01;
   const placeCounts = new Map<string, number>();
 
@@ -457,6 +461,8 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
       const ring = orient(co, true);
       if (t.tourism === 'theme_park' || t.leisure === 'water_park') md.parks.push({ outer: ring, holes: ch, name: t.name, water: t.leisure === 'water_park' && t.tourism !== 'theme_park' || undefined });
       // a ride mapped as an outline (often tagged as a building too): built as the ride
+      if (t.leisure === 'playground') md.playgrounds.push({ outer: ring, holes: ch, name: t.name, gear: [] });
+      else if (t.playground) { const q = gearKind(t); if (q) gear.push(gearAt(q, ring, true)); if (!t.building || q) continue; }
       const rk = rideKind(t);
       if (rk) { const o = minRect(ring); md.rides.push({ kind: rk, x: o.cx, z: o.cz, ang: o.ang, hl: o.hl, hw: o.hw, name: t.name, h: num(t.height) || undefined }); continue; }
       if (STRUCT.test(t.man_made ?? '') && structOk(t)) { addStructure(t, ring); continue; }
@@ -521,6 +527,8 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
       const u = !t.building ? useOf(t) : undefined;
       if (u && u !== 'parking') { const [x, z] = ringCentroid(ring); useMarks.push({ use: u, ring, x, z, brand: t.brand ?? t.operator }); }
       const k = areaKind(t);
+      // (a car park under a park isn't what's on top of it)
+      if (k === 'parking' && (num(t.layer) < 0 || t.location === 'underground' || t.parking === 'underground')) continue;
       if (k) md.areas.push({
         kind: k, outer: ring, holes: ch, name: t.name,
         ...(k === 'pitch' ? { sport: t.sport, stadium: t.leisure === 'stadium' || undefined } : {}),
@@ -555,6 +563,8 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
     if (e.type === 'node') {
       const k = poiKind(t);
       const x = proj.x(e.lon), z = proj.z(e.lat);
+      if (t.leisure === 'playground' && Math.abs(x) < half - 14 && Math.abs(z) < half - 14) { md.playgrounds.push({ outer: patchAt(x, z, 9), holes: [], name: t.name, gear: [], guess: true }); continue; }
+      if (t.playground) { const q = gearKind(t); if (q && Math.abs(x) < half - 6 && Math.abs(z) < half - 6) gear.push({ kind: q, x, z }); continue; }
       if (t.place && PLACE.test(t.place) && t.name) { md.places.push({ x, z, name: t.name, kind: t.place }); continue; }
       if (STRUCT.test(t.man_made ?? '') && structOk(t)) { addStructure(t, undefined, [x, z]); continue; }
       const mono = monument(t);
@@ -618,6 +628,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
       for (const piece of clipLine(pts, half - 4)) if (lineLength(piece.pts) > 8) md.slides.push({ pts: piece.pts, kind, name: t.name });
       continue;
     }
+    if (t.playground && t.leisure !== 'playground' && !closed(pts)) { const q = gearKind(t); if (q && Math.abs(pts[0]) < half - 6 && Math.abs(pts[1]) < half - 6) gear.push(gearAt(q, pts, false)); continue; }
     const hw = t.highway;
     if (hw && (CAR[hw] || FOOT[hw]) && t.area !== 'yes') {
       if (!CAR[hw] && !(num(t.layer) < 0) && !t.level?.startsWith('-') && (t.tunnel === 'building_passage' || (t.covered === 'arcade' || t.covered === 'yes' || t.indoor === 'yes') && (!t.level || /^0\b/.test(t.level)))) (md.passages ??= []).push(pts);
@@ -693,6 +704,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
   dedupeBuildings(md);
   markLandmarks(md, marks);
   md.coasters = joinTrack(track, half);
+  md.playgrounds = settlePlay(md.playgrounds, gear);
   assignUses(md, useMarks);
   settleParks(md);
   seatTowers(md);
