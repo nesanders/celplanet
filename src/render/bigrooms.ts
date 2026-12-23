@@ -1,41 +1,35 @@
 import * as THREE from 'three';
-import { BIG_GLSL, BIG_BACK, BIG_ROWS } from './bigrooms.glsl';
+import { artLayer } from './roomart';
+import { C, F, L, kitRows, shellRow, type Shell } from './roomkits';
 
 // Big rooms: the lobbies, halls, shops, restaurants, studios and stations behind some buildings'
-// lower windows (and behind the shop fronts). Each kind of room is a recipe: which wall, floor
-// and ceiling, what stands against the back wall, what is on the three cards at different depths
-// in the room (furniture, fittings, people), its colours, how many bays wide and storeys high it
-// runs, how it's dressed at the window, whether it's lit at night, what's on the floors above
-// and which other rooms the same building mixes in. The recipes go to the shader as one small
-// float texture (a row per kind); the drawing kit is in bigrooms.glsl.ts.
+// lower windows (and behind the shop fronts). Each kind of room is a recipe: its floor, ceiling,
+// colours and strip of light (as a room kit has, see roomkits.ts), the pictures on its back wall
+// (one that makes the place, and one that fills the bays either side of it), what stands on the
+// three cards at different depths in the room and who is about there, how many bays wide and
+// storeys high it runs, how it's dressed at the window, whether it's lit at night, what's on the
+// floors above and which other rooms the same building mixes in. The pictures are in bigart.ts
+// (and some are a kit's: 'den.m1'); the recipes go to the shader as one small float texture, a row
+// per kind.
 
-/** wall finishes */
-export const W = { paint: 0, stone: 1, wood: 2, tiles: 3, brick: 4, wainscot: 5, concrete: 6, mirror: 7, books: 8, goods: 9, paper: 10, dark: 11, marble: 12, gallery: 13, metal: 14, clinic: 15, mural: 16 } as const;
-/** floors */
-export const F = { stone: 0, lino: 1, boards: 2, court: 3, planks: 4, carpet: 5, concrete: 6, terrazzo: 7, rubber: 8, pool: 9, dance: 10, gloss: 11, hex: 12, cobble: 13 } as const;
-/** ceilings */
-export const C = { coffer: 0, bulbs: 1, strips: 2, girders: 3, chandelier: 4, track: 5, disco: 6, ducts: 7, skylight: 8 } as const;
-/** what stands against the back wall */
-export const B = {
-  none: 0, lifts: 1, serving: 2, board: 3, hoop: 4, bar: 5, keys: 6, tellers: 7, screen: 8, stage: 9, departures: 10, aisleSigns: 11, clothes: 12,
-  paintings: 13, kitchen: 14, menuBox: 15, dj: 16, tvWall: 17, fireplace: 18, lockers: 19, machines: 20, cross: 21, washers: 22, bread: 23,
-  conveyor: 24, neon: 25, sign: 26, coffee: 27, poolClock: 28, racks: 29, mural: 30,
-} as const;
-/** what stands on a card in the room */
-export const R = {
-  none: 0, walkers: 1, longTables: 2, desks: 3, dining: 4, reading: 5, planters: 6, reception: 7, bookcases: 8, aisle: 9, checkout: 10,
-  racks: 11, mannequins: 12, plinths: 13, visitors: 14, seats: 15, treadmills: 16, benches: 17, beds: 18, queue: 19, lounge: 20, swimmers: 21,
-  dancers: 22, arcade: 23, booths: 24, barStools: 25, stalls: 26, cars: 27, salon: 28, racking: 29, kids: 30, yoga: 31, travellers: 32,
-  washers: 33, cafe: 34, display: 35, chairs: 36, teacher: 37, players: 38, forklift: 39, waiting: 40, machines: 41, cowork: 42,
-} as const;
+/** what the people on a card do; BACK: they're behind what's on it, not in front */
+export const P = { none: 0, stand: 1, walk: 2, sit: 3, dance: 4, run: 5, watch: 6, kids: 7, swim: 8, yoga: 9, play: 10 } as const;
+const BACK = 20;
 /** how the windows are dressed: clear glass, café curtains, blinds at one height, frosted lower panes, window posters */
 export const D = { clear: 0, cafe: 1, blinds: 2, frosted: 3, posters: 4 } as const;
 
-export interface Recipe {
-  wall: number; floor: number; ceil: number; back: number;
-  rows: [number, number, number];
-  /** wall paint and the accent (seats, signs, lino, carpet) */
-  paint: string; accent: string;
+/** a card: its picture (or none), what the people there do, how full of them it is (0..1), and the share of bays the picture's in */
+type Card = [string, number, number, number?];
+export interface Recipe extends Shell {
+  /** the back wall: the picture that makes the place, and the one in the other bays */
+  back: string; fill: string;
+  /** a picture that runs on from bay to bay the same way round (else every other one is mirrored) */
+  runs?: boolean;
+  /** staff behind the back wall's counter: how full it is */
+  staff?: number;
+  rows: Card[];
+  /** the walls of the storeys above the first, for a tall room */
+  up?: string;
   /** bays wide (3 m each) and storeys high (3.2 m each), each a range picked per wall */
   bays: [number, number]; storeys: [number, number];
   depth: number;
@@ -46,61 +40,58 @@ export interface Recipe {
   upper?: string;
   /** other rooms the same building has now and then, and how often one turns up */
   mix?: string[]; mixP?: number;
-  /** how far each room's paint wanders toward the cel pastels */
-  vary?: number;
 }
-
-const r = (o: Partial<Recipe> & Pick<Recipe, 'wall' | 'floor' | 'ceil' | 'back' | 'rows'>): Recipe => ({
-  paint: '#e8e2d6', accent: '#d9415c', bays: [4, 6], storeys: [1, 1], depth: 9, night: 0.3, dress: D.clear, vary: 0.15, ...o,
-});
+const r = (o: Omit<Recipe, 'bays' | 'storeys' | 'depth' | 'night' | 'dress'> & Partial<Recipe>): Recipe => ({ bays: [4, 6], storeys: [1, 1], depth: 9, night: 0.3, dress: D.clear, ...o });
+const none: Card = ['', P.none, 0];
+const about: Card = ['', P.walk, 1];
 
 /** every kind of big room; the order is the index the buildings pass to the shader (0 is none) */
 export const RECIPES: Record<string, Recipe> = {
-  lobby: r({ wall: W.stone, floor: F.stone, ceil: C.coffer, back: B.lifts, rows: [R.planters, R.reception, R.walkers], bays: [4, 6], storeys: [2, 3], depth: 10, night: 1, paint: '#e6dccb', mix: ['cafe', 'cowork'], mixP: 0.2 }),
-  hotel: r({ wall: W.paper, floor: F.carpet, ceil: C.chandelier, back: B.keys, rows: [R.lounge, R.reception, R.travellers], bays: [4, 6], storeys: [2, 2], depth: 10, night: 1, paint: '#e9d6b4', accent: '#7a2234', mix: ['bistro', 'pub'], mixP: 0.35 }),
-  bank: r({ wall: W.marble, floor: F.stone, ceil: C.coffer, back: B.tellers, rows: [R.queue, R.planters, R.walkers], bays: [4, 6], storeys: [2, 2], depth: 11, night: 0.15, dress: D.frosted, paint: '#ece6da', accent: '#1f4e8c' }),
-  post: r({ wall: W.paint, floor: F.terrazzo, ceil: C.strips, back: B.tellers, rows: [R.queue, R.display, R.walkers], bays: [3, 5], depth: 8, night: 0.1, paint: '#f0e6c8', accent: '#d8a01c', vary: 0.3 }),
-  cafeteria: r({ wall: W.tiles, floor: F.lino, ceil: C.strips, back: B.serving, rows: [R.longTables, R.longTables, R.walkers], bays: [4, 6], depth: 9, night: 0.2, accent: '#4a8fd9', vary: 0.5 }),
-  schoolGym: r({ wall: W.paint, floor: F.court, ceil: C.girders, back: B.hoop, rows: [R.none, R.players, R.walkers], bays: [4, 6], storeys: [2, 2], depth: 12, night: 0.2, paint: '#e4e4dc', accent: '#2e5fb8' }),
-  classroom: r({ wall: W.paint, floor: F.boards, ceil: C.strips, back: B.board, rows: [R.desks, R.desks, R.teacher], bays: [2, 3], depth: 7, night: 0.1, dress: D.blinds, vary: 0.6 }),
-  school: r({ wall: W.tiles, floor: F.lino, ceil: C.strips, back: B.serving, rows: [R.longTables, R.longTables, R.walkers], bays: [4, 6], depth: 9, night: 0.2, accent: '#4a8fd9', vary: 0.5, upper: 'classroom', mix: ['schoolGym', 'classroom', 'library'], mixP: 0.55 }),
-  kindergarten: r({ wall: W.mural, floor: F.carpet, ceil: C.strips, back: B.mural, rows: [R.kids, R.kids, R.teacher], bays: [3, 4], depth: 7, night: 0.05, paint: '#fff2c8', accent: '#5fb86a', vary: 0.6 }),
-  bistro: r({ wall: W.wainscot, floor: F.planks, ceil: C.bulbs, back: B.bar, rows: [R.dining, R.dining, R.walkers], bays: [2, 4], depth: 8, night: 0.95, dress: D.cafe, paint: '#9c3a30', accent: '#e8d8b0', vary: 0.35 }),
-  trattoria: r({ wall: W.brick, floor: F.hex, ceil: C.bulbs, back: B.kitchen, rows: [R.dining, R.booths, R.walkers], bays: [2, 4], depth: 8, night: 0.95, dress: D.cafe, paint: '#d8b080', accent: '#2f7a3c' }),
-  noodle: r({ wall: W.wood, floor: F.boards, ceil: C.bulbs, back: B.conveyor, rows: [R.cafe, R.barStools, R.none], bays: [2, 3], depth: 7, night: 0.95, paint: '#d9b98a', accent: '#c8302c' }),
-  cafe: r({ wall: W.paint, floor: F.boards, ceil: C.bulbs, back: B.coffee, rows: [R.cafe, R.cafe, R.walkers], bays: [2, 4], depth: 7, night: 0.5, paint: '#efe2cc', accent: '#3d6e5a', vary: 0.4 }),
-  pub: r({ wall: W.wood, floor: F.planks, ceil: C.bulbs, back: B.bar, rows: [R.visitors, R.dining, R.barStools], bays: [3, 5], depth: 9, night: 1, paint: '#5a3a2a', accent: '#2f5a3a' }),
-  diner: r({ wall: W.tiles, floor: F.lino, ceil: C.strips, back: B.menuBox, rows: [R.booths, R.booths, R.queue], bays: [3, 5], depth: 8, night: 0.9, dress: D.posters, accent: '#e23a3a', vary: 0.2 }),
-  club: r({ wall: W.dark, floor: F.dance, ceil: C.disco, back: B.dj, rows: [R.dancers, R.dancers, R.dancers], bays: [4, 6], storeys: [1, 2], depth: 11, night: 1, paint: '#2a1f3c', accent: '#ff3fa8' }),
-  library: r({ wall: W.books, floor: F.carpet, ceil: C.coffer, back: B.none, rows: [R.reading, R.bookcases, R.walkers], bays: [6, 6], storeys: [2, 3], depth: 11, night: 0.25, accent: '#8c2a30' }),
-  bookshop: r({ wall: W.books, floor: F.boards, ceil: C.track, back: B.none, rows: [R.display, R.bookcases, R.visitors], bays: [2, 4], depth: 8, night: 0.4, accent: '#2f5a8c' }),
-  supermarket: r({ wall: W.goods, floor: F.terrazzo, ceil: C.strips, back: B.aisleSigns, rows: [R.checkout, R.aisle, R.aisle], bays: [4, 6], depth: 14, night: 0.7, dress: D.posters, paint: '#f2f2ee', accent: '#e8432f', vary: 0 }),
-  boutique: r({ wall: W.gallery, floor: F.gloss, ceil: C.track, back: B.clothes, rows: [R.mannequins, R.racks, R.visitors], bays: [2, 4], depth: 8, night: 0.6, accent: '#1c1c24', vary: 0.1 }),
-  electronics: r({ wall: W.gallery, floor: F.gloss, ceil: C.track, back: B.tvWall, rows: [R.display, R.display, R.visitors], bays: [2, 4], depth: 9, night: 0.7, accent: '#2f6fe8', vary: 0 }),
-  pharmacy: r({ wall: W.goods, floor: F.hex, ceil: C.strips, back: B.cross, rows: [R.queue, R.aisle, R.none], bays: [2, 3], depth: 8, night: 0.6, dress: D.posters, paint: '#f2f6f2', accent: '#2fa04a', vary: 0 }),
-  bakery: r({ wall: W.tiles, floor: F.hex, ceil: C.bulbs, back: B.bread, rows: [R.queue, R.cafe, R.none], bays: [2, 3], depth: 6, night: 0.3, paint: '#f4e4c4', accent: '#b8763a' }),
-  salon: r({ wall: W.mirror, floor: F.hex, ceil: C.track, back: B.none, rows: [R.waiting, R.salon, R.none], bays: [2, 4], depth: 7, night: 0.4, dress: D.frosted, accent: '#e86fa8' }),
-  laundromat: r({ wall: W.tiles, floor: F.lino, ceil: C.strips, back: B.washers, rows: [R.waiting, R.washers, R.none], bays: [2, 3], depth: 7, night: 0.9, accent: '#3ab8d8', vary: 0.3 }),
-  florist: r({ wall: W.tiles, floor: F.cobble, ceil: C.bulbs, back: B.none, rows: [R.planters, R.queue, R.planters], bays: [2, 3], depth: 6, night: 0.2, paint: '#e4efe0', accent: '#3a9a4a' }),
-  museum: r({ wall: W.marble, floor: F.stone, ceil: C.skylight, back: B.paintings, rows: [R.plinths, R.visitors, R.visitors], bays: [4, 6], storeys: [2, 3], depth: 12, night: 0.2, paint: '#efe9dc', mix: ['gallery', 'cafe'], mixP: 0.3 }),
-  gallery: r({ wall: W.gallery, floor: F.boards, ceil: C.track, back: B.paintings, rows: [R.visitors, R.plinths, R.visitors], bays: [3, 6], storeys: [1, 2], depth: 10, night: 0.3, vary: 0 }),
-  cinema: r({ wall: W.dark, floor: F.carpet, ceil: C.track, back: B.screen, rows: [R.seats, R.seats, R.seats], bays: [4, 6], storeys: [2, 2], depth: 14, night: 1, paint: '#3a1f2c', accent: '#7a1c2c', mix: ['cafe'], mixP: 0.25 }),
-  theatre: r({ wall: W.wood, floor: F.carpet, ceil: C.chandelier, back: B.stage, rows: [R.seats, R.seats, R.seats], bays: [4, 6], storeys: [2, 3], depth: 15, night: 0.9, paint: '#7a3a2c', accent: '#a81c2c' }),
-  hall: r({ wall: W.wood, floor: F.boards, ceil: C.chandelier, back: B.stage, rows: [R.chairs, R.chairs, R.walkers], bays: [4, 6], storeys: [2, 2], depth: 12, night: 0.3, paint: '#c8a878', accent: '#1f4e8c', mix: ['library', 'cafe'], mixP: 0.3 }),
-  fitness: r({ wall: W.mirror, floor: F.rubber, ceil: C.ducts, back: B.none, rows: [R.treadmills, R.treadmills, R.walkers], bays: [4, 6], depth: 10, night: 0.8, accent: '#e8d02f', mix: ['studio'], mixP: 0.35 }),
-  studio: r({ wall: W.mirror, floor: F.boards, ceil: C.strips, back: B.none, rows: [R.yoga, R.dancers, R.none], bays: [3, 4], depth: 9, night: 0.6, accent: '#8c5fd8' }),
-  pool: r({ wall: W.tiles, floor: F.pool, ceil: C.skylight, back: B.poolClock, rows: [R.swimmers, R.swimmers, R.walkers], bays: [6, 6], storeys: [2, 2], depth: 16, night: 0.6, dress: D.frosted, paint: '#dceef4', accent: '#2f8fd8' }),
-  clinic: r({ wall: W.clinic, floor: F.lino, ceil: C.strips, back: B.cross, rows: [R.waiting, R.walkers, R.none], bays: [3, 5], depth: 8, night: 0.9, dress: D.frosted, paint: '#cfe8dc', accent: '#3a9a7a', upper: 'ward', vary: 0 }),
-  ward: r({ wall: W.clinic, floor: F.lino, ceil: C.strips, back: B.none, rows: [R.beds, R.walkers, R.none], bays: [3, 4], depth: 7, night: 0.8, dress: D.blinds, paint: '#d8eee4', accent: '#5a8acf', vary: 0 }),
-  station: r({ wall: W.stone, floor: F.terrazzo, ceil: C.skylight, back: B.departures, rows: [R.travellers, R.travellers, R.walkers], bays: [6, 6], storeys: [2, 3], depth: 16, night: 1, paint: '#e4dccc', mix: ['cafe', 'bookshop'], mixP: 0.25 }),
-  factory: r({ wall: W.metal, floor: F.concrete, ceil: C.girders, back: B.machines, rows: [R.benches, R.machines, R.forklift], bays: [4, 6], storeys: [1, 2], depth: 14, night: 0.3, paint: '#9aa8b8', accent: '#e8b82f' }),
-  warehouse: r({ wall: W.metal, floor: F.concrete, ceil: C.girders, back: B.racks, rows: [R.forklift, R.racking, R.racking], bays: [4, 6], storeys: [2, 3], depth: 16, night: 0.2, paint: '#a8a49a', accent: '#e8702f' }),
-  market: r({ wall: W.brick, floor: F.cobble, ceil: C.skylight, back: B.sign, rows: [R.visitors, R.stalls, R.stalls], bays: [4, 6], storeys: [2, 2], depth: 14, night: 0.3, accent: '#2f8a4a' }),
-  showroom: r({ wall: W.gallery, floor: F.gloss, ceil: C.track, back: B.sign, rows: [R.cars, R.visitors, R.cars], bays: [4, 6], storeys: [1, 2], depth: 12, night: 0.8, accent: '#c8202c', vary: 0 }),
-  arcade: r({ wall: W.dark, floor: F.carpet, ceil: C.disco, back: B.neon, rows: [R.arcade, R.visitors, R.arcade], bays: [3, 5], depth: 9, night: 1, paint: '#24183a', accent: '#3a2f8c' }),
-  cowork: r({ wall: W.brick, floor: F.concrete, ceil: C.ducts, back: B.neon, rows: [R.lounge, R.cowork, R.cowork], bays: [4, 6], storeys: [1, 1], depth: 11, night: 0.5, paint: '#e0d6c8', accent: '#2fb88c' }),
-  locker: r({ wall: W.tiles, floor: F.rubber, ceil: C.strips, back: B.lockers, rows: [R.walkers, R.none, R.none], bays: [2, 3], depth: 7, night: 0.2, accent: '#2f6fe8' }),
-  hearth: r({ wall: W.wood, floor: F.carpet, ceil: C.bulbs, back: B.fireplace, rows: [R.lounge, R.lounge, R.walkers], bays: [3, 4], depth: 8, night: 0.9, accent: '#6a2a2a' }),
+  lobby: r({ wall: '#5a6ac0', floor: [F.plates, '#c8cce8', '#a8aed8'], ceil: [C.ring, '#8a94d8'], strip: [L.cove, '#22e4ff'], back: 'emblem', fill: 'lifts', up: 'upWindows', rows: [['planters', P.none, 0, 0.45], ['reception', P.stand + BACK, 0.7, 0.55], about], storeys: [2, 3], depth: 10, night: 1, mix: ['cafe', 'cowork'], mixP: 0.2 }),
+  hotel: r({ wall: '#7a2a52', floor: [F.hex, '#d8a04a', '#8a2a4a'], ceil: [C.ring, '#c86a7a'], strip: [L.cove, '#ffd98a'], hang: 'rings', back: 'keywall', fill: 'wood', staff: 0.8, up: 'upPanels', rows: [['settee', P.sit, 0.4, 0.7], ['cases', P.stand, 0.4, 0.5], about], storeys: [2, 2], depth: 10, night: 1, mix: ['bistro', 'pub'], mixP: 0.35 }),
+  bank: r({ wall: '#2f8a8c', floor: [F.checks, '#e4e0f4', '#5ab0b0'], ceil: [C.hex, '#6ac0c0'], strip: [L.cove, '#ffd400'], back: 'vault.b0', fill: 'tellers', staff: 0.7, up: 'upBanner', rows: [['rope', P.stand, 0.5], ['planters', P.none, 0, 0.5], about], storeys: [2, 2], depth: 11, night: 0.15, dress: D.frosted }),
+  post: r({ wall: '#2f8a8c', floor: [F.plates, '#e8d8a8', '#d8c088'], ceil: [C.bars, '#ffe0a0'], strip: [L.cove, '#ffd400'], back: 'mecha.b1', fill: 'tellers', staff: 0.7, rows: [['rope', P.stand, 0.5], ['crates', P.none, 0, 0.5], about], bays: [3, 5], depth: 8, night: 0.1 }),
+  cafeteria: r({ wall: '#f0a03c', floor: [F.checks, '#f4e8d0', '#e0a86a'], ceil: [C.bars, '#ffd8a0'], strip: [L.none, '#fff0c0'], hang: 'pendants', back: 'servery', fill: 'canteen.b0', staff: 0.7, rows: [['benches', P.kids + BACK, 0.7], ['benches', P.kids + BACK, 0.7], about], night: 0.2 }),
+  schoolGym: r({ wall: '#3a5ac0', floor: [F.planks, '#e0a05a', '#d8944c'], ceil: [C.ducts, '#5a7ad8'], strip: [L.none, '#ffffff'], back: 'hoop', fill: 'bars', up: 'upTruss', rows: [['', P.play, 0.6], ['', P.play, 0.6], about], storeys: [2, 2], depth: 12, night: 0.2 }),
+  classroom: r({ wall: '#5cb890', floor: [F.checks, '#d8e8dc', '#a8d8c0'], ceil: [C.panel, '#c0ecd8'], strip: [L.none, '#ffffff'], hang: 'mobile', back: 'smartboard', fill: 'cosmos.b1', rows: [['desks', P.kids + BACK, 0.7], ['desks', P.kids + BACK, 0.7], ['', P.stand, 0.2]], bays: [2, 3], depth: 7, night: 0.1, dress: D.blinds }),
+  school: r({ wall: '#f0a03c', floor: [F.checks, '#f4e8d0', '#6ab0d8'], ceil: [C.bars, '#ffd8a0'], strip: [L.none, '#fff0c0'], back: 'servery', fill: 'lockers', staff: 0.7, rows: [['benches', P.kids + BACK, 0.7], ['benches', P.kids + BACK, 0.7], about], night: 0.2, upper: 'classroom', mix: ['schoolGym', 'classroom', 'library'], mixP: 0.55 }),
+  kindergarten: r({ wall: '#8fd8ea', floor: [F.checks, '#ffe08a', '#8ae0a8'], ceil: [C.panel, '#c8f0f8'], strip: [L.none, '#ffffff'], hang: 'mobile', back: 'rainbow', fill: 'cosmos.b0', rows: [['toys', P.kids, 0.6, 0.7], ['cosmos.m1', P.kids, 0.5, 0.7], ['', P.stand, 0.2]], bays: [3, 4], depth: 7, night: 0.05 }),
+  bistro: r({ wall: '#4a2458', floor: [F.planks, '#8a4a4a', '#743c44'], ceil: [C.panel, '#8a4a7a'], strip: [L.cove, '#ff5ab0'], hang: 'bulbs', back: 'bottles', fill: 'artB', staff: 0.7, rows: [['dining', P.sit + BACK, 0.8], ['dining', P.sit + BACK, 0.8], about], bays: [2, 4], depth: 8, night: 0.95, dress: D.cafe }),
+  trattoria: r({ wall: '#d8603c', floor: [F.hex, '#f4e4d0', '#d87a5a'], ceil: [C.ducts, '#f0a878'], strip: [L.none, '#ffd98a'], hang: 'pendants', back: 'oven', fill: 'bricks', staff: 0.8, rows: [['dining', P.sit + BACK, 0.8], ['booth', P.sit + BACK, 0.7], about], bays: [2, 4], depth: 8, night: 0.95, dress: D.cafe }),
+  noodle: r({ wall: '#c83a3c', floor: [F.planks, '#6a3a4a', '#5a3044'], ceil: [C.bars, '#d86a5a'], strip: [L.floor, '#ffb35a'], back: 'noren', fill: 'noren', staff: 0.8, rows: [['stools', P.sit, 0.8], ['canteen.m1', P.sit + BACK, 0.6], none], bays: [2, 3], depth: 7, night: 0.95 }),
+  cafe: r({ wall: '#2f7a78', floor: [F.planks, '#d8a878', '#c89468'], ceil: [C.ducts, '#5aa8a0'], strip: [L.none, '#ffd98a'], hang: 'pendants', back: 'espresso', fill: 'zen.b1', staff: 0.9, rows: [['canteen.m0', P.sit + BACK, 0.7], ['canteen.m1', P.sit + BACK, 0.7], about], bays: [2, 4], depth: 7, night: 0.5 }),
+  pub: r({ wall: '#4a2458', floor: [F.planks, '#6a3a4a', '#583044'], ceil: [C.panel, '#6a3a6a'], strip: [L.floor, '#22e4ff'], hang: 'bulbs', back: 'synth.b1', fill: 'bottles', staff: 0.8, rows: [['', P.stand, 0.45], ['canteen.m1', P.sit + BACK, 0.7], ['stools', P.sit, 0.6]], bays: [3, 5], depth: 9, night: 1 }),
+  diner: r({ wall: '#f4e8d8', floor: [F.checks, '#f4f0ff', '#e83a4a'], ceil: [C.ring, '#ffc0c8'], strip: [L.cove, '#ff2e5a'], back: 'menus', fill: 'menus', staff: 0.8, rows: [['booth', P.sit + BACK, 0.8], ['booth', P.sit + BACK, 0.8], ['', P.stand, 0.4]], bays: [3, 5], depth: 8, night: 0.9, dress: D.posters }),
+  club: r({ wall: '#24104a', floor: [F.dance, '#1c0c3a', '#ff2e88'], ceil: [C.hex, '#2c1458'], strip: [L.corners, '#ff2e88'], hang: 'cables', back: 'dj', fill: 'ledwall', staff: 0.9, up: 'den.b0', rows: [['', P.dance, 0.6], ['speakers', P.dance, 0.7, 0.4], ['', P.dance, 0.7]], storeys: [1, 2], depth: 11, night: 1 }),
+  library: r({ wall: '#5a2f4a', floor: [F.planks, '#8a4a4a', '#743c44'], ceil: [C.ring, '#9a5a6a'], strip: [L.none, '#ffd98a'], hang: 'rings', back: 'archive.b1', fill: 'archive.b0', up: 'upMezz', rows: [['reading', P.sit + BACK, 0.6], ['bookcase', P.stand, 0.35, 0.65], about], bays: [6, 6], storeys: [2, 3], depth: 11, night: 0.25 }),
+  bookshop: r({ wall: '#5a2f4a', floor: [F.planks, '#d8a878', '#c89468'], ceil: [C.panel, '#9a5a6a'], strip: [L.none, '#ffd98a'], hang: 'bulbs', back: 'archive.b1', fill: 'archive.b0', rows: [['archive.m0', P.none, 0, 0.5], ['bookcase', P.stand, 0.4, 0.75], ['', P.stand, 0.4]], bays: [2, 4], depth: 8, night: 0.4 }),
+  supermarket: r({ wall: '#3a4a9c', floor: [F.plates, '#e8e8f8', '#d0d4f0'], ceil: [C.bars, '#b8c4f0'], strip: [L.none, '#ffffff'], back: 'fridges', fill: 'goods', rows: [['checkout', P.stand + BACK, 0.7], ['aisle', P.stand, 0.4], ['aisle', P.stand, 0.4]], depth: 14, night: 0.7, dress: D.posters }),
+  boutique: r({ wall: '#e4dcec', floor: [F.hex, '#f4f0ff', '#e0b8e0'], ceil: [C.panel, '#f0e0f4'], strip: [L.cove, '#ff5ab0'], hang: 'rings', back: 'kicks.b0', fill: 'kicks.b1', rows: [['mannequins', P.none, 0, 0.6], ['clothes', P.stand, 0.35, 0.8], ['', P.stand, 0.4]], bays: [2, 4], depth: 8, night: 0.6 }),
+  electronics: r({ wall: '#2a2c5a', floor: [F.grid, '#22244c', '#22e4ff'], ceil: [C.hex, '#4a4e88'], strip: [L.cove, '#22e4ff'], back: 'tvwall', fill: 'tvwall', rows: [['gadgets', P.stand + BACK, 0.4], ['gadgets', P.stand + BACK, 0.4], ['', P.stand, 0.4]], bays: [2, 4], depth: 9, night: 0.7 }),
+  pharmacy: r({ wall: '#e4f4ec', floor: [F.hex, '#f0fff8', '#8ad8b0'], ceil: [C.panel, '#d8f4e8'], strip: [L.cove, '#3cff7a'], back: 'cross', fill: 'biolab.b1', staff: 0.9, rows: [['rope', P.stand, 0.4], ['aisle', P.stand, 0.3], none], bays: [2, 3], depth: 8, night: 0.6, dress: D.posters }),
+  bakery: r({ wall: '#f0b45a', floor: [F.checks, '#f4e8d0', '#d87a6a'], ceil: [C.panel, '#ffe0a8'], strip: [L.none, '#fff0c0'], hang: 'pendants', back: 'loaves', fill: 'loaves', staff: 0.9, rows: [['', P.stand, 0.45], ['canteen.m0', P.sit + BACK, 0.6], none], bays: [2, 3], depth: 6, night: 0.3 }),
+  salon: r({ wall: '#e86a9c', floor: [F.checks, '#f4f0ff', '#f0a0c0'], ceil: [C.ring, '#ffb8d4'], strip: [L.cove, '#ffffff'], back: 'mirrors', fill: 'mirrors', rows: [['waiting', P.sit, 0.4], ['barber', P.stand, 0.5], none], bays: [2, 4], depth: 7, night: 0.4, dress: D.frosted }),
+  laundromat: r({ wall: '#2fa0c0', floor: [F.checks, '#d8f0f8', '#5ac0d8'], ceil: [C.bars, '#8ad8ec'], strip: [L.cove, '#ffd400'], back: 'drums', fill: 'drums', rows: [['waiting', P.sit, 0.5], ['washers', P.stand + BACK, 0.4], none], bays: [2, 3], depth: 7, night: 0.9 }),
+  florist: r({ wall: '#2f8a5a', floor: [F.plates, '#a8c8a0', '#8ab890'], ceil: [C.panel, '#a8e0b8'], strip: [L.none, '#ffe0f0'], hang: 'plants', back: 'blooms', fill: 'blooms', rows: [['grow.m1', P.none, 0, 0.6], ['', P.stand, 0.5], ['grow.m0', P.none, 0, 0.6]], bays: [2, 3], depth: 6, night: 0.2 }),
+  museum: r({ wall: '#d6d0ea', floor: [F.plates, '#b8b0d8', '#a49cc8'], ceil: [C.panel, '#e4e0f4'], strip: [L.cove, '#ffffff'], hang: 'drone', back: 'artA', fill: 'artB', up: 'upBanner', rows: [['sculpture', P.stand, 0.25, 0.65], ['', P.stand, 0.4], ['', P.stand, 0.4]], storeys: [2, 3], depth: 12, night: 0.2, mix: ['gallery', 'cafe'], mixP: 0.3 }),
+  gallery: r({ wall: '#d6d0ea', floor: [F.planks, '#b89ac0', '#a888b4'], ceil: [C.ducts, '#d0c8e8'], strip: [L.floor, '#ff5ab0'], back: 'mural.b0', fill: 'artA', up: 'upBanner', rows: [['', P.stand, 0.4], ['sculpture', P.stand, 0.25, 0.65], ['', P.stand, 0.4]], bays: [3, 6], storeys: [1, 2], depth: 10, night: 0.3 }),
+  cinema: r({ wall: '#2a1038', floor: [F.checks, '#5a1f4a', '#4a183e'], ceil: [C.ducts, '#3a1a4e'], strip: [L.floor, '#ff5a7a'], back: 'film', fill: 'film', runs: true, up: 'upPanels', rows: [['stalls2', P.watch + BACK, 0.75], ['stalls2', P.watch + BACK, 0.75], ['stalls2', P.watch + BACK, 0.7]], storeys: [2, 2], depth: 14, night: 1, mix: ['cafe'], mixP: 0.25 }),
+  theatre: r({ wall: '#7a1f3c', floor: [F.checks, '#8a2a4a', '#6a1f3a'], ceil: [C.ring, '#b85a5a'], strip: [L.cove, '#ffd98a'], hang: 'rings', back: 'stage', fill: 'curtain', staff: 0.8, up: 'upPanels', rows: [['stalls2', P.watch + BACK, 0.8], ['stalls2', P.watch + BACK, 0.8], ['stalls2', P.watch + BACK, 0.7]], storeys: [2, 3], depth: 15, night: 0.9 }),
+  hall: r({ wall: '#b8683c', floor: [F.planks, '#d8a060', '#c89054'], ceil: [C.hex, '#e0a878'], strip: [L.cove, '#ffd98a'], back: 'stage', fill: 'wood', up: 'upBanner', rows: [['waiting', P.sit, 0.5], ['waiting', P.sit, 0.5], about], storeys: [2, 2], depth: 12, night: 0.3, mix: ['library', 'cafe'], mixP: 0.3 }),
+  fitness: r({ wall: '#3a4a6a', floor: [F.plates, '#3c4470', '#343a62'], ceil: [C.ducts, '#4a5a88'], strip: [L.floor, '#5cff6a'], hang: 'bars', back: 'dojo.b1', fill: 'dojo.b0', rows: [['treadmill', P.run + BACK, 0.8], ['dojo.m1', P.stand, 0.3, 0.7], ['dojo.m0', P.none, 0, 0.7]], depth: 10, night: 0.8, mix: ['studio'], mixP: 0.35 }),
+  studio: r({ wall: '#8a5ac8', floor: [F.planks, '#e0b080', '#d8a474'], ceil: [C.panel, '#b890e0'], strip: [L.cove, '#ff8fbc'], back: 'dojo.b0', fill: 'dojo.b0', rows: [['mats', P.yoga, 0.9], ['', P.dance, 0.5], none], bays: [3, 4], depth: 9, night: 0.6 }),
+  pool: r({ wall: '#3ab0d0', floor: [F.pool, '#2a90d8', '#5ad0f0'], ceil: [C.bars, '#8adcf0'], strip: [L.cove, '#ffffff'], back: 'waves', fill: 'waves', runs: true, up: 'upWindows', rows: [['', P.swim, 0.7], ['', P.swim, 0.7], ['', P.walk, 1]], bays: [6, 6], storeys: [2, 2], depth: 16, night: 0.6, dress: D.frosted }),
+  clinic: r({ wall: '#d8e4f0', floor: [F.hex, '#f0f4f8', '#a8d8d0'], ceil: [C.panel, '#e8f0f8'], strip: [L.cove, '#3cffb0'], back: 'cross', fill: 'biolab.b1', staff: 0.9, rows: [['waiting', P.sit, 0.6], about, none], bays: [3, 5], depth: 8, night: 0.9, dress: D.frosted, upper: 'ward' }),
+  ward: r({ wall: '#d8e4f0', floor: [F.hex, '#f0f4f8', '#a8c8e8'], ceil: [C.panel, '#e8f0f8'], strip: [L.cove, '#8ff2ff'], back: 'biolab.b1', fill: 'plainA', rows: [['bed', P.none, 0], about, none], bays: [3, 4], depth: 7, night: 0.8, dress: D.blinds }),
+  station: r({ wall: '#d8a878', floor: [F.plates, '#c8b8d0', '#b0a0c0'], ceil: [C.hex, '#e8c8a0'], strip: [L.cove, '#ffc04a'], back: 'board', fill: 'arches', up: 'upWindows', rows: [['cases', P.stand, 0.5, 0.5], ['', P.stand, 0.5], about], bays: [6, 6], storeys: [2, 3], depth: 16, night: 1, mix: ['cafe', 'bookshop'], mixP: 0.25 }),
+  factory: r({ wall: '#5a7aa0', floor: [F.plates, '#5a5f80', '#4c5174'], ceil: [C.ducts, '#6a88b0'], strip: [L.none, '#ffb35a'], hang: 'bars', back: 'mecha.b0', fill: 'machine', up: 'upTruss', rows: [['workshop.m0', P.stand + BACK, 0.5], ['bigarm', P.none, 0, 0.7], ['forklift', P.stand, 0.2, 0.5]], storeys: [1, 2], depth: 14, night: 0.3 }),
+  warehouse: r({ wall: '#4a4e78', floor: [F.plates, '#6a6e98', '#5c608a'], ceil: [C.bars, '#5c628e'], strip: [L.none, '#ffd98a'], hang: 'drone', back: 'pallets', fill: 'pallets', up: 'pallets', rows: [['forklift', P.none, 0, 0.45], ['crates', P.stand, 0.25, 0.7], ['crates', P.stand, 0.2, 0.7]], storeys: [2, 3], depth: 16, night: 0.2 }),
+  market: r({ wall: '#8a4a3a', floor: [F.hex, '#c8b0a0', '#a89090'], ceil: [C.panel, '#d8a078'], strip: [L.none, '#ffd98a'], hang: 'bulbs', back: 'awnings', fill: 'awnings', up: 'upTruss', rows: [['', P.stand, 0.45], ['stall', P.stand + BACK, 0.5], ['stall', P.stand + BACK, 0.5]], storeys: [2, 2], depth: 14, night: 0.3 }),
+  showroom: r({ wall: '#2c2f58', floor: [F.grid, '#2a2c54', '#22e4ff'], ceil: [C.ring, '#4a4e88'], strip: [L.cove, '#ff2e88'], back: 'neoncar', fill: 'neoncar', up: 'upPanels', rows: [['car', P.none, 0, 0.6], ['', P.stand, 0.35], ['car', P.none, 0, 0.7]], storeys: [1, 2], depth: 12, night: 0.8 }),
+  arcade: r({ wall: '#241446', floor: [F.grid, '#2a1650', '#ff2e88'], ceil: [C.hex, '#3a2068'], strip: [L.corners, '#22e4ff'], hang: 'cables', back: 'invaders', fill: 'den.b0', rows: [['den.m1', P.stand, 0.35, 0.6], ['', P.stand, 0.45], ['den.m1', P.none, 0]], bays: [3, 5], depth: 9, night: 1 }),
+  cowork: r({ wall: '#48b0a0', floor: [F.planks, '#c8a890', '#b89880'], ceil: [C.ducts, '#8ad8c8'], strip: [L.none, '#fff0c0'], hang: 'plants', back: 'bricks', fill: 'pods.b0', rows: [['settee', P.sit, 0.5, 0.6], ['pods.m1', P.stand, 0.3, 0.8], ['drawing', P.sit + BACK, 0.4]], depth: 11, night: 0.5 }),
+  locker: r({ wall: '#2f5ac0', floor: [F.hex, '#d8e0f4', '#8aa8e0'], ceil: [C.bars, '#8aa8f0'], strip: [L.cove, '#ffd400'], back: 'lockers', fill: 'lockers', rows: [about, ['stools', P.none, 0], none], bays: [2, 3], depth: 7, night: 0.2 }),
+  hearth: r({ wall: '#6a3a3a', floor: [F.planks, '#a86a4a', '#985c42'], ceil: [C.panel, '#a8604a'], strip: [L.none, '#ffb35a'], hang: 'bulbs', back: 'fire', fill: 'wood', rows: [['settee', P.sit, 0.6], ['sunset.m0', P.sit, 0.5], about], bays: [3, 4], depth: 8, night: 0.9 }),
 };
 export const RECIPE_NAMES = Object.keys(RECIPES);
 /** a room kind's index for the shader (1-based: 0 is an ordinary building) */
@@ -144,35 +135,30 @@ export const KIND_WORD: Record<string, string> = {
 /** the shop-front rooms picked when the map doesn't say what the shop is (see the shader's store mode) */
 export const STORE_GENERIC = ['supermarket', 'boutique', 'bookshop', 'electronics', 'pharmacy', 'bakery', 'salon', 'laundromat', 'diner', 'cafe', 'boutique', 'arcade'];
 
+/** the row the room kits' numbers start at (see roomkits.ts) */
+export const KIT_ROW = RECIPE_NAMES.length + 1;
 let tex: THREE.DataTexture | null = null;
-/** the recipes as a float texture: a row per kind, seven RGBA texels of parameters */
+/** the recipes as a float texture: a row per kind, thirteen RGBA texels of numbers; then a row per room kit */
 export function bigRoomTexture() {
   if (tex) return tex;
-  const n = RECIPE_NAMES.length + 1, w = 8, a = new Float32Array(w * n * 4);
-  const col = (h: string) => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
+  const kits = kitRows(), n = KIT_ROW + kits.length, w = 16, a = new Float32Array(w * n * 4);
   RECIPE_NAMES.forEach((name, i) => {
-    const q = RECIPES[name], o = (i + 1) * w * 4;
-    const mix = (q.mix ?? []).map(bigIndex);
-    const v = [
-      q.wall, q.floor, q.ceil, q.back,
-      ...q.rows, 0,
-      ...col(q.paint), q.night,
-      ...col(q.accent), q.dress,
+    const q = RECIPES[name], mix = (q.mix ?? []).map(bigIndex);
+    a.set([
+      ...shellRow(q, q.night), // texels 0..4
       q.bays[0], q.bays[1], q.storeys[0], q.storeys[1],
-      q.depth, q.upper ? bigIndex(q.upper) : 0, q.mixP ?? 0, q.vary ?? 0.15,
-      mix[0] ?? 0, mix[1] ?? 0, mix[2] ?? 0, 0,
+      q.depth, q.upper ? bigIndex(q.upper) : 0, q.mixP ?? 0, q.dress,
+      mix[0] ?? 0, mix[1] ?? 0, mix[2] ?? 0, q.staff ?? 0,
+      artLayer(q.back), artLayer(q.fill), artLayer(q.up ?? q.fill), q.runs ? 1 : 0,
       0, 0, 0, 0,
-    ];
-    a.set(v, o);
+      ...q.rows.flatMap(([pic, who, full, share]) => [artLayer(pic), who, full, share ?? 1]), // 10..12
+    ], (i + 1) * w * 4);
   });
+  kits.forEach((v, i) => a.set(v, (KIT_ROW + i) * w * 4));
   tex = new THREE.DataTexture(a, w, n, THREE.RGBAFormat, THREE.FloatType);
   tex.needsUpdate = true;
   return tex;
 }
-
-const defs = (pre: string, o: Record<string, number>) => Object.entries(o).map(([k, v]) => `#define ${pre}_${k} ${v.toFixed(1)}`).join('\n');
-/** the big rooms' shader code, with the kit's names defined to match the recipes */
-export const BIG_DECL = [defs('W', W), defs('F', F), defs('C', C), defs('B', B), defs('R', R), defs('D', D), BIG_GLSL, BIG_BACK, BIG_ROWS].join('\n');
 
 /**
  * Which big room a building has, from what the map says it's for (its own tags, or a shop, café,

@@ -184,7 +184,8 @@ export class Post {
           }
           // --- grade: punchy saturation, gentle S-curve, magenta-tinted shadows, warm highlights
           col = sat(col, 1.12 + uHype * 0.25);
-          col = mix(col, col * col * (3.0 - 2.0 * col), 0.35); // gentle S-curve contrast
+          vec3 cu = min(col, 1.0);
+          col = mix(col, cu * cu * (3.0 - 2.0 * cu), 0.35); // gentle S-curve contrast (which turns over past 1)
           float l = dot(col, vec3(0.299, 0.587, 0.114));
           col += vec3(0.025, -0.01, 0.045) * (1.0 - smoothstep(0.0, 0.3, l));
           col += vec3(0.02, 0.01, -0.015) * smoothstep(0.6, 1.0, l);

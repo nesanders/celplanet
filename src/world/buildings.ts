@@ -14,6 +14,7 @@ import { loadCountries } from '../geo/country';
 import { pause } from '../core/breathe';
 import { gameFonts } from '../core/fonts';
 import { bigIndex, roomKindFor, STREET_LEVEL } from '../render/bigrooms';
+import { paintRooms } from '../render/roomart';
 import { FLATS_BY_REGION } from '../render/facades';
 import { facadeLayers, paintDesign, paintStorefronts, type Storefronts, roofTexture, shingleTexture, tinTexture, STORE, MONUMENT, type Facade } from '../render/streetart';
 import { dress, parkingDecks, USE_TINTS, face, obox } from './civic';
@@ -357,6 +358,7 @@ export function paintAhead(lat: number, lon: number, stop: AbortSignal) {
     }
     const job = storeJob(lat, lon), set = await slowly(job.paint(), stop);
     if (set && ahead === mine) mine.store = { key: job.key, set };
+    await paintRooms(pause, stop);
   })().catch((e) => console.warn('painting ahead', e));
 }
 
