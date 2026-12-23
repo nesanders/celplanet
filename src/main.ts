@@ -1883,7 +1883,7 @@ function frame(now: number) {
     if (city && hemi && city.world.rooms.length) {
       const p = session.player.pos, r = city.world.roomAt(p.x, p.y + 0.3, p.z);
       const deep = r ? Math.min(1, Math.min(...r.doors.map((d) => Math.hypot(p.x - d.x, p.z - d.z))) / 9) : 0;
-      audio?.setRoom(r ? (r.kind === 'hall' ? 1 : 0.6) * Math.min(1, 0.4 + deep) : 0);
+      audio?.setRoom(r ? (r.kind === 'arcade' ? 0.6 : 1) * Math.min(1, 0.4 + deep) : 0);
       lampLight += (deep - lampLight) * Math.min(1, dt * 5);
       if (lampLight > 0.002) { hemi.intensity = skyLight + Math.max(0, 2.3 - skyLight) * lampLight; hemi.color.copy(skyCol).lerp(LAMP, lampLight * 0.85); hemi.groundColor.copy(skyGround).lerp(LAMP_FLOOR, lampLight * 0.85); }
     }

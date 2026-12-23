@@ -19,6 +19,9 @@ export interface Surface {
   climb?: THREE.Vector2;
   /** only solid for things at or above (top - DECK_REACH) */
   deck?: boolean;
+  /** a deck that's solid right down to a floor of its own (a ramp, a parked car or a parapet upstairs in
+   * a garage) counts for feet from this height up, however tall it is, and not for the floors below */
+  from?: number;
   /** a deck's thickness: from (top - under) up it's solid to a head coming from below */
   under?: number;
   /** fills the space for placing things (no lamp, can or crowd inside), but anything moving through
@@ -54,6 +57,7 @@ export class Oriented implements Surface {
   readonly c: number; readonly s: number;
   climb?: THREE.Vector2;
   under?: number;
+  from?: number;
   constructor(
     public cx: number, public cz: number, public angle: number, public base: number,
     public u0: number, public u1: number, public v0: number, public v1: number,
@@ -399,7 +403,7 @@ export class World {
       const s = cell[i];
       if (s.soft && y !== Infinity) continue;
       const v = s.height(x, z);
-      if (v > h && (!s.deck || y >= v - DECK_REACH)) h = v;
+      if (v > h && (!s.deck || y >= (s.from ?? v - DECK_REACH))) h = v;
     }
     const dyn = this.dynamic;
     for (let i = 0; i < dyn.length; i++) {
@@ -421,7 +425,7 @@ export class World {
       const s = cell[i];
       if (!s.deck || s.soft) continue;
       const v = s.height(x, z);
-      if (v === -Infinity || y >= v - DECK_REACH) continue;
+      if (v === -Infinity || y >= (s.from ?? v - DECK_REACH)) continue;
       const u = v - (s.under ?? 0.3);
       if (u < c) c = u;
     }
@@ -435,11 +439,11 @@ export class World {
     for (const s of this.surfaces.at(x, z)) {
       if (s.soft && y !== Infinity) continue;
       const v = s.height(x, z);
-      if (v >= h && (!s.deck || y >= v - DECK_REACH)) { h = v; best = s; }
+      if (v >= h && (!s.deck || y >= (s.from ?? v - DECK_REACH))) { h = v; best = s; }
     }
     for (const s of this.dynamic) {
       const v = s.height(x, z);
-      if (v >= h && (!s.deck || y >= v - DECK_REACH)) { h = v; best = s; }
+      if (v >= h && (!s.deck || y >= (s.from ?? v - DECK_REACH))) { h = v; best = s; }
     }
     return best;
   }

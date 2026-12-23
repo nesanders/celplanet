@@ -496,9 +496,10 @@ export class Crowd implements Actor {
   private updateGatherings(dt: number, ses: Session) {
     const P = ses.player;
     for (const st of this.gatherings) {
-      const g = st.g, rm = g.room;
+      const g = st.g, rm = g.room, up = P.pos.y - g.y;
       // (a room's people are out when the room is drawn: how far to its walls, not its middle)
-      const d = rm ? Math.hypot(Math.max(rm.minX - P.pos.x, 0, P.pos.x - rm.maxX), Math.max(rm.minZ - P.pos.z, 0, P.pos.z - rm.maxZ)) : Math.hypot(g.x - P.pos.x, g.z - P.pos.z);
+      let d = rm ? Math.hypot(Math.max(rm.minX - P.pos.x, 0, P.pos.x - rm.maxX), Math.max(rm.minZ - P.pos.z, 0, P.pos.z - rm.maxZ)) : Math.hypot(g.x - P.pos.x, g.z - P.pos.z);
+      if (rm?.floors) d += Math.max(0, Math.abs(up) - 9) * 3; // (floors a long way up or down aren't worth the walking about)
       st.t += dt; st.cheer -= dt; st.cd -= dt;
       if (g.route) {
         // march up the street and back
@@ -517,7 +518,7 @@ export class Crowd implements Actor {
       }
       if (!st.on) continue;
       // big air or a grind over the crowd: they love it
-      if ((P.state === 'air' || P.state === 'grind') && (rm ? this.world.roomAt(P.pos.x, P.pos.y, P.pos.z) === rm && (g.kind === 'indoor' ? P.pos.y - g.y > 1.4 : Math.hypot(g.x - P.pos.x, g.z - P.pos.z) < g.r + 5) : d < g.r + 9 && P.pos.y - g.y < 9) && st.cd <= 0) {
+      if ((P.state === 'air' || P.state === 'grind') && (rm ? (rm.floors ? d === 0 && up > -0.5 && up < (g.roof ? 9 : 3.6) : this.world.roomAt(P.pos.x, P.pos.y, P.pos.z) === rm) && (g.kind === 'indoor' ? P.pos.y - g.y > 1.4 : Math.hypot(g.x - P.pos.x, g.z - P.pos.z) < g.r + 5) : d < g.r + 9 && P.pos.y - g.y < 9) && st.cd <= 0) {
         st.cheer = 3; st.cd = 9;
         P.addTrick(ses, CHEER_LABEL[g.kind], 150);
         if (LOUD.has(g.kind)) ses.sfx('cheer', rm ? v.copy(P.pos) : v.set(g.x, g.y + 1.5, g.z));

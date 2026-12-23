@@ -106,6 +106,8 @@ export function buildLines(T: LineTools): Lines {
     const L = Math.hypot(dx, dz); if (L < 4) return null;
     dx /= L; dz /= L;
     const e = edgeOf(a, x, z, dx, dz);
+    // (not across the hole its ramps come up through)
+    if (a.garage) for (let s = 0, n = Math.hypot(e.x - x, e.z - z); s < n; s += 1) if (!clutterFree(a, x + dx * s, z + dz * s, 0.5)) return null;
     let lx = NaN, lz = NaN, gap = 0;
     for (let s = 0.5; s < 50; s += 0.5) {
       const px = e.x + dx * s, pz = e.z + dz * s;
@@ -211,12 +213,14 @@ export function buildLines(T: LineTools): Lines {
   const used = new Set<BuildingInfo>(), names = new Set<string>();
   const want = Math.max(3, Math.round(16 * T.detail));
   const starts = cands.filter((i) => i.height <= 26).sort(() => rnd() - 0.5);
+  // a garage is the best way up there is: a line starts on the roof of each one that has somewhere to go
+  const decks = cands.filter((i) => i.garage); starts.unshift(...decks); for (const d of decks) { const k = starts.lastIndexOf(d); if (k >= decks.length) starts.splice(k, 1); }
   for (let attempt = 0; attempt < starts.length && attempt < 400 && out.lines.length < want; attempt++) {
     const s0 = starts[attempt];
     if (used.has(s0)) continue;
     // ---- walk the roofs
     const path: { roof: BuildingInfo; hop: Hop | null }[] = [{ roof: s0, hop: null }];
-    let cx = s0.cx, cz = s0.cz, dir: [number, number] | null = null;
+    let cx = s0.garage?.out.x ?? s0.cx, cz = s0.garage?.out.z ?? s0.cz, dir: [number, number] | null = null;
     const taken = new Set<BuildingInfo>([s0]);
     while (path.length < 7) {
       const cur = path[path.length - 1].roof;
@@ -264,7 +268,12 @@ export function buildLines(T: LineTools): Lines {
     const H = s0.top - gIn;
     const ang = Math.atan2(d0.dz, d0.dx); // ramps climb along (cos, sin)
     let entryOk = false, entryKey = 'street', inX = ent.x, inZ = ent.z;
-    if (H >= 2 && H <= 5.2) {
+    if (s0.garage) { // in off the street and up the ramps
+      const g = s0.garage, y = world.terrainAt(g.x + g.nx * 12, g.z + g.nz * 12);
+      line.start.set(g.x + g.nx * 12, y, g.z + g.nz * 12); paint(chev, line.start.x, line.start.z, g.x + g.nx * 1.5, g.z + g.nz * 1.5, y);
+      inX = g.out.x; inZ = g.out.z; entryOk = true; T.count('garage lines');
+    }
+    if (!entryOk && H >= 2 && H <= 5.2) {
       // a bank ramp straight onto the roof
       const L = H * 2.6, W = 4, bx = ent.x - d0.dx * (L + 0.05), bz = ent.z - d0.dz * (L + 0.05);
       if (T.freeOf(ent.x - d0.dx * L / 2, ent.z - d0.dz * L / 2, L / 2 + 0.5) && T.clearRect(bx, bz, ang, 0, L - 0.1, -W / 2, W / 2)) {

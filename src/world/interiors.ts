@@ -7,6 +7,7 @@ import { soup, weld, type Soup } from '../render/soup';
 import { RoadIndex } from './props';
 import { keepAlive } from '../render/dispose';
 import type { Anchor } from '../sim/indoors';
+import { planGarages, buildGarage, type GaragePlan } from './garage';
 
 // Rooms you skate into straight off the street: an arcade running through a block from one street
 // to the next, or a big hall with doorways on two or three sides. They're cut out of real buildings:
@@ -14,8 +15,8 @@ import type { Anchor } from '../sim/indoors';
 // under a slab, and the storeys above sit on top. Which buildings, and where the doors go, is worked
 // out from the footprints alone, with what the map says about a building only making it likelier.
 
-type V2 = [number, number];
-type C3 = [number, number, number];
+export type V2 = [number, number];
+export type C3 = [number, number, number];
 
 export interface Door {
   /** the footprint edge it's in, and from where to where along it */
@@ -28,13 +29,15 @@ export interface Door {
   /** the floor at the facade, and the top of the opening */
   y: number; top: number;
 }
-export type Look = 'station' | 'gallery' | 'market' | 'warehouse';
+export type Look = 'station' | 'gallery' | 'market' | 'warehouse' | 'garage';
 export interface RoomPlan {
   b: Building;
-  kind: 'arcade' | 'hall';
+  kind: 'arcade' | 'hall' | 'garage';
   look: Look;
   name: string;
   doors: Door[];
+  /** the ramps and floors of a parking garage (garage.ts); `hall` is its street floor */
+  garage?: GaragePlan;
   /** the big room of a hall: a box along `ang`, half sizes hl and hw */
   hall?: { cx: number; cz: number; ang: number; hl: number; hw: number };
   /** the arcade's walk: from the first door along `ang` */
@@ -59,7 +62,11 @@ export interface Board { x: number; y: number; z: number; nx: number; nz: number
 export interface Room {
   minX: number; maxX: number; minZ: number; maxZ: number;
   polys: Pts[];
-  kind: 'arcade' | 'hall'; name: string;
+  kind: 'arcade' | 'hall' | 'garage'; name: string;
+  /** a garage's floors, each with its own people */
+  floors?: Floor[];
+  /** what stands in for the inside when it's too far off to draw */
+  far?: THREE.Object3D;
   doors: { x: number; z: number; nx: number; nz: number; y: number; w: number; top: number }[];
   /** the lowest floor and the highest ceiling */
   y0: number; y1: number;
@@ -70,6 +77,9 @@ export interface Room {
   cans: { x: number; y: number; z: number }[];
 }
 
+/** one floor of a garage: its outline, what stands on it, and who's there */
+export interface Floor { y: number; ring: Pts | null; blocks: { x: number; z: number; ang: number; hu: number; hv: number }[]; folk: Folk; roof?: boolean }
+
 const DOOR_H = 4.6, ARC_DOOR_H = 5.2;
 const SHOP_H = 4.2;
 
@@ -79,7 +89,7 @@ const inPoly = (x: number, z: number, polys: Pts[]) => polys.some((p) => pointIn
 // planning
 // ---------------------------------------------------------------------------------------------
 
-const inside = (b: Building, x: number, z: number) => pointInRing(x, z, b.outer) && !b.holes.some((h) => pointInRing(x, z, h));
+export const inside = (b: Building, x: number, z: number) => pointInRing(x, z, b.outer) && !b.holes.some((h) => pointInRing(x, z, h));
 
 interface Cast { edge: number; s0: number; s1: number; A: V2; B: V2; dist: number; swap: boolean }
 
@@ -136,12 +146,17 @@ function hallLook(b: Building, tags: string[]): [Look, number] {
 /** how much of what a square has room for to make (1: a city gets eight or so; phones get half) */
 export interface InteriorWish { share: number }
 
-/** how many arcades and halls suit a square this built up: 6 to 8 in a dense city, 1 or 2 in a town */
-function roomsFor(md: MapData, share: number) {
+/** how many rooms suit a square, by how built up it is: 1 to 8 */
+function n0(md: MapData) {
   // floors stacked over each square metre of ground: 0.5-0.8 in a town, 1.3 in Venice, 4 in Manhattan
   let floors = 0;
   for (const b of md.buildings) if (!b.part) floors += b.area * Math.max(1, (isFinite(b.height) ? b.height : 7) / 3.4);
-  const n = Math.max(1, Math.round(Math.min(8, 0.3 + (2.6 * floors) / (4 * md.half * md.half)) * share));
+  return Math.min(8, 0.3 + (2.6 * floors) / (4 * md.half * md.half));
+}
+
+/** how many arcades and halls suit a square this built up: 6 to 8 in a dense city, 1 or 2 in a town */
+function roomsFor(md: MapData, share: number) {
+  const n = Math.max(1, Math.round(n0(md) * share));
   return { halls: Math.ceil(n / 2), arcades: Math.max(n > 1 ? 1 : 0, Math.floor(n / 2)) };
 }
 
@@ -235,12 +250,13 @@ export function planInteriors(md: MapData, world: World, taken: Map<Building, un
     best.p.tint = made % ARCADES.length;
     out.set(best.p.b, best.p);
   }
+  planGarages(md, world, other, street, tagsIn, taken, out, n0(md), wish.share);
   for (const p of out.values()) settle(p, world);
   return out;
 }
 
-type Other = (x: number, z: number, self: Building, below: number) => boolean;
-type Street = (self: Building, c: Cast, dx: number, dz: number, hw: number) => number | null;
+export type Other = (x: number, z: number, self: Building, below: number) => boolean;
+export type Street = (self: Building, c: Cast, dx: number, dz: number, hw: number) => number | null;
 
 const doorOf = (c: Cast, C: V2, D: V2, dx: number, dz: number, len: number, y: number, h: number): Door =>
   ({ edge: c.edge, s0: c.s0, s1: c.s1, A: c.A, B: c.B, C, D, x: (c.A[0] + c.B[0]) / 2, z: (c.A[1] + c.B[1]) / 2, nx: dx, nz: dz, len, y, top: y + h });
@@ -276,7 +292,8 @@ function planArcade(b: Building, world: World, other: Other, street: Street): { 
   return best;
 }
 
-function planHall(b: Building, look: Look, world: World, other: Other, street: Street): RoomPlan | null {
+/** the biggest box inside a building, well clear of its outside walls: in the frame of the footprint's own box, as far as it matters (maxU by maxV) */
+export function boxIn(b: Building, other: Other, maxU: number, maxV: number, below: number) {
   const o = minRect(b.outer), c = Math.cos(o.ang), s = Math.sin(o.ang);
   const W = (u: number, v: number): V2 => [o.cx + u * c - v * s, o.cz + u * s + v * c];
   // the footprint as cells: solid building, well clear of every outside wall
@@ -285,52 +302,63 @@ function planHall(b: Building, look: Look, world: World, other: Other, street: S
   const rings = [b.outer, ...b.holes], ok = new Uint8Array(nu * nv);
   for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
     const [x, z] = W(-o.hl + (i + 0.5) * cell, -o.hw + (j + 0.5) * cell);
-    if (!inside(b, x, z) || other(x, z, b, 11)) continue;
+    if (!inside(b, x, z) || other(x, z, b, below)) continue;
     let near = false;
     for (const R of rings) { for (let k = 0, n = R.length / 2; k < n && !near; k++) { const q = (k + 1) % n; near = segDist(x, z, R[k * 2], R[k * 2 + 1], R[q * 2], R[q * 2 + 1])[0] < cell * 0.75 + 0.9; } if (near) break; }
     if (!near) ok[j * nu + i] = 1;
   }
   // the biggest rectangle of them (no more than the room needs counted either way)
-  const MAXU = 46, MAXV = 25, up = new Int32Array(nu);
+  const up = new Int32Array(nu);
   let best = { a: 0, i0: 0, i1: 0, j0: 0, j1: 0 };
   for (let j = 0; j < nv; j++) {
     for (let i = 0; i < nu; i++) up[i] = ok[j * nu + i] ? up[i] + 1 : 0;
-    for (let i = 0; i < nu; i++) { let h = Infinity; for (let k = i; k < nu && up[k]; k++) { h = Math.min(h, up[k]); const w = (k - i + 1) * cell, d = h * cell, a = Math.min(Math.max(w, d), MAXU * 1.6) * Math.min(Math.min(w, d), MAXV * 1.5); if (a > best.a) best = { a, i0: i, i1: k + 1, j0: j - h + 1, j1: j + 1 }; } }
+    for (let i = 0; i < nu; i++) { let h = Infinity; for (let k = i; k < nu && up[k]; k++) { h = Math.min(h, up[k]); const w = (k - i + 1) * cell, d = h * cell, a = Math.min(Math.max(w, d), maxU * 1.6) * Math.min(Math.min(w, d), maxV * 1.5); if (a > best.a) best = { a, i0: i, i1: k + 1, j0: j - h + 1, j1: j + 1 }; } }
   }
   if (!best.a) return null;
   const u0 = -o.hl + best.i0 * cell, u1 = -o.hl + best.i1 * cell, v0 = -o.hw + best.j0 * cell, v1 = -o.hw + best.j1 * cell;
+  return { ang: o.ang, W, u0, u1, v0, v1 };
+}
+
+/** ways out of a box inside a building, 2 * DW wide: the best on each side, best first */
+export function waysOut(b: Building, world: World, other: Other, street: Street, hx: number, hz: number, ang: number, hl: number, hw: number, DW: number, max: number, high: number) {
+  const ca = Math.cos(ang), sa = Math.sin(ang), found: { side: number; d: Door; s: number }[] = [];
+  for (const [side, dx, dz, ex, ez, reach, span] of [[0, ca, sa, -sa, ca, hl, hw], [1, -ca, -sa, sa, -ca, hl, hw], [2, -sa, ca, -ca, -sa, hw, hl], [3, sa, -ca, ca, sa, hw, hl]] as const) {
+    let bd: { side: number; d: Door; s: number } | null = null;
+    for (const f of [0, 0.35, -0.35, 0.65, -0.65]) {
+      const l = f * span;
+      if (Math.abs(l) > span - DW - 0.8) continue;
+      const ox = hx + dx * (reach - 0.05) + ex * l, oz = hz + dz * (reach - 0.05) + ez * l;
+      const hit = cast(b, ox, oz, dx, dz, DW, max);
+      if (!hit) continue;
+      const sc = -hit.dist * 0.5 - Math.abs(f) * 5;
+      if (bd && sc <= bd.s) continue;
+      const y = street(b, hit, dx, dz, DW);
+      if (y === null) continue;
+      let clash = false;
+      for (let t = 0; t < hit.dist && !clash; t += 2) clash = other(ox + dx * t, oz + dz * t, b, 6);
+      if (clash) continue;
+      // (the inner end lines up with the sides: A runs to D, B to C)
+      const L: V2 = [ox - dz * DW, oz + dx * DW], R: V2 = [ox + dz * DW, oz - dx * DW];
+      const nearL = Math.hypot(L[0] - hit.A[0], L[1] - hit.A[1]) + Math.hypot(R[0] - hit.B[0], R[1] - hit.B[1]) < Math.hypot(R[0] - hit.A[0], R[1] - hit.A[1]) + Math.hypot(L[0] - hit.B[0], L[1] - hit.B[1]);
+      bd = { side, s: sc, d: doorOf(hit, nearL ? R : L, nearL ? L : R, dx, dz, hit.dist, y, high) };
+    }
+    if (bd) found.push(bd);
+  }
+  return found.sort((p, q) => q.s - p.s);
+}
+
+function planHall(b: Building, look: Look, world: World, other: Other, street: Street): RoomPlan | null {
+  const MAXU = 46, MAXV = 25, box = boxIn(b, other, MAXU, MAXV, 11);
+  if (!box) return null;
+  const { W, u0, u1, v0, v1 } = box, o = box;
   const longU = u1 - u0 >= v1 - v0, du = Math.min(u1 - u0, longU ? MAXU : MAXV), dv = Math.min(v1 - v0, longU ? MAXV : MAXU);
   if (Math.max(du, dv) < 20 || Math.min(du, dv) < 12.5) return null;
   let pick: { s: number; p: RoomPlan } | null = null;
   const places = (a: number, e: number, d: number) => (e - a - d < 1.5 ? [(a + e) / 2] : [(a + e) / 2, a + d / 2, e - d / 2]);
   for (const cu of places(u0, u1, du)) for (const cv of places(v0, v1, dv)) {
     const [hx, hz] = W(cu, cv), ang = o.ang + (longU ? 0 : Math.PI / 2), hl = (longU ? du : dv) / 2, hw = (longU ? dv : du) / 2;
-    const ca = Math.cos(ang), sa = Math.sin(ang), found: { side: number; d: Door; s: number }[] = [];
-    const DW = 3;
-    for (const [side, dx, dz, ex, ez, reach, span] of [[0, ca, sa, -sa, ca, hl, hw], [1, -ca, -sa, sa, -ca, hl, hw], [2, -sa, ca, -ca, -sa, hw, hl], [3, sa, -ca, ca, sa, hw, hl]] as const) {
-      let bd: { side: number; d: Door; s: number } | null = null;
-      for (const f of [0, 0.35, -0.35, 0.65, -0.65]) {
-        const l = f * span;
-        if (Math.abs(l) > span - DW - 0.8) continue;
-        const ox = hx + dx * (reach - 0.05) + ex * l, oz = hz + dz * (reach - 0.05) + ez * l;
-        const hit = cast(b, ox, oz, dx, dz, DW, 36);
-        if (!hit) continue;
-        const sc = -hit.dist * 0.5 - Math.abs(f) * 5;
-        if (bd && sc <= bd.s) continue;
-        const y = street(b, hit, dx, dz, DW);
-        if (y === null) continue;
-        let clash = false;
-        for (let t = 0; t < hit.dist && !clash; t += 2) clash = other(ox + dx * t, oz + dz * t, b, 6);
-        if (clash) continue;
-        // (the inner end lines up with the sides: A runs to D, B to C)
-        const L: V2 = [ox - dz * DW, oz + dx * DW], R: V2 = [ox + dz * DW, oz - dx * DW];
-        const nearL = Math.hypot(L[0] - hit.A[0], L[1] - hit.A[1]) + Math.hypot(R[0] - hit.B[0], R[1] - hit.B[1]) < Math.hypot(R[0] - hit.A[0], R[1] - hit.A[1]) + Math.hypot(L[0] - hit.B[0], L[1] - hit.B[1]);
-        bd = { side, s: sc, d: doorOf(hit, nearL ? R : L, nearL ? L : R, dx, dz, hit.dist, y, DOOR_H) };
-      }
-      if (bd) found.push(bd);
-    }
+    const DW = 3, found = waysOut(b, world, other, street, hx, hz, ang, hl, hw, DW, 36, DOOR_H);
     if (found.length < 2) continue;
-    found.sort((p, q) => q.s - p.s);
     // the floor is level, so the doors have to be too (what's left over is a ramp in the passage)
     for (let k = found.length; k >= 2; k--) {
       const set = found.slice(0, Math.min(3, k)), y = set.reduce((t, q) => t + q.d.y, 0) / set.length;
@@ -361,7 +389,7 @@ function settle(p: RoomPlan, world: World) {
 }
 
 /** the plan's shapes: an arcade's walk and its two thresholds, or a hall and its passages */
-function roomPolys(p: RoomPlan): Pts[] {
+export function roomPolys(p: RoomPlan): Pts[] {
   const quad = (a: V2, b: V2, c: V2, d: V2): Pts => [...a, ...b, ...c, ...d];
   const out: Pts[] = [];
   if (p.kind === 'arcade') {
@@ -382,7 +410,7 @@ function arcadeFloor(p: RoomPlan, x: number, z: number) {
   const [d, e] = p.doors, dx = e.x - d.x, dz = e.z - d.z, t = ((x - d.x) * dx + (z - d.z) * dz) / (dx * dx + dz * dz);
   return d.y + (e.y - d.y) * Math.max(0, Math.min(1, t));
 }
-function hallFloor(p: RoomPlan, x: number, z: number) {
+export function hallFloor(p: RoomPlan, x: number, z: number) {
   // the level floor, and a ramp out through each passage to the street
   for (const d of p.doors) {
     const t = (d.x - x) * d.nx + (d.z - z) * d.nz, l = Math.abs(-(x - d.x) * d.nz + (z - d.z) * d.nx);
@@ -395,7 +423,7 @@ function hallFloor(p: RoomPlan, x: number, z: number) {
 // building
 // ---------------------------------------------------------------------------------------------
 
-const hex = (h: string): C3 => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
+export const hex = (h: string): C3 => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
 const mul = (c: C3, k: number): C3 => [c[0] * k, c[1] * k, c[2] * k];
 
 /** arcades come in a few colourings, so two in one square aren't the same */
@@ -405,9 +433,10 @@ const ARCADES: Partial<Record<keyof Palette, string>>[] = [
   { floorA: '#f6e6c8', floorB: '#6d63b8', edge: '#3a2f6a', wall: '#f3dfe8', ceil: '#b8d2ff', rib: '#5a4a9a', accent: '#2ee6c8', bench: '#8a5a3a' },
   { floorA: '#efe9dc', floorB: '#d79a3a', edge: '#6a4420', wall: '#f8ecd4', ceil: '#ffe0b0', rib: '#8a5a2a', accent: '#e8475a', bench: '#5a3a28' },
 ];
-interface Palette { floorA: C3; floorB: C3; edge: C3; dado: C3; wall: C3; trim: C3; ceil: C3; rib: C3; glow: C3; accent: C3; bench: C3 }
+export interface Palette { floorA: C3; floorB: C3; edge: C3; dado: C3; wall: C3; trim: C3; ceil: C3; rib: C3; glow: C3; accent: C3; bench: C3 }
 const pal = (o: Record<keyof Palette, string>): Palette => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, hex(v)])) as unknown as Palette;
-const LOOKS: Record<Look | 'arcade', Palette> = {
+export const LOOKS: Record<Look | 'arcade', Palette> = {
+  garage: pal({ floorA: '#c6c3cc', floorB: '#d2cfd6', edge: '#8a8698', dado: '#8a8698', wall: '#dcd8d2', trim: '#f2efe8', ceil: '#a09cae', rib: '#6a6680', glow: '#fff8dc', accent: '#ffc21a', bench: '#8a5a38' }),
   arcade: pal({ floorA: '#f2e7d2', floorB: '#c96f5a', edge: '#5a4a78', dado: '#3a5a68', wall: '#f4dfb8', trim: '#fff6e0', ceil: '#a8e4f6', rib: '#4c6f86', glow: '#ffe7a0', accent: '#ff5c8a', bench: '#a8643a' }),
   station: pal({ floorA: '#efe6d6', floorB: '#cdb9a4', edge: '#7a5a50', dado: '#3f7a6c', wall: '#f3e4c4', trim: '#fff5dc', ceil: '#6fb7ae', rib: '#e8c860', glow: '#fff0b4', accent: '#e8574a', bench: '#9a5a34' }),
   gallery: pal({ floorA: '#d9b98a', floorB: '#cba873', edge: '#6a4a38', dado: '#ece6e0', wall: '#fbf7f0', trim: '#ffffff', ceil: '#e8eef4', rib: '#b8c2d0', glow: '#ffffff', accent: '#5a7ae0', bench: '#3a3a4c' }),
@@ -416,18 +445,20 @@ const LOOKS: Record<Look | 'arcade', Palette> = {
 };
 
 /** what buildBuildings lends for the shop fronts along an arcade: a stretch of them from P to Q */
-const coloursOf = (p: RoomPlan): Palette => (p.kind === 'hall' ? LOOKS[p.look] : p.tint ? { ...LOOKS.arcade, ...Object.fromEntries(Object.entries(ARCADES[p.tint]).map(([k, v]) => [k, hex(v)])) } : LOOKS.arcade);
+const coloursOf = (p: RoomPlan): Palette => (p.kind !== 'arcade' ? LOOKS[p.look] : p.tint ? { ...LOOKS.arcade, ...Object.fromEntries(Object.entries(ARCADES[p.tint]).map(([k, v]) => [k, hex(v)])) } : LOOKS.arcade);
 
 export interface RoomCtx {
   world: World; top: number;
   shops(px: number, pz: number, qx: number, qz: number, nx: number, nz: number, y: number, u: number): void;
+  /** where a garage's own outside goes, and the building's colour and foot */
+  shell: Soup; wall: C3; bottom: number;
 }
 
 let glowMat: THREE.MeshBasicMaterial | null = null;
 /** what's inside has its light painted in: lamps on by day and by night */
-const lit = () => (glowMat ??= keepAlive(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+export const lit = () => (glowMat ??= keepAlive(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
 
-class Kit {
+export class Kit {
   readonly s: Soup = soup();
   constructor(public cx: number, public cz: number, public ang: number) { this.c = Math.cos(ang); this.n = Math.sin(ang); }
   readonly c: number; readonly n: number;
@@ -495,11 +526,12 @@ class Kit {
 export class Interiors {
   readonly rooms: Room[] = [];
   readonly group = new THREE.Group();
-  private voids: { polys: Pts[]; top: number; mine: Set<Surface> }[] = [];
+  private voids: { polys: Pts[]; top: number; mine: Set<Surface>; whole?: boolean }[] = [];
   constructor(readonly wish: InteriorWish) { this.group.name = 'interiors'; }
 
   /** hollow the building out (its solid roof and the slab over the room), then furnish it */
   build(p: RoomPlan, ctx: RoomCtx): THREE.Group {
+    if (p.kind === 'garage') return this.garage(p, ctx);
     const { world, top } = ctx, polys = roomPolys(p), all = polys.flat(), bb = bounds(all);
     const ceil = Math.min(p.floor + p.clear, top - 0.9);
     for (const d of p.doors) d.top = Math.min(d.top, ceil - 0.4);
@@ -535,6 +567,20 @@ export class Interiors {
     return g;
   }
 
+  private garage(p: RoomPlan, ctx: RoomCtx) {
+    const mine = new Set<Surface>(), own: Own = (s) => { mine.add(s); return ctx.world.add(s); };
+    const { room, near, far } = buildGarage(p, ctx, own), g = room.group, geo = weld([near.s]), back = weld([far.s]);
+    if (geo) g.add(new THREE.Mesh(geo, lit()));
+    if (back) { room.far = new THREE.Mesh(back, lit()); this.group.add(room.far); }
+    const signs = doorSigns(p);
+    if (signs) this.group.add(signs);
+    g.visible = false;
+    this.group.add(g);
+    this.voids.push({ polys: [p.b.outer], top: ctx.top, mine, whole: true });
+    this.rooms.push(room); ctx.world.rooms.push(room);
+    return g;
+  }
+
   /**
    * What later stages stand on the roof over a room (tanks, tiers, billboards' feet) is solid all
    * the way down as far as the world knows: over a room it only goes down to the roof.
@@ -544,7 +590,7 @@ export class Interiors {
     for (const v of this.voids) {
       const bb = bounds(v.polys.flat());
       for (const s of world.surfaces.query(bb.minX, bb.minZ, bb.maxX, bb.maxZ)) {
-        if (s.deck || s.soft || v.mine.has(s)) continue;
+        if (s.deck || s.soft || v.mine.has(s) || (v.whole && s instanceof PolySurface)) continue; // (the building next door isn't standing on it)
         let lo = Infinity;
         for (const P of v.polys) { const q = bounds(P); for (let x = q.minX + 0.2; x < q.maxX; x += 0.8) for (let z = q.minZ + 0.2; z < q.maxZ; z += 0.8) if (pointInRing(x, z, P)) { const h = s.height(x, z); if (h > v.top - 0.05) lo = Math.min(lo, h); } }
         if (lo === Infinity) continue;
@@ -558,6 +604,9 @@ export class Interiors {
   update(eye: THREE.Vector3) {
     for (const r of this.rooms) {
       const dx = Math.max(r.minX - eye.x, 0, eye.x - r.maxX), dz = Math.max(r.minZ - eye.z, 0, eye.z - r.maxZ);
+      if (r.far) { // (a garage is open all round, so it's what's in it or a dark stand-in for it)
+        r.group.visible = dx * dx + dz * dz < 110 * 110 && eye.y < r.y1 + 90; r.far.visible = !r.group.visible; continue;
+      }
       r.group.visible = dx * dx + dz * dz < 75 * 75 && eye.y < r.y1 + 60 && (dx * dx + dz * dz < 81 && eye.y < r.y1 + 1
         // (from the street, the only way to see in is through a doorway: is one of them facing you, or nearly?)
         || r.doors.some((d) => { const x = eye.x - d.x, z = eye.z - d.z, o = x * d.nx + z * d.nz; return o > -6 && x * x + z * z < 80 * 80 && eye.y < d.top + 4 + Math.max(0, o) * 1.2; }));
@@ -762,13 +811,13 @@ export class Interiors {
 }
 
 /** a wall inside, to ride: the normal given points into the room */
-function wallRide(world: World, ax: number, az: number, bx: number, bz: number, nx: number, nz: number, y0: number, y1: number) {
+export function wallRide(world: World, ax: number, az: number, bx: number, bz: number, nx: number, nz: number, y0: number, y1: number) {
   const len = Math.hypot(bx - ax, bz - az);
   if (len < 3) return;
   world.addWall(new WallSeg(ax, az, bx, bz, y0, y1, -(bz - az) * nx + (bx - ax) * nz > 0 ? 1 : -1, 'wall'));
 }
 
-type Own = <T extends Surface>(s: T) => T;
+export type Own = <T extends Surface>(s: T) => T;
 
 function solid(k: Kit, own: Own, u: number, v: number, hu: number, hv: number, y: number, h: number, name: string, turn = 0) {
   const [x, , z] = k.W(u, v, 0);
@@ -921,8 +970,8 @@ function portal(k: Kit, p: RoomPlan, d: Door) {
 function doorSigns(p: RoomPlan): THREE.Mesh | null {
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 96;
   const g = cv.getContext('2d'); if (!g) return null;
-  const bg = p.kind === 'arcade' ? '#4a2a78' : p.look === 'station' ? '#1f5a50' : p.look === 'gallery' ? '#2c3c8a' : p.look === 'market' ? '#a8362a' : '#3a3440';
-  const text = (p.name && p.name.length <= 30 ? p.name : p.kind === 'arcade' ? 'ARCADE' : p.look === 'station' ? 'STATION' : p.look === 'gallery' ? 'GALLERY' : p.look === 'market' ? 'MARKET HALL' : 'WAREHOUSE').toUpperCase();
+  const bg = p.kind === 'arcade' ? '#4a2a78' : p.look === 'station' ? '#1f5a50' : p.look === 'gallery' ? '#2c3c8a' : p.look === 'market' ? '#a8362a' : p.look === 'garage' ? '#1f4fc0' : '#3a3440';
+  const text = (p.name && p.name.length <= 30 ? p.name : p.kind === 'arcade' ? 'ARCADE' : p.look === 'station' ? 'STATION' : p.look === 'gallery' ? 'GALLERY' : p.look === 'market' ? 'MARKET HALL' : p.look === 'garage' ? 'PARKING' : 'WAREHOUSE').toUpperCase();
   g.fillStyle = bg; g.fillRect(0, 0, 512, 96); g.strokeStyle = '#ffd84a'; g.lineWidth = 7; g.strokeRect(6, 6, 500, 84);
   g.fillStyle = '#fff6d8'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '700 56px "Bungee", "Arial Black", sans-serif';
   const w = g.measureText(text).width; if (w > 452) g.font = `700 ${Math.floor((56 * 452) / w)}px "Bungee", "Arial Black", sans-serif`;

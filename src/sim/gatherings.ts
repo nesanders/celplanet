@@ -59,6 +59,8 @@ export interface Gathering {
   room?: Room;
   /** and its floor, for finding their way about */
   nav?: Nav;
+  /** on a garage's roof, in the open */
+  roof?: boolean;
   props?: GProp[];
   /** a ball in play: basketball or football */
   ball?: 'basket' | 'soccer';

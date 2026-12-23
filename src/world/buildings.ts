@@ -18,6 +18,7 @@ import { FLATS_BY_REGION } from '../render/facades';
 import { facadeLayers, paintDesign, paintStorefronts, type Storefronts, roofTexture, shingleTexture, tinTexture, STORE, MONUMENT, type Facade } from '../render/streetart';
 import { dress, parkingDecks, USE_TINTS, face, obox } from './civic';
 import { planInteriors, type Interiors } from './interiors';
+import { garageHole, garageItems, garageWall } from './garage';
 import { carveCourts, buildCourt, insetRing } from './courtyards';
 import { segDist, minRect } from '../geo/geom';
 import { rooftop, shikhara } from './rooftop';
@@ -49,6 +50,8 @@ export interface BuildingInfo {
   roofItems?: number[];
   /** there's a room to skate into inside it (see interiors.ts) */
   room?: boolean;
+  /** a garage with ramps up through it: the way in off the street, and where they come out on the roof */
+  garage?: { x: number; z: number; nx: number; nz: number; out: { x: number; z: number } };
   /** the roof is a shape of its own (tiers, a mansard, a sawtooth): nothing else goes on it */
   crowned?: boolean;
 }
@@ -678,7 +681,7 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
     // on a slope the roof sits above the uphill side, not the lowest corner
     if (!skylight) height = Math.max(height, hi - base + 2.6);
     const court = courts.get(b);
-    const room = rooms?.get(b);
+    const room = rooms?.get(b), garage = room?.kind === 'garage';
     if (room) height = Math.max(height, room.floor - base + room.need);
     // a stadium's stands stop at a believable height
     if (court?.stand) height = clamp(height, Math.max(14, hi - base + 6), Math.max(28, hi - base + 8));
@@ -779,7 +782,7 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
     else if (canopy && roofTint && !b.colour) col.copy(roofTint);
     const wr = col.r, wg = col.g, wb = col.b;
     // shop fronts where the street is busy enough to have shops, on anything but houses
-    let hasShops = !b.solid && !scope && !/^(church|mosque|school|hospital|fire|parking|greenhouse|fuel|park)$/.test(b.use ?? '') && facade !== 'house' && !MONUMENT.has(facade) && height > STORE.height + 2 && (facade === 'shed' || density > 0.2 || /^(commercial|retail)$/.test(b.kind)) && b.minHeight < 1;
+    let hasShops = !b.solid && !scope && !garage && !/^(church|mosque|school|hospital|fire|parking|greenhouse|fuel|park)$/.test(b.use ?? '') && facade !== 'house' && !MONUMENT.has(facade) && height > STORE.height + 2 && (facade === 'shed' || density > 0.2 || /^(commercial|retail)$/.test(b.kind)) && b.minHeight < 1;
     // (one draw picks both the starting bay and which strip of the texture: see STORE.rows)
     const shopPick = Math.floor(rnd() * STORE.bays * STORE.rows);
     const shopOff = (shopPick % STORE.bays) * STORE.bayW, shopRow = Math.floor(shopPick / STORE.bays);
@@ -808,6 +811,8 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
     const decks = b.use === 'parking' && !b.solid && !raised && height > 5;
     // a stadium's outside is bare concrete, piers and its open concourse, not rows of windows
     const arena = !!court?.stand;
+    // (a garage is open from its first floor up)
+    const wallTop = garage ? garageWall(room!, top) : top;
     for (const ring of [b.outer, ...b.holes]) {
       const n = ring.length / 2;
       const R = insetRing(ring, ring === b.outer ? wallInset : -wallInset);
@@ -841,7 +846,8 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
         // doorways into a room inside
         const doors = room && ring === b.outer ? room.doors.filter((d) => d.edge === e).sort((p, q) => p.s0 - q.s0) : null;
         // a car park's walls are its open decks
-        if (decks) parkingDecks(roofs[ci], ix, iz, jx, jz, nx, nz, Math.max(base, bottom + 1.5), top);
+        if (garage) { /* (its own outside: see garage.ts) */ }
+        else if (decks) parkingDecks(roofs[ci], ix, iz, jx, jz, nx, nz, Math.max(base, bottom + 1.5), top);
         else if (arena) { if (!onStand) arenaWall(roofs[ci], ix, iz, jx, jz, nx, nz, len, bottom, base, top, [wr, wg, wb]); }
         else if (doors?.length) holed(wa, P, tri, nx, nz, wc, len, doors);
         else if (!onStand) for (const t of tri) { const q = P[t]; wa.pos.push(q[0], q[1], q[2]); wa.nor.push(nx, 0, nz); wa.uv.push(q[3], q[4]); wa.col.push(wc[0], wc[1], wc[2]); }
@@ -862,18 +868,20 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
         u += len;
         if (doors?.length) {
           // the wall either side of a doorway, and the wall over it
-          const g = Math.max(base, bottom), at = (s: number) => [ax + dx * s, az + dz * s];
+          const g = Math.max(base, bottom), at = (s: number) => [ax + dx * s, az + dz * s], top = wallTop;
           let s = 0;
           const seg = (s0: number, s1: number, y: number) => { if (s1 - s0 >= 3 && top - y >= 3) world.addWall(new WallSeg(at(s0)[0], at(s0)[1], at(s1)[0], at(s1)[1], y, top, out, 'wall')); };
           for (const d of doors) { seg(s, d.s0, g); seg(d.s0, d.s1, d.top); s = d.s1; }
           seg(s, len, g);
-        } else if (ring === b.outer && len >= 3.5 && top - Math.max(base, bottom) >= 3) world.addWall(new WallSeg(ax, az, bx, bz, Math.max(base, bottom), top, out, 'wall'));
+        } else if (ring === b.outer && len >= 3.5 && wallTop - Math.max(base, bottom) >= 3) world.addWall(new WallSeg(ax, az, bx, bz, Math.max(base, bottom), wallTop, out, 'wall'));
       }
     }
+    let roofHole: number[] | null = null;
     if (room) {
       const sa = acc();
       info.room = true;
-      const inside = interiors!.build(room, { world, top, shops(px, pz, qx, qz, nx, nz, y, off) {
+      const hole = garage ? garageHole(room, top) : null;
+      const inside = interiors!.build(room, { world, top, shell: roofs[ci], wall: [wr, wg, wb], bottom, shops(px, pz, qx, qz, nx, nz, y, off) {
         // shop fronts along an arcade: the same strip as the street's, read left to right from inside
         if (-(qz - pz) * nx + (qx - px) * nz < 0) [px, pz, qx, qz] = [qx, qz, px, pz];
         const len = Math.hypot(qx - px, qz - pz), s0 = (off + shopOff) / STORE.bayW / STORE.bays, s1 = s0 + len / STORE.bayW / STORE.bays;
@@ -891,11 +899,16 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
         }
         inside.add(new THREE.Mesh(weld([sa])!, innerMat));
       }
+      if (hole) {
+        const d = room.doors[0];
+        info.garage = { x: d.x, z: d.z, nx: d.nx, nz: d.nz, out: room.garage!.exit! }; info.roofItems = garageItems(room); info.sig += '|garage';
+        roofHole = hole;
+      }
     }
     if (court) buildCourt(court, { ra: roofs[ci], wa, world, base, top, vo, wall: [wr, wg, wb], rnd, b });
     // what stands out from the walls (balconies, bays, turrets, fins, canopies): after every
     // building is placed, so each piece can see whether the next building is in its way
-    if (!b.solid && !b.landmark && !b.use && !raised && !canopy && b.minHeight < 1) {
+    if (!b.solid && !b.landmark && !b.use && !garage && !raised && !canopy && b.minHeight < 1) {
       const ctx = { ra: dRoofs[ci], wa: wa === walls[ci][ki] ? dWalls[ci][ki] : wa, world, rnd: mulberry32((cx * 73856093) ^ (cz * 19349663)), b, base, top, bottom, firstFloor: hasShops ? base + STORE.height : base + 3.2, vo, wall: [wr, wg, wb], facade, design: designsOf(kinds[ki])[design] ?? '', region: region.id, pitched: !!pitch };
       decorQ.push(() => { const k = wallDecor(ctx); if (k) info.sig += '|' + k; });
     }
@@ -911,6 +924,7 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
     const contour = [] as THREE.Vector2[];
     for (let k = 0; k < b.outer.length; k += 2) contour.push(new THREE.Vector2(b.outer[k], b.outer[k + 1]));
     const holes = b.holes.map((h) => { const a: THREE.Vector2[] = []; for (let k = 0; k < h.length; k += 2) a.push(new THREE.Vector2(h[k], h[k + 1])); return a; });
+    if (roofHole) { const a: THREE.Vector2[] = []; for (let k = 0; k < 8; k += 2) a.push(new THREE.Vector2(roofHole[k], roofHole[k + 1])); holes.push(a); }
     let tris: number[][] = [];
     try { tris = THREE.ShapeUtils.triangulateShape(contour, holes); } catch { tris = []; }
     const all = contour.concat(...holes);
@@ -1068,9 +1082,10 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
       // drawn into scratch, then kept with the walls if it changes the building's outline (a
       // mansard, tiers, a crown) or with the detail if it's only things standing on the roof
       const tr = split ? acc() : ra, tw = split ? acc() : wa;
-      const rt = rooftop({ ra: tr, wa: tw, world, rnd, b, o: minRect(b.outer), base, top, vo, wall: [wr, wg, wb], facade, design: designsOf(kinds[ki])[design] ?? '', region: region.id });
+      // (a garage keeps its roof clear for skating; the dice are thrown all the same, so the buildings after it come out as they would have)
+      const rt = rooftop({ ra: garage ? acc() : tr, wa: garage ? acc() : tw, world: garage ? ghost(world) : world, rnd, b, o: minRect(b.outer), base, top, vo, wall: [wr, wg, wb], facade, design: designsOf(kinds[ki])[design] ?? '', region: region.id });
       if (split) { pour(rt.big ? ra : dRoofs[ci], tr); pour(rt.big || wa !== walls[ci][ki] ? wa : dWalls[ci][ki], tw); }
-      if (rt.kind !== 'plain') { info.sig += '|' + rt.kind; info.roofItems = rt.items; info.ridge = Math.max(info.ridge ?? top, rt.ridge); if (rt.big) info.crowned = true; }
+      if (rt.kind !== 'plain' && !garage) { info.sig += '|' + rt.kind; info.roofItems = rt.items; info.ridge = Math.max(info.ridge ?? top, rt.ridge); if (rt.big) info.crowned = true; }
     }
   }
 
@@ -1103,6 +1118,9 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
     setNight(k: number) { ROOMS.uRoomNight.value = k; wallMat.emissiveIntensity = k * 0.6; storeMat.emissiveIntensity = k * 0.9; },
   };
 }
+
+/** a world to build something in that isn't kept */
+const ghost = (w: World): World => Object.assign(Object.create(w) as World, { add: <T>(s: T) => s, addRail: <T>(r: T) => r, addWall: <T>(s: T) => s, addFacade() {} });
 
 /** awnings and canopies: white, teal, red, orange, sky, sunflower */
 /** a number that belongs to a building's spot, without touching the shared random sequence */

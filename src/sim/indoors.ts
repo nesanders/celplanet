@@ -1,6 +1,7 @@
 import { mulberry32 } from '../core/math';
 import { pointInRing } from '../geo/geom';
 import type { Room, World } from '../world/collision';
+import type { Floor } from '../world/interiors';
 import type { Gathering, Look, Role, Slot } from './gatherings';
 
 // The people inside the rooms (interiors.ts). A room says where there's a seat, a counter, a shop
@@ -30,18 +31,20 @@ export class Nav {
   private busy: Float32Array;
   private floors: ReturnType<World['surfaces']['query']>;
 
-  constructor(private room: Room, private world: World) {
+  /** `level`: one floor of a garage, which knows for itself what stands on it */
+  constructor(private room: Room, private world: World, private level?: Floor) {
     this.ox = room.minX - 3.6; this.oz = room.minZ - 3.6;
     this.nx = Math.ceil((room.maxX - room.minX + 7.2) / STEP); this.nz = Math.ceil((room.maxZ - room.minZ + 7.2) / STEP);
     const all = world.surfaces.query(room.minX - 3, room.minZ - 3, room.maxX + 3, room.maxZ + 3);
     this.floors = all.filter((s) => s.name === 'interior floor');
     // what stands on the floor, off its own shapes (a balcony is a roof as far as the floor's concerned)
     const things = all.filter((s) => !s.deck && !s.soft && s.name !== 'interior floor' && s.name !== 'roof');
+    const blocked = (x: number, z: number) => !!level && level.blocks.some((b) => { const dx = x - b.x, dz = z - b.z, c = Math.cos(b.ang), s = Math.sin(b.ang); return Math.abs(dx * c + dz * s) < b.hu && Math.abs(-dx * s + dz * c) < b.hv; });
     const { nx, nz } = this, INF = 1e6, f = new Float32Array(nx * nz);
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
       const x = this.ox + (i + 0.5) * STEP, z = this.oz + (j + 0.5) * STEP;
-      let open = this.inside(x, z);
-      if (open) { const y = this.floor(x, z); for (const s of things) if (x > s.minX && x < s.maxX && z > s.minZ && z < s.maxZ) { const h = s.height(x, z); if (h > y + 0.12 && h < room.y1) { open = false; break; } } }
+      let open = this.inside(x, z) && !blocked(x, z);
+      if (open && !level?.ring) { const y = this.floor(x, z); for (const s of things) if (x > s.minX && x < s.maxX && z > s.minZ && z < s.maxZ) { const h = s.height(x, z); if (h > y + 0.12 && h < room.y1) { open = false; break; } } }
       f[j * nx + i] = open ? INF : 0;
     }
     // exact distances, a row at a time and then a column at a time
@@ -65,11 +68,13 @@ export class Nav {
   }
 
   private inside(x: number, z: number) {
+    if (this.level?.ring) return pointInRing(x, z, this.level.ring);
     if (this.room.polys.some((p) => pointInRing(x, z, p))) return true;
     return this.room.doors.some((d) => { const o = (x - d.x) * d.nx + (z - d.z) * d.nz; return o > -0.8 && o < 3 && Math.abs(-(x - d.x) * d.nz + (z - d.z) * d.nx) < d.w / 2; });
   }
   /** the bare floor */
   floor(x: number, z: number) {
+    if (this.level?.ring) return this.level.y;
     for (const s of this.floors) { const y = s.height(x, z); if (y > -1e6) return y; }
     let y = this.room.y0, bd = Infinity;
     for (const d of this.room.doors) { const q = (x - d.x) ** 2 + (z - d.z) ** 2; if (q < bd) { bd = q; y = d.y; } }
@@ -158,10 +163,10 @@ export function onLoop(lp: Loop, t: number, side: number, out: { x: number; y: n
 
 export function planIndoors(rooms: Room[], world: World, seed: number, fill: number): Gathering[] {
   const out: Gathering[] = [];
-  for (const [ri, room] of rooms.entries()) {
-    const r = mulberry32(seed ^ (0x51ab7 + ri * 7919)), nav = new Nav(room, world), folk = room.folk;
+  for (const [ri, room] of rooms.entries()) for (const [fi, level] of (room.floors ?? [undefined]).entries()) {
+    const r = mulberry32(seed ^ (0x51ab7 + ri * 7919 + fi * 104729)), nav = new Nav(room, world, level), folk = level?.folk ?? room.folk;
     const cx = (room.minX + room.maxX) / 2, cz = (room.minZ + room.maxZ) / 2;
-    const g: Gathering = { kind: 'indoor', x: cx, z: cz, y: room.y0, r: Math.hypot(room.maxX - room.minX, room.maxZ - room.minZ) / 2, slots: [], room, nav, life: true };
+    const g: Gathering = { kind: 'indoor', x: cx, z: cz, y: level?.y ?? room.y0, r: Math.hypot(room.maxX - room.minX, room.maxZ - room.minZ) / 2, slots: [], room, nav, life: true, roof: level?.roof };
     // whoever has a place: most seats, every counter, some of the rest
     for (const a of folk.anchors) {
       if (r() > (a.p ?? 1) * (a.p === undefined ? 1 : fill)) continue;
@@ -177,7 +182,7 @@ export function planIndoors(rooms: Room[], world: World, seed: number, fill: num
     // b-boys who've found somewhere dry with a good floor
     const c = folk.rings.find((c) => nav.space(c.x, c.z, true) > 3.9);
     if (c) {
-      const y = nav.floor(c.x, c.z), cy: Gathering = { kind: 'cypher', x: c.x, z: c.z, y, r: 3.6, slots: [], room, nav };
+      const y = nav.floor(c.x, c.z), cy: Gathering = { kind: 'cypher', x: c.x, z: c.z, y, r: 3.6, slots: [], room, nav, roof: level?.roof };
       for (let i = 0; i < 3; i++) cy.slots.push({ role: 'bboy', x: c.x, z: c.z, y, yaw: 0 });
       for (let i = 0, n = Math.round(6 + 5 * fill); i < n; i++) { const a = (i / n) * 6.2832 + r() * 0.2, d = 3.1 + r() * 0.5; cy.slots.push({ role: 'clap', x: c.x + Math.sin(a) * d, z: c.z + Math.cos(a) * d, y, yaw: a + Math.PI }); }
       nav.stand(c.x, c.z, 3.9);
@@ -212,7 +217,7 @@ export function planIndoors(rooms: Room[], world: World, seed: number, fill: num
       for (let i = 0; i < count; i++) {
         const off = i * gap + r() * Math.min(1.5, gap * 0.2), pair = r() < 0.3, side = pair ? Math.min(0.38, wide) : (r() - 0.5) * 2 * Math.min(0.35, wide), k = r();
         const kid = pair && r() < 0.35;
-        const carry = room.kind === 'arcade' || room.look === 'market' ? (k < 0.5 ? 'bags' : k < 0.62 ? 'cup' : 'none') : room.look === 'station' ? (k < 0.4 ? 'case' : k < 0.55 ? 'phone' : k < 0.65 ? 'cup' : 'none')
+        const carry = room.look === 'garage' ? (k < 0.4 ? 'bags' : k < 0.6 ? 'phone' : k < 0.7 ? 'cup' : 'none') : room.kind === 'arcade' || room.look === 'market' ? (k < 0.5 ? 'bags' : k < 0.62 ? 'cup' : 'none') : room.look === 'station' ? (k < 0.4 ? 'case' : k < 0.55 ? 'phone' : k < 0.65 ? 'cup' : 'none')
           : room.look === 'gallery' ? (k < 0.35 ? 'camera' : k < 0.5 ? 'phone' : 'none') : k < 0.55 ? 'parcel' : 'none';
         const look: Look | undefined = room.look === 'warehouse' && room.kind === 'hall' ? 'apron' : undefined;
         g.slots.push({ role: 'passer', x: lp.x[0], y: lp.y[0], z: lp.z[0], yaw: 0, loop: lp, s: off, lat: side, carry, look });

@@ -575,6 +575,8 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
       // (fences too: one drawn across a carriageway is a gate or a mapping slip, and it stood there
       // as a see-through panel nothing collided with)
       if (roads.clearance((ax + bx) / 2, (az + bz) / 2, true) < 0) { prev = null; continue; }
+      // (nor across the way into a room)
+      if (world.acrossDoorway(ax, az, bx, bz, 6)) { prev = null; continue; }
       const mat = kind === 'hedge' ? hedgeMat : kind === 'fence' || kind === 'guard_rail' ? fenceMat : wallMat;
       const top = Math.max(ya, yb) + h;
       // a garden wall the map runs into a building stops at the building
