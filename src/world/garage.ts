@@ -130,7 +130,7 @@ function planGarage(b: Building, world: World, other: Other, street: Street, hal
   // somewhere to jump out: over a door, across open street
   for (const d of doors) {
     let clear = Math.abs(d.x + d.nx * 24) < half - 6 && Math.abs(d.z + d.nz * 24) < half - 6;
-    for (let k = 1; k < 22 && clear; k += 1.5) for (const l of [-2.5, 2.5]) { const x = d.x + d.nx * k - d.nz * l, z = d.z + d.nz * k + d.nx * l; if (other(x, z, b, 40) || !isNaN(world.waterAt(x, z)) || Math.abs(world.terrainAt(x, z) - d.y) > 2.5) { clear = false; break; } }
+    for (let k = 1; k < 15 && clear; k += 1.5) for (const l of [-2.5, 2.5]) { const x = d.x + d.nx * k - d.nz * l, z = d.z + d.nz * k + d.nx * l; if (other(x, z, b, 40) || !isNaN(world.waterAt(x, z)) || Math.abs(world.terrainAt(x, z) - d.y) > 2.5) { clear = false; break; } }
     if (clear) { g.jump = { edge: d.edge, s: (d.s0 + d.s1) / 2, x: d.x, z: d.z, nx: d.nx, nz: d.nz }; break; }
   }
   return { b, kind: 'garage', look: 'garage', name: b.name ?? '', doors, hall: { cx, cz, ang, hl, hw }, hw: DW, floor: best.y, clear: STOREY, need: 7, garage: g };

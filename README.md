@@ -240,6 +240,11 @@ settings turns them off from the next square (`?interiors=0` or `1` overrides it
 - **A hall**: one big room with two or three ways in. A station gets a clock, departure boards and
   rows of benches; a market gets stalls with counters to grind; a museum or library gets a gallery;
   a warehouse gets crates, ledges and ramps. High ones have a balcony with stairs and rails.
+- **A parking garage**: up to three in a city that has them on the map, one elsewhere. Two ramps side
+  by side climb through every floor to the roof, a ramp and a U-turn each. Handrails, parapets, kerbs
+  and parked cars to grind, a painted number and a colour for each floor, and on a lower floor a gap in
+  the parapet with a kicker out over the street. From the roof a wire goes on to a taller building,
+  from roof to roof as far as the high route where it's in reach, and another down to a lower one.
 
 The doorways have lit signs, and the street map marks them (WAY IN). See `src/world/interiors.ts`:
 
@@ -248,6 +253,13 @@ The doorways have lit signs, and the street map marks them (WAY IN). See `src/wo
   is labelled still get them. How many goes by the floors stacked over each square metre of ground
   (`roomsFor`). They're spread out, and each one of a kind makes another of it less wanted. Nothing is cut where a doorway would open onto a wall, water, a steep
   bank or nowhere near a street. A square with no big buildings gets no rooms.
+- *Garages* (`src/world/garage.ts`). Buildings the map calls parking come first; a city square without
+  one makes a garage of a plain unnamed block. Not one with a tower, footbridge or railway over or
+  through it. The street floor is a room like the others; the floors above cover the whole footprint
+  and are open all round. They're stacked `deck` surfaces, and what stands on them (cars, ramps,
+  parapets) says with `Surface.from` how high your feet must be for it to count, so it isn't there for
+  the floors below. Past 110 m a flat backdrop stands in for the inside. The wires are `garageWays` in
+  `highroute.ts`.
 - *How it's cut.* The footprint stays as it was. The solid building gets a hole the shape of the room,
   a slab goes over it from the ceiling to the roof, and the facade is drawn with the doorways cut
   out. Whatever later stands on the roof stops at the roof.

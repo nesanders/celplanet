@@ -39,13 +39,20 @@ export class Nav {
     this.floors = all.filter((s) => s.name === 'interior floor');
     // what stands on the floor, off its own shapes (a balcony is a roof as far as the floor's concerned)
     const things = all.filter((s) => !s.deck && !s.soft && s.name !== 'interior floor' && s.name !== 'roof');
-    const blocked = (x: number, z: number) => !!level && level.blocks.some((b) => { const dx = x - b.x, dz = z - b.z, c = Math.cos(b.ang), s = Math.sin(b.ang); return Math.abs(dx * c + dz * s) < b.hu && Math.abs(-dx * s + dz * c) < b.hv; });
     const { nx, nz } = this, INF = 1e6, f = new Float32Array(nx * nz);
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
       const x = this.ox + (i + 0.5) * STEP, z = this.oz + (j + 0.5) * STEP;
-      let open = this.inside(x, z) && !blocked(x, z);
+      let open = this.inside(x, z);
       if (open && !level?.ring) { const y = this.floor(x, z); for (const s of things) if (x > s.minX && x < s.maxX && z > s.minZ && z < s.maxZ) { const h = s.height(x, z); if (h > y + 0.12 && h < room.y1) { open = false; break; } } }
       f[j * nx + i] = open ? INF : 0;
+    }
+    // (and what a garage's floor says is on it, a thing at a time)
+    for (const b of level?.blocks ?? []) {
+      const c = Math.cos(b.ang), s = Math.sin(b.ang), ex = Math.abs(c) * b.hu + Math.abs(s) * b.hv, ez = Math.abs(s) * b.hu + Math.abs(c) * b.hv;
+      for (let j = Math.max(0, Math.floor((b.z - ez - this.oz) / STEP)); j < Math.min(nz, Math.ceil((b.z + ez - this.oz) / STEP)); j++) for (let i = Math.max(0, Math.floor((b.x - ex - this.ox) / STEP)); i < Math.min(nx, Math.ceil((b.x + ex - this.ox) / STEP)); i++) {
+        const dx = this.ox + (i + 0.5) * STEP - b.x, dz = this.oz + (j + 0.5) * STEP - b.z;
+        if (Math.abs(dx * c + dz * s) < b.hu && Math.abs(-dx * s + dz * c) < b.hv) f[j * nx + i] = 0;
+      }
     }
     // exact distances, a row at a time and then a column at a time
     const n = Math.max(nx, nz), g = new Float64Array(n), d = new Float64Array(n), v = new Int32Array(n), zz = new Float64Array(n + 1);
