@@ -943,6 +943,8 @@ let route: RouteRecorder | null = null;
 let gangs: Gangs | null = null;
 let boomboxes: Boomboxes | null = null;
 let secrets: Secrets | null = null;
+/** (what the points buy is said after what they were for) */
+let sayAfter = 0;
 addEventListener('pagehide', () => route?.save());
 let design: TagDesign = loadDesign();
 let sky: THREE.Mesh | null = null;
@@ -1261,7 +1263,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     sights = new Sights(c, hud.root);
     sights.enabled = settings.sights;
     ladder = new LadderPower(c, dens, seedFor(p.lat, p.lon) ^ 0x1add, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4), !trade);
-    powers = trade ? new PowerTrade(mag, ladder, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4)) : null;
+    powers = trade ? new PowerTrade(mag, ladder, hud.root, (t, col, sub) => { const wait = sayAfter - performance.now(), of = session; if (wait > 0) setTimeout(() => { if (session === of) hud.announce(t, col, sub, 2.4); }, wait); else hud.announce(t, col, sub, 2.4); }) : null;
     { const pw = powers; graffiti.onTagged = (s) => pw?.earn(TAG_POINTS[s.kind] * s.mult); }
     if (powers && free) powers.unlockAll();
     if (powers && carry?.power) powers.unpack(carry.power);
@@ -1292,7 +1294,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     const gapScorer = new GapScorer(c.kit.lines, c.world, (name, col, n, of) => hud.announce(name, col, `${n}/${of} gaps linked`, 2.6));
     // (right after the traffic, which starts the list of moving surfaces afresh each frame)
     c.high.hoists.onRide = () => hud.announce('GOING UP', MARK.lift, 'jump off wherever you like', 2.6);
-    { const pw = powers; secrets = new Secrets(c.world, md.proj, (r, n, of, pts) => { pw?.earn(pts); hud.announce('SECRET FOUND', '#ffd23a', `${NAMES[r.secret!]} · ${n}/${of}`, 3.4); }); }
+    { const pw = powers; secrets = new Secrets(c.world, md.proj, (r, n, of, pts) => { hud.announce('SECRET FOUND', '#ffd23a', `${NAMES[r.secret!]} · ${n}/${of}${pw && !pw.free ? ` · +${pts} PTS` : ''}`, 3.4); sayAfter = performance.now() + 3400; pw?.earn(pts); }); }
     session.actors.push(secrets, traffic, c.high.hoists, crowd, fauna, graffiti, clutter, locals, districts, new GlassRoofs(c.world, (up) => hud.announce(up ? 'OUT THROUGH THE ROOF' : 'THROUGH THE SKYLIGHT', '#a8e2f6', '', 1.8)), ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, boomboxes, sights, gapScorer);
     { const cr = crowd, gg = gangs, ss = session; ss.witnesses.push((at, k) => { cr.witness(at, k, ss); gg.witness(at, k); }); }
     scene.add(session.group, traffic.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group, mag.group, ladder.group, gangs.group, boomboxes.group);
