@@ -379,7 +379,7 @@ export class Trains implements Actor {
     const S = SORTS[l.kind] ?? SORTS.rail, open = l.loop || (l.ends[0] === 'edge' && l.ends[1] === 'edge');
     const get = (k: Kind) => { let s = this.built.get(k); if (!s) this.built.set(k, s = MAKE[k]()); return s; };
     // goods on the main line now and then, if it can run straight through (the engine's at the front)
-    const freight = l.kind === 'rail' && open && l.len > 500 && this.rnd() < 0.35;
+    const freight = l.kind === 'rail' && open && l.len > 500 && this.rnd() < (l.stops.length ? 0.35 : 0.7);
     const kinds: Kind[] = [];
     if (freight) { kinds.push('loco'); const n = 5 + Math.floor(this.rnd() * 3); for (let i = 0; i < n; i++) kinds.push((['boxcar', 'tanker', 'flat'] as const)[Math.floor(this.rnd() * 3)]); }
     else {

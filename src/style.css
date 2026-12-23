@@ -303,6 +303,18 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .bigmap .lgsec + .lgsec { border-top: 2px dashed rgba(255,251,224,0.18); padding-top: 9px; }
 .bigmap .lgtitle { font-family: Bungee, sans-serif; font-size: 14px; color: #ffd400; letter-spacing: 2px; margin-bottom: 3px; }
 .bigmap .lgrow { display: flex; align-items: center; gap: 9px; white-space: nowrap; min-height: 30px; }
+/* a kind you can point at or click: lit when it's on the map, dimmed when it isn't */
+.bigmap .lgrow[data-layer] { cursor: pointer; border-radius: 8px; margin: 0 -6px; padding: 0 6px; user-select: none; -webkit-user-select: none; }
+.bigmap .lgrow.hid > * { opacity: 0.42; }
+.bigmap .lgrow.hid .lgicon, .bigmap .lgrow.hid .lg { filter: grayscale(1); }
+.bigmap .lgrow.hid .lgc { background: transparent; color: #fffbe0; box-shadow: inset 0 0 0 2px #fffbe0; }
+@media (hover: hover) { .bigmap .lgrow[data-layer]:hover { background: rgba(255,251,224,0.12); } }
+.bigmap .lgrow.solo { background: #4a3f78; }
+.bigmap .lgrow.solo > * { opacity: 1; filter: none; }
+.bigmap .lgrow:focus-visible { outline: 2px solid #ffd400; }
+.bigmap .lgset { float: right; display: flex; gap: 6px; }
+.bigmap .lgset button { width: auto; height: auto; font-size: 10px; padding: 4px 7px; border-width: 2px; border-radius: 7px; box-shadow: 2px 2px 0 #14082b; }
+.bigmap .lghint { font-size: 9px; color: #b9b0e0; letter-spacing: 0.5px; line-height: 1.35; margin-bottom: 4px; }
 .bigmap .lgrow.off { opacity: 0.35; }
 .bigmap .lgrow.off .lgc { display: none; }
 .bigmap .lgicon { flex: none; width: 30px; height: 30px; }
@@ -332,6 +344,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .bigmap .lgsec + .lgsec { border-top: 0; padding-top: 0; }
   .bigmap .lgt small { display: none; }
   .bigmap .lgrow { min-height: 24px; }
+  /* two columns, so more of the switches are in reach of a thumb without scrolling */
+  .bigmap .lgmarks { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 14px; width: 100%; }
+  .bigmap .lgmarks .lgtitle, .bigmap .lgmarks .lghint { grid-column: 1 / -1; }
+  .bigmap .lgmarks .lgrow { min-height: 30px; gap: 5px; font-size: 9px; letter-spacing: 0; white-space: normal; }
+  .bigmap .lgmarks .lgicon { width: 24px; height: 24px; }
+  .bigmap .lgmarks .lgc { font-size: 9px; padding: 2px 5px; }
 }
 
 /* ---------------------------------------------------------------- paint: cans, walls, spray prompt, beat bar */

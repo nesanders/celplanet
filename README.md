@@ -140,7 +140,10 @@ the street map as little pink boxes.
 marker drawn in the legend just as on the map, with counts: cans, walls left by kind, painted,
 skaters), and a GPS TRACK panel. Your route is recorded by default every time you skate (pause it and
 on there; each switch-on starts a new segment), drawn on the map as a pink dashed line, and
-downloads as a GPX 1.1 track with real latitude, longitude, height and time. The last eight routes
+downloads as a GPX 1.1 track with real latitude, longitude, height and time. Point at a line of the
+legend to see that kind of thing alone on the map, and click (or tap) it to show or hide it: your
+choice is remembered, and the hold-Tab map uses it too. To begin with only the walls to paint, the
+shops, your waypoint and your route are shown; ALL and FEWER switch the lot. The last eight routes
 are kept in your browser and listed on the globe screen under YOUR ROUTES, each with a thumbnail,
 distance and time: click one to go back to that square, ⬇ for its GPX, ✕ to forget it.
 
@@ -720,10 +723,23 @@ an icon. Every wall you've hit shows your current tag.
 - **Density** (`src/sim/density.ts`): no head counts exist in OSM, so busyness is estimated per 50 m
   cell from floor area (footprint × storeys) and nearby shops, food, stations and bus stops.
 - **Traffic** (`src/sim/traffic.ts`): every drivable way becomes lanes (two per direction on big
-  roads) on the correct side of the road for the country, joined into a graph at shared OSM nodes.
-  Cars keep their distance, slow for corners, take turns at junctions, follow the terrain, and brake
-  hard (screech, tyre smoke, horn) for a skater in their path. Only the neighbourhood around the
-  player is simulated, at a density from road class × the density map.
+  roads) on the correct side of the road for the country. Mapped streets are often untidy, so
+  `src/sim/lanes.ts` tidies them first: loose ends are joined up, the bits of one junction grouped,
+  lanes drawn twice dropped, lanes moved round (or closed off at) anything standing in them, and
+  their ends pulled back clear of crossing traffic and behind zebra crossings. Turns are smooth
+  curves, and any two that cross know where. Drivers look along their whole route: they keep a gap
+  that grows with speed, slow for bends, give way by road size and turn (oncoming traffic first when
+  turning across it), don't enter a junction they can't leave, change lanes, indicate, and show
+  brake lights. They stop for people and trains, go round someone standing in the road if there's
+  room, and brake hard (screech, tyre smoke, horn) for a skater in their path. Only the
+  neighbourhood around the player is simulated, at a density from road class × the density map.
+- **Trains** (`src/sim/trains.ts`): mapped tracks above ground are strung into lines, and up to
+  eight trains (four on low quality) run on them, of the kind the track is for: trams, metros,
+  commuter trains, goods trains, monorails and little park trains. They slow for bends, stop at
+  stations, turn round at the end of a line and wait for each other where lines cross; at night
+  their windows are lit. They sound a horn or bell and brake for whoever is on the track, but a
+  heavy train needs room to stop, and being hit throws you. Land on a roof to ride it (TRAIN SURF),
+  let one just miss you (CLOSE CALL), or hang on behind with HITCH.
 - **Traffic lights** (`src/sim/signals.ts`): mapped signal nodes are matched to the junctions they
   guard (in vector-tile squares, which carry none, junctions of two main roads get lights); nearby
   junction nodes of one crossing share a controller that cycles green, amber and all-red for the
@@ -1307,5 +1323,4 @@ tools/        fetch_presets.ts: bundles the menu presets' map data into public/p
   cached for the next visit. The bundled preset maps are a snapshot from when they were fetched. Very dense squares (central Tokyo, Manhattan) take longer to build.
 - Building interiors are skipped apart from the rooms you can skate into (see Rooms inside), and so are tunnels and underground roads. Untagged building heights are
   estimates.
-- Turning traffic doesn't yield to oncoming cars on green; unsignalised junctions are
-  first-come, first-served.
+- On narrow streets shared with trams, cars coming the other way can brush the side of one.

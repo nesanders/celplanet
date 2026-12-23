@@ -2,7 +2,7 @@ import { esc } from '../core/html';
 import type { MapData } from '../geo/mapdata';
 import type { Session } from '../game/session';
 import { CAN_MAX, type Graffiti, type Ahead } from '../game/graffiti';
-import { MARK, INK, drawPin, drawCan, drawYou, drawSkater, strokeRoute, drawFlag, drawArrow, drawShop, drawLift, drawDraft, drawRadio, drawDoor } from './mapmarks';
+import { MARK, INK, drawPin, drawCan, drawYou, drawSkater, strokeRoute, drawFlag, drawArrow, drawShop, drawLift, drawDraft, drawRadio, drawDoor, drawTrain } from './mapmarks';
 import { unseen } from '../game/secrets';
 
 /** HELP TIPS setting: 0 always, 1 each kind of tip a few times then quiet, 2 never */
@@ -15,6 +15,17 @@ export const MAP_COLS = {
   sand: '#7a6c52', pitch: '#356f55', plaza: '#372a66', parking: '#372a66', building: '#5d4aa6', major: '#f2d79a', street: '#e9e2cf', path: 'rgba(233,226,207,0.42)', coaster: '#ff7ac0',
 };
 export const SPOT_COLS = { tag: MARK.tag, piece: MARK.piece, roof: MARK.roof };
+/** the kinds of thing on the street map that can be shown or hidden, and whether they are to begin with */
+export const MAP_LAYERS = {
+  tag: true, piece: true, roof: true, crown: true, shops: true, flag: true, route: true,
+  cans: false, high: false, done: false, skaters: false, radios: false, doors: false, secrets: false, lifts: false, drafts: false, highway: false, lines: false, trains: false,
+};
+/** and the kinds of ground under them */
+export const MAP_GROUND = { major: true, street: true, path: true, building: true, park: true, water: true, plaza: true, coaster: true };
+export type MapLayer = keyof typeof MAP_LAYERS | keyof typeof MAP_GROUND;
+const groundOf = (kind: string): MapLayer | '' => (kind === 'water' || kind === 'plaza' ? kind : kind === 'parking' ? 'plaza' : /^(park|grass|wood|scrub|wetland|pitch)$/.test(kind) ? 'park' : '');
+/** which of them a wall is (each is one only) */
+export const wallLayer = (sp: { kind: 'tag' | 'piece' | 'roof'; tagged: boolean; crown?: boolean; mult: number; room?: unknown }): MapLayer => (sp.tagged ? 'done' : sp.crown ? 'crown' : sp.mult > 1 && !sp.room ? 'high' : sp.kind);
 /** what else the street map shows: your recorded route and the other skaters (set by the game) */
 export interface MapExtras {
   route?: () => number[]; skaters?: () => { x: number; z: number; col: string }[];
@@ -23,7 +34,10 @@ export interface MapExtras {
   /** the high route's links, the lifts and the updrafts */
   high?: () => { a: { x: number; z: number }; b: { x: number; z: number }; kind: string }[];
   /** doorways into the rooms you can skate through */
-  doors?: () => { x: number; z: number }[];
+  doors?: () => { x: number; z: number; secret?: boolean }[];
+  /** the lines trains run on, and the trains */
+  tracks?: () => { x: ArrayLike<number>; z: ArrayLike<number> }[];
+  trains?: () => { x: number; z: number }[];
   lifts?: () => { x: number; z: number }[];
   drafts?: () => { x: number; z: number }[];
   /** people carrying boom boxes */
@@ -125,7 +139,7 @@ export class HUD {
   private md: MapData | null = null;
 
   /** water, parks, roads and buildings through a projection (k = pixels per metre) */
-  private paintBase(g: CanvasRenderingContext2D, P: (x: number, z: number) => [number, number], k: number, view?: { x0: number; z0: number; x1: number; z1: number }) {
+  private paintBase(g: CanvasRenderingContext2D, P: (x: number, z: number) => [number, number], k: number, view?: { x0: number; z0: number; x1: number; z1: number }, show: (l: MapLayer | '') => boolean = () => true) {
     const md = this.md!;
     const poly = (r: number[]) => { g.beginPath(); for (let i = 0; i < r.length; i += 2) { const [x, y] = P(r[i], r[i + 1]); if (i) g.lineTo(x, y); else g.moveTo(x, y); } g.closePath(); };
     const line = (p: number[]) => { g.beginPath(); for (let i = 0; i < p.length; i += 2) { const [x, y] = P(p[i], p[i + 1]); if (i) g.lineTo(x, y); else g.moveTo(x, y); } };
@@ -138,22 +152,23 @@ export class HUD {
     };
     for (const a of md.areas) {
       const col = MAP_COLS[a.kind as keyof typeof MAP_COLS];
-      if (!col || !near(a.outer)) continue;
+      if (!col || !show(groundOf(a.kind)) || !near(a.outer)) continue;
       g.fillStyle = col;
       poly(a.outer); g.fill();
     }
     g.strokeStyle = MAP_COLS.water; g.lineCap = 'round'; g.lineJoin = 'round';
-    for (const w of md.waterlines) { if (!near(w.pts)) continue; g.lineWidth = Math.max(2, w.width * k); line(w.pts); g.stroke(); }
+    if (show('water')) for (const w of md.waterlines) { if (!near(w.pts)) continue; g.lineWidth = Math.max(2, w.width * k); line(w.pts); g.stroke(); }
     for (const r of md.roads) {
-      if (!near(r.pts)) continue;
-      g.strokeStyle = r.car ? (/motorway|trunk|primary|secondary/.test(r.cls) ? MAP_COLS.major : MAP_COLS.street) : MAP_COLS.path;
+      const kind = r.car ? (/motorway|trunk|primary|secondary/.test(r.cls) ? 'major' : 'street') : 'path';
+      if (!show(kind) || !near(r.pts)) continue;
+      g.strokeStyle = MAP_COLS[kind];
       g.lineWidth = Math.max(1.2, r.width * k * (r.car ? 1 : 0.8));
       line(r.pts); g.stroke();
     }
     g.fillStyle = MAP_COLS.building;
-    for (const b of md.buildings) { if (!near(b.outer)) continue; poly(b.outer); g.fill(); }
+    if (show('building')) for (const b of md.buildings) { if (!near(b.outer)) continue; poly(b.outer); g.fill(); }
     // coaster track over the top of everything, as in life, with the rides as dots
-    for (const [w, over] of [[4.4, false], [2, true]] as [number, boolean][]) {
+    if (show('coaster')) for (const [w, over] of [[4.4, false], [2, true]] as [number, boolean][]) {
       const t = Math.max(1, Math.min(2.2, k * 0.8));
       g.lineWidth = w * t; g.strokeStyle = over ? MAP_COLS.coaster : '#1a0f38';
       for (const c of md.coasters) if (near(c.pts)) { line(c.pts); g.stroke(); }
@@ -241,6 +256,10 @@ export class HUD {
    * you. `view` is the centre in world metres and the zoom (1 = the whole square fills the canvas).
    */
   extras: MapExtras = {};
+  /** what the street map shows, by kind */
+  layers: Record<string, boolean> = { ...MAP_LAYERS, ...MAP_GROUND };
+  /** just the one kind, while it's being pointed at in the legend */
+  solo: MapLayer | null = null;
   /** where you said you're heading (set on the big map), or null */
   waypoint: { x: number; z: number } | null = null;
 
@@ -264,7 +283,10 @@ export class HUD {
     // the square itself, then everything on it
     const [sx0, sy0] = P(-this.half, -this.half);
     g.fillStyle = MAP_COLS.ground; g.fillRect(sx0, sy0, this.half * 2 * k, this.half * 2 * k);
-    this.paintBase(g, P, k, vb);
+    // (pointing at a kind of ground shows that alone; at a kind of thing, that alone on the whole map)
+    const solo = this.solo, soloGround = !!solo && solo in MAP_GROUND;
+    const show = (l: MapLayer) => (solo ? l === solo : this.layers[l]), ground = (l: MapLayer | '') => (soloGround ? l === solo : !l || this.layers[l]);
+    this.paintBase(g, P, k, vb, ground);
     // the square's edge: where the world ends
     g.strokeStyle = 'rgba(255,251,224,0.5)'; g.lineWidth = 3 * f; g.setLineDash([14 * f, 10 * f]);
     g.strokeRect(sx0, sy0, this.half * 2 * k, this.half * 2 * k); g.setLineDash([]);
@@ -274,7 +296,7 @@ export class HUD {
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
     for (const l of this.labels) {
       if (placed.length >= 140) break;
-      if (!inView(l.x, l.z)) continue;
+      if (!inView(l.x, l.z) || !ground(l.major ? 'major' : 'street')) continue;
       if (placed.some((p) => Math.hypot(p.x - l.x, p.z - l.z) < gap)) continue;
       placed.push(l);
       const [x, y] = P(l.x, l.z);
@@ -288,7 +310,7 @@ export class HUD {
     }
     const ms = f * Math.min(1.35, 0.9 + view.zoom * 0.12); // marker scale
     // skate lines: a dashed run in each line's colour, a ringed dot where it starts
-    for (const ln of this.extras.lines?.() ?? []) {
+    if (show('lines')) for (const ln of this.extras.lines?.() ?? []) {
       const pts: [number, number][] = [];
       for (let i = 0; i < ln.path.length; i += 2) pts.push(P(ln.path[i], ln.path[i + 1]));
       if (pts.length < 2 || !pts.some(([x, y]) => x > -50 && y > -50 && x < g.canvas.width + 50 && y < g.canvas.height + 50)) continue;
@@ -306,17 +328,27 @@ export class HUD {
         g.lineWidth = 4 * f; g.strokeStyle = INK; g.strokeText(ln.name, sx, sy - 9 * ms); g.fillStyle = ln.col; g.fillText(ln.name, sx, sy - 9 * ms);
       }
     }
+    // the lines trains run on, and where the trains are
+    if (show('trains')) {
+      g.lineJoin = 'round'; g.lineCap = 'butt';
+      for (const [w, col, dash] of [[6, INK, []], [3.4, MARK.train, []], [1.5, INK, [5, 5]]] as [number, string, number[]][]) {
+        g.strokeStyle = col; g.lineWidth = w * ms; g.setLineDash(dash.map((d) => d * ms));
+        for (const l of this.extras.tracks?.() ?? []) { g.beginPath(); for (let i = 0; i < l.x.length; i += 2) { const [x, y] = P(l.x[i], l.z[i]); if (i) g.lineTo(x, y); else g.moveTo(x, y); } g.stroke(); }
+      }
+      g.setLineDash([]);
+      for (const o of this.extras.trains?.() ?? []) if (inView(o.x, o.z)) { const [x, y] = P(o.x, o.z); drawTrain(g, x, y, ms * 1.25); }
+    }
     // the high route's wires and bridges, the lifts and the updrafts
-    for (const l of this.extras.high?.() ?? []) {
+    if (show('highway')) for (const l of this.extras.high?.() ?? []) {
       const [ax, ay] = P(l.a.x, l.a.z), [bx, by] = P(l.b.x, l.b.z);
       g.lineCap = 'round';
       for (const [w, col] of [[(l.kind === 'bridge' ? 9 : 5.5) * ms, INK], [(l.kind === 'bridge' ? 5 : 2.4) * ms, MARK.high]] as [number, string][]) { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); }
     }
-    for (const o of this.extras.drafts?.() ?? []) if (inView(o.x, o.z)) { const [x, y] = P(o.x, o.z); drawDraft(g, x, y, ms * 1.1); }
-    for (const o of this.extras.doors?.() ?? []) if (inView(o.x, o.z)) { const [x, y] = P(o.x, o.z); drawDoor(g, x, y, ms * 1.1); }
-    for (const o of this.extras.lifts?.() ?? []) if (inView(o.x, o.z)) { const [x, y] = P(o.x, o.z); drawLift(g, x, y, ms * 1.1); }
+    if (show('drafts')) for (const o of this.extras.drafts?.() ?? []) if (inView(o.x, o.z)) { const [x, y] = P(o.x, o.z); drawDraft(g, x, y, ms * 1.1); }
+    for (const o of this.extras.doors?.() ?? []) if (show(o.secret ? 'secrets' : 'doors') && inView(o.x, o.z)) { const [x, y] = P(o.x, o.z); drawDoor(g, x, y, ms * 1.1); }
+    if (show('lifts')) for (const o of this.extras.lifts?.() ?? []) if (inView(o.x, o.z)) { const [x, y] = P(o.x, o.z); drawLift(g, x, y, ms * 1.1); }
     // your route, if you're recording one
-    const rt = this.extras.route?.();
+    const rt = show('route') ? this.extras.route?.() : null;
     if (rt && rt.length >= 4) {
       let pts: [number, number][] = [];
       for (let i = 0; i <= rt.length; i += 2) {
@@ -329,21 +361,21 @@ export class HUD {
       // zoomed out, cans are dots (there can be a hundred and more); zoomed in, little cans
       const dots = view.zoom < 2.2;
       g.fillStyle = MARK.can; g.strokeStyle = INK; g.lineWidth = 2 * f;
-      for (const cn of gr.cans) {
+      if (show('cans')) for (const cn of gr.cans) {
         if (cn.away > 0 || unseen(cn.room) || !inView(cn.pos.x, cn.pos.z)) continue;
         const [x, y] = P(cn.pos.x, cn.pos.z);
         if (dots) { g.beginPath(); g.arc(x, y, 4.5 * f, 0, 7); g.fill(); g.stroke(); } else drawCan(g, x, y, ms * 0.9);
       }
-      const spots = gr.spots.filter((sp) => inView(sp.c.x, sp.c.z) && !unseen(sp.room)).sort((a, b) => (+b.tagged - +a.tagged) || a.c.z - b.c.z);
+      const spots = gr.spots.filter((sp) => show(wallLayer(sp)) && inView(sp.c.x, sp.c.z) && !unseen(sp.room)).sort((a, b) => (+b.tagged - +a.tagged) || a.c.z - b.c.z);
       for (const sp of spots) { const [x, y] = P(sp.c.x, sp.c.z); drawPin(g, x, y, ms * (sp.tagged ? 0.85 : sp.kind === 'tag' ? 1 : 1.15) * (sp.crown && !sp.tagged ? 1.35 : 1), sp.kind, sp.tagged, sp.mult); }
     }
     // other skaters
-    for (const o of this.extras.skaters?.() ?? []) { if (!inView(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawSkater(g, x, y, ms, o.col); }
-    for (const o of this.extras.radios?.() ?? []) { if (!inView(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawRadio(g, x, y, ms * 1.1, MARK.radio); }
-    for (const o of this.extras.shops?.() ?? []) { if (!inView(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawShop(g, x, y, ms * 1.15, o.col, o.glyph); }
+    if (show('skaters')) for (const o of this.extras.skaters?.() ?? []) { if (!inView(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawSkater(g, x, y, ms, o.col); }
+    if (show('radios')) for (const o of this.extras.radios?.() ?? []) { if (!inView(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawRadio(g, x, y, ms * 1.1, MARK.radio); }
+    if (show('shops')) for (const o of this.extras.shops?.() ?? []) { if (!inView(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawShop(g, x, y, ms * 1.15, o.col, o.glyph); }
     // your waypoint, and a dotted line to it
     const p = s.player, [px, py] = P(p.pos.x, p.pos.z);
-    const wp = this.waypoint;
+    const wp = show('flag') ? this.waypoint : null;
     if (wp) {
       const [wx, wy] = P(wp.x, wp.z);
       g.save(); g.strokeStyle = MARK.flag; g.lineWidth = 4 * f; g.setLineDash([4 * f, 10 * f]); g.lineCap = 'round';

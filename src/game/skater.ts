@@ -289,7 +289,11 @@ export class Skater {
           const a = (i / 16) * Math.PI * 2, px = p.x + Math.cos(a) * r, pz = p.z + Math.sin(a) * r;
           const g = w.groundAt(px, pz, p.y + PHYS.stepHeight);
           if (g - p.y > PHYS.stepHeight || w.inWater(px, pz, g) || this.tight(w, px, pz, g) || (!through && !open(px, pz, r))) continue;
-          p.set(px, this.state === 'air' ? Math.max(g, p.y) : g, pz); // (off the ground, only sideways: a corner's no reason to come down)
+          // (off the ground, only sideways: a corner's no reason to come down; and out over a drop, a
+          // wall having held you while the train or lift you stood on went on, you fall like anyone)
+          const fall = this.state !== 'air' && this.state !== 'stun' && p.y - g > 1.5;
+          p.set(px, this.state === 'air' ? Math.max(g, p.y) : fall ? p.y : g, pz);
+          if (fall) this.leaveGround(ctx, true);
           const vn = this.vel.x * Math.cos(a) + this.vel.z * Math.sin(a);
           this.vel.x = Math.cos(a) * Math.max(0, vn); this.vel.z = Math.sin(a) * Math.max(0, vn);
           return;
@@ -580,7 +584,10 @@ export class Skater {
     if (this.grounded && this.parked && this.normal.y >= 0.82) {
       // standing still: the slope doesn't drag a planted skater along
       v.set(0, 0, 0);
-      p.y = w.groundAt(p.x, p.z, p.y + 0.3);
+      const g = w.groundAt(p.x, p.z, p.y + 0.3);
+      // (what you stood on has gone from under you: a train, a lift, a car)
+      if (p.y - g > 1.2) { this.leaveGround(ctx, true); return; }
+      p.y = g;
       return;
     }
     if (this.grounded) {

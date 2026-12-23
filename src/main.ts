@@ -60,9 +60,9 @@ import { PLACES, PLACE_TYPES, REGION_LABELS, presetAt, type Place } from './ui/p
 import { startView } from './game/startview';
 import { Overlay } from './render/fx';
 import { CrewPreview } from './ui/crewpreview';
-import { HUD, MAP_COLS, HELP_NAMES } from './ui/hud';
+import { HUD, MAP_COLS, MAP_LAYERS, MAP_GROUND, HELP_NAMES, wallLayer, type MapLayer } from './ui/hud';
 import { BuildViz } from './ui/buildviz';
-import { MARK, markIcon, drawYou, drawCan, drawPin, drawSkater, strokeRoute, drawFlag, drawShop, drawLift, drawDraft, drawRadio, drawDoor } from './ui/mapmarks';
+import { MARK, markIcon, drawYou, drawCan, drawPin, drawSkater, strokeRoute, drawFlag, drawShop, drawLift, drawDraft, drawRadio, drawDoor, drawTrain } from './ui/mapmarks';
 import { Gangs } from './sim/gangs';
 import { GlassRoofs } from './game/glassroof';
 import { Secrets, NAMES, unseen } from './game/secrets';
@@ -82,9 +82,9 @@ prof.onMark = pumpMusic;
 // settings
 // ---------------------------------------------------------------------------
 type TimeOfDay = 'live' | 'day' | 'sunset' | 'night';
-interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; view: number; detailDist: number; lean: boolean; safe: number; keyHints: boolean; trade: boolean; free: boolean; rooms: boolean }
+interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; view: number; detailDist: number; lean: boolean; safe: number; keyHints: boolean; trade: boolean; free: boolean; rooms: boolean; /** street map: what's been switched on or off in its legend */ map: Record<string, boolean> }
 const mobile = matchMedia('(pointer: coarse)').matches;
-const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile, safe: 0, keyHints: !mobile, trade: true, free: false, rooms: true };
+const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile, safe: 0, keyHints: !mobile, trade: true, free: false, rooms: true, map: {} };
 const settings: Settings = (() => {
   try { return { ...defaults, ...JSON.parse(localStorage.getItem('celplanet-settings') ?? '{}') }; } catch { return { ...defaults }; }
 })();
@@ -232,13 +232,17 @@ function drawKeyHints() {
   keyHints.innerHTML = html;
   keyHints.classList.toggle('show', on);
 }
+// (a copy: the defaults' own empty list mustn't be written to)
+settings.map = { ...settings.map }; Object.assign(hud.layers, settings.map);
 hud.extras.route = () => route?.path ?? [];
 hud.extras.skaters = () => gangs?.dots() ?? [];
 hud.extras.radios = () => boomboxes?.dots() ?? [];
 hud.extras.shops = () => stores?.dots() ?? [];
 hud.extras.radar = () => !!powers?.on('radar');
 hud.extras.high = () => city?.high.route.links ?? [];
-hud.extras.doors = () => city?.world.rooms.flatMap((r) => (unseen(r) ? [] : r.doors)) ?? [];
+hud.extras.doors = () => city?.world.rooms.flatMap((r) => (unseen(r) ? [] : r.doors.map((d) => ({ x: d.x, z: d.z, secret: !!r.secret })))) ?? [];
+hud.extras.tracks = () => trains?.lines ?? [];
+hud.extras.trains = () => trains?.trains.flatMap((t) => { const c = t.coaches[t.coaches.length >> 1]; return c.on ? [c] : []; }) ?? [];
 hud.extras.lifts = () => city?.high.hoists.list ?? [];
 hud.extras.drafts = () => city?.high.drafts.list ?? [];
 hud.extras.lines = () => (city?.kit.lines.lines ?? []).map((l) => ({ path: l.path, col: l.colour, name: l.name }));
@@ -250,15 +254,19 @@ void loadCountries();
 const menu = h('<div class="menu hidden"><div class="mpanel"><div class="mtitle">PAUSED</div><div class="msub"></div><div class="mlist"></div><div class="mfoot"></div></div></div>');
 app.appendChild(menu);
 // the big street map, opened from the pause menu: drag to pan, wheel / pinch / buttons to zoom
-const legendRow = (icon: string, t: string, note = '', count = '') =>
-  `<div class="lgrow"${count ? ` data-row="${count}"` : ''}>${icon}<span class="lgt">${t}${note ? `<small>${note}</small>` : ''}</span>${count ? `<b class="lgc" data-c="${count}"></b>` : ''}</div>`;
+/** a line of the legend; one with a layer can be pointed at (to see that kind alone) and clicked (to show or hide it) */
+const legendRow = (icon: string, t: string, note = '', layer = '') => {
+  const count = layer in MAP_LAYERS && layer !== 'flag' ? layer : '';
+  return `<div class="lgrow"${layer ? ` data-layer="${layer}" role="button" tabindex="0"` : ''}>${icon}<span class="lgt">${t}${note ? `<small>${note}</small>` : ''}</span>${count ? `<b class="lgc" data-c="${count}"></b>` : ''}</div>`;
+};
 const swatch = (bg: string, cls = '') => `<i class="lg ${cls}" style="background:${bg}"></i>`;
 const bigMap = h(`<div class="bigmap hidden"><div class="bmwrap">
   <div class="bmframe"><canvas width="1400" height="1400"></canvas>
     <div class="bmzoom"><button data-z="in">+</button><button data-z="out">−</button><button data-z="me" title="Centre on me">⌖</button><button data-z="what" title="What's here? Then tap the map">?</button><button data-z="clear" title="Remove the waypoint" hidden>⚑✕</button></div>
 </div>
   <div class="bmlegend">
-    <div class="lgsec"><div class="lgtitle">ON THE MAP</div>
+    <div class="lgsec lgmarks"><div class="lgtitle">ON THE MAP<span class="lgset"><button data-set="all">ALL</button><button data-set="few">FEWER</button></span></div>
+      <div class="lghint">${mobile ? 'TAP ONE TO SHOW OR HIDE IT' : 'POINT AT ONE TO SEE IT ALONE, CLICK TO SHOW OR HIDE IT'}</div>
       ${legendRow(markIcon((g, s) => drawYou(g, 15 * s, 15 * s, s * 0.95, 0.5, false)), 'YOU')}
       ${legendRow(markIcon((g, s) => drawCan(g, 15 * s, 16 * s, s * 1.3)), 'PAINT CAN', '', 'cans')}
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'tag')), 'TAG SPOT', '', 'tag')}
@@ -275,16 +283,17 @@ const bigMap = h(`<div class="bigmap hidden"><div class="bmwrap">
       ${legendRow(markIcon((g, s) => drawLift(g, 15 * s, 15 * s, s * 1.25)), 'LIFT', 'RIDE IT UP TO THE ROOF', 'lifts')}
       ${legendRow(markIcon((g, s) => drawDraft(g, 15 * s, 15 * s, s * 1.25)), 'UPDRAFT', 'THE GLIDER CLIMBS IN IT', 'drafts')}
       ${legendRow(markIcon((g, s) => { g.lineCap = 'round'; for (const [w, c] of [[8, '#14082b'], [4, '#ffc21a']] as [number, string][]) { g.strokeStyle = c; g.lineWidth = w * s * 0.8; g.beginPath(); g.moveTo(5 * s, 23 * s); g.lineTo(25 * s, 7 * s); g.stroke(); } }), 'HIGH ROUTE', 'WIRES AND BRIDGES', 'highway')}
-      ${legendRow(markIcon((g, s) => drawFlag(g, 11 * s, 26 * s, s * 1.05)), 'WAYPOINT')}
-      ${legendRow(markIcon((g, s) => { g.lineCap = 'round'; for (const [w, c, d] of [[7, '#14082b', []], [3.6, '#22e4ff', [6, 5]]] as [number, string, number[]][]) { g.strokeStyle = c; g.lineWidth = w * s * 0.8; g.setLineDash(d.map((v) => v * s)); g.beginPath(); g.moveTo(7 * s, 22 * s); g.lineTo(16 * s, 12 * s); g.lineTo(27 * s, 9 * s); g.stroke(); } g.setLineDash([]); g.fillStyle = '#22e4ff'; g.strokeStyle = '#14082b'; g.lineWidth = 2 * s; g.beginPath(); g.arc(7 * s, 22 * s, 4.5 * s, 0, 7); g.fill(); g.stroke(); }), 'SKATE LINE')}
+      ${legendRow(markIcon((g, s) => drawFlag(g, 11 * s, 26 * s, s * 1.05)), 'WAYPOINT', '', 'flag')}
+      ${legendRow(markIcon((g, s) => { g.lineCap = 'round'; for (const [w, c, d] of [[7, '#14082b', []], [3.6, '#22e4ff', [6, 5]]] as [number, string, number[]][]) { g.strokeStyle = c; g.lineWidth = w * s * 0.8; g.setLineDash(d.map((v) => v * s)); g.beginPath(); g.moveTo(7 * s, 22 * s); g.lineTo(16 * s, 12 * s); g.lineTo(27 * s, 9 * s); g.stroke(); } g.setLineDash([]); g.fillStyle = '#22e4ff'; g.strokeStyle = '#14082b'; g.lineWidth = 2 * s; g.beginPath(); g.arc(7 * s, 22 * s, 4.5 * s, 0, 7); g.fill(); g.stroke(); }), 'SKATE LINE', 'OVER THE ROOFTOPS', 'lines')}
+      ${legendRow(markIcon((g, s) => drawTrain(g, 15 * s, 15 * s, s * 1.2)), 'TRAIN', 'AND ITS TRACKS', 'trains')}
       ${legendRow(markIcon((g, s) => strokeRoute(g, [[3 * s, 22 * s], [12 * s, 8 * s], [19 * s, 20 * s], [28 * s, 7 * s]], s * 0.7)), 'YOUR ROUTE', '', 'route')}
     </div>
     <div class="lgsec"><div class="lgtitle">STREETS</div><div class="lggrid">
-      ${legendRow(swatch(MAP_COLS.major, 'lgline'), 'MAJOR ROAD')}${legendRow(swatch(MAP_COLS.building), 'BUILDING')}
-      ${legendRow(swatch(MAP_COLS.street, 'lgline'), 'STREET')}${legendRow(swatch(MAP_COLS.park), 'PARK')}
-      ${legendRow(swatch(MAP_COLS.path, 'lgline thin'), 'PATH')}${legendRow(swatch(MAP_COLS.water), 'WATER')}
-      <span class="lgpark hidden">${legendRow(swatch(MAP_COLS.coaster, 'lgline'), 'COASTER, RIDE')}</span>
-      ${legendRow(swatch(MAP_COLS.plaza), 'PLAZA')}${legendRow('<i class="lg lgedge"></i>', 'EDGE')}
+      ${legendRow(swatch(MAP_COLS.major, 'lgline'), 'MAJOR ROAD', '', 'major')}${legendRow(swatch(MAP_COLS.building), 'BUILDING', '', 'building')}
+      ${legendRow(swatch(MAP_COLS.street, 'lgline'), 'STREET', '', 'street')}${legendRow(swatch(MAP_COLS.park), 'PARK', '', 'park')}
+      ${legendRow(swatch(MAP_COLS.path, 'lgline thin'), 'PATH', '', 'path')}${legendRow(swatch(MAP_COLS.water), 'WATER', '', 'water')}
+      <span class="lgpark hidden">${legendRow(swatch(MAP_COLS.coaster, 'lgline'), 'COASTER, RIDE', '', 'coaster')}</span>
+      ${legendRow(swatch(MAP_COLS.plaza), 'PLAZA', '', 'plaza')}${legendRow('<i class="lg lgedge"></i>', 'EDGE')}
     </div></div>
     <div class="lgsec lgtrack"><div class="lgtitle">GPS TRACK</div>
       <div class="trk"><button class="trec" title="Record your route">● REC</button><span class="tstat"></span></div>
@@ -324,7 +333,12 @@ function updateLegend() {
     c.textContent = v ?? '';
     (c.parentElement as HTMLElement).classList.toggle('off', v === null);
   };
-  const open = (k: string) => gr ? gr.spots.filter((sp) => sp.kind === k && !sp.tagged).length : 0;
+  for (const el of bigMap.querySelectorAll<HTMLElement>('[data-layer]')) {
+    const l = el.dataset.layer as MapLayer, on = hud.layers[l];
+    el.classList.toggle('hid', !on); el.classList.toggle('solo', hud.solo === l); el.setAttribute('aria-pressed', `${on}`);
+  }
+  // (each wall is counted once: under UP HIGH or CROWN PIECE if it's one of those)
+  const open = (k: string) => gr ? gr.spots.filter((sp) => wallLayer(sp) === k).length : 0;
   set('cans', gr ? `${gr.cans.filter((c) => c.away <= 0).length}` : null);
   set('shops', stores?.shops.length ? `${stores.shops.length}` : null);
   set('tag', gr?.spots.length ? `${open('tag')} LEFT` : null);
@@ -340,6 +354,9 @@ function updateLegend() {
   set('drafts', hi?.drafts.list.length ? `${hi.drafts.list.length}` : null);
   set('highway', hi?.route.links.length ? `${hi.route.links.length}` : null);
   set('done', gr?.spots.length ? `${gr.done}/${gr.spots.length}` : null);
+  const ln = city?.kit.lines.lines.length ?? 0;
+  set('lines', ln ? `${ln}` : null);
+  set('trains', trains?.trains.length ? `${trains.trains.length}` : null);
   const sk = hud.extras.skaters?.().length ?? 0;
   set('skaters', sk ? `${sk}` : null);
   const bx = hud.extras.radios?.().length ?? 0;
@@ -357,7 +374,7 @@ let mapOpenedAt = 0;
 function showMap(on: boolean) {
   if (!on && mapOpen && performance.now() - mapOpenedAt < 450) return;
   if (on) mapOpenedAt = performance.now();
-  mapOpen = on;
+  mapOpen = on; hud.solo = null;
   bigMap.classList.toggle('hidden', !on);
   menu.classList.toggle('hidden', on || !paused);
   if (on) { mapView.zoom = 1; mapView.cx = mapView.cz = 0; clampView(); redrawMap(); }
@@ -543,6 +560,28 @@ function holdLookUp(x: number, y: number) {
     if (z === 'in') zoomMap(1.6); else if (z === 'out') zoomMap(1 / 1.6); else if (z === 'me') { if (mapView.zoom < 3) mapView.zoom = 3; centreMapOnMe(); }
   });
   bigMap.querySelector('.bmclose')!.addEventListener('click', () => showMap(false));
+  // the legend: pointing at a kind of thing shows it alone, a click shows or hides it for good
+  const legend = bigMap.querySelector<HTMLElement>('.bmlegend')!;
+  const rowOf = (e: Event) => (e.target as Element | null)?.closest?.<HTMLElement>('[data-layer]') ?? null;
+  const solo = (l: MapLayer | null) => { if (hud.solo === l) return; hud.solo = l; redrawMap(); };
+  // (just clicked: see what that did, till the pointer goes elsewhere)
+  let clicked: HTMLElement | null = null;
+  legend.addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    const row = rowOf(e);
+    if (row && row === clicked) return;
+    clicked = null;
+    solo(row && !row.classList.contains('off') ? (row.dataset.layer as MapLayer) : null);
+  });
+  legend.addEventListener('pointerleave', () => { clicked = null; solo(null); });
+  const setLayers = (to: Record<string, boolean>) => { Object.assign(hud.layers, to); Object.assign(settings.map, to); save(); hud.solo = null; redrawMap(); };
+  const flip = (row: HTMLElement) => { const l = row.dataset.layer!; clicked = row; setLayers({ [l]: !hud.layers[l] }); };
+  legend.addEventListener('click', (e) => {
+    const set = (e.target as HTMLElement).dataset.set;
+    if (set) { setLayers(set === 'all' ? Object.fromEntries([...Object.keys(MAP_LAYERS), ...Object.keys(MAP_GROUND)].map((k) => [k, true])) : { ...MAP_LAYERS, ...MAP_GROUND }); return; }
+    const row = rowOf(e); if (row) flip(row);
+  });
+  legend.addEventListener('keydown', (e) => { const row = rowOf(e); if (row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); flip(row); } });
   bigMap.querySelector('.trec')!.addEventListener('click', () => {
     if (!route) return;
     route.setRecording(!route.recording);
