@@ -211,7 +211,7 @@ const hud = new HUD(app);
 // manga speed lines over the 3D view when you're flying
 hud.helpers = settings.helpers;
 
-const fps = new FpsMeter(hud.root.querySelector('.loc')!, renderer);
+const fps = new FpsMeter(hud.root.querySelector('.loc')!);
 fps.on = settings.fps;
 
 // ---- key hints: the keyboard's controls in a corner (Settings > KEY HINTS), lit up when they apply
@@ -1762,7 +1762,7 @@ function buildMenu(page: 'main' | 'settings' | 'flair' | 'powers') {
       { label: 'DETAIL DISTANCE', value: () => DETAIL_NAMES[settings.detailDist] ?? 'ALL', change: (d) => { settings.detailDist = cycle(DETAIL_NAMES.length, settings.detailDist, d); save(); applyCull(); } },
       { label: 'MEMORY SAVER', note: 'next square', value: () => (settings.lean ? 'ON' : 'OFF'), change: () => { settings.lean = !settings.lean; save(); } },
       { label: 'LIGHT GRAPHICS', note: 'for phones short of memory: smaller textures, then no rooms behind the windows (from the next square)', value: () => ['OFF', 'ON', 'LIGHTEST'][settings.safe] ?? 'OFF', change: (d) => { settings.safe = cycle(3, settings.safe, d); save(); } },
-      { label: 'FPS MONITOR', note: 'frames a second, with a line of the last few seconds, on the HUD', value: () => (settings.fps ? 'ON' : 'OFF'), change: () => { fps.on = settings.fps = !settings.fps; save(); } },
+      { label: 'FPS MONITOR', value: () => (settings.fps ? 'ON' : 'OFF'), change: () => { fps.on = settings.fps = !settings.fps; save(); } },
       { label: 'TIME OF DAY', value: () => (settings.time === 'live' ? 'LOCAL' : settings.time.toUpperCase()), change: (d) => { settings.time = TIMES[cycle(TIMES.length, TIMES.indexOf(settings.time), d)]; save(); applyTime(); drawTimes(); if (session) setLink(here.lat, here.lon, here.name); } },
       { label: 'AUDIO', head: true },
       { label: 'SOUND', value: () => (settings.sound ? 'ON' : 'OFF'), change: () => { settings.sound = !settings.sound; save(); applyVolumes(); } },
@@ -1964,7 +1964,7 @@ function frame(now: number) {
     if (mode !== 'play') { walkman?.update(); deck?.update(); }
     return;
   }
-  fps.begin(now);
+  fps.tick(now);
   if (q.has('bot')) bot(dt);
   input.poll();
   const f = input.frame;
@@ -2080,7 +2080,6 @@ function frame(now: number) {
   city?.cull.update(session.camera.cam.position);
   post.keepColour(session.player.pos);
   post.render(scene, session.camera.cam, session.time);
-  fps.end();
   if (q.has('bot')) {
     const w = window as unknown as Record<string, unknown>;
     w.botState = { t: session.time, state: session.player.state, pos: session.player.pos.toArray().map((v) => +v.toFixed(1)), cars: traffic?.activeCount, peds: crowd?.activeCount, style: session.styleTotal };
