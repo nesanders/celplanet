@@ -574,6 +574,16 @@ export class GroundArt {
     }
     // courts, skateparks, pools: marked out as each was laid out
     for (const q of md.venueInk ?? []) {
+      if (q.t === 'rows') {
+        const r = Math.hypot(q.hu, q.hv); if (!P.sees({ minX: q.x - r, maxX: q.x + r, minZ: q.z - r, maxZ: q.z + r })) continue;
+        g.save(); g.beginPath(); P.ring(q.clip); g.clip();
+        const co = Math.cos(q.ang), si = Math.sin(q.ang);
+        for (let n = Math.floor(q.hv / q.gap), i = -n; i <= n; i++) {
+          const v = i * q.gap, ax = q.x - q.hu * co - v * si, az = q.z - q.hu * si + v * co, bx = q.x + q.hu * co - v * si, bz = q.z + q.hu * si + v * co;
+          if (P.sees({ minX: Math.min(ax, bx), maxX: Math.max(ax, bx), minZ: Math.min(az, bz), maxZ: Math.max(az, bz) }, 1)) P.line([ax, az, bx, bz], q.w, q.col, undefined, 'butt');
+        }
+        g.restore(); continue;
+      }
       const pts = q.t === 'poly' ? q.outer : q.pts;
       if (!P.sees(bbox(q, pts), 3)) continue;
       if (q.clip) { g.save(); g.beginPath(); P.ring(q.clip); g.clip(); }

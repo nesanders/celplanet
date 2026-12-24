@@ -4,16 +4,16 @@ import { minRect, pointInRing, ringArea, ringCentroid, bounds, type Pts } from '
 // courts and pitches, swimming pools, building sites, outdoor gyms, dog parks, graveyards, marinas.
 // What stands in them is up to world/venues.
 
-export type VenueKind = 'skatepark' | 'court' | 'track' | 'pool' | 'site' | 'gym' | 'dogs' | 'graves' | 'marina';
+export type VenueKind = 'skatepark' | 'court' | 'track' | 'pool' | 'site' | 'gym' | 'dogs' | 'graves' | 'marina' | 'farm';
 export interface Venue {
   kind: VenueKind; outer: Pts; holes: Pts[]; name?: string;
-  /** what's played there, lower case, the first that's listed */
+  /** what's played there, lower case, the first that's listed; on a farm, what the land's for: field, vine, orchard, allotment, glass, yard */
   sport?: string;
   /** a pool up on a roof */
   roof?: boolean;
   /** a graveyard's faith, when the map says */
   faith?: string;
-  /** beach courts, clay, grass… as mapped */
+  /** beach courts, clay, grass… as mapped; on a farm, the crop */
   surface?: string;
   /** mapped as a point: the outline is a guess */
   guess?: boolean;
@@ -34,6 +34,8 @@ export function venueOf(t: Record<string, string>): Omit<Venue, 'outer' | 'holes
   if (le === 'fitness_station') return { kind: 'gym', ...base };
   if (le === 'dog_park') return { kind: 'dogs', ...base };
   if (t.landuse === 'cemetery' || t.amenity === 'grave_yard') return { kind: 'graves', faith: t.religion, ...base };
+  const farm = ({ farmland: 'field', vineyard: 'vine', orchard: 'orchard', allotments: 'allotment', greenhouse_horticulture: 'glass', plant_nursery: 'glass', farmyard: 'yard' } as Record<string, string>)[t.landuse];
+  if (farm) return { kind: 'farm', sport: farm, name: t.name, surface: t.crop ?? t.produce ?? t.trees };
   if (le === 'marina') return { kind: 'marina', ...base };
   return null;
 }

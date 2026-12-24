@@ -20,7 +20,9 @@ export const CREAM = 0xfff6e0, INKY = 0x4a3a78, WOOD = 0xe0a868, STEEL = 0xe8e4f
 /** something to paint on the ground, in order */
 export type Ink =
   | { t: 'poly'; outer: Pts; holes?: Pts[]; fill: string; clip?: Pts }
-  | { t: 'line'; pts: Pts; w: number; col: string; closed?: boolean; clip?: Pts; dash?: number[] };
+  | { t: 'line'; pts: Pts; w: number; col: string; closed?: boolean; clip?: Pts; dash?: number[] }
+  /** stripes along `ang`, `gap` apart, over a turned box */
+  | { t: 'rows'; x: number; z: number; ang: number; hu: number; hv: number; gap: number; w: number; col: string; clip: Pts };
 
 /** wire mesh (fences, nets): textured panels, merged per square of ground */
 export class Wire {
