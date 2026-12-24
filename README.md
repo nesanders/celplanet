@@ -357,8 +357,7 @@ The vans are solid, and power-ups don't fire while a counter is up.
 
 The pause menu's **POWER-UPS** page is for switching what you own on and off and for reading up:
 each power-up you don't own says what it costs and which shops sell it, and selecting it sets a
-waypoint to the nearest one. When a trade-in comes within reach a banner names the nearest shop
-that sells it. In game mode the points you have to spend sit beside the STYLE
+waypoint to the nearest one. In game mode the points you have to spend sit beside the STYLE
 score. Slim bars over the boost bar show what SUPER JUMP (a third per jump), MAG and ROCKET
 have left, for whichever you have on: bright when there's enough to use, dim while they refill.
 

@@ -90,7 +90,6 @@ export class Stores implements Actor {
     this.group.name = 'shops';
     this.place(seed);
     for (const s of this.shops) this.build(s);
-    powers.nearestShop = (id) => { const s = this.nearest(id, city.spawn.x, city.spawn.z, this.lastPos); return s ? { name: s.shop.name, d: s.d } : null; };
     this.el = document.createElement('div');
     this.el.className = 'shoppanel hidden';
     hudRoot.appendChild(this.el);
@@ -102,7 +101,6 @@ export class Stores implements Actor {
     });
   }
 
-  private lastPos = new THREE.Vector3();
   /** the counter went up or down (the mouse is let go for it) */
   onCounter: (open: boolean) => void = () => {};
   /** how long it's been up: the press that brought you here doesn't buy anything */
@@ -351,7 +349,6 @@ export class Stores implements Actor {
   update(dt: number, ses: Session) {
     this.time += dt;
     const P = ses.player, f = ses.frame;
-    this.lastPos.copy(P.pos);
     for (const s of this.shops) {
       const d = Math.hypot(P.pos.x - s.x, P.pos.z - s.z);
       s.obj.visible = d < 320;

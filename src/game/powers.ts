@@ -73,8 +73,6 @@ export class PowerTrade implements Actor {
   /** the car you're holding on to */
   hitched: Hitchable | null = null;
   private hitchT = 0;
-  /** where a power-up is sold nearest you (the shops fill this in), for banners */
-  nearestShop: (id: PowerId) => { name: string; d: number } | null = () => null;
   /** the cars HITCH can grab */
   cars: () => Hitchable[] = () => [];
   private el: HTMLElement | null;
@@ -110,18 +108,9 @@ export class PowerTrade implements Actor {
 
   /** points for a spot just tagged */
   earn(n: number) {
-    const before = this.points;
     this.points += n;
     this.earned += n;
     this.onChange();
-    // a trade-in just came within reach: say so, and where it's sold (once per crossing)
-    if (this.free) return;
-    const now = POWERS.filter((p) => !this.owned.has(p.id) && p.cost > before && p.cost <= this.points);
-    const top = now[now.length - 1];
-    if (top) {
-      const at = this.nearestShop(top.id);
-      this.announce(`TRADE-IN: ${top.name}`, top.color, at ? `${this.points} PTS · ${at.name} ${Math.round(at.d)} M` : `${this.points} PTS`);
-    }
   }
 
   /** trade points for a power-up (equipped at once); false if it's had or too dear */
