@@ -132,8 +132,8 @@ speaker, while your own tape stands back; the first time, the title pops up. Fiv
 along with a silver box on the shoulder, holding a red one up in the air on the corner, lugging a big
 two-tone by its handle, and, on skates, a bazooka tube on the shoulder or a sound system worn as a
 backpack. The walkers step on the beat, and everyone moves to their own tune. Stop beside one and
-they stop too, so you can hear it out. A big city has six about (three on phone settings), a quiet
-town two, the wilds none; ones you leave behind turn up again further on. They're on the minimap and
+they stop too, so you can hear it out. A big city has three about (two on phone settings), a
+town one, the wilds none; ones you leave behind turn up again further on. They're on the minimap and
 the street map as little pink boxes.
 
 **Street map and GPS track:** the pause menu's STREET MAP has a legend of everything on it (each

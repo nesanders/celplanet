@@ -200,11 +200,11 @@ export class Boomboxes implements Actor {
     this.group.add(this.notes);
   }
 
-  /** how many a square gets: nobody in the wilds, a couple in a quiet town, half a dozen in a big city */
+  /** how many a square gets: nobody in the wilds, one in a town, three in a big city */
   static howMany(urban: number, streets: number, quality: number) {
     if (streets < 400 || urban < 0.08) return 0;
-    const n = urban < 0.35 ? 2 : urban < 0.7 ? 3 : urban < 1.2 ? 4 : 6;
-    return quality < 1 ? Math.min(3, n) : n;
+    const n = urban < 0.7 ? 1 : urban < 1.2 ? 2 : 3;
+    return quality < 1 ? Math.min(2, n) : n;
   }
 
   async populate(at: { x: number; z: number }, breathe?: () => Promise<unknown>) {
