@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { PHYS, STYLE, TUNE } from '../config';
 import { clamp, closestT, damp, dampAngle, hLen, wrapAngle } from '../core/math';
-import { Rail, WallSeg, type Updraft } from '../world/collision';
+import { Rail, WallSeg, type Updraft, type World } from '../world/collision';
 import { Booster } from './booster';
 import { CharacterModel, Look } from './character';
 import type { AnimInput, GrindStyle } from './anim';
@@ -25,6 +25,9 @@ const tmp = new THREE.Vector3();
 const tmp2 = new THREE.Vector3();
 const n2 = new THREE.Vector2();
 const tmp3 = new THREE.Vector3();
+/** this far under the top of something is inside it, not a step below it */
+const BURIED = 1.6;
+const buried = (w: World, x: number, y: number, z: number) => w.groundAt(x, z, y + 0.3) - y > BURIED;
 const climbM = new THREE.Matrix4();
 const climbQ = new THREE.Quaternion();
 
@@ -330,7 +333,10 @@ export class Skater {
       p.x = px; p.z = pz;
       return;
     }
+    const y = p.y, flying = this.state === 'air';
     this.placeNear(ctx, p.x, p.z, inside ? p.y + PHYS.stepHeight : Infinity);
+    // high up, that's only sideways: from there you fall like anyone
+    if (inside && y - p.y > 1.5) { p.y = y; if (flying) { this.state = 'air'; this.grounded = false; } else this.leaveGround(ctx, true); }
   }
 
   update(dt: number, ctx: SkateCtx) {
@@ -1088,6 +1094,8 @@ export class Skater {
       if (p.y < w.base - 0.6 || p.y > w.top - 0.5) continue;
       const into = -(v.x * w.nx + v.z * w.nz), push = -(it.moveX * w.nx + it.moveZ * w.nz);
       if (into < 0.5 && push < 0.3) continue;
+      // (nor one with the building next door hard up against it there)
+      if (buried(ctx.world, p.x + w.nx * (0.38 - across), p.y, p.z + w.nz * (0.38 - across))) continue;
       if (Math.abs(across - 0.38) < bd) { bd = Math.abs(across - 0.38); best = w; }
     }
     if (!best) return false;
@@ -1111,6 +1119,7 @@ export class Skater {
   private updateClimb(dt: number, ctx: SkateCtx) {
     let w = this.wall!;
     const it = this.intent, p = this.pos, world = ctx.world;
+    const x0 = p.x, z0 = p.z, w0 = w;
     this.wallTime += dt;
     const canControl = ctx.canAct();
     // the stick in the wall's own terms: into the wall is up, across is along it
@@ -1146,6 +1155,12 @@ export class Skater {
     }
     p.x = w.ax + w.dx * along + w.nx * 0.38;
     p.z = w.az + w.dz * along + w.nz * 0.38;
+    // the building next door stands against this one here: no further that way (its roof isn't the
+    // street, and coming down onto it put you up there)
+    if (buried(world, p.x, p.y, p.z) && !buried(world, x0, p.y, z0)) {
+      p.x = x0; p.z = z0; this.climbAlong = 0;
+      if (w !== w0) { w = this.wall = w0; this.facing = Math.atan2(-w.nx, -w.nz); }
+    }
     this.vel.set(w.dx * this.climbAlong, this.climbUp, w.dz * this.climbAlong);
     this.addContinuous(STYLE.grindPerSec * 0.8 * dt * Math.min(1, Math.abs(this.climbUp) / 6 + Math.abs(this.climbAlong) / 6));
     // which way the body points up the wall, for the model
@@ -1170,7 +1185,7 @@ export class Skater {
     }
     // back down to the street
     const g = world.groundAt(p.x, p.z, p.y + 0.3);
-    if (this.climbUp < 0 && p.y <= g + 0.05) {
+    if (this.climbUp < 0 && p.y <= g + 0.05 && g - p.y < BURIED) {
       p.y = g;
       this.state = 'skate'; this.grounded = true; this.wall = null; this.climbCd = 0.6;
       this.vel.set(w.nx * 1.5 + w.dx * this.climbAlong, 0, w.nz * 1.5 + w.dz * this.climbAlong);
@@ -1179,6 +1194,8 @@ export class Skater {
       this.facing = Math.atan2(w.nx, w.nz);
       return;
     }
+    // (inside something, and at the foot of the wall: off it)
+    if (this.climbUp < 0 && p.y < w.base && g - p.y >= BURIED) { p.y = w.base; out(w.nx * 2.5, 0, w.nz * 2.5); return; }
     if (jump) {
       this.jumpBuffer = 0;
       out(w.nx * 7 + it.moveX * 2, PHYS.jumpSpeed * 0.8 * (this.jumpScale?.('wall') ?? 1), w.nz * 7 + it.moveZ * 2);
