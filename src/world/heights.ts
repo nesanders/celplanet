@@ -29,7 +29,7 @@ export interface Heights {
 export function buildHeights(md: MapData, world: World, infos: BuildingInfo[], features: Features, kit: SkateKit, roads: RoadIndex, signs: { x: number; z: number }[], detail: number, seed: number): Heights {
   const group = new THREE.Group(), still = new THREE.Group();
   group.name = 'heights'; still.name = 'heights still';
-  const P = new Paint(180), L = new Paint(260), mat = toon(0xffffff, { vertexColors: true, thin: true });
+  const P = new Paint(330), L = new Paint(420), mat = toon(0xffffff, { vertexColors: true, thin: true });
   const route = buildHighRoute(md, world, infos, P, L, detail, seed);
   const hoists = new Hoists(md, world, infos, route.groups, features.cranes, roads, P, L, signs, detail, seed);
   const lifted = hoists.list.map((h) => h.roof).filter((i): i is BuildingInfo => !!i);

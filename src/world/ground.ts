@@ -810,9 +810,55 @@ export function addNearGround(m: THREE.Material, near: NearGround) {
   m.needsUpdate = true;
 }
 
-/** The terrain as chunked grid meshes carrying the painted map. */
-export function terrainMeshes(world: World, tex: THREE.Texture, near?: NearGround, chunks = 8, extra?: THREE.BufferGeometry | null): THREE.Group {
-  const hf = world.terrain, half = world.half;
+/**
+ * A grid's triangles with its flat parts done in big blocks: a block whose every point is within
+ * `tol` of it is a fan from the middle to each point round its rim, so whatever is next to it, block
+ * or not, meets it corner for corner and no crack can open. `ix`: the grid's own triangles, less any
+ * cut away (a cell that has lost some keeps the rest as they are).
+ */
+function blocks(pos: Float32Array, w: number, h: number, ix: ArrayLike<number>, tol: number): number[] {
+  const cw = w - 1, ch = h - 1, left = new Uint8Array(cw * ch), out: number[] = [];
+  const cellOf = (t: number) => {
+    const a = ix[t], b = ix[t + 1], c = ix[t + 2], i = Math.min(a % w, b % w, c % w), j = Math.min(Math.floor(a / w), Math.floor(b / w), Math.floor(c / w));
+    return j * cw + i;
+  };
+  for (let t = 0; t < ix.length; t += 3) left[cellOf(t)]++;
+  const done = new Uint8Array(cw * ch), Y = (i: number, j: number) => pos[(j * w + i) * 3 + 1];
+  const flat = (i0: number, j0: number, s: number) => {
+    for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) if (left[(j0 + j) * cw + i0 + i] !== 2) return false;
+    const m = s / 2, mid = Y(i0 + m, j0 + m);
+    for (let j = 1; j < s; j++) for (let i = 1; i < s; i++) {
+      const u = i - m, v = j - m, r = Math.max(Math.abs(u), Math.abs(v)) / m;
+      if (r === 0) continue;
+      // where the line from the middle through here meets the rim, between two of its points
+      const x = i0 + m + u / r, z = j0 + m + v / r, fx = Math.floor(x + 1e-6), fz = Math.floor(z + 1e-6), k = Math.max(0, x - fx, z - fz);
+      const a = Y(fx, fz), b = k < 1e-6 ? a : Math.abs(u) >= Math.abs(v) ? Y(fx, fz + 1) : Y(fx + 1, fz);
+      if (Math.abs(mid + (a + (b - a) * k - mid) * r - Y(i0 + i, j0 + j)) > tol) return false;
+    }
+    return true;
+  };
+  const go = (i0: number, j0: number, s: number) => {
+    if (i0 >= cw || j0 >= ch) return;
+    if (i0 + s <= cw && j0 + s <= ch && flat(i0, j0, s)) {
+      const m = (j0 + s / 2) * w + i0 + s / 2;
+      let p = j0 * w + i0;
+      for (const d of [w, 1, -w, -1]) for (let k = 0; k < s; k++) { out.push(m, p, p + d); p += d; }
+      for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) done[(j0 + j) * cw + i0 + i] = 1;
+      return;
+    }
+    if (s > 2) { const k = s / 2; go(i0, j0, k); go(i0 + k, j0, k); go(i0, j0 + k, k); go(i0 + k, j0 + k, k); }
+  };
+  for (let j = 0; j < ch; j += 16) for (let i = 0; i < cw; i += 16) go(i, j, 16);
+  for (let t = 0; t < ix.length; t += 3) if (!done[cellOf(t)]) out.push(ix[t], ix[t + 1], ix[t + 2]);
+  return out;
+}
+
+/** how far off the true ground the drawn one may be: near, and past `FAR_GROUND` metres */
+const NEAR_TOL = 0.012, FAR_TOL = 0.14, FAR_GROUND = 170;
+
+/** The terrain as chunked grid meshes carrying the painted map; `at` says where it's seen from. */
+export function terrainMeshes(world: World, tex: THREE.Texture, near?: NearGround, chunks = 8, extra?: THREE.BufferGeometry | null): { group: THREE.Group; at(eye: THREE.Vector3): void } {
+  const hf = world.terrain, half = world.half, both: { m: THREE.Mesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry }[] = [];
   const grp = new THREE.Group();
   grp.name = 'terrain';
   const mat = toon(0xffffff, { map: tex, bands: 3 });
@@ -845,7 +891,16 @@ export function terrainMeshes(world: World, tex: THREE.Texture, near?: NearGroun
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
     if (world.pits.length) cutPits(geo, world.pits, loose);
-    grp.add(new THREE.Mesh(geo, mat));
+    const ix = geo.index!.array, small = (a: number[]) => new THREE.BufferAttribute(new Uint16Array(a), 1);
+    const far = new THREE.BufferGeometry();
+    for (const k of ['position', 'uv', 'normal']) far.setAttribute(k, geo.getAttribute(k));
+    far.setIndex(small(blocks(pos, w, h, ix, FAR_TOL)));
+    geo.setIndex(small(blocks(pos, w, h, ix, NEAR_TOL)));
+    far.boundingSphere = geo.boundingSphere;
+    const m = new THREE.Mesh(geo, mat);
+    m.userData.disposables = [geo, far];
+    both.push({ m, near: geo, far });
+    grp.add(m);
   }
   if (loose.pos.length) {
     const g = new THREE.BufferGeometry();
@@ -854,7 +909,15 @@ export function terrainMeshes(world: World, tex: THREE.Texture, near?: NearGroun
   }
   // pieces of ground that aren't on the grid (the strips along quay walls)
   if (extra) grp.add(new THREE.Mesh(extra, mat));
-  return grp;
+  return {
+    group: grp,
+    at(eye) {
+      for (const q of both) {
+        const s = q.near.boundingSphere!, d = s.center.distanceTo(eye) - s.radius, was = q.m.geometry === q.far;
+        q.m.geometry = d > FAR_GROUND + (was ? -10 : 10) ? q.far : q.near;
+      }
+    },
+  };
 }
 
 /**

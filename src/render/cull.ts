@@ -22,6 +22,8 @@ export class DistanceCull {
   view = Infinity;
   detail = Infinity;
   hidden = 0;
+  /** told where the eye is each time this looks again */
+  moved: ((eye: THREE.Vector3) => void) | null = null;
 
   /** register every mesh under `root` (its matrices must be final) */
   add(root: THREE.Object3D, detail: boolean) {
@@ -48,6 +50,7 @@ export class DistanceCull {
   update(eye: THREE.Vector3) {
     if (!this.dirty && this.last.distanceToSquared(eye) < 16) return;
     this.last.copy(eye); this.dirty = false;
+    this.moved?.(eye);
     const V = this.view, D = Math.min(this.detail, V);
     let n = 0;
     for (const it of this.items) {

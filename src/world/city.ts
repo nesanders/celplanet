@@ -148,7 +148,8 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   const nearGround = new NearGround(art, opts.texSize >= 4096);
   await pause();
   progress(0.6, 'shaping the hills…');
-  group.add(terrainMeshes(world, tex, nearGround, 8, quays.caps));
+  const ground = terrainMeshes(world, tex, nearGround, 8, quays.caps);
+  group.add(ground.group);
   prof.mark('terrain mesh');
   group.add(dioramaEdge(world, !opts.ring));
   prof.mark('edge');
@@ -244,6 +245,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   for (const g of [buildings.group, quays.group, bigs, features.group, boards.group, signs.group, props.group, parks.big, play.big, venues.big, high.still]) cull.add(g, false);
   for (const g of group.children) if (g.name === 'terrain') cull.add(g, false);
   for (const g of [smalls, kit.group, parks.small, play.small, venues.small]) cull.add(g, true);
+  cull.moved = ground.at;
   stats.culled = cull.count;
   if (opts.lean) stats.released = releaseAfterUpload(group);
   prof.mark('cull setup');
