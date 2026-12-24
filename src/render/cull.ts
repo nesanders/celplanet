@@ -12,7 +12,7 @@ import * as THREE from 'three';
  */
 export const CULLED_LAYER = 7;
 
-interface Item { o: THREE.Object3D; x: number; y: number; z: number; r: number; detail: boolean; out: boolean }
+interface Item { o: THREE.Object3D; x: number; y: number; z: number; r: number; detail: boolean; reach: number; out: boolean }
 
 export class DistanceCull {
   private items: Item[] = [];
@@ -35,7 +35,7 @@ export class DistanceCull {
       const s = g.boundingSphere!;
       if (!isFinite(s.radius)) return;
       c.copy(s.center).applyMatrix4(m.matrixWorld);
-      this.items.push({ o: m, x: c.x, y: c.y, z: c.z, r: s.radius * m.matrixWorld.getMaxScaleOnAxis(), detail: detail || !!m.userData.detail || !!m.parent?.userData.detail, out: false });
+      this.items.push({ o: m, x: c.x, y: c.y, z: c.z, r: s.radius * m.matrixWorld.getMaxScaleOnAxis(), detail: detail || !!m.userData.detail || !!m.parent?.userData.detail, reach: m.userData.reach ?? Infinity, out: false });
     });
     this.dirty = true;
   }
@@ -51,7 +51,7 @@ export class DistanceCull {
     const V = this.view, D = Math.min(this.detail, V);
     let n = 0;
     for (const it of this.items) {
-      const lim = it.detail ? D : V;
+      const lim = Math.min(it.detail ? D : V, it.reach);
       const out = lim !== Infinity && Math.hypot(it.x - eye.x, it.y - eye.y, it.z - eye.z) - it.r > lim;
       if (out !== it.out) { it.out = out; if (out) it.o.layers.set(CULLED_LAYER); else it.o.layers.set(0); }
       if (out) n++;

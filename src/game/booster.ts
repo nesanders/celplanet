@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { gatherPieces } from '../render/rig';
 import { toon, addOutline } from '../render/toon';
 import { COLORS } from '../config';
 import type { CharacterModel, Look } from './character';
@@ -91,6 +92,8 @@ export class Booster {
   /** the jets lit this frame / went out this frame */
   lit = false; cut = false;
   private legs: Leg[] = [];
+  /** the hardware as it's drawn, all in one */
+  private pieces: THREE.SkinnedMesh[] = [];
   private ringPool: Ring[] = [];
   private seamMat: THREE.ShaderMaterial | null = null;
   private t = 0;
@@ -151,9 +154,12 @@ export class Booster {
       this.legs.push({ pod, fins, bell, jet, seams });
     }
     this.pose();
+    this.pieces = gatherPieces(model.root, model.body, 3, this.legs.flatMap((l) => [l.pod, ...l.fins, l.bell, l.jet, ...l.seams]));
   }
 
   detach() {
+    for (const m of this.pieces) { m.removeFromParent(); m.geometry.dispose(); m.skeleton.dispose(); }
+    this.pieces = [];
     for (const l of this.legs) for (const m of [l.pod, ...l.fins, l.bell, l.jet, ...l.seams]) {
       m.removeFromParent(); m.geometry.dispose();
       for (const c of m.children) (c as THREE.Mesh).geometry?.dispose();

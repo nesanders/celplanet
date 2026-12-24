@@ -2,6 +2,7 @@ import type { Dance } from './anim';
 import * as THREE from 'three';
 import { wearFlair, hairTop, FLAIR_BY_ID } from './flair';
 import { toon, addOutline } from '../render/toon';
+import { gatherPieces } from '../render/rig';
 import { COLORS } from '../config';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -290,9 +291,11 @@ export class CharacterModel {
       }, L.flair);
     }
     this.optimize();
+    // (and then the joints' meshes into one, that bends)
+    gatherPieces(this.root, this.body, 3);
     this.root.scale.setScalar(L.build ?? 1);
     this.torso.scale.x = L.bulk ?? 1;
-    this.root.traverse((o) => { o.frustumCulled = false; });
+    this.root.traverse((o) => { if (!(o as THREE.SkinnedMesh).isSkinnedMesh) o.frustumCulled = false; });
     this.animator = new Animator({
       body: this.body, torso: this.torso, head: this.head, armL: this.armL, armR: this.armR, foreL: this.foreL, foreR: this.foreR,
       handL: this.handL, handR: this.handR, legL: this.legL, legR: this.legR, shinL: this.shinL, shinR: this.shinR, footL: this.footL, footR: this.footR,

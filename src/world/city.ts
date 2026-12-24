@@ -124,7 +124,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   // small things (the skate kit, props, scaffolds, street works) and big ones (decks, towers, cranes)
   // merge apart, in squares of a chunk when they're to be culled
   const cell = opts.split ? (md.half * 2) / 8 : 0;
-  const B = new Batcher(cell, true), BF = new Batcher(cell);
+  const patch = (md.half * 2) / (opts.split ? 7 : 5), B = new Batcher(patch, cell, true), BF = new Batcher(patch, cell);
   const asphalt = toon(0xffffff, { map: stripeTex((g) => { g.fillStyle = PAINT.asphalt; g.fillRect(0, 0, 64, 64); g.fillStyle = PAINT.marking; g.fillRect(31, 0, 2, 32); g.fillRect(0, 0, 3, 64); g.fillRect(61, 0, 3, 64); }), bands: 3 });
   const walk = toon(0xffffff, { map: stripeTex((g) => { g.fillStyle = PAINT.footway; g.fillRect(0, 0, 64, 64); g.strokeStyle = 'rgba(120,100,80,0.3)'; g.strokeRect(0, 0, 32, 32); g.strokeRect(32, 32, 32, 32); }), bands: 3 });
   const stairs = toon(0xffffff, { map: stripeTex((g) => { g.fillStyle = PAINT.steps; g.fillRect(0, 0, 64, 64); g.fillStyle = 'rgba(90,70,120,0.45)'; g.fillRect(0, 0, 64, 10); }), bands: 3 });

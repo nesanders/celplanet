@@ -6,6 +6,7 @@ import { pointInRing, lineLength, segDist, type Pts } from '../geo/geom';
 import type { World } from '../world/collision';
 import { openGround } from '../world/props';
 import type { Actor, Session } from '../game/session';
+import { gatherPieces } from '../render/rig';
 import { toon } from '../render/toon';
 import { bake, box, sphere, personParts, RIG, type PersonParts } from './meshes';
 
@@ -214,6 +215,7 @@ export class Local {
     this.t = rnd() * 30;
     def.build?.(this);
     this.place();
+    gatherPieces(this.g);
   }
   place() {
     this.rig.root.position.set(this.x, this.y, this.z);

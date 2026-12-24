@@ -195,6 +195,10 @@ export function toon(color: THREE.ColorRepresentation, opts: ToonOpts = {}): THR
     // (the rim's strength is a uniform: the same program does them all)
     m.customProgramCacheKey = () => `toon|d${detail ? 1 : 0}|v${volume ? 1 : 0}|m${mask ? 1 : 0}`;
   }
+  // nothing but its colour sets it apart: whatever wears it can be merged with others, coloured by vertex
+  if (key && !mask && !opts.thin && !opts.vertexColors && opts.emissive === undefined) {
+    m.userData.painted = () => toon(0xffffff, { ...opts, bands: opts.bands ?? 2, detail, volume, vertexColors: true });
+  }
   if (key) matCache.set(key, keepAlive(m));
   return m;
 }
@@ -268,23 +272,28 @@ export function nearFadeTree(root: THREE.Object3D) {
 
 const outlineMats = new Map<string, THREE.ShaderMaterial>();
 
+/** `thickness` 0: each vertex says how thick (`thick`) */
 export function outlineMaterial(thickness = 0.022, color: THREE.ColorRepresentation = COLORS.ink, fade = true): THREE.ShaderMaterial {
-  const key = `${thickness}|${color}|${fade ? 1 : 0}`;
+  const key = `${thickness}|${color}|${fade ? 1 : 0}`, own = thickness === 0;
   let m = outlineMats.get(key);
   if (m) return m;
   m = new THREE.ShaderMaterial({
     uniforms: { uThick: { value: thickness }, uColor: { value: new THREE.Color(color) }, ...SEE_THROUGH },
     vertexShader: /* glsl */ `
-      uniform float uThick;
+      ${own ? 'attribute float thick;' : 'uniform float uThick;'}
       varying vec3 vNearPos;
       #include <common>
       #include <skinning_pars_vertex>
       void main() {
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vec3 transformed = position, objectNormal = normal;
+        #include <skinbase_vertex>
+        #include <skinnormal_vertex>
+        #include <skinning_vertex>
+        vec4 mv = modelViewMatrix * vec4(transformed, 1.0);
         vNearPos = mv.xyz;
-        vec3 n = normalize(normalMatrix * normal);
+        vec3 n = normalize(normalMatrix * objectNormal);
         // grow slightly with distance so far characters still read as inked
-        float k = uThick * (1.0 + clamp(-mv.z * 0.035, 0.0, 2.5));
+        float k = ${own ? 'thick' : 'uThick'} * (1.0 + clamp(-mv.z * 0.035, 0.0, 2.5));
         mv.xyz += n * k;
         gl_Position = projectionMatrix * mv;
       }`,
