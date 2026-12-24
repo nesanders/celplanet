@@ -238,8 +238,4 @@ const MAKE: Record<BoatKind, () => BoatStock> = {
 };
 
 export const makeBoat = (k: BoatKind): BoatStock => MAKE[k]();
-export const BOAT_NAMES: Record<BoatKind, string> = {
-  row: 'rowing boat', swan: 'swan boat', canoe: 'canoe', kayak: 'kayak', dinghy: 'dinghy', yacht: 'sailing yacht', speed: 'speedboat', jetski: 'jet ski', fishing: 'fishing boat', taxi: 'water taxi', tour: 'tour boat', barge: 'barge', tug: 'tug',
-  ferry: 'ferry', ship: 'container ship', steamer: 'paddle steamer', motoryacht: 'motor yacht', gondola: 'gondola', longtail: 'longtail boat', junk: 'junk', dhow: 'dhow',
-};
 export const BOAT_KINDS = Object.keys(MAKE) as BoatKind[];

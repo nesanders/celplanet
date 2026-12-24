@@ -490,13 +490,16 @@ const pickRay = new THREE.Raycaster(), pickNdc = new THREE.Vector2();
 /** march a ray through the collision world (ground, roofs, decks): the first point under a surface */
 function pickWorld(ray: THREE.Ray, max: number): THREE.Vector3 | null {
   if (!city) return null;
-  const p = new THREE.Vector3();
+  const p = new THREE.Vector3(), w = city.world;
+  // (as seen from the height the ray was at just before: a bridge or an awning overhead isn't in the way)
+  let from = ray.origin.y;
+  const under = () => p.y <= w.groundAt(p.x, p.z, Math.max(from, p.y));
   for (let t = 0.5, step = 0.5; t < max; t += step, step = Math.min(4, step * 1.08)) {
     ray.at(t, p);
-    if (p.y > city.world.groundAt(p.x, p.z)) continue;
+    if (!under()) { from = p.y; continue; }
     // back off and close in, so the point sits on the wall or roof and not inside it
     let a = t - step, b = t;
-    for (let i = 0; i < 8; i++) { const m = (a + b) / 2; ray.at(m, p); if (p.y > city.world.groundAt(p.x, p.z)) a = m; else b = m; }
+    for (let i = 0; i < 8; i++) { const m = (a + b) / 2; ray.at(m, p); if (under()) b = m; else a = m; }
     return ray.at(b, p);
   }
   return null;

@@ -6,7 +6,7 @@ import { clamp, damp, mulberry32, wrapAngle } from '../core/math';
 import type { MapData } from '../geo/mapdata';
 import type { Surface, World } from '../world/collision';
 import type { Actor, Session } from '../game/session';
-import { BOAT_NAMES, makeBoat, type BoatKind, type BoatStock } from './boatkit';
+import { makeBoat, type BoatKind, type BoatStock } from './boatkit';
 
 // Boats on the water, of the sort that belongs there: rowing boats, swans and dinghies on a park's
 // lake; tour boats, taxis and barges on a river; yachts, ferries, trawlers and the odd container ship
@@ -354,9 +354,6 @@ export class Boats implements Actor {
     for (const e of this.stocks.values()) for (const m of e.meshes) { m.count = m === e.work ? e.used * 2 : e.used; m.visible = e.used > 0; uploadUsed(m); }
     if (this.wake) { this.wake.count = wakes; this.wake.visible = wakes > 0; uploadUsed(this.wake); }
   }
-
-  /** the boat you're on, by name */
-  aboard(pose: unknown) { const b = this.list.find((o) => o === pose); return b ? BOAT_NAMES[b.st.kind] : null; }
 }
 
 /** flat dashes of foam in a vee, a metre wide at the front and running back a metre: stretched to fit each boat */
