@@ -28,6 +28,8 @@ export interface Surface {
   /** fills the space for placing things (no lamp, can or crowd inside), but anything moving through
    * at a known height (the skater, the camera) passes through it: the inside of a wood */
   soft?: boolean;
+  /** soft to everything but this: courts are open to 'games', graveyards to 'trees' */
+  open?: 'games' | 'trees';
   name?: string;
 }
 
@@ -374,6 +376,8 @@ export class World {
     if (this.pitGrid) for (const p of this.pitGrid.at(x, z)) if (p.aim(x, z, m)) return p;
     return null;
   }
+  /** who's looking for room at the moment (see Surface.open) */
+  asking: '' | 'games' | 'trees' = '';
   /** rolling over the lip of a pit, going in */
   dropsIn(x: number, z: number, v: THREE.Vector3): boolean {
     const p = this.pitGrid && this.pitAt(x, z);
@@ -423,7 +427,7 @@ export class World {
     const cell = this.surfaces.at(x, z);
     for (let i = 0; i < cell.length; i++) {
       const s = cell[i];
-      if (s.soft && y !== Infinity) continue;
+      if (s.soft && (y !== Infinity || (s.open && s.open === this.asking))) continue;
       const v = s.height(x, z);
       if (v > h && (!s.deck || y >= (s.from ?? v - DECK_REACH))) h = v;
     }
@@ -460,7 +464,7 @@ export class World {
     let best: Surface | null = this.pitGrid && this.pitAt(x, z, 0.6);
     let h = this.terrainAt(x, z) + 0.0001;
     for (const s of this.surfaces.at(x, z)) {
-      if (s.soft && y !== Infinity) continue;
+      if (s.soft && (y !== Infinity || (s.open && s.open === this.asking))) continue;
       const v = s.height(x, z);
       if (v >= h && (!s.deck || y >= (s.from ?? v - DECK_REACH))) { h = v; best = s; }
     }

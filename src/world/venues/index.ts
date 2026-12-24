@@ -7,7 +7,12 @@ import { Paint } from '../paint';
 import { toon } from '../../render/toon';
 import { Crew } from './crew';
 import { Wire, areaOf, type Ctx } from './kit';
+import { court, track } from './courts';
+import { pools } from './pools';
+import { site } from './sites';
 import { skatepark } from './skatepark';
+import { dogs, graves, gym } from './yards';
+import type { RegionId } from '../../geo/region';
 
 // The places people go to do something: skateparks, courts, pools, building sites, outdoor gyms,
 // dog parks, graveyards and marinas, each built inside the outline the map gives it. They go in
@@ -27,10 +32,33 @@ function meshTex() {
   return t;
 }
 
-export function buildVenues(md: MapData, world: World, roads: RoadIndex, seed: number): Venues {
-  const c: Ctx = { md, world, roads, P: new Paint(200), D: new Paint(130), G: new Paint(200), W: new Wire(), ink: (md.venueInk = []), pads: [], counts: {}, crew: new Crew(), used: [] };
-  const each = (kind: string, f: (v: MapData['venues'][number], seed: number) => void, max: number) => md.venues.filter((v) => v.kind === kind).sort((a, b) => areaOf(b) - areaOf(a)).slice(0, max).forEach((v, i) => f(v, (seed ^ Math.round(v.outer[0] * 31 + v.outer[1] * 17)) + i));
+/** bright water with a net of light over it */
+function waterTex() {
+  const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d')!; g.fillStyle = '#35c4ea'; g.fillRect(0, 0, S, S);
+  const n = 7, at = (i: number, j: number) => { const a = ((i + n) % n) * 7.3 + ((j + n) % n) * 3.1; return [(i + 0.5 + Math.sin(a * 5.1) * 0.34) * (S / n), (j + 0.5 + Math.cos(a * 3.7) * 0.34) * (S / n)]; };
+  for (const [w, col] of [[8, 'rgba(110,222,244,0.5)'], [2.2, 'rgba(225,252,255,0.75)']] as const) {
+    g.strokeStyle = col; g.lineWidth = w; g.lineCap = 'round';
+    for (let i = -1; i <= n; i++) for (let j = -1; j <= n; j++) for (const [di, dj] of [[1, 0], [0, 1]]) { const [x, y] = at(i, j), [p, q] = at(i + di, j + dj); g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo((x + p) / 2 + dj * 14, (y + q) / 2 + di * 14, p, q); g.stroke(); }
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+
+export function buildVenues(md: MapData, world: World, roads: RoadIndex, seed: number, region: RegionId): Venues {
+  const c: Ctx = { md, world, roads, P: new Paint(200), D: new Paint(130), G: new Paint(200), W: new Wire(), A: new Wire(), region, ink: (md.venueInk = []), pads: [], counts: {}, crew: new Crew(), used: [] };
+  // (a square built twice from the same map starts afresh)
+  md.structures = md.structures.filter((s) => !s.made); md.pois = md.pois.filter((p) => !p.made);
+  const seedOf = (v: MapData['venues'][number]) => Math.abs(seed ^ Math.round(v.outer[0] * 31 + v.outer[1] * 17));
+  const each = (kind: string, f: (v: MapData['venues'][number], seed: number) => void, max: number) => md.venues.filter((v) => v.kind === kind).sort((a, b) => areaOf(b) - areaOf(a)).slice(0, max).forEach((v, i) => f(v, seedOf(v) + i));
   each('skatepark', (v, s) => skatepark(c, v, s), 8);
+  each('track', (v) => track(c, v), 8);
+  each('court', (v, s) => court(c, v, s), 90);
+  pools(c, md.venues.filter((v) => v.kind === 'pool').sort((a, b) => areaOf(b) - areaOf(a)).slice(0, 30), seedOf);
+  each('site', (v, s) => site(c, v, s), 24);
+  each('gym', (v, s) => gym(c, v, s), 16);
+  each('dogs', (v, s) => dogs(c, v, s), 10);
+  each('graves', (v, s) => graves(c, v, s), 8);
 
   const group = new THREE.Group(), big = new THREE.Group(), small = new THREE.Group();
   group.name = 'venues'; big.name = 'venues far'; small.name = 'venues near';
@@ -42,12 +70,15 @@ export function buildVenues(md: MapData, world: World, roads: RoadIndex, seed: n
   const wire = toon(0xe4def0, { map: meshTex(), side: THREE.DoubleSide, detail: false });
   wire.alphaTest = 0.4;
   for (const m of c.W.build(wire)) small.add(m);
+  const water = new THREE.MeshBasicMaterial({ map: waterTex() });
+  for (const m of c.A.build(water)) { m.userData.detail = false; big.add(m); }
   c.crew.build(mat);
   group.add(big, small, c.crew.group);
   lamp.color.setScalar(0.72);
+  let clock = 0;
   return {
     group, big, small, movers: c.crew.movers, pads: c.pads, counts: c.counts,
-    update(dt, who) { c.crew.update(dt, who); },
-    setNight(k) { c.crew.setNight(k); lamp.color.setScalar(0.72 + 0.9 * k); },
+    update(dt, who) { water.map!.offset.x = (water.map!.offset.x + dt * 0.02) % 1; water.map!.offset.y = Math.sin((clock += dt) * 0.5) * 0.05; c.crew.update(dt, who); },
+    setNight(k) { c.crew.setNight(k); lamp.color.setScalar(0.72 + 0.9 * k); water.color.setRGB(1 - 0.5 * k, 1 - 0.38 * k, 1 - 0.15 * k); },
   };
 }

@@ -80,7 +80,7 @@ const W: Record<BigKind, Partial<Record<RegionId, number>> & { _: number }> = {
 /** a test for an open, flat, dry disc clear of traffic */
 export function openDisc(md: MapData, world: World, roads: RoadIndex | undefined, kerb = 1.5) {
   const edge = md.half - 15;
-  return (x: number, z: number, r: number) => {
+  const clear = (x: number, z: number, r: number) => {
     if (Math.abs(x) > edge || Math.abs(z) > edge || !openGround(world, x, z, 0.4)) return false;
     const y0 = world.groundAt(x, z);
     for (let i = 0; i < 10; i++) {
@@ -90,6 +90,7 @@ export function openDisc(md: MapData, world: World, roads: RoadIndex | undefined
     }
     return true;
   };
+  return (x: number, z: number, r: number) => { world.asking = 'games'; const ok = clear(x, z, r); world.asking = ''; return ok; };
 }
 
 export function planGatherings(md: MapData, world: World, roads: RoadIndex | undefined, dens: DensityMap, region: RegionId, rnd: () => number, near?: { x: number; z: number }): Gathering[] {

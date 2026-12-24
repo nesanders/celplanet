@@ -160,12 +160,14 @@ export interface Poi {
   art?: string;
   /** shops and food: the chain (brand=, else operator=), for its colours */
   brand?: string;
+  /** not on the map: put there to go with something that is */
+  made?: boolean;
 }
 
 /** a named district (place=neighbourhood, suburb, quarter…), possibly outside the square */
 export interface Place { x: number; z: number; name: string; kind: string }
 /** a tall made thing: crane, water tower, chimney, lighthouse, tower, mast, windmill */
-export interface Structure { x: number; z: number; kind: string; height: number; name?: string; sub?: string; outer?: Pts; radius: number }
+export interface Structure { x: number; z: number; kind: string; height: number; name?: string; sub?: string; outer?: Pts; radius: number; made?: boolean }
 /** a mural mapped as a line along a wall */
 export interface ArtLine { pts: Pts; art: string; name?: string }
 

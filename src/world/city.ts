@@ -21,6 +21,7 @@ import { buildHeights, type Heights } from './heights';
 import { buildParks, type Parks } from './parklife';
 import { planPlay, buildPlay, type Play } from './playground';
 import { buildVenues, type Venues } from './venues';
+import { regionAt } from '../geo/region';
 import { buildFeatures, Features } from './mapfeatures';
 import { buildSigns } from './signs';
 import { buildBillboards } from './billboards';
@@ -136,7 +137,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   // (what stands in the playgrounds is settled first: the ground is painted to suit)
   const roads = new RoadIndex(md.roads);
   const vseed = Math.abs(Math.round(md.proj.lat0 * 1e4) * 11 ^ Math.round(md.proj.lon0 * 1e4) * 3);
-  const venues = buildVenues(md, world, roads, vseed);
+  const venues = buildVenues(md, world, roads, vseed, regionAt(md.proj.lat0, md.proj.lon0).id);
   prof.mark('venues');
   const gear = planPlay(md, world, roads, Math.abs(Math.round(md.proj.lat0 * 1e4) * 5 ^ Math.round(md.proj.lon0 * 1e4)));
   prof.mark('plan playgrounds');
@@ -165,7 +166,9 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   const play = buildPlay(gear, world);
   group.add(play.group, venues.group);
   prof.mark('playgrounds');
+  world.asking = 'trees';
   const props = buildProps(md, world, roads, groundRoads, B, opts.detail, clearOfRides(md, cover.treeOk));
+  world.asking = '';
   group.add(props.group);
   prof.mark('props');
   await pause();

@@ -3,6 +3,7 @@ import type { MapData } from '../../geo/mapdata';
 import type { Venue } from '../../geo/venues';
 import { minRect, pointInRing, ringArea, type Pts } from '../../geo/geom';
 import { World, Oriented, Rail, type Surface } from '../collision';
+import type { RegionId } from '../../geo/region';
 import type { RoadIndex } from '../props';
 import type { SpringPad } from '../skatekit';
 import { Paint } from '../paint';
@@ -31,6 +32,13 @@ export class Wire {
     const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(d, a)).normalize(), U = a.distanceTo(b) / size, V = a.distanceTo(d) / size;
     for (const [p, u, v] of [[a, 0, 0], [b, U, 0], [c, U, V], [a, 0, 0], [c, U, V], [d, 0, V]] as const) { q.pos.push(p.x, p.y, p.z); q.nor.push(n.x, n.y, n.z); q.uv.push(u, v); }
   }
+  /** triangles lying flat, mapped by where they are on the ground */
+  flat(p: THREE.Vector3[], size: number) {
+    const k = Math.floor(p[0].x / 200) * 4096 + Math.floor(p[0].z / 200);
+    let q = this.cells.get(k);
+    if (!q) this.cells.set(k, (q = { pos: [], nor: [], uv: [] }));
+    for (const v of p) { q.pos.push(v.x, v.y, v.z); q.nor.push(0, 1, 0); q.uv.push(v.x / size, v.z / size); }
+  }
   build(mat: THREE.Material): THREE.Mesh[] {
     return [...this.cells.values()].map((q) => {
       const g = new THREE.BufferGeometry();
@@ -45,7 +53,8 @@ export class Wire {
 export interface Ctx {
   md: MapData; world: World; roads: RoadIndex;
   /** big shapes seen from afar; small ones worth drawing up close; what lights up at night; mesh and nets */
-  P: Paint; D: Paint; G: Paint; W: Wire;
+  P: Paint; D: Paint; G: Paint; W: Wire; /** pool water */ A: Wire;
+  region: RegionId;
   ink: Ink[]; pads: SpringPad[]; counts: Record<string, number>; crew: Crew;
   /** footprints already used, so nothing's built on top of anything else */
   used: Spot[];
@@ -64,10 +73,36 @@ export function apart(a: Spot, b: Spot, gap: number) {
   return false;
 }
 
+/** does a mapped wall, fence or hedge run through this box? */
+const fences = new WeakMap<MapData, Map<number, number[]>>();
+function walled(md: MapData, s: Spot): boolean {
+  let g = fences.get(md);
+  if (!g) {
+    fences.set(md, (g = new Map()));
+    for (const b of md.barriers) for (let i = 0; i + 3 < b.pts.length; i += 2) {
+      const [ax, az, bx, bz] = b.pts.slice(i, i + 4), x0 = Math.floor(Math.min(ax, bx) / 24), x1 = Math.floor(Math.max(ax, bx) / 24), z0 = Math.floor(Math.min(az, bz) / 24), z1 = Math.floor(Math.max(az, bz) / 24);
+      for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) { const k = x * 4096 + z; let l = g.get(k); if (!l) g.set(k, (l = [])); l.push(ax, az, bx, bz); }
+    }
+  }
+  if (!g.size) return false;
+  const r = Math.hypot(s.hu, s.hv), co = Math.cos(s.ang), si = Math.sin(s.ang), H = [s.hu + 0.3, s.hv + 0.3];
+  for (let x = Math.floor((s.x - r) / 24); x <= Math.floor((s.x + r) / 24); x++) for (let z = Math.floor((s.z - r) / 24); z <= Math.floor((s.z + r) / 24); z++) {
+    const l = g.get(x * 4096 + z); if (!l) continue;
+    for (let i = 0; i < l.length; i += 4) {
+      const ax = l[i] - s.x, az = l[i + 1] - s.z, bx = l[i + 2] - s.x, bz = l[i + 3] - s.z, a = [ax * co + az * si, -ax * si + az * co], b = [bx * co + bz * si, -bx * si + bz * co];
+      let t0 = 0, t1 = 1;
+      for (let k = 0; k < 2 && t0 <= t1; k++) { const d = b[k] - a[k]; if (Math.abs(d) < 1e-9) { if (Math.abs(a[k]) > H[k]) t0 = 2; continue; } const p = (-H[k] - a[k]) / d, q = (H[k] - a[k]) / d; t0 = Math.max(t0, Math.min(p, q)); t1 = Math.min(t1, Math.max(p, q)); }
+      if (t0 <= t1) return true;
+    }
+  }
+  return false;
+}
+
 /** the ground under a box: level enough, open, dry, clear of walks and (unless `out`) inside the outline; its height, or null */
 export function stands(c: Ctx, v: Pick<Venue, 'outer' | 'holes'> | null, s: Spot, o: { slope?: number; road?: number; gap?: number; own?: Spot[] } = {}): number | null {
   const co = Math.cos(s.ang), si = Math.sin(s.ang), nu = Math.max(2, Math.ceil((s.hu * 2) / 2.5)), nv = Math.max(2, Math.ceil((s.hv * 2) / 2.5)), H = c.md.half - 7;
   for (const q of o.own ?? c.used) if (!apart(s, q, o.gap ?? 1)) return null;
+  if (walled(c.md, s)) return null;
   let lo = Infinity, hi = -Infinity;
   for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) {
     const u = (i / nu - 0.5) * 2 * s.hu, w = (j / nv - 0.5) * 2 * s.hv, x = s.x + u * co - w * si, z = s.z + u * si + w * co;
@@ -110,10 +145,11 @@ export class Frame {
   post(u: number, v: number, h: number, r: number, hex: number, q = this.k.P) { q.bar(this.p(u, -0.6, v), this.p(u, h, v), r, hex, 6); }
   /** both faces of a panel */
   sheet(q: Paint, A: THREE.Vector3, B: THREE.Vector3, C: THREE.Vector3, E: THREE.Vector3, hex: number, back = hex) { q.quad(A, B, C, E, hex); q.quad(E, C, B, A, back); }
-  surf(u0: number, u1: number, v0: number, v1: number, prof: (u: number, v: number) => number, name: string, o: { deck?: boolean; under?: number; vert?: boolean; turn?: number; soft?: boolean } = {}) {
+  surf(u0: number, u1: number, v0: number, v1: number, prof: (u: number, v: number) => number, name: string, o: { deck?: boolean; under?: number; vert?: boolean; turn?: number; soft?: boolean; open?: Surface['open'] } = {}) {
     const q = new Oriented(this.x, this.z, this.ang + (o.turn ?? 0), this.base, u0, u1, v0, v1, prof, name, !!o.vert, !!o.deck);
     if (o.under) q.under = o.under;
     if (o.soft) (q as Surface).soft = true;
+    if (o.open) (q as Surface).open = o.open;
     return this.k.world.add(q);
   }
   /** a solid box standing on the ground at (u, v) */
@@ -152,7 +188,17 @@ export class Frame {
   fill(outer: Pts, fill: string, clip?: Pts) { this.k.ink.push({ t: 'poly', outer, fill, clip }); }
   line(pts: Pts, w: number, col: string, closed = false, clip?: Pts) { this.k.ink.push({ t: 'line', pts, w, col, closed, clip }); }
   /** keep lamps, benches, cans and people off (whatever moves passes through) */
-  keep(hu: number, hv: number, name: string) { this.surf(-hu, hu, -hv, hv, () => 1, name, { soft: true }); }
+  keep(hu: number, hv: number, name: string, open?: Surface['open']) { this.surf(-hu, hu, -hv, hv, () => 1, name, { soft: true, open }); }
+}
+
+/** ground as triangles: an outline's surface at height h, facing up */
+export function lay(outer: Pts, h: (x: number, z: number) => number, f: (p: THREE.Vector3[]) => void) {
+  const v: THREE.Vector2[] = []; for (let i = 0; i < outer.length; i += 2) v.push(new THREE.Vector2(outer[i], outer[i + 1]));
+  for (const t of THREE.ShapeUtils.triangulateShape(v, [])) {
+    const p = t.map((k) => new THREE.Vector3(v[k].x, h(v[k].x, v[k].y), v[k].y));
+    if ((p[1].z - p[0].z) * (p[2].x - p[0].x) - (p[1].x - p[0].x) * (p[2].z - p[0].z) < 0) p.reverse();
+    f(p);
+  }
 }
 
 /** a dug-out: its hole, what's drawn in it, and (for one you ride) the coping round the lip */
