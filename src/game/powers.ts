@@ -265,11 +265,12 @@ export class PowerTrade implements Actor {
 
   private updateHitch(dt: number, ses: Session) {
     const P = ses.player, f = ses.frame;
+    P.towed = !!this.hitched;
     if (!this.hitched) {
       if (f?.pressed.trick && this.on('hitch') && ses.canAct() && !ses.lock && P.grounded && P.state === 'skate') {
         const c = this.carToGrab(ses);
         if (c) {
-          this.hitched = c; this.hitchT = 0;
+          this.hitched = c; this.hitchT = 0; P.towed = true; P.ground.stop();
           ses.audio?.fx('clank', 0.45, 1.4);
           ses.styleEvent('HITCH', 0);
         }

@@ -361,8 +361,8 @@ export class Session implements SkateCtx {
       const m = Math.hypot(it.moveX, it.moveZ);
       if (m > 1) { it.moveX /= m; it.moveZ /= m; }
       it.jump = f.down.jump; it.jumpPressed = f.pressed.jump;
-      it.boost = f.down.boost; it.trickPressed = f.pressed.trick;
-    } else { it.moveX = it.moveZ = 0; it.jump = it.jumpPressed = it.boost = it.trickPressed = false; }
+      it.boost = f.down.boost; it.trickPressed = f.pressed.trick; it.trick = f.down.trick;
+    } else { it.moveX = it.moveZ = 0; it.jump = it.jumpPressed = it.boost = it.trickPressed = it.trick = false; }
 
     this.world.focus(p.pos.x, p.pos.z, 26);
     if (this.respawnT <= 0) this.trap.update(dt, this); // before the skater's own jump takes the press

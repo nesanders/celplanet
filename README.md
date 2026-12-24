@@ -40,7 +40,7 @@ Needs a WebGL2 browser and network access to the map services below.
 |---|---|---|---|
 | Skate | WASD / arrows | left stick | left-side stick |
 | Jump (near a rail = grind) | Space | A | JUMP |
-| Trick (in the air) | Q or left click | X / LB | TRICK (turns SPRAY by a wall) |
+| Trick (in the air, rolling, or standing still) | Q or left click | X / LB | TRICK (turns SPRAY by a wall) |
 | Fire a power-up (MAG) | E | Y | MAG (shows when you have one) |
 | Put up a ladder | G (two-hand: N, arrows: B) | left stick click | LADDER (shows when you carry one) |
 | Boost | Shift or right click | triggers | BOOST |
@@ -60,6 +60,15 @@ big airs; ride the yellow spring pads onto rooftops and grind the wires strung b
 on a car roof to surf it; skate past pedestrians at speed. Falling in the water fishes you out at
 the last dry spot, or, if you came down far from it (a long glide, a rocket jump), on the nearest
 shore: open, level ground, never an islet you couldn't leave.
+
+**Tricks on the ground.** TRICK works with the wheels down too. Rolling, each press goes round three
+kinds, a different one of each every time: a leg up (one foot, spiral, shoot the duck, star kick),
+backwards (scissor steps, a moonwalk, backwards on one foot) and a dance on the roll. A leg lift lasts
+2.6 s, a dance 4.5 and backwards 5, or as long as you hold the button; steering is as usual, and
+jumping, braking, boosting or grabbing a car ends it. They're worth a little, and like a grind they
+keep a combo alive from one jump to the next (the same one again within 20 s pays nothing). Standing
+still it's a dance that goes on till you skate off, for no points. (`src/game/groundtricks.ts`; the
+poses are in `anim.ts`.)
 
 **Feel.** A grind catches with a clank pitched by what it's on (wires ring high, ledges and coping
 thud), a spray of sparks and a nudge of the camera. Landings after more than a second in the air

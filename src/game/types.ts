@@ -6,9 +6,11 @@ export interface Intent {
   jump: boolean; jumpPressed: boolean;
   boost: boolean;
   trickPressed: boolean;
+  /** the trick button is down */
+  trick: boolean;
 }
 
-export const emptyIntent = (): Intent => ({ moveX: 0, moveZ: 0, jump: false, jumpPressed: false, boost: false, trickPressed: false });
+export const emptyIntent = (): Intent => ({ moveX: 0, moveZ: 0, jump: false, jumpPressed: false, boost: false, trickPressed: false, trick: false });
 
 /** what a skater needs from the session it skates in */
 export interface SkateCtx {

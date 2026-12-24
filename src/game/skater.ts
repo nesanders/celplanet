@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PHYS, STYLE, TUNE } from '../config';
 import { clamp, closestT, damp, dampAngle, hLen, wrapAngle } from '../core/math';
+import { GroundTricks } from './groundtricks';
 import { Rail, WallSeg, type Updraft, type World } from '../world/collision';
 import { Booster } from './booster';
 import { CharacterModel, Look } from './character';
@@ -28,6 +29,8 @@ const tmp3 = new THREE.Vector3();
 /** this far under the top of something is inside it, not a step below it */
 const BURIED = 1.6;
 const buried = (w: World, x: number, y: number, z: number) => w.groundAt(x, z, y + 0.3) - y > BURIED;
+/** at least this level to do a trick on the ground */
+const LEVEL = 0.75;
 const climbM = new THREE.Matrix4();
 const climbQ = new THREE.Quaternion();
 
@@ -127,6 +130,12 @@ export class Skater {
   private readonly climbFwd = new THREE.Vector3(0, 1, 0);
   /** what's left of the power-up's show spin, radians */
   private flourish = 0;
+  /** a trick on the ground: a leg up, backwards, a dance */
+  readonly ground = new GroundTricks();
+  /** being pulled along by a car (powers.ts) */
+  towed = false;
+  /** how far round you've turned to skate backwards (0..π, either way) */
+  private back = 0;
   padCd = 0;
   private prevYaw = 0;
   boosting = false;
@@ -215,6 +224,7 @@ export class Skater {
     this.rail = null;
     this.wall = null;
     this.stun = 0;
+    this.ground.stop(); this.back = 0;
     this.safe.copy(p);
     this.clearRot();
     this.combo = { names: [], points: 0, timer: 0, active: false };
@@ -369,6 +379,12 @@ export class Skater {
     else if (this.exhausted && this.boost >= 0.2) this.exhausted = false;
     this.tired += ((this.exhausted ? 1 : 0) - this.tired) * Math.min(1, dt * (this.exhausted ? 3 : 1.2));
 
+    // (over a bump in the road it goes on; a jump is a jump)
+    this.ground.update(dt, {
+      rolling: hLen(this.vel), held: it.trick, time: ctx.time,
+      off: !ctx.canAct() || this.towed || this.boosting || this.braking || (this.grounded ? this.state !== 'skate' || this.normal.y < LEVEL : this.state !== 'air' || this.airTime > 0.2 || this.vel.y > 3),
+    }, (name, pts) => { if (pts) this.addTrick(ctx, name, pts); else ctx.styleEvent(name, 0); }, (pts) => this.addContinuous(pts));
+
     const c = this.combo;
     if (c.active) {
       if (this.state === 'skate') {
@@ -496,6 +512,7 @@ export class Skater {
         this.vel.z += mz * 6 * dt;
       }
       const hsNow = hLen(this.vel);
+      if (canControl && it.trickPressed && !this.towed && !this.boosting && !this.braking && this.normal.y > LEVEL) this.ground.press(hsNow, this.model.animator.dances);
       if (hsNow > 1) this.facing = dampAngle(this.facing, Math.atan2(this.vel.x, this.vel.z), 18, dt);
       else if (mag > 0.2) this.facing = dampAngle(this.facing, Math.atan2(mx, mz), 10, dt);
     } else {
@@ -1290,7 +1307,7 @@ export class Skater {
           clear = Math.min(clear, tmp.y - g);
         }
       }
-      if (clear < Infinity) target = THREE.MathUtils.clamp(-clear, -0.06, 0.32);
+      if (clear < Infinity) target = THREE.MathUtils.clamp(-clear, this.ground.on && this.ground.on.kind !== 'dance' ? -0.4 : -0.06, 0.32);
     }
     const k = target > this.contactY ? 30 : 12;
     this.contactY += (target - this.contactY) * Math.min(1, dt > 0 ? dt * k : 1);
@@ -1343,10 +1360,12 @@ export class Skater {
       m.root.quaternion.slerp(climbQ, Math.min(1, dt * 14));
     } else {
     this.flourish = Math.max(0, this.flourish - dt * 16);
-    m.root.rotation.y = this.facing + this.flourish;
+    this.back = damp(this.back, this.ground.on?.kind === 'back' ? Math.PI * this.ground.side : 0, 9, dt);
+    const way = this.facing + this.back;
+    m.root.rotation.y = way + this.flourish;
     const n = this.state === 'skate' ? this.normal : UP;
-    const tiltX = Math.atan2(n.z * Math.cos(this.facing) + n.x * Math.sin(this.facing), n.y);
-    const tiltZ = Math.atan2(n.x * Math.cos(this.facing) - n.z * Math.sin(this.facing), n.y);
+    const tiltX = Math.atan2(n.z * Math.cos(way) + n.x * Math.sin(way), n.y);
+    const tiltZ = Math.atan2(n.x * Math.cos(way) - n.z * Math.sin(way), n.y);
     m.root.rotation.order = 'YXZ';
     m.root.rotation.x = damp(m.root.rotation.x, tiltX, 14, dt);
     m.root.rotation.z = damp(m.root.rotation.z, -tiltZ, 14, dt);
@@ -1363,7 +1382,11 @@ export class Skater {
     a.boost = this.boosting;
     a.tired = this.tired;
     a.brake = this.braking;
-    a.lean = clamp(yawRate * hs * 0.035, -1, 1);
+    // (turned round, the way you lean is the other side of you)
+    a.lean = clamp(yawRate * hs * 0.035, -1, 1) * Math.cos(this.back);
+    const g0 = this.ground.on;
+    a.ground = g0 ? { id: g0.id, t: this.ground.t, side: this.ground.side } : null;
+    if (g0 && a.state === 'air') a.state = 'skate';
     a.velY = this.vel.y;
     a.grounded = this.grounded;
     a.shootCharge = -1;

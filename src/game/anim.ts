@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { DEFAULT_STYLE, type AirPose, type TrickStyle } from './tricks';
+import type { GroundPose } from './groundtricks';
 import { clamp, lerp } from '../core/math';
 
 // ---------------------------------------------------------------------------
@@ -54,6 +55,8 @@ export interface AnimInput {
   roll?: number;
   /** a chosen trick pose is being held */
   posing?: boolean;
+  /** a trick on the ground: which, how long it's been going, and the side that leads */
+  ground?: { id: GroundPose; t: number; side: 1 | -1 } | null;
   /** walking rather than skating: where in the stride (radians, a step every π) */
   walk?: number;
 }
@@ -199,14 +202,17 @@ export class Animator {
     const beatPh = beat - Math.floor(beat);
 
     // ---------------- lower body / locomotion
-    if (a.state === 'skate') this.locomotion(dt, a, speedK, beat, beatPh);
+    const trick = a.state === 'skate' ? a.ground ?? null : null;
+    this.free = null; this.heel[0] = this.heel[1] = 0;
+    if (trick) this.onGround(dt, trick, beat, beatPh, a.lean);
+    else if (a.state === 'skate') this.locomotion(dt, a, speedK, beat, beatPh);
     else if (a.state === 'air') this.air(a);
     else if (a.state === 'grind') this.grind(a);
     else if (a.state === 'wall') this.wallRide(a);
     else if (a.state === 'dunk' || a.state === 'hang') this.dunk(a);
     else this.stun();
 
-    if (a.tired && a.state === 'skate') this.winded(a, a.tired);
+    if (a.tired && a.state === 'skate' && !trick) this.winded(a, a.tired);
 
     // ---------------- upper body actions
     this.actions(dt, a, speedK);
@@ -223,6 +229,9 @@ export class Animator {
       const lx = this.tgt[leg][0] + this.tgt[shin][0];
       if (a.state === 'skate' || a.state === 'grind' || a.state === 'wall') this.add(foot, -lx, 0, -this.tgt[leg][2] * 0.85);
       else this.add(foot, -lx * 0.5 + 0.25, 0, -this.tgt[leg][2] * 0.5);
+      // (the leg that's in the air points its toe)
+      if (this.free === leg) this.set(foot, 0.35, 0, 0);
+      this.add(foot, this.heel[leg === 'legL' ? 0 : 1] * 0.7, 0, 0);
     }
 
     // ---------------- springs → joints
@@ -246,6 +255,87 @@ export class Animator {
   get dancing(): Dance | null {
     if (!this.dances.length || this.idleT <= DANCE_AFTER) return null;
     return this.dances[Math.floor((this.idleT - DANCE_AFTER) / DANCE_LEN) % this.dances.length];
+  }
+
+  /** the leg off the ground in this pose, if there is one */
+  private free: 'legL' | 'legR' | null = null;
+  /** heels up on the toes (left, right) */
+  private heel = [0, 0];
+
+  /** stand on one leg, bent this much, with the wheels under you: the hips go where that puts them */
+  private standOn(leg: 'L' | 'R', thigh: number, knee: number) {
+    const T = -this.joints[`shin${leg}`].position.y, S = -this.joints[`foot${leg}`].position.y, low = thigh + knee, sg = leg === 'L' ? 1 : -1;
+    this.set(`leg${leg}`, thigh, 0, -sg * 0.06); this.set(`shin${leg}`, knee, 0, 0);
+    this.hipT[0] = sg * 0.05;
+    this.hipT[1] = -(T * (1 - Math.cos(thigh)) + S * (1 - Math.cos(low)));
+    this.hipT[2] = (T * Math.sin(thigh) + S * Math.sin(low)) * 0.8;
+  }
+
+  /** a trick with the wheels on the ground (the skater is turned round for the backwards ones) */
+  private onGround(dt: number, g: NonNullable<AnimInput['ground']>, beat: number, ph: number, lean: number) {
+    // (no pushing meanwhile: the stroke picks up again after)
+    this.stroke += -this.stroke * Math.min(1, dt * 6); this.jet += -this.jet * Math.min(1, dt * 11);
+    const A = g.side > 0 ? 'L' : 'R', B = g.side > 0 ? 'R' : 'L', q = g.side, wob = Math.sin(this.t * 2.7) * 0.07 + Math.sin(this.t * 4.3) * 0.04;
+    /** arms and legs by side: A is the one that leads; out is away from the body */
+    const limb = (j: 'arm' | 'leg', s: 'L' | 'R', x: number, y: number, out: number) => { const k = s === 'L' ? 1 : -1; this.set(`${j}${s}`, x, y * k, out * k); };
+    const lift = (x: number, out: number, knee: number, y = 0) => { this.free = `leg${A}`; limb('leg', A, x, y, out); this.set(`shin${A}`, knee, 0, 0); };
+    const over = () => { this.add('head', 0, q * 1.05, 0); this.add('torso', 0, q * 0.4, 0); };
+    switch (g.id) {
+      case 'onefoot':
+        this.standOn(B, -0.25, 0.4); lift(-1.45, 0.08, 1.75);
+        this.set('torso', 0.04, 0, wob);
+        limb('arm', A, -0.15, 0, 1.45 + wob); limb('arm', B, -0.15, 0, 1.45 - wob); this.set('foreL', -0.15, 0, 0); this.set('foreR', -0.15, 0, 0);
+        break;
+      case 'spiral':
+        // flat as a table: chest forward, the free leg straight out behind
+        this.standOn(B, -0.12, 0.2); lift(1.5, 0.05, 0.12);
+        this.set('torso', 1.12, 0, wob * 0.6);
+        limb('arm', A, 0.1, 0, 1.45 + wob); limb('arm', B, 0.1, 0, 1.45 - wob);
+        this.add('head', -0.25, 0, 0);
+        break;
+      case 'duck':
+        // right down on one heel, the other leg straight out in front
+        this.standOn(B, -2.0, 2.35); lift(-1.5, 0.02, 0.06);
+        this.set('torso', 0.72, 0, wob * 0.5);
+        limb('arm', A, -1.75, 0, 0.12 + wob); limb('arm', B, -1.1, 0, 0.8 - wob); this.set('foreL', -0.15, 0, 0); this.set('foreR', -0.15, 0, 0);
+        break;
+      case 'star':
+        // a kick out to the side, leaning away from it, one hand to the sky
+        this.standOn(B, -0.18, 0.3); lift(-0.12, 1.3, 0.05);
+        this.set('torso', 0.05, 0, q * (0.38 + wob * 0.5));
+        limb('arm', A, 0, 0, 1.25 + wob); limb('arm', B, 0, 0, 2.55 - wob); this.set('foreL', -0.05, 0, 0); this.set('foreR', -0.05, 0, 0);
+        break;
+      case 'backwards': {
+        // in and out like a pair of scissors, looking back over a shoulder
+        const u = 0.5 - 0.5 * Math.cos(g.t * 5.2), k = 0.42 + u * 0.4;
+        for (const s of ['L', 'R'] as const) { limb('leg', s, -k * 0.9, 0.45 - u * 0.9, 0.02 + u * 0.62); this.set(`shin${s}`, k * 1.7, 0, 0); }
+        this.hipT[1] = -0.05 - u * 0.14;
+        this.set('torso', 0.34, 0, 0); over();
+        limb('arm', A, 0.45, 0, 0.95 + wob); limb('arm', B, -0.75, 0, 0.7 - wob); this.set('foreL', -0.35, 0, 0); this.set('foreR', -0.35, 0, 0);
+        break;
+      }
+      case 'moonwalk': {
+        // one foot flat and sliding back, the other up on its toe; change on the beat
+        const w = Math.sin(beat * Math.PI), slide = Math.sin(beat * Math.PI - 0.9), up = Math.max(0, w), dn = Math.max(0, -w);
+        this.set('legL', -0.12 - slide * 0.42 - up * 0.4, 0, 0.04); this.set('shinL', 0.12 + up * 1.25, 0, 0); this.heel[0] = up;
+        this.set('legR', -0.12 + slide * 0.42 - dn * 0.4, 0, -0.04); this.set('shinR', 0.12 + dn * 1.25, 0, 0); this.heel[1] = dn;
+        this.hipT[1] = -0.05;
+        this.set('torso', 0.14, slide * 0.12, 0);
+        this.set('armL', 0.1 + slide * 0.4, 0, 0.16); this.set('armR', 0.1 - slide * 0.4, 0, -0.16); this.set('foreL', -0.35, 0, 0); this.set('foreR', -0.35, 0, 0);
+        // hand to the brim
+        limb('arm', A, -2.1, 0.4, 0.35); this.set(`fore${A}`, -1.75, 0, 0);
+        this.add('head', 0.2 + Math.pow(Math.sin(ph * Math.PI), 3) * 0.15, 0, 0);
+        break;
+      }
+      case 'backleg':
+        // backwards with a leg out in front, where you've been
+        this.standOn(B, -0.4, 0.65); lift(-1.05, 0.1, 0.1);
+        this.set('torso', 0.12, 0, wob); over();
+        limb('arm', A, -0.2, 0, 1.4 + wob); limb('arm', B, -0.2, 0, 1.4 - wob); this.set('foreL', -0.12, 0, 0); this.set('foreR', -0.12, 0, 0);
+        break;
+      default: this.dance(g.id, beat, ph);
+    }
+    this.add('body', 0, 0, -lean * 0.35);
   }
 
   /**

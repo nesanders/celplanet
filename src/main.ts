@@ -228,7 +228,7 @@ function drawKeyHints() {
     [keysFor(L, 'move').join(''), 'skate'],
     [k('jump'), 'jump'],
     [k('boost'), 'boost'],
-    [L.mouse ? `${k('trick')} / CLICK` : k('trick'), 'trick in the air'],
+    [L.mouse ? `${k('trick')} / CLICK` : k('trick'), 'trick, in the air or rolling'],
     [k('spray') + (L.mouse ? ' / MID' : ''), 'spray paint', near ? 'lit' : ''],
     ...(mag?.held ? [[k('power'), 'MAG power-up', 'lit'] as [string, string, string]] : []),
     ...(powers?.on('rocket') ? [[k('rocket'), 'rocket jump', powers.rocketCharge >= 1 ? 'lit' : ''] as [string, string, string]] : []),
