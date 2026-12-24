@@ -3,6 +3,7 @@ import type { MapData, Area, Road } from '../geo/mapdata';
 import type { Terrain } from '../geo/elevation';
 import { pointInRing, bounds, Pts, segDist } from '../geo/geom';
 import { World } from './collision';
+import { cutPits } from './pits';
 import { toon } from '../render/toon';
 import { addGroundDetail } from '../render/streetart';
 import { mulberry32 } from '../core/math';
@@ -571,6 +572,15 @@ export class GroundArt {
       g.beginPath(); g.roundRect(-q.hu * k, -q.hv * k, q.hu * 2 * k, q.hv * 2 * k, Math.min(q.hu, q.hv) * 0.8 * k); g.fill(); g.stroke();
       g.restore();
     }
+    // courts, skateparks, pools: marked out as each was laid out
+    for (const q of md.venueInk ?? []) {
+      const pts = q.t === 'poly' ? q.outer : q.pts;
+      if (!P.sees(bbox(q, pts), 3)) continue;
+      if (q.clip) { g.save(); g.beginPath(); P.ring(q.clip); g.clip(); }
+      if (q.t === 'poly') P.poly({ outer: q.outer, holes: q.holes ?? [] }, q.fill);
+      else if (q.closed) { g.strokeStyle = q.col; g.lineWidth = Math.max(0.7, q.w * k); g.lineJoin = 'round'; g.beginPath(); P.ring(q.pts); g.stroke(); } else P.line(q.pts, q.w, q.col, q.dash, 'butt');
+      if (q.clip) g.restore();
+    }
     for (const wl of md.waterlines) if (P.sees(bbox(wl, wl.pts), wl.width)) P.line(wl.pts, wl.width, PAINT.water);
     yield;
 
@@ -798,7 +808,7 @@ export function terrainMeshes(world: World, tex: THREE.Texture, near?: NearGroun
   const mat = toon(0xffffff, { map: tex, bands: 3 });
   addGroundDetail(mat);
   if (near) addNearGround(mat, near);
-  const per = Math.ceil((hf.n - 1) / chunks);
+  const per = Math.ceil((hf.n - 1) / chunks), loose = { pos: [] as number[], nor: [] as number[], uv: [] as number[] };
   for (let cj = 0; cj < chunks; cj++) for (let ci = 0; ci < chunks; ci++) {
     const i0 = ci * per, j0 = cj * per;
     const i1 = Math.min(hf.n - 1, i0 + per), j1 = Math.min(hf.n - 1, j0 + per);
@@ -824,7 +834,13 @@ export function terrainMeshes(world: World, tex: THREE.Texture, near?: NearGroun
     geo.setIndex(idx);
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
+    if (world.pits.length) cutPits(geo, world.pits, loose);
     grp.add(new THREE.Mesh(geo, mat));
+  }
+  if (loose.pos.length) {
+    const g = new THREE.BufferGeometry();
+    for (const [k, n, v] of [['position', 3, loose.pos], ['normal', 3, loose.nor], ['uv', 2, loose.uv]] as const) g.setAttribute(k, new THREE.Float32BufferAttribute(v, n));
+    grp.add(new THREE.Mesh(g, mat));
   }
   // pieces of ground that aren't on the grid (the strips along quay walls)
   if (extra) grp.add(new THREE.Mesh(extra, mat));

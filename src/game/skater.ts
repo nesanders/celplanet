@@ -626,7 +626,8 @@ export class Skater {
       }
       const disp = Math.hypot(nx - p.x, nz - p.z);
       const predY = p.y + v.y * h;
-      if (predY > gNew + 0.02 + disp * (this.mag > 0 ? 2.5 : 0.6)) {
+      // (rolled up to the lip of a bowl you drop in; jump it to clear it or land on the coping)
+      if (predY > gNew + 0.02 + disp * (this.mag > 0 ? 2.5 : 0.6) && !w.dropsIn(nx, nz, v)) {
         p.set(nx, predY, nz);
         this.leaveGround(ctx, true);
         return;
@@ -776,7 +777,7 @@ export class Skater {
     if (fromEdge && this.normal.y < 0.55 && this.vel.y > 2) {
       tmp.copy(this.pos).addScaledVector(this.normal, -0.3);
       const w = ctx.world;
-      const surf = w.surfaceAt(tmp.x, tmp.z) ?? w.surfaceAt(this.pos.x - this.normal.x * 0.6, this.pos.z - this.normal.z * 0.6);
+      const at = this.pos.y + 0.5, surf = w.surfaceAt(tmp.x, tmp.z, at) ?? w.surfaceAt(this.pos.x - this.normal.x * 0.6, this.pos.z - this.normal.z * 0.6, at);
       if (surf?.vert && surf.climb) {
         const speed = this.vel.length();
         const ux = surf.climb.x, uz = surf.climb.y;

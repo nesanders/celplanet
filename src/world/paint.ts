@@ -36,6 +36,12 @@ export class Paint {
     this.put(q, p0, n, k); this.put(q, p1, n, k); this.put(q, p2, n, k);
     this.tris++;
   }
+  /** a triangle of something curved, with a normal at each corner */
+  smooth(p0: THREE.Vector3, p1: THREE.Vector3, p2: THREE.Vector3, n0: THREE.Vector3, n1: THREE.Vector3, n2: THREE.Vector3, hex: number) {
+    const q = this.cell(p0.x, p0.z), k = rgb(hex);
+    this.put(q, p0, n0, k); this.put(q, p1, n1, k); this.put(q, p2, n2, k);
+    this.tris++;
+  }
   quad(p0: THREE.Vector3, p1: THREE.Vector3, p2: THREE.Vector3, p3: THREE.Vector3, hex: number) { this.tri(p0, p1, p2, hex); this.tri(p0, p2, p3, hex); }
   /** any geometry, painted one colour */
   geo(g: THREE.BufferGeometry, hex: number, m?: THREE.Matrix4) {

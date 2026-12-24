@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { clamp } from '../core/math';
 import { pointInRing, Pts, bounds } from '../geo/geom';
 import type { Heightfield } from '../geo/elevation';
+import type { Pit } from './pits';
 import type { Room } from './interiors';
 export type { Room } from './interiors';
 
@@ -364,10 +365,29 @@ export class World {
     return null;
   }
 
-  terrainAt(x: number, z: number) { return this.terrain.at(x, z); }
+  /** holes in the ground: bowls, pools, diggings (pits.ts) */
+  readonly pits: Pit[] = [];
+  private pitGrid: Grid<Pit> | null = null;
+  addPit(p: Pit) { this.pits.push(p); (this.pitGrid ??= new Grid<Pit>(-this.half - 1, this.half * 2 + 2, 24)).add(p, p.minX - 1, p.minZ - 1, p.maxX + 1, p.maxZ + 1); return p; }
+  /** the pit a point is in, or within `m` of the lip of */
+  pitAt(x: number, z: number, m = 0): Pit | null {
+    if (this.pitGrid) for (const p of this.pitGrid.at(x, z)) if (p.aim(x, z, m)) return p;
+    return null;
+  }
+  /** rolling over the lip of a pit, going in */
+  dropsIn(x: number, z: number, v: THREE.Vector3): boolean {
+    const p = this.pitGrid && this.pitAt(x, z);
+    return !!p && v.x * p.climb.x + v.z * p.climb.y < 0;
+  }
+  terrainAt(x: number, z: number) {
+    const y = this.terrain.at(x, z);
+    if (this.pitGrid) for (const p of this.pitGrid.at(x, z)) { const d = p.depth(x, z); if (d > 0) return y - d; }
+    return y;
+  }
 
   /** water surface height at (x, z), or NaN */
   waterAt(x: number, z: number) {
+    if (this.pitGrid) { const p = this.pitAt(x, z); if (p) return p.water; }
     const t = this.terrain;
     const i = Math.round((x - t.x0) / t.step), j = Math.round((z - t.z0) / t.step);
     if (i < 0 || j < 0 || i >= t.n || j >= t.n) return NaN;
@@ -387,7 +407,7 @@ export class World {
       const y = this.waterY[j * t.n + i];
       if (!isNaN(y) && !(top >= y)) top = y;
     }
-    return !isNaN(top) && t.at(x, z) < top ? top : NaN;
+    return !isNaN(top) && this.terrainAt(x, z) < top ? top : NaN;
   }
   /** standing at height y here would be standing in water (a bridge or a quay above it is dry) */
   inWater(x: number, z: number, y: number) { return y < this.floodAt(x, z) - 0.1; }
@@ -399,7 +419,7 @@ export class World {
   groundAt(x: number, z: number, y = Infinity): number {
     const hw = this.half;
     if (x < -hw || x > hw || z < -hw || z > hw) return this.terrain.at(x, z) + 80;
-    let h = this.terrain.at(x, z);
+    let h = this.terrainAt(x, z);
     const cell = this.surfaces.at(x, z);
     for (let i = 0; i < cell.length; i++) {
       const s = cell[i];
@@ -436,8 +456,9 @@ export class World {
 
   /** the topmost surface at a point (null = terrain) */
   surfaceAt(x: number, z: number, y = Infinity): Surface | null {
-    let best: Surface | null = null;
-    let h = this.terrain.at(x, z) + 0.0001;
+    // (a pit counts to just past its lip, as a ramp does to the back of its deck)
+    let best: Surface | null = this.pitGrid && this.pitAt(x, z, 0.6);
+    let h = this.terrainAt(x, z) + 0.0001;
     for (const s of this.surfaces.at(x, z)) {
       if (s.soft && y !== Infinity) continue;
       const v = s.height(x, z);
@@ -453,6 +474,8 @@ export class World {
   /** Surface normal using one-sided differences that avoid stepping across walls. */
   normalAt(x: number, z: number, out: THREE.Vector3, y = Infinity): THREE.Vector3 {
     const e = 0.04;
+    // (hard under a pit's lip, go by the wall just below: the flat beyond isn't what you're on)
+    if (this.pitGrid) { const p = this.pitAt(x, z); if (p && p.edge < 0.06) { x -= p.climb.x * 0.07; z -= p.climb.y * 0.07; } }
     const h0 = this.groundAt(x, z, y);
     const hxp = this.groundAt(x + e, z, y) - h0;
     const hxm = h0 - this.groundAt(x - e, z, y);

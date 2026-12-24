@@ -6,6 +6,8 @@ import { Proj } from './project';
 import { Pts, assembleRings, clipRing, clipLine, ringArea, orient, simplifyRing, bounds, lineLength, pointInRing, ringCentroid, segDist, minRect } from './geom';
 import { gearAt, gearKind, patchAt, settlePlay, type Gear, type Playground } from './playgrounds';
 import type { PlayPaint } from '../world/playground';
+import { settleVenues, venueOf, type Venue } from './venues';
+import type { Ink } from '../world/venues/kit';
 import { joinTrack, rideKind, settleParks, trackWay, type CoasterRun, type Park, type Ride, type SlideLine, type TrackWay } from './parks';
 
 export interface Building {
@@ -192,6 +194,8 @@ export interface MapData {
   parks: Park[]; coasters: CoasterRun[]; slides: SlideLine[]; rides: Ride[];
   /** playgrounds, and the equipment mapped in each; and what the ground's painter draws under it */
   playgrounds: Playground[]; playPaint?: PlayPaint;
+  /** skateparks, courts, pools, building sites and so on; and what's painted on the ground for them */
+  venues: Venue[]; venueInk?: Ink[];
   /** a nearby place name for the HUD */
   label: string;
   /** the bus, trolleybus and tram routes through the square: how many of each, and who runs them ('operator|network') */
@@ -264,7 +268,7 @@ function areaKind(t: Record<string, string>): AreaKind | null {
   if (n === 'wetland' || n === 'mud') return 'wetland';
   if (n === 'bare_rock' || n === 'scree' || n === 'shingle' || n === 'rock' || n === 'cliff' || n === 'stone' || lu === 'quarry') return 'rock';
   if (n === 'beach' || n === 'sand' || n === 'dune') return 'sand';
-  if (le === 'park' || le === 'garden' || le === 'playground' || le === 'dog_park' || lu === 'recreation_ground' || lu === 'village_green' || le === 'golf_course' || lu === 'cemetery') return 'park';
+  if (le === 'park' || le === 'garden' || le === 'playground' || le === 'dog_park' || lu === 'recreation_ground' || lu === 'village_green' || le === 'golf_course' || lu === 'cemetery' || am === 'grave_yard') return 'park';
   if (lu === 'grass' || n === 'grassland' || lu === 'meadow' || lu === 'allotments' || lu === 'orchard' || lu === 'vineyard' || lu === 'greenfield') return 'grass';
   if (lu === 'farmland' || lu === 'farmyard') return 'farmland';
   if (le === 'pitch' || le === 'track' || le === 'stadium' || le === 'sports_centre') return 'pitch';
@@ -405,7 +409,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
     if (cur.length >= 4) parts.push(cur);
     return parts;
   };
-  const md: MapData = { proj, half, buildings: [], roads: [], areas: [], waterlines: [], railways: [], pois: [], barriers: [], places: [], structures: [], artLines: [], parks: [], coasters: [], slides: [], rides: [], playgrounds: [], label: '' };
+  const md: MapData = { proj, half, buildings: [], roads: [], areas: [], waterlines: [], railways: [], pois: [], barriers: [], places: [], structures: [], artLines: [], parks: [], coasters: [], slides: [], rides: [], playgrounds: [], venues: [], label: '' };
   const track: TrackWay[] = [], gear: Gear[] = [];
   const closed = (p: Pts) => p.length >= 8 && Math.abs(p[0] - p[p.length - 2]) < 0.01 && Math.abs(p[1] - p[p.length - 1]) < 0.01;
   const placeCounts = new Map<string, number>();
@@ -464,6 +468,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
       if (t.leisure === 'playground') md.playgrounds.push({ outer: ring, holes: ch, name: t.name, gear: [] });
       else if (t.playground) { const q = gearKind(t); if (q) gear.push(gearAt(q, ring, true)); if (!t.building || q) continue; }
       const rk = rideKind(t);
+      { const q = venueOf(t); if (q) md.venues.push({ ...q, outer: ring, holes: ch }); }
       if (rk) { const o = minRect(ring); md.rides.push({ kind: rk, x: o.cx, z: o.cz, ang: o.ang, hl: o.hl, hw: o.hw, name: t.name, h: num(t.height) || undefined }); continue; }
       if (STRUCT.test(t.man_made ?? '') && structOk(t)) { addStructure(t, ring); continue; }
       if (t.man_made === 'obelisk') {
@@ -564,6 +569,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
       const k = poiKind(t);
       const x = proj.x(e.lon), z = proj.z(e.lat);
       if (t.leisure === 'playground' && Math.abs(x) < half - 14 && Math.abs(z) < half - 14) { md.playgrounds.push({ outer: patchAt(x, z, 9), holes: [], name: t.name, gear: [], guess: true }); continue; }
+      if (t.leisure === 'fitness_station' && Math.abs(x) < half - 14 && Math.abs(z) < half - 14) { md.venues.push({ kind: 'gym', outer: patchAt(x, z, 6), holes: [], name: t.name, guess: true }); continue; }
       if (t.playground) { const q = gearKind(t); if (q && Math.abs(x) < half - 6 && Math.abs(z) < half - 6) gear.push({ kind: q, x, z }); continue; }
       if (t.place && PLACE.test(t.place) && t.name) { md.places.push({ x, z, name: t.name, kind: t.place }); continue; }
       if (STRUCT.test(t.man_made ?? '') && structOk(t)) { addStructure(t, undefined, [x, z]); continue; }
@@ -705,6 +711,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
   markLandmarks(md, marks);
   md.coasters = joinTrack(track, half);
   md.playgrounds = settlePlay(md.playgrounds, gear);
+  md.venues = settleVenues(md.venues);
   assignUses(md, useMarks);
   settleParks(md);
   seatTowers(md);

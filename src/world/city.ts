@@ -20,6 +20,7 @@ import { buildProps, RoadIndex, Props, openGround } from './props';
 import { buildHeights, type Heights } from './heights';
 import { buildParks, type Parks } from './parklife';
 import { planPlay, buildPlay, type Play } from './playground';
+import { buildVenues, type Venues } from './venues';
 import { buildFeatures, Features } from './mapfeatures';
 import { buildSigns } from './signs';
 import { buildBillboards } from './billboards';
@@ -46,6 +47,7 @@ export interface City {
   parks: Parks;
   /** playground equipment */
   play: Play;
+  venues: Venues;
   /** the high route, the lifts and the updrafts */
   high: Heights;
   roads: RoadIndex;
@@ -133,6 +135,9 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   prof.mark('landcover');
   // (what stands in the playgrounds is settled first: the ground is painted to suit)
   const roads = new RoadIndex(md.roads);
+  const vseed = Math.abs(Math.round(md.proj.lat0 * 1e4) * 11 ^ Math.round(md.proj.lon0 * 1e4) * 3);
+  const venues = buildVenues(md, world, roads, vseed);
+  prof.mark('venues');
   const gear = planPlay(md, world, roads, Math.abs(Math.round(md.proj.lat0 * 1e4) * 5 ^ Math.round(md.proj.lon0 * 1e4)));
   prof.mark('plan playgrounds');
   const art = new GroundArt(md, groundRoads, { sunDir: opts.sunDir, roofOf: (i) => buildings.infos[i].height, size: opts.texSize, cover });
@@ -158,7 +163,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   // ground kept for the rides: no ramp, bench or can goes there (moving things pass through)
   for (const r of md.rides) { const R = rideRoom(r), s = new Oriented(r.x, r.z, 0, world.terrainAt(r.x, r.z), -R, R, -R, R, (u, v) => (u * u + v * v < R * R ? 1 : -Infinity), 'ride ground'); (s as Surface).soft = true; world.add(s); }
   const play = buildPlay(gear, world);
-  group.add(play.group);
+  group.add(play.group, venues.group);
   prof.mark('playgrounds');
   const props = buildProps(md, world, roads, groundRoads, B, opts.detail, clearOfRides(md, cover.treeOk));
   group.add(props.group);
@@ -174,7 +179,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   const parks = buildParks(md, world, roads, kit.pads, Math.abs(Math.round(md.proj.lat0 * 1e4) ^ Math.round(md.proj.lon0 * 1e4) * 17));
   if (interiors) for (const r of interiors.rooms) if (r.pads) kit.pads.push(...r.pads); // (a mall's fountain)
   kit.showPads();
-  kit.pads.push(...play.pads); // (trampolines: they're their own look)
+  kit.pads.push(...play.pads, ...venues.pads); // (trampolines: they're their own look)
   group.add(features.group, parks.group);
   prof.mark('map features');
   await pause();
@@ -228,21 +233,21 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   spawn.y = world.groundAt(spawn.x, spawn.z);
   prof.mark('spawn');
   const stats: Record<string, number> = {
-    buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, ...features.counts, ...parks.counts, playgrounds: md.playgrounds.length, ...play.counts, ...high.counts, interiors: interiors?.rooms.length ?? 0, signs: signs.count, blades: signs.blades, billboards: boards.count, screens: boards.screens, scaffolds: scaffolds.count, works: street.works, foodTrucks: street.foodTrucks, movers: street.movers, docks: street.docks, banners: banners.count, quays: quays.count, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined, crossings, overRoads,
+    buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, ...features.counts, ...parks.counts, playgrounds: md.playgrounds.length, ...play.counts, ...venues.counts, ...high.counts, interiors: interiors?.rooms.length ?? 0, signs: signs.count, blades: signs.blades, billboards: boards.count, screens: boards.screens, scaffolds: scaffolds.count, works: street.works, foodTrucks: street.foodTrucks, movers: street.movers, docks: street.docks, banners: banners.count, quays: quays.count, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined, crossings, overRoads,
   };
   // the beacons turn; everything else stays put
-  freezeStatic(group, [...features.movers, ...parks.movers, ...play.movers, ...high.movers]);
+  freezeStatic(group, [...features.movers, ...parks.movers, ...play.movers, ...venues.movers, ...high.movers]);
   const cull = new DistanceCull();
-  for (const g of [buildings.group, quays.group, bigs, features.group, boards.group, signs.group, props.group, parks.big, play.big, high.still]) cull.add(g, false);
+  for (const g of [buildings.group, quays.group, bigs, features.group, boards.group, signs.group, props.group, parks.big, play.big, venues.big, high.still]) cull.add(g, false);
   for (const g of group.children) if (g.name === 'terrain') cull.add(g, false);
-  for (const g of [smalls, kit.group, parks.small, play.small]) cull.add(g, true);
+  for (const g of [smalls, kit.group, parks.small, play.small, venues.small]) cull.add(g, true);
   stats.culled = cull.count;
   if (opts.lean) stats.released = releaseAfterUpload(group);
   prof.mark('cull setup');
   progress(0.9, 'ready');
   return {
-    md, world, group, el, buildings, props, kit, features, parks, play, high, roads, spawn, stats, near: nearGround, extras: [...street.where, ...banners.where], cull,
-    update(dt, t, who) { props.update(dt, t); kit.update(dt, t); features.update(dt, t); parks.update(dt, t, who ?? null, cull.view); play.update(dt, who ?? null); boards.update(t); high.update(dt); if (who) interiors?.update(who); interiors?.tick(dt); },
-    setNight(k) { ring?.setNight(k); buildings.setNight(k); props.setNight(k); features.setNight(k); parks.setNight(k); play.setNight(k); signs.setNight(k); boards.setNight(k); },
+    md, world, group, el, buildings, props, kit, features, parks, play, venues, high, roads, spawn, stats, near: nearGround, extras: [...street.where, ...banners.where], cull,
+    update(dt, t, who) { props.update(dt, t); kit.update(dt, t); features.update(dt, t); parks.update(dt, t, who ?? null, cull.view); play.update(dt, who ?? null); venues.update(dt, who ?? null); boards.update(t); high.update(dt); if (who) interiors?.update(who); interiors?.tick(dt); },
+    setNight(k) { ring?.setNight(k); buildings.setNight(k); props.setNight(k); features.setNight(k); parks.setNight(k); play.setNight(k); venues.setNight(k); signs.setNight(k); boards.setNight(k); },
   };
 }
