@@ -1240,7 +1240,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     // ?edge=sketch: past the edge, the rest of the download is drawn as a sketch (off by default: it costs about 5% of a frame)
     const ring = q.get('edge') === 'sketch' ? parseOsm(pastEdge(osm, md.proj, HALF), p.lat, p.lon, HALF + EDGE_MARGIN) : null;
     post.paperEdge = ring ? HALF : 0;
-    post.thin = !!(md.parks.length || md.coasters.length || md.rides.length || md.slides.length);
+    post.thin = !!(md.parks.length || md.coasters.length || md.rides.length || md.slides.length || md.venues.some((v) => v.kind === 'farm'));
     prof.mark('parse past the edge');
     await breathe(); if (signal.aborted) return;
     const empty = md.buildings.length + md.roads.length < 3;
@@ -1410,7 +1410,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     prof.mark('tag design');
     applyTime();
     applyCull();
-    if (!settings.quality) lightFiltering(renderer, c.group);
+    if (!settings.quality) { lightFiltering(renderer, c.group); c.venues.crops.most = 900; }
     // MEMORY SAVER: everything to the GPU now, so the city's vertex arrays are let go at once
     if (settings.lean) { uploadAll(renderer, scene, session.camera.cam, c.group); prof.mark('upload city'); }
     // (rebuilt on the full map: back to where you were, with what you had)

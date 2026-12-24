@@ -84,6 +84,8 @@ export function overpassQuery(lat: number, lon: number) {
   relation["type"="multipolygon"]["tourism"="theme_park"](${bb});
   nwr["playground"](${bb});
   node["leisure"="playground"](${bb});
+  way["amenity"="grave_yard"](${bb});
+  node["leisure"="fitness_station"](${bb});
   node["historic"="monument"](${bb});
   node["historic"="memorial"]["memorial"~"^(obelisk|war_memorial|stele|monument|column|statue|cross)$"](${bb});
 );

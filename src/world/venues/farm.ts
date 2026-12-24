@@ -21,11 +21,16 @@ const GROWS: Partial<Record<RegionId, [Crop | 'pasture' | 'stubble' | 'soil', nu
   med: [['wheat', 3], ['lavender', 2], ['sunflower', 3], ['cabbage', 1], ['stubble', 2], ['soil', 1]], japan: [['rice', 6], ['cabbage', 2]], east_asia: [['rice', 5], ['cabbage', 2], ['corn', 1]], se_asia: [['rice', 7], ['corn', 1]], south_asia: [['rice', 4], ['wheat', 3], ['cabbage', 1]],
   latam: [['corn', 4], ['cabbage', 1], ['soil', 1], ['pasture', 2]], na: [['corn', 4], ['wheat', 3], ['pasture', 2], ['stubble', 1], ['sunflower', 1]], uk: [['wheat', 3], ['pasture', 4], ['stubble', 1], ['cabbage', 1]], nordic: [['wheat', 4], ['pasture', 2], ['stubble', 2]],
 };
+/** what tulips come in */
+const BLOOM = [0xff3f55, 0xffc628, 0xff7ac0, 0x9a5ae8, 0xff8a34, 0xfff0e0, 0xe02878, 0xff6a5a];
+/** the Dutch bulb fields */
+const BULBS: [Crop | 'pasture' | 'stubble' | 'soil', number][] = [['tulip', 6], ['pasture', 3], ['wheat', 1], ['cabbage', 1.5], ['soil', 1]];
 const ELSE: [Crop | 'pasture' | 'stubble' | 'soil', number][] = [['wheat', 4], ['corn', 2], ['cabbage', 1.5], ['sunflower', 1], ['stubble', 1.5], ['pasture', 1.5], ['soil', 1]];
 
 interface Plot { x: number; z: number; ang: number; hu: number; hv: number; v: Venue; crop: Crop; tint: number }
 
 export function farms(c: Ctx, list: Venue[], seedOf: (v: Venue) => number): Plants {
+  const { lat0, lon0 } = c.md.proj, bulbs = lat0 > 51.3 && lat0 < 53.7 && lon0 > 3.3 && lon0 < 6.2;
   const plots: Plot[] = []; let cells = 0, trees = 0, yards = 0, tunnels = 0, acres = 0;
   for (const v of list) {
     const A = areaOf(v), rnd = mulberry32(seedOf(v)), b = minRect(v.outer), kind = v.sport; if (A < 60) continue;
@@ -34,7 +39,7 @@ export function farms(c: Ctx, list: Venue[], seedOf: (v: Venue) => number): Plan
       const f = new Frame(c, x, z, b.ang, 0), rect = f.rect(-hu, hu, -hv, hv), [g, r] = SOIL[crop];
       c.ink.push({ t: 'poly', outer: rect, fill: g, clip: v.outer });
       if (crop === 'pasture') return;
-      c.ink.push({ t: 'rows', x, z, ang: b.ang, hu, hv, gap, w: gap * (crop === 'vine' ? 0.34 : 0.46), col: crop === 'tulip' ? `#${PAL[tint % 8].toString(16).padStart(6, '0')}` : r, clip: v.outer });
+      c.ink.push({ t: 'rows', x, z, ang: b.ang, hu, hv, gap, w: gap * (crop === 'vine' ? 0.34 : 0.46), col: crop === 'tulip' ? `#${BLOOM[tint % 8].toString(16).padStart(6, '0')}` : r, clip: v.outer });
     };
     if (kind === 'yard') { if (yards < 6) { yards += yard(c, v, rnd, seedOf(v)); } continue; }
     if (kind === 'glass') {
@@ -62,7 +67,7 @@ export function farms(c: Ctx, list: Venue[], seedOf: (v: Venue) => number): Plan
       continue;
     }
     // fields: big ones are worked in strips, each with its own crop
-    const vine = kind === 'vine', S = vine ? 400 : 135, nu = Math.max(1, Math.round((b.hl * 2) / S)), nv = Math.max(1, Math.round((b.hw * 2) / S)), hu = b.hl / nu, hv = b.hw / nv, mix = GROWS[c.region] ?? ELSE, sum = mix.reduce((s, m) => s + m[1], 0);
+    const vine = kind === 'vine', S = vine ? 400 : 135, nu = Math.max(1, Math.round((b.hl * 2) / S)), nv = Math.max(1, Math.round((b.hw * 2) / S)), hu = b.hl / nu, hv = b.hw / nv, mix = bulbs ? BULBS : GROWS[c.region] ?? ELSE, sum = mix.reduce((s, m) => s + m[1], 0);
     acres += A;
     for (let i = 0; i < nu; i++) for (let j = 0; j < nv && cells < 220; j++) {
       const u = (2 * i + 1) * hu - b.hl, w = (2 * j + 1) * hv - b.hw, x = b.cx + u * co - w * si, z = b.cz + u * si + w * co;
@@ -183,7 +188,7 @@ export class Plants {
     m.onBeforeCompile = (s) => {
       s.uniforms.uWho = this.who;
       // (marked spindly for the line pass, as in toon.ts: a far field stays its own colour)
-      s.fragmentShader = s.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n gl_FragColor.a = 0.5;');
+      s.fragmentShader = s.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n gl_FragColor.a = 0.2;');
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 uWho;').replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
         {
@@ -202,7 +207,7 @@ export class Plants {
     this.bow(mat); this.bow(fine);
     for (const p of this.plots) {
       const k = this.key(p); if (this.mesh.has(k)) continue;
-      const q = new Paint(); plant(q, p.crop, p.crop === 'tulip' ? PAL[p.tint % 8] : p.tint % 2);
+      const q = new Paint(); plant(q, p.crop, p.crop === 'tulip' ? BLOOM[p.tint % 8] : p.tint % 2);
       const m = new THREE.InstancedMesh(q.build(mat)[0].geometry, FINE.has(p.crop) ? fine : mat, MOST); m.count = 0; m.visible = false; m.frustumCulled = false; m.name = k; if (FINE.has(p.crop)) m.renderOrder = 2;
       this.mesh.set(k, m); this.group.add(m);
     }
@@ -220,6 +225,10 @@ export class Plants {
     }
     return new Float32Array(out);
   }
+  /** the most plants of a kind stood up at once (fewer on phones) */
+  most = 2200;
+  /** how far out they're stood up: thick ones not so far, so as not to run out half way round */
+  private reach(c: Crop) { const [a, b] = ROW[c]; return Math.min(REACH, Math.sqrt((this.most * a * b) / Math.PI)); }
   update(who: THREE.Vector3 | null) {
     if (!who || !this.plots.length) return;
     this.who.value.copy(who);
@@ -227,7 +236,7 @@ export class Plants {
     this.at.copy(who); this.due = false;
     const n = new Map<string, number>(); let fresh = 0;
     for (let i = 0; i < this.plots.length; i++) {
-      const p = this.plots[i], dx = who.x - p.x, dz = who.z - p.z, co = Math.cos(p.ang), si = Math.sin(p.ang), u = dx * co + dz * si, w = -dx * si + dz * co;
+      const p = this.plots[i], dx = who.x - p.x, dz = who.z - p.z, co = Math.cos(p.ang), si = Math.sin(p.ang), REACH = this.reach(p.crop), u = dx * co + dz * si, w = -dx * si + dz * co;
       if (Math.abs(u) > p.hu + REACH || Math.abs(w) > p.hv + REACH) continue;
       const k = this.key(p), m = this.mesh.get(k)!, A = m.instanceMatrix.array as Float32Array; let c = n.get(k) ?? 0;
       for (let a = Math.floor(Math.max(-p.hu, u - REACH) / TILE); a * TILE < Math.min(p.hu, u + REACH); a++) for (let b = Math.floor(Math.max(-p.hv, w - REACH) / TILE); b * TILE < Math.min(p.hv, w + REACH); b++) {

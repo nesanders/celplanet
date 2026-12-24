@@ -171,7 +171,9 @@ export class Post {
             // thin track and trusses would be all line from afar: theirs fade much sooner
             if (uThin > 0.5 && e > 0.0) {
               float a = min(texture2D(tDiffuse, vUv).a, min(min(texture2D(tDiffuse, vUv - vec2(tx.x, 0.0)).a, texture2D(tDiffuse, vUv + vec2(tx.x, 0.0)).a), min(texture2D(tDiffuse, vUv + vec2(0.0, tx.y)).a, texture2D(tDiffuse, vUv - vec2(0.0, tx.y)).a)));
-              e *= mix(1.0, 1.0 - 0.85 * smoothstep(22.0, 110.0, min(d0, min(min(dl, dr), min(du, dd)))), 1.0 - smoothstep(0.75, 0.95, a));
+              // (standing crops, marked lower still, sooner again: a field is nothing but edges)
+              float crop = step(a, 0.35);
+              e *= mix(1.0, 1.0 - mix(0.85, 0.94, crop) * smoothstep(mix(22.0, 6.0, crop), mix(110.0, 24.0, crop), min(d0, min(min(dl, dr), min(du, dd)))), 1.0 - smoothstep(0.75, 0.95, a));
             }
             e *= smoothstep(1.9, 3.0, d0); // no lines on geometry dissolving right in front of the lens
             col = mix(col, vec3(0.078, 0.031, 0.169), clamp(e, 0.0, 0.92));

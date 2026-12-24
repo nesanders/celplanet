@@ -48,7 +48,7 @@ function waterTex() {
 }
 
 export function buildVenues(md: MapData, world: World, roads: RoadIndex, seed: number, region: RegionId): Venues {
-  const c: Ctx = { md, world, roads, P: new Paint(200), D: new Paint(130), G: new Paint(200), W: new Wire(), A: new Wire(), region, ink: (md.venueInk = []), pads: [], counts: {}, crew: new Crew(), used: [] };
+  const c: Ctx = { md, world, roads, P: new Paint(300), D: new Paint(170), G: new Paint(300), W: new Wire(), A: new Wire(), region, ink: (md.venueInk = []), pads: [], counts: {}, crew: new Crew(), used: [] };
   // (a square built twice from the same map starts afresh)
   md.structures = md.structures.filter((s) => !s.made); md.pois = md.pois.filter((p) => !p.made);
   const seedOf = (v: MapData['venues'][number]) => Math.abs(seed ^ Math.round(v.outer[0] * 31 + v.outer[1] * 17));
@@ -70,7 +70,7 @@ export function buildVenues(md: MapData, world: World, roads: RoadIndex, seed: n
   const lamp = new THREE.MeshBasicMaterial({ vertexColors: true });
   for (const m of c.P.build(mat)) big.add(m);
   for (const m of c.D.build(mat, true)) small.add(m);
-  for (const m of c.G.build(lamp)) big.add(m);
+  for (const m of c.G.build(lamp)) small.add(m);
   const wire = toon(0xe4def0, { map: meshTex(), side: THREE.DoubleSide, detail: false });
   wire.alphaTest = 0.4;
   for (const m of c.W.build(wire)) small.add(m);

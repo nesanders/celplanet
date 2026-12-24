@@ -1139,6 +1139,31 @@ The full map comes from free public servers, which are sometimes slow or turn re
 - **Favourites** saved from the simple map are marked **SIMPLE** on the globe screen until the full
   one replaces it.
 
+### Places inside their outlines
+
+`src/geo/venues.ts` reads what kind of place a mapped outline is and `src/world/venues/` builds what
+belongs there, to fit the outline, clear of streets, walks, buildings and mapped walls. Big pieces
+and small ones are merged per patch of ground, and the small ones are dropped at a distance.
+
+- **Skateparks** (`skatepark.ts`): bowls sunk into the ground (`src/world/pits.ts` cuts the hole),
+  quarter pipes, funboxes, ledges, stairs and rails. Rolling over a lip drops you in.
+- **Courts and fields** (`courts.ts`): `sport=` picks the lines and the kit: basketball, tennis,
+  football, baseball, volleyball, handball, climbing and more, with fences, goals, bleachers and
+  games going on. Nets and goal frames skate.
+- **Swimming pools** (`pools.ts`): some full, some drained and skateable.
+- **Building sites** (`sites.ts`): bare concrete floors and girders to ride up through, pipes,
+  diggers, heaps of earth, hoardings, a crane.
+- **Outdoor gyms and dog parks** (`yards.ts`): bars and benches in use; ramps, tunnels, and dogs.
+- **Graveyards** (`yards.ts`): headstones in rows, vaults, trees, railings. Quiet: nothing there
+  can be ground or scores.
+- **Marinas** (`marina.ts`): a gangway down to floating docks, with sailing and motor boats moored
+  along them; dock edges, gunwales and booms grind.
+- **Farmland** (`farm.ts`): fields in strips of what grows in that part of the world (or the mapped
+  `crop=`): corn three metres tall, wheat, sunflowers, lavender, rice, tulips, cabbages, pasture,
+  stubble. Plants are only stood up near the skater, and bow down around them and in the way of the
+  camera. Also vineyards with wires to grind, orchards, allotments with sheds, polytunnels, and
+  farmyards with barns, silos, tractors and haystacks.
+
 ### Amusement parks
 
 Parks everywhere come from the map (`src/geo/parks.ts`): the grounds (`tourism=theme_park`,
