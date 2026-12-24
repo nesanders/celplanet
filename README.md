@@ -753,6 +753,19 @@ an icon. Every wall you've hit shows your current tag.
   their windows are lit. They sound a horn or bell and brake for whoever is on the track, but a
   heavy train needs room to stop, and being hit throws you. Land on a roof to ride it (TRAIN SURF),
   let one just miss you (CLOSE CALL), or hang on behind with HITCH.
+- **Boats** (`src/sim/boats.ts`, models in `src/sim/boatkit.ts`): any water big enough has boats of
+  the sort that belong on it. Swans, rowing boats, canoes and dinghies on a park's lake; tour boats,
+  taxis, barges and tugs on a river; yachts, ferries, trawlers, jet skis and a container ship at sea;
+  gondolas in Venice, longtails in South-East Asia, junks round the South China Sea, dhows from East
+  Africa to India, paddle steamers on American rivers. A 2 m chart of the water gives the room round
+  every point (off banks, quays and piers) and the height under every bridge. Boats feel ahead over
+  it for the clearest way, keep to the right, keep off each other, and where the water ends turn
+  round, or back out if there's no room. The number depends on the size of the water, the same on
+  every device. Decks and roofs can be stood on (BOAT HOP), and they're a layer on the map.
+- **Going along for the ride** (`src/game/carry.ts`): any surface that moves says where it is, and
+  whoever is standing on it is moved and turned with it: boats, car and train roofs, playground
+  roundabouts, carousels, teacups, drop towers and the big wheel. Jump and you keep its speed, so
+  you come down where you'd have stood.
 - **Traffic lights** (`src/sim/signals.ts`): mapped signal nodes are matched to the junctions they
   guard (in vector-tile squares, which carry none, junctions of two main roads get lights); nearby
   junction nodes of one crossing share a controller that cycles green, amber and all-red for the

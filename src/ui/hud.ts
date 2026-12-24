@@ -140,6 +140,8 @@ export class HUD {
   }
 
   private md: MapData | null = null;
+  /** the open sea, which no mapped area covers, in strips: x0, x1, z0, z1 of each */
+  private sea: number[] = [];
 
   /** water, parks, roads and buildings through a projection (k = pixels per metre) */
   private paintBase(g: CanvasRenderingContext2D, P: (x: number, z: number) => [number, number], k: number, view?: { x0: number; z0: number; x1: number; z1: number }, show: (l: MapLayer | '') => boolean = () => true) {
@@ -153,11 +155,16 @@ export class HUD {
       for (let i = 0; i < r.length; i += 2) { x0 = Math.min(x0, r[i]); x1 = Math.max(x1, r[i]); z0 = Math.min(z0, r[i + 1]); z1 = Math.max(z1, r[i + 1]); }
       return x1 >= view.x0 && x0 <= view.x1 && z1 >= view.z0 && z0 <= view.z1;
     };
-    for (const a of md.areas) {
+    if (show('water')) { g.fillStyle = MAP_COLS.water; const q = this.sea; for (let i = 0; i < q.length; i += 4) { const [x0, y0] = P(q[i], q[i + 2]), [x1, y1] = P(q[i + 1], q[i + 3]); g.fillRect(x0, y0, x1 - x0 + 0.6, y1 - y0 + 0.6); } }
+    // (water over the parks it lies in)
+    for (const wet of [false, true]) for (const a of md.areas) {
       const col = MAP_COLS[a.kind as keyof typeof MAP_COLS];
-      if (!col || !show(groundOf(a.kind)) || !near(a.outer)) continue;
+      if (!col || (a.kind === 'water') !== wet || !show(groundOf(a.kind)) || !near(a.outer)) continue;
       g.fillStyle = col;
-      poly(a.outer); g.fill();
+      poly(a.outer);
+      // (and not over its islands)
+      if (wet) for (const r of a.holes) { for (let i = 0; i < r.length; i += 2) { const [x, y] = P(r[i], r[i + 1]); if (i) g.lineTo(x, y); else g.moveTo(x, y); } g.closePath(); }
+      g.fill('evenodd');
     }
     g.strokeStyle = MAP_COLS.water; g.lineCap = 'round'; g.lineJoin = 'round';
     if (show('water')) for (const w of md.waterlines) { if (!near(w.pts)) continue; g.lineWidth = Math.max(2, w.width * k); line(w.pts); g.stroke(); }
@@ -183,8 +190,14 @@ export class HUD {
   }
 
   /** draw the whole square once: water, parks, roads, buildings */
-  setMap(md: MapData, ground?: (x: number, z: number) => number) {
+  setMap(md: MapData, ground?: (x: number, z: number) => number, sea?: { grid: Uint8Array | null; n: number; x0: number; z0: number; step: number }) {
     this.half = md.half;
+    this.sea = [];
+    if (sea?.grid) for (let j = 0; j < sea.n; j++) for (let i = 0; i < sea.n; i++) {
+      if (!sea.grid[j * sea.n + i]) continue;
+      const i0 = i; while (i + 1 < sea.n && sea.grid[j * sea.n + i + 1]) i++;
+      const h = sea.step / 2; this.sea.push(sea.x0 + i0 * sea.step - h, sea.x0 + i * sea.step + h, sea.z0 + j * sea.step - h, sea.z0 + j * sea.step + h);
+    }
     this.md = md;
     const S = 1024, c = document.createElement('canvas');
     c.width = c.height = S;

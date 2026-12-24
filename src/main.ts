@@ -1507,7 +1507,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       (window as unknown as Record<string, unknown>).fp = { hash: h.toString(16), view: view?.target, spawn: c.spawn.toArray().map((v) => +v.toFixed(2)), stats: c.stats, cars: traffic.activeCount, peds: crowd.activeCount, region: region.id, regionSub: region.sub, regionLabel: region.label, animals: fauna.species, walls: graffiti.spots.length, cans: graffiti.cans.length, clutter: clutter.items.length + clutter.fixed.length, signals: traffic.signals.count, gatherings: crowd.gatherings.map((g) => g.g.kind), locals: locals.ids, skaters: gangs.count, ladders: ladder.count, lines: c.kit.lines.lines.map((l) => [l.name, l.gaps.length]), urban: +dens.urban.toFixed(2), get pr() { return renderer.getPixelRatio(); } };
     }
     document.querySelectorAll('.lgpark').forEach((e) => e.classList.toggle('hidden', !md.coasters.length && !md.rides.length && !md.slides.length));
-    hud.setMap(md, (x, z) => c.world.groundAt(x, z));
+    const tr = c.world.terrain; hud.setMap(md, (x, z) => c.world.groundAt(x, z), { grid: c.world.sea, n: tr.n, x0: tr.x0, z0: tr.z0, step: tr.step });
     setWaypoint(carry?.waypoint ?? null);
     prof.mark('minimap');
     if (q.has('prof')) console.log(prof.report());
