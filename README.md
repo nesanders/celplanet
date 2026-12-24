@@ -1234,6 +1234,22 @@ to see; the frame went from about 426 ms to 234 ms there, and the simulation fro
   the way there, a few thousand triangles a frame. Wall pixels shaded per wall pixel seen went from
   1.76 to 1.15 in Times Square and from 1.54 to 1.31 in San Francisco, with 83 building meshes in
   view instead of 152 and a third fewer vertices.
+- **Figures in a few draws** (`src/render/rig.ts`): a skater is a tree of thirty-odd rigid pieces, each
+  with an ink hull. Everything drawn the same way is gathered into one skinned mesh whose bones are
+  the pieces themselves, so posing, hiding and measuring them works as before.
+- **Street furniture baked per patch** (`src/world/batcher.ts`): plain colours become vertex colours,
+  so a patch's benches, rails and signs are one mesh and one ink mesh whatever their paint. Ink
+  thickness is per vertex, and the ink isn't drawn past 140 m, where the post pass's edges do the job.
+- **Ground in blocks** (`terrainMeshes` in `src/world/ground.ts`): where the ground is flat to about a
+  centimetre, up to 16 x 16 cells are one fan from the middle to every point round the rim, so
+  neighbours always meet corner for corner. Chunks past 170 m use a coarser index (14 cm) over the
+  same vertices. The ground went from 358k triangles to 178k near and fewer again far off.
+- **Hidden things stay put** (`placeVisible` in `src/render/freeze.ts`): matrices are worked out only
+  for what's visible; two objects in three aren't at any moment. The minimap's markers are drawn
+  once each and stamped.
+- Together, on phone settings (software GL, average of 12 views): Times Square from 348 draws and
+  395k triangles to 261 and 329k, Alexanderplatz from 416 and 429k to 279 and 388k, with the script
+  time to submit a frame down 14% and 22%.
 - **Ground shader**: the detail textures (asphalt grain, grass, paving, rock, snow) are only sampled
   where that kind of ground is and within the distance it shows; the terrain went from 127 ms to
   65 ms of the frame.

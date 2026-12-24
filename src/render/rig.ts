@@ -34,6 +34,13 @@ function gather(parts: THREE.Mesh[], ids: number[], names: string[]): THREE.Buff
   const out = new THREE.BufferGeometry(), index = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
   const si = new Uint16Array(nv * 4), sw = new Uint8Array(nv * 4);
   for (const n of names) {
+    if (n === 'normal') {
+      // (a byte each way is plenty for which way a face looks)
+      const a = new Int8Array(nv * 4); let at = 0;
+      for (const m of parts) { const q = m.geometry.getAttribute(n); for (let i = 0; i < q.count; i++, at += 4) { a[at] = Math.round(q.getX(i) * 127); a[at + 1] = Math.round(q.getY(i) * 127); a[at + 2] = Math.round(q.getZ(i) * 127); } }
+      out.setAttribute(n, new THREE.BufferAttribute(a, 4, true));
+      continue;
+    }
     const size = parts[0].geometry.getAttribute(n).itemSize, a = new Float32Array(nv * size); let at = 0;
     for (const m of parts) { const q = m.geometry.getAttribute(n); for (let i = 0; i < q.count; i++) for (let k = 0; k < size; k++) a[at++] = q.getComponent(i, k); }
     out.setAttribute(n, new THREE.BufferAttribute(a, size));
