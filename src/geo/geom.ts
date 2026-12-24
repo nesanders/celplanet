@@ -29,9 +29,13 @@ export function ringCentroid(r: Pts): [number, number] {
 
 export function pointInRing(x: number, z: number, r: Pts) {
   let inside = false;
-  for (let i = 0, n = r.length / 2, j = n - 1; i < n; j = i++) {
-    const xi = r[i * 2], zi = r[i * 2 + 1], xj = r[j * 2], zj = r[j * 2 + 1];
-    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  const n = r.length;
+  // (asked a million times while a square is built: each corner is read once)
+  let xj = r[n - 2], zj = r[n - 1], above = zj > z;
+  for (let i = 0; i + 1 < n; i += 2) {
+    const xi = r[i], zi = r[i + 1], up = zi > z;
+    if (up !== above && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+    xj = xi; zj = zi; above = up;
   }
   return inside;
 }

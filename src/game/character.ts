@@ -4,7 +4,7 @@ import { wearFlair, hairTop, FLAIR_BY_ID } from './flair';
 import { toon, addOutline } from '../render/toon';
 import { gatherPieces } from '../render/rig';
 import { COLORS } from '../config';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { roundBox as rbox } from '../render/rbox';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Animator, AnimInput } from './anim';
 import { faceMaterial, faceSheet, faceTexture, skull, type Augment, type Expr, type FaceSpec } from './face';
@@ -48,7 +48,6 @@ interface Dangle {
 const _w = new THREE.Vector3(), _v = new THREE.Vector3(), _a = new THREE.Vector3(), _down = new THREE.Vector3(), _q = new THREE.Quaternion();
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 
-const rbox = (w: number, h: number, d: number, r: number) => new RoundedBoxGeometry(w, h, d, 1, Math.min(r, w / 2, h / 2, d / 2));
 const capsule = (r: number, len: number) => new THREE.CapsuleGeometry(r, len, 2, 6);
 const GLOVE = 0xfffbe8;
 const DARK = 0x1c1240;

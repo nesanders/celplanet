@@ -23,6 +23,8 @@ export const MAP_LAYERS = {
 /** and the kinds of ground under them */
 export const MAP_GROUND = { major: true, street: true, path: true, building: true, park: true, water: true, plaza: true, coaster: true };
 export type MapLayer = keyof typeof MAP_LAYERS | keyof typeof MAP_GROUND;
+/** half the size of a minimap marker's picture (its pin stands about 50 px tall, from the middle) */
+const STAMP = 64;
 const groundOf = (kind: string): MapLayer | '' => (kind === 'water' || kind === 'plaza' ? kind : kind === 'parking' ? 'plaza' : /^(park|grass|wood|scrub|wetland|pitch)$/.test(kind) ? 'park' : '');
 /** which of them a wall is (each is one only) */
 export const wallLayer = (sp: { kind: 'tag' | 'piece' | 'roof'; tagged: boolean; crown?: boolean; mult: number; room?: unknown }): MapLayer => (sp.tagged ? 'done' : sp.crown ? 'crown' : sp.mult > 1 && !sp.room ? 'high' : sp.kind);
@@ -264,9 +266,22 @@ export class HUD {
   waypoint: { x: number; z: number } | null = null;
 
   /** draw a marker at a point of the rotated, scaled minimap, the right way up and at screen size */
-  private upright(g: CanvasRenderingContext2D, x: number, y: number, yaw: number, u: number, draw: (x: number, y: number) => void) {
-    g.save(); g.translate(x, y); g.rotate(Math.PI - yaw); g.scale(u, u); draw(0, 0); g.restore();
+  private upright(g: CanvasRenderingContext2D, x: number, y: number, yaw: number, u: number, key: string, draw: (g: CanvasRenderingContext2D) => void) {
+    // each kind of marker is drawn once, then stamped
+    let c = this.stamps.get(key);
+    if (!c) {
+      c = document.createElement('canvas'); c.width = c.height = STAMP * 2;
+      const q = c.getContext('2d')!; q.translate(STAMP, STAMP); draw(q);
+      this.stamps.set(key, c);
+    }
+    g.save(); g.translate(x, y); g.rotate(Math.PI - yaw); g.scale(u, u); g.drawImage(c, -STAMP, -STAMP); g.restore();
   }
+  private stamps = (() => {
+    const m = new Map<string, HTMLCanvasElement>();
+    // (the lettering on them may still be on its way)
+    document.fonts?.addEventListener?.('loadingdone', () => m.clear());
+    return m;
+  })();
 
   drawBigMap(c: HTMLCanvasElement, s: Session, view = { cx: 0, cz: 0, zoom: 1 }) {
     const W = c.width, g = c.getContext('2d')!;
@@ -565,33 +580,33 @@ export class HUD {
           g.beginPath(); g.moveTo((l.a.x - p.pos.x) * k, (l.a.z - p.pos.z) * k); g.lineTo((l.b.x - p.pos.x) * k, (l.b.z - p.pos.z) * k); g.stroke();
         }
       }
-      for (const [list, draw] of [[this.extras.drafts?.() ?? [], drawDraft], [this.extras.lifts?.() ?? [], drawLift], [this.extras.doors?.() ?? [], drawDoor]] as const) for (const o of list) {
+      for (const [key, list, draw] of [['draft', this.extras.drafts?.() ?? [], drawDraft], ['lift', this.extras.lifts?.() ?? [], drawLift], ['door', this.extras.doors?.() ?? [], drawDoor]] as const) for (const o of list) {
         if (Math.abs(o.x - p.pos.x) > span * 0.6 || Math.abs(o.z - p.pos.z) > span * 0.6) continue;
-        this.upright(g, (o.x - p.pos.x) * k, (o.z - p.pos.z) * k, s.camera.yaw, 1 / scale, (x, y) => draw(g, x, y, 1.35));
+        this.upright(g, (o.x - p.pos.x) * k, (o.z - p.pos.z) * k, s.camera.yaw, 1 / scale, key, (g) => draw(g, 0, 0, 1.35));
       }
       const gr = this.graffiti;
       if (gr) {
         const u = 1 / scale, lim = span * 0.6;
         for (const c of gr.cans) {
           if (c.away > 0 || unseen(c.room) || Math.abs(c.pos.x - p.pos.x) > lim || Math.abs(c.pos.z - p.pos.z) > lim) continue;
-          this.upright(g, (c.pos.x - p.pos.x) * k, (c.pos.z - p.pos.z) * k, s.camera.yaw, u, (x, y) => drawCan(g, x, y, 1.15));
+          this.upright(g, (c.pos.x - p.pos.x) * k, (c.pos.z - p.pos.z) * k, s.camera.yaw, u, 'can', (g) => drawCan(g, 0, 0, 1.15));
         }
         for (const sp of gr.spots) {
           if (sp.tagged || unseen(sp.room) || Math.abs(sp.c.x - p.pos.x) > lim || Math.abs(sp.c.z - p.pos.z) > lim) continue;
-          this.upright(g, (sp.c.x - p.pos.x) * k, (sp.c.z - p.pos.z) * k, s.camera.yaw, u, (x, y) => drawPin(g, x, y, sp.kind === 'tag' ? 1.05 : 1.2, sp.kind, false, sp.mult));
+          this.upright(g, (sp.c.x - p.pos.x) * k, (sp.c.z - p.pos.z) * k, s.camera.yaw, u, `pin ${sp.kind} ${sp.mult}`, (g) => drawPin(g, 0, 0, sp.kind === 'tag' ? 1.05 : 1.2, sp.kind, false, sp.mult));
         }
       }
       for (const o of this.extras.skaters?.() ?? []) {
         if (Math.abs(o.x - p.pos.x) > span * 0.6 || Math.abs(o.z - p.pos.z) > span * 0.6) continue;
-        this.upright(g, (o.x - p.pos.x) * k, (o.z - p.pos.z) * k, s.camera.yaw, 1 / scale, (x, y) => drawSkater(g, x, y, 1.1, o.col));
+        this.upright(g, (o.x - p.pos.x) * k, (o.z - p.pos.z) * k, s.camera.yaw, 1 / scale, `skater ${o.col}`, (g) => drawSkater(g, 0, 0, 1.1, o.col));
       }
       for (const o of this.extras.radios?.() ?? []) {
         if (Math.abs(o.x - p.pos.x) > span * 0.6 || Math.abs(o.z - p.pos.z) > span * 0.6) continue;
-        this.upright(g, (o.x - p.pos.x) * k, (o.z - p.pos.z) * k, s.camera.yaw, 1 / scale, (x, y) => drawRadio(g, x, y, 1.35, MARK.radio));
+        this.upright(g, (o.x - p.pos.x) * k, (o.z - p.pos.z) * k, s.camera.yaw, 1 / scale, 'radio', (g) => drawRadio(g, 0, 0, 1.35, MARK.radio));
       }
       for (const o of this.extras.shops?.() ?? []) {
         if (Math.abs(o.x - p.pos.x) > span * 0.6 || Math.abs(o.z - p.pos.z) > span * 0.6) continue;
-        this.upright(g, (o.x - p.pos.x) * k, (o.z - p.pos.z) * k, s.camera.yaw, 1 / scale, (x, y) => drawShop(g, x, y, 1.5, o.col, o.glyph));
+        this.upright(g, (o.x - p.pos.x) * k, (o.z - p.pos.z) * k, s.camera.yaw, 1 / scale, `shop ${o.col} ${o.glyph}`, (g) => drawShop(g, 0, 0, 1.5, o.col, o.glyph));
       }
     }
     g.restore();

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { roundBox as rbox } from '../render/rbox';
 import { gatherPieces } from '../render/rig';
 import { toon, addOutline } from '../render/toon';
 import { COLORS } from '../config';
@@ -12,7 +12,6 @@ import type { CharacterModel, Look } from './character';
 // length redrawn a dozen times a second rather than sliding about.
 
 const DARK = 0x1c1240, STEEL = 0xd8f6ff;
-const rbox = (w: number, h: number, d: number, r: number) => new RoundedBoxGeometry(w, h, d, 1, r);
 const hash = (n: number) => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 /** past the end and back: how a thing on a spring snaps open */

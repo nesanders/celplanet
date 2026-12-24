@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { COLORS } from '../config';
 import { keepAlive } from './dispose';
 
@@ -313,14 +312,34 @@ export function outlineMaterial(thickness = 0.022, color: THREE.ColorRepresentat
 
 const hullCache = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
 
+/** the same triangles with every corner within a tenth of a millimetre of another made one with it */
+function weldPoints(src: THREE.BufferGeometry): THREE.BufferGeometry {
+  const P = src.getAttribute('position'), ix = src.index, n = P.count, m = ix ? ix.count : n;
+  let size = 16; while (size < n * 2) size *= 2;
+  const slot = new Int32Array(size).fill(-1), at = new Int32Array(n), k = new Int32Array(n * 3), out = new Float32Array(n * 3);
+  let c = 0;
+  for (let i = 0; i < n; i++) {
+    const x = P.getX(i), y = P.getY(i), z = P.getZ(i), a = Math.round(x * 1e4), b = Math.round(y * 1e4), d = Math.round(z * 1e4);
+    let h = (Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(d, 83492791)) >>> 0;
+    h = (h ^ (h >>> 15)) & (size - 1);
+    let q = slot[h];
+    while (q >= 0 && (k[q * 3] !== a || k[q * 3 + 1] !== b || k[q * 3 + 2] !== d)) { h = (h + 1) & (size - 1); q = slot[h]; }
+    if (q < 0) { q = slot[h] = c++; k[q * 3] = a; k[q * 3 + 1] = b; k[q * 3 + 2] = d; out[q * 3] = x; out[q * 3 + 1] = y; out[q * 3 + 2] = z; }
+    at[i] = q;
+  }
+  const idx = c < 65536 ? new Uint16Array(m) : new Uint32Array(m);
+  for (let i = 0; i < m; i++) idx[i] = at[ix ? ix.getX(i) : i];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(out.slice(0, c * 3), 3));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  return g;
+}
+
 /** Geometry with welded vertices + smooth normals so the hull has no cracks at hard edges. */
 export function hullGeometry(src: THREE.BufferGeometry): THREE.BufferGeometry {
   const cached = hullCache.get(src);
   if (cached) return cached;
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', src.getAttribute('position').clone());
-  if (src.index) g.setIndex(src.index.clone());
-  const merged = mergeVertices(g, 1e-4);
+  const merged = weldPoints(src);
   merged.computeVertexNormals();
   hullCache.set(src, merged);
   return merged;

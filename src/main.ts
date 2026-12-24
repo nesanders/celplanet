@@ -47,6 +47,7 @@ import { Sights } from './game/sights';
 import { cullNear, clearNear } from './render/nearinst';
 import { nearestFirst } from './render/view';
 import { lightFiltering, uploadAll } from './render/cull';
+import { placeVisible } from './render/freeze';
 import { fontReady, loadDesign, saveDesign, type TagDesign } from './game/tagdesign';
 import { TagMaker } from './ui/tagmaker';
 import { regionOf } from './geo/region';
@@ -145,6 +146,8 @@ if (['live', 'day', 'sunset', 'night'].includes(q.get('time') ?? '')) settings.t
 const app = document.getElementById('app')!;
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false, preserveDrawingBuffer: q.has('bot') });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+// (reading each shader's log back makes the first frame wait for the GPU to finish compiling it)
+renderer.debug.checkShaderErrors = import.meta.env.DEV && !q.has('prof');
 renderer.setOpaqueSort(nearestFirst);
 const basePR = () => Math.min(devicePixelRatio || 1, settings.quality ? 1.5 : 1);
 // the ratio actually used: adapts to the frame rate while skating (not in headless test runs,
@@ -1270,6 +1273,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     await new Promise((r) => setTimeout(r, 0));
     prof.mark('city (rest)');
     scene = new THREE.Scene();
+    placeVisible(scene);
     city = c;
     scene.add(c.group);
     hemi = new THREE.HemisphereLight(0xffffff, 0x8070a0, 1.6);
@@ -1482,7 +1486,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       for (const r of c.world.allRails) { mix(r.a.x); mix(r.a.y); mix(r.b.z); }
       for (const pad of c.kit.pads) { mix(pad.x); mix(pad.z); mix(pad.vy); }
       for (const car of (traffic as unknown as { cars: { active: boolean; x: number; z: number; colour: THREE.Color }[] }).cars) if (car.active) { mix(car.x); mix(car.z); mix(car.colour.r); }
-      hud.mapEvery = touchy() ? 1 / 30 : 0;
+      hud.mapEvery = touchy() ? 1 / 30 : 1 / 70; // (once a frame at 60 Hz, every other at 120)
       if (!settings.quality) crowd.drawDist = 90;
       dyn.hold(3);
       (window as unknown as Record<string, unknown>).fp = { hash: h.toString(16), view: view?.target, spawn: c.spawn.toArray().map((v) => +v.toFixed(2)), stats: c.stats, cars: traffic.activeCount, peds: crowd.activeCount, region: region.id, regionSub: region.sub, regionLabel: region.label, animals: fauna.species, walls: graffiti.spots.length, cans: graffiti.cans.length, clutter: clutter.items.length + clutter.fixed.length, signals: traffic.signals.count, gatherings: crowd.gatherings.map((g) => g.g.kind), locals: locals.ids, skaters: gangs.count, ladders: ladder.count, lines: c.kit.lines.lines.map((l) => [l.name, l.gaps.length]), urban: +dens.urban.toFixed(2), get pr() { return renderer.getPixelRatio(); } };

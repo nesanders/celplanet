@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { roundBox as rbox } from '../render/rbox';
 import type { Look } from './character';
 
 // Costume flair: things a skater earns by spraying pieces in a square mile, kept for that square
@@ -26,7 +26,6 @@ export interface FlairKit {
 
 export interface FlairItem { id: string; name: string; slot: FlairSlot; build(k: FlairKit): void }
 
-const rbox = (w: number, h: number, d: number, r: number) => new RoundedBoxGeometry(w, h, d, 1, Math.min(r, w / 2, h / 2, d / 2));
 const GOLD = 0xffc84a, INK = 0x1c1240, WHITE = 0xfffbf2, PINK = 0xff2e88, CYAN = 0x1ee3ff, LIME = 0x9dff3a;
 
 /** the height the top of each hair style reaches */

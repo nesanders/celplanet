@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { roundBox as rb } from '../render/rbox';
 import { mulberry32, wrapAngle, dampAngle } from '../core/math';
 import type { World } from '../world/collision';
 import type { Room } from '../world/interiors';
@@ -64,7 +64,6 @@ function merged(parts: Part[], colours: boolean) {
     return g;
   }), false)!;
 }
-const rb = (w: number, h: number, d: number, r: number) => new RoundedBoxGeometry(w, h, d, 1, Math.min(r, w / 2, h / 2, d / 2));
 const disc = (r: number, t: number, n = 14) => new THREE.CylinderGeometry(r, r, t, n).rotateX(Math.PI / 2);
 const ring = (r: number, t: number) => new THREE.TorusGeometry(r, t, 5, 16);
 /** a speaker cone, dished, its rim at z = 0 */

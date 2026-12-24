@@ -1,4 +1,4 @@
-import type * as THREE from 'three';
+import * as THREE from 'three';
 
 /**
  * Stop three.js recomputing the matrices of things that never move. Every object's local and world
@@ -19,4 +19,31 @@ export function freezeStatic(root: THREE.Object3D, movers: THREE.Object3D[]): nu
     n++;
   });
   return n;
+}
+
+const plain = THREE.Object3D.prototype.updateMatrixWorld;
+
+/** three.js's own pass over the tree, but for what `placeVisible` leaves out */
+function place(o: THREE.Object3D, force: boolean) {
+  if (o.matrixAutoUpdate) o.updateMatrix();
+  if (o.matrixWorldNeedsUpdate || force) {
+    if (o.matrixWorldAutoUpdate) { if (o.parent) o.matrixWorld.multiplyMatrices(o.parent.matrixWorld, o.matrix); else o.matrixWorld.copy(o.matrix); }
+    o.matrixWorldNeedsUpdate = false;
+    force = true;
+  }
+  for (const c of o.children) {
+    // (told to catch up when it's next seen)
+    if (!c.visible) { if (force) c.matrixWorldNeedsUpdate = true; continue; }
+    if (c.updateMatrixWorld !== plain) c.updateMatrixWorld(force);
+    else if (c.children.length || c.matrixAutoUpdate || c.matrixWorldAutoUpdate) place(c, force);
+  }
+}
+
+/**
+ * Work out each frame only where the things in sight are: two objects in three in a scene are hidden
+ * at any moment (skaters round the corner, markers, tricks' effects), limbs and all. Whoever wants a
+ * hidden thing's place in the world asks for it (getWorldPosition and the like bring it up to date).
+ */
+export function placeVisible(scene: THREE.Scene) {
+  scene.updateMatrixWorld = function (force = false) { place(this, force); };
 }

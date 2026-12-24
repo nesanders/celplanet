@@ -38,15 +38,22 @@ const SPIKE_STEEP = 0.8;
 
 /** running min (or max) over a square window of radius r cells: the separable erosion (dilation) */
 function morph(a: Float32Array, n: number, r: number, max: boolean) {
-  const tmp = new Float32Array(a.length), out = new Float32Array(a.length);
-  const pick = max ? Math.max : Math.min;
+  const tmp = new Float32Array(a.length), out = new Float32Array(a.length), w = max ? -1 : 1;
+  // a queue of the places that could still be the smallest, smallest first: each goes in and out once
+  const at = new Int32Array(n), val = new Float32Array(n);
   for (const dir of [0, 1]) {
-    const src = dir ? tmp : a, dst = dir ? out : tmp;
+    const src = dir ? tmp : a, dst = dir ? out : tmp, step = dir ? n : 1;
     for (let l = 0; l < n; l++) {
-      for (let k = 0; k < n; k++) {
-        let v = max ? -Infinity : Infinity;
-        for (let d = Math.max(0, k - r), e = Math.min(n - 1, k + r); d <= e; d++) v = pick(v, src[dir ? d * n + l : l * n + d]);
-        dst[dir ? k * n + l : l * n + k] = v;
+      const o = dir ? l : l * n;
+      let head = 0, tail = 0;
+      for (let k = 0, d = 0; k < n; k++) {
+        for (const e = Math.min(n - 1, k + r); d <= e; d++) {
+          const v = src[o + d * step] * w;
+          while (tail > head && val[tail - 1] >= v) tail--;
+          val[tail] = v; at[tail++] = d;
+        }
+        if (at[head] < k - r) head++;
+        dst[o + k * step] = val[head] * w;
       }
     }
   }
