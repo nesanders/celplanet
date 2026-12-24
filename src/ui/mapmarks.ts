@@ -5,7 +5,7 @@
 
 export const INK = '#14082b';
 export const MARK = {
-  you: '#ffd400', tag: '#ff2e88', piece: '#ff8a1a', roof: '#1ee3ff', done: '#9b93b8', can: '#5cff6a', route: '#ff2e88', skater: '#fffbe0', flag: '#b06aff', lift: '#5cff6a', draft: '#ff8a2e', high: '#ffc21a', radio: '#ff9ec9', train: '#7ee0c8',
+  you: '#ffd400', tag: '#ff2e88', piece: '#ff8a1a', roof: '#1ee3ff', done: '#9b93b8', can: '#5cff6a', route: '#ff2e88', skater: '#fffbe0', flag: '#b06aff', lift: '#5cff6a', draft: '#ff8a2e', high: '#ffc21a', radio: '#ff9ec9', train: '#7ee0c8', boat: '#6fb8ff',
 };
 export type SpotKind = 'tag' | 'piece' | 'roof';
 
@@ -108,6 +108,16 @@ export function drawTrain(g: CanvasRenderingContext2D, x: number, y: number, s: 
   g.fillStyle = MARK.train; g.beginPath(); g.roundRect(x - 7.5 * s, y - 10 * s, 15 * s, 17 * s, 4 * s); g.fill(); g.stroke();
   g.fillStyle = INK; g.beginPath(); g.roundRect(x - 4.8 * s, y - 6.8 * s, 9.6 * s, 6 * s, 1.5 * s); g.fill();
   g.fillStyle = '#fffbe0'; for (const d of [-1, 1]) { g.beginPath(); g.arc(x + d * 3.8 * s, y + 3 * s, 1.5 * s, 0, 7); g.fill(); }
+  g.restore();
+}
+
+/** a boat: a sail over a hull */
+export function drawBoat(g: CanvasRenderingContext2D, x: number, y: number, s: number) {
+  g.save();
+  g.lineJoin = g.lineCap = 'round'; g.strokeStyle = INK; g.lineWidth = 2.4 * s;
+  g.fillStyle = '#fffbe0'; g.beginPath(); g.moveTo(x + 1 * s, y - 11 * s); g.lineTo(x + 1 * s, y + 1.5 * s); g.lineTo(x + 8.5 * s, y + 1.5 * s); g.closePath(); g.fill(); g.stroke();
+  g.beginPath(); g.moveTo(x - 1.5 * s, y - 7.5 * s); g.lineTo(x - 1.5 * s, y + 1.5 * s); g.lineTo(x - 7 * s, y + 1.5 * s); g.closePath(); g.fill(); g.stroke();
+  g.fillStyle = MARK.boat; g.beginPath(); g.moveTo(x - 10 * s, y + 3.5 * s); g.lineTo(x + 10.5 * s, y + 3.5 * s); g.lineTo(x + 6.5 * s, y + 10 * s); g.lineTo(x - 6.5 * s, y + 10 * s); g.closePath(); g.fill(); g.stroke();
   g.restore();
 }
 

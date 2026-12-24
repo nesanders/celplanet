@@ -2,7 +2,7 @@ import { esc } from '../core/html';
 import type { MapData } from '../geo/mapdata';
 import type { Session } from '../game/session';
 import { CAN_MAX, type Graffiti, type Ahead } from '../game/graffiti';
-import { MARK, INK, drawPin, drawCan, drawYou, drawSkater, strokeRoute, drawFlag, drawArrow, drawShop, drawLift, drawDraft, drawRadio, drawDoor, drawTrain } from './mapmarks';
+import { MARK, INK, drawPin, drawCan, drawYou, drawSkater, strokeRoute, drawFlag, drawArrow, drawShop, drawLift, drawDraft, drawRadio, drawDoor, drawBoat, drawTrain } from './mapmarks';
 import { unseen } from '../game/secrets';
 
 /** HELP TIPS setting: 0 always, 1 each kind of tip a few times then quiet, 2 never */
@@ -18,7 +18,7 @@ export const SPOT_COLS = { tag: MARK.tag, piece: MARK.piece, roof: MARK.roof };
 /** the kinds of thing on the street map that can be shown or hidden, and whether they are to begin with */
 export const MAP_LAYERS = {
   tag: true, piece: true, roof: true, crown: true, shops: true, flag: true, route: true,
-  cans: false, high: false, done: false, skaters: false, radios: false, doors: false, secrets: false, lifts: false, drafts: false, highway: false, lines: false, trains: false,
+  cans: false, high: false, done: false, skaters: false, radios: false, doors: false, secrets: false, lifts: false, drafts: false, highway: false, lines: false, trains: false, boats: false,
 };
 /** and the kinds of ground under them */
 export const MAP_GROUND = { major: true, street: true, path: true, building: true, park: true, water: true, plaza: true, coaster: true };
@@ -40,6 +40,7 @@ export interface MapExtras {
   /** the lines trains run on, and the trains */
   tracks?: () => { x: ArrayLike<number>; z: ArrayLike<number> }[];
   trains?: () => { x: number; z: number }[];
+  boats?: () => { x: number; z: number }[];
   lifts?: () => { x: number; z: number }[];
   drafts?: () => { x: number; z: number }[];
   /** people carrying boom boxes */
@@ -353,6 +354,7 @@ export class HUD {
       g.setLineDash([]);
       for (const o of this.extras.trains?.() ?? []) if (inView(o.x, o.z)) { const [x, y] = P(o.x, o.z); drawTrain(g, x, y, ms * 1.25); }
     }
+    if (show('boats')) for (const o of this.extras.boats?.() ?? []) if (inView(o.x, o.z)) { const [x, y] = P(o.x, o.z); drawBoat(g, x, y, ms * 1.1); }
     // the high route's wires and bridges, the lifts and the updrafts
     if (show('highway')) for (const l of this.extras.high?.() ?? []) {
       const [ax, ay] = P(l.a.x, l.a.z), [bx, by] = P(l.b.x, l.b.z);

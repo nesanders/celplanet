@@ -183,6 +183,7 @@ export function carveWater(world: World, md: MapData, terrain: Terrain): Uint8Ar
     // out to sea), but the coastline is: it runs with the land on its left
     if (md.coast?.length) for (const k of seaFromCoast(md.coast, hf, landGrid)) if (!wet[k]) wet[k] = 2;
   }
+  world.sea = wet.map((w) => (w === 2 ? 1 : 0));
   const urban = new Uint8Array(n * n);
   // connected bodies, each levelled at its lowest dry neighbour
   const comp = new Int32Array(n * n).fill(-1);
@@ -889,6 +890,14 @@ export function terrainMeshes(world: World, tex: THREE.Texture, near?: NearGroun
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     geo.setIndex(idx);
     geo.computeVertexNormals();
+    // (points past the square are all drawn in to its edge, and the slivers between them have no
+    // normal: a big block whose middle is one of them came out white)
+    const nor = geo.getAttribute('normal') as THREE.BufferAttribute;
+    for (let k = 0; k < w * h; k++) {
+      if (nor.getX(k) || nor.getY(k) || nor.getZ(k)) continue;
+      const x = pos[k * 3], z = pos[k * 3 + 2], e = hf.step, gx = (hf.at(x - e, z) - hf.at(x + e, z)) / (2 * e), gz = (hf.at(x, z - e) - hf.at(x, z + e)) / (2 * e), l = Math.hypot(gx, 1, gz);
+      nor.setXYZ(k, gx / l, 1 / l, gz / l);
+    }
     geo.computeBoundingSphere();
     if (world.pits.length) cutPits(geo, world.pits, loose);
     const ix = geo.index!.array, small = (a: number[]) => new THREE.BufferAttribute(new Uint16Array(a), 1);

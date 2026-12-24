@@ -134,7 +134,7 @@ export interface Area {
 /** street clutter something else asked for (cones round road works, a food truck's tables) */
 export interface ClutterAsk { id: string; x: number; z: number; ang: number; onRoad?: boolean }
 
-export interface Waterline { pts: Pts; width: number }
+export interface Waterline { pts: Pts; width: number; kind: 'river' | 'canal' | 'stream' }
 export interface Railway {
   pts: Pts; bridge: boolean; layer: number; tunnel: boolean; kind: string; name?: string;
   /** a siding, a yard or a crossover: not somewhere trains run through */
@@ -684,7 +684,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
     }
     if (t.waterway && /^(river|canal|stream)$/.test(t.waterway) && t.tunnel !== 'yes' && t.tunnel !== 'culvert') {
       const width = num(t.width) || (t.waterway === 'river' ? 14 : t.waterway === 'canal' ? 9 : 2.5);
-      for (const piece of clipLine(pts, half + 30)) md.waterlines.push({ pts: piece.pts, width });
+      for (const piece of clipLine(pts, half + 30)) md.waterlines.push({ pts: piece.pts, width, kind: t.waterway as 'river' | 'canal' | 'stream' });
       continue;
     }
     if (t.tourism === 'artwork') {

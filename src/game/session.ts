@@ -25,7 +25,7 @@ export interface SessionHooks {
 /** the least time between two plays of one effect (seconds) */
 const FX_GAP: Record<string, number> = {
   yelp: 2.5, cheer: 8, clap: 5, horn: 1.5, screech: 1, hit: 0.3, stroke: 0.12, skid: 0.4, coins: 0.3,
-  trainHorn: 1.8, tramBell: 1.2, trainClack: 0.25, trainPass: 2,
+  trainHorn: 1.8, boatHorn: 3, shipHorn: 4, tramBell: 1.2, trainClack: 0.25, trainPass: 2,
   hitMetal: 0.12, hitPlastic: 0.12, hitWood: 0.12, hitPaper: 0.2, hitGlass: 0.2, spray: 0.3, clunk: 0.2, ring: 0.3,
   grindStart: 0.12, land: 0.1, bigLand: 0.3, jump: 0.08, trick: 0.1,
 };
@@ -280,6 +280,8 @@ export class Session implements SkateCtx {
       case 'screech': a.fx('sfxScreech', 0.3 * v, 1, pan); a.fx('sfxSqueak', 0.15 * v, 0.55, pan); break;
       case 'horn': a.fx('sfxHorn', 0.12 * v, 1, pan); break;
       case 'trainHorn': a.fx('sfxHorn', 0.42 * v, 0.62, pan); a.fx('sfxHorn', 0.3 * v, 0.78, pan); break;
+      case 'boatHorn': a.fx('sfxHorn', 0.26 * v, 0.5, pan); a.fx('sfxHorn', 0.2 * v, 0.63, pan); break;
+      case 'shipHorn': a.fx('sfxHorn', 0.42 * v, 0.27, pan); a.fx('sfxHorn', 0.34 * v, 0.34, pan); break;
       case 'tramBell': for (const t of [0, 0.16, 0.32]) a.play('ding', a.ctx.currentTime + t, { gain: 0.34 * v, rate: 1.15, channel: 'sfx' }); break;
       case 'trainClack': a.fx('clank', 0.13 * v, 0.42, pan); a.fx('thump', 0.3 * v, 0.7, pan); a.play('thump', a.ctx.currentTime + 0.13, { gain: 0.24 * v, rate: 0.78, channel: 'sfx' }); break;
       case 'trainPass': a.fx('whoosh', 0.7 * v, 0.5, pan); a.fx('sfxRattle', 0.4 * v, 0.5, pan); break;

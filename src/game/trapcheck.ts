@@ -36,6 +36,8 @@ export class TrapCheck {
     const onFoot = p.grounded && p.state === 'skate';
     if (Math.hypot(pos.x - this.at.x, pos.z - this.at.z) > 6) { this.way = null; this.t = 0; this.stuckT = 0; }
     // hopping about in there doesn't count as getting anywhere
+    // (aboard something that's going somewhere there's nothing to get out of)
+    if (p.carried) { this.way = null; this.stuckT = 0; this.lingerT = 0; return; }
     if (!onFoot) { if (this.way) this.stuckT += dt; return; }
     this.lingerT += dt;
     if (Math.hypot(pos.x - this.around.x, pos.z - this.around.z) > 60) { this.around.x = pos.x; this.around.z = pos.z; this.lingerT = 0; }

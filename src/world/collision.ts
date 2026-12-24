@@ -242,6 +242,8 @@ export class World {
   allRails: Rail[] = [];
   /** water: surface height per terrain grid sample (NaN = dry) */
   waterY: Float32Array;
+  /** which of those samples are the sea (1) */
+  sea: Uint8Array | null = null;
   /** what the ground is made of, per 2 m cell (surfaces.ts); null until built */
   rough: Uint8Array | null = null;
   /** the surface class at a point on the ground (0 = unknown) */
