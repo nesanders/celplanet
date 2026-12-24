@@ -1240,6 +1240,14 @@ to see; the frame went from about 426 ms to 234 ms there, and the simulation fro
 - **Street furniture baked per patch** (`src/world/batcher.ts`): plain colours become vertex colours,
   so a patch's benches, rails and signs are one mesh and one ink mesh whatever their paint. Ink
   thickness is per vertex, and the ink isn't drawn past 140 m, where the post pass's edges do the job.
+- **Roof detail only while it covers a pixel** (`src/render/size.ts`, `nearorder.ts`): three quarters of
+  a dense city's building triangles are lips, vents, rails and tanks, most of them too far off to see.
+  Each triangle knows how big the thing it belongs to is (joined up by shared corners; an edging or a
+  rail is as wide as its strip, a tank as wide as itself, a mast counts for its height because the ink
+  draws it). The nearest-first sort puts whatever is under a pixel at the end of the index and the draw
+  range stops short of it, so there's no extra draw. Buildings went from 814k triangles to about 410k
+  kept in Times Square; on phone settings the whole frame went from 328k to 227k there and from 477k
+  to 322k in Paris, 16% and 20% less time in software GL.
 - **Ground in blocks** (`terrainMeshes` in `src/world/ground.ts`): where the ground is flat to about a
   centimetre, up to 16 x 16 cells are one fan from the middle to every point round the rim, so
   neighbours always meet corner for corner. Chunks past 170 m use a coarser index (14 cm) over the

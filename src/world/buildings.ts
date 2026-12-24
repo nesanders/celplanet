@@ -423,6 +423,10 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
   const roofs: Acc[] = Array.from({ length: C * C }, () => acc());
   // the small stuff, when it's kept apart (see `split`)
   const dWalls: Acc[][] = split ? Array.from({ length: C * C }, () => kinds.map(() => acc())) : walls;
+  /** the low lips round roofs: half of all there is up there */
+  const lips: Acc[] = Array.from({ length: C * C }, () => acc());
+  /** those on a wall or a narrow wing, where they're most of the top and its colour */
+  const rims: Acc[] = Array.from({ length: C * C }, () => acc());
   const dRoofs: Acc[] = split ? Array.from({ length: C * C }, () => acc()) : roofs;
   const infos: BuildingInfo[] = [];
   const col = new THREE.Color();
@@ -1048,7 +1052,7 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
       }
       const l = Math.hypot(ux, uz) || 1;
       ux /= l; uz /= l;
-      const d = 0.28;
+      const d = LIP;
       const ok = pointInRing(x + ux * d, z + uz * d, ring);
       inset.push(new THREE.Vector3(x + (ok ? ux : -ux) * d, top + 0.06, z + (ok ? uz : -uz) * d));
     }
@@ -1057,6 +1061,9 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
       if (a.distanceTo(c) > 1.2) world.addRail(new Rail(a, c, 'roof edge', 'coping'));
     }
     // lip geometry
+    let round = 0;
+    for (let e = 0; e < n; e++) round += Math.hypot(ring[((e + 1) % n) * 2] - ring[e * 2], ring[((e + 1) % n) * 2 + 1] - ring[e * 2 + 1]);
+    const lip = (b.area * 2) / round < 2.6 ? rims[ci] : lips[ci];
     const lipH = 0.22;
     for (let e = 0; e < n; e++) {
       const a = inset[e], c = inset[(e + 1) % n];
@@ -1065,7 +1072,7 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
       const quad = [[ox, top + lipH, oz], [px, top + lipH, pz], [c.x, top + lipH, c.z], [a.x, top + lipH, a.z]];
       const cross = (px - ox) * (a.z - oz) - (pz - oz) * (a.x - ox);
       const ord = cross < 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
-      for (const t of ord) { const q = quad[t]; ra.pos.push(q[0], q[1], q[2]); ra.nor.push(0, 1, 0); ra.uv.push(0, 0); ra.col.push(wr * 0.92, wg * 0.92, wb * 0.92); }
+      for (const t of ord) { const q = quad[t]; lip.pos.push(q[0], q[1], q[2]); lip.nor.push(0, 1, 0); lip.uv.push(0, 0); lip.col.push(wr * 0.92, wg * 0.92, wb * 0.92); }
       // outer face of the lip continues the wall
       const len = Math.hypot(px - ox, pz - oz);
       if (len < 0.01) continue;
@@ -1074,10 +1081,10 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
       const out = inside ? -1 : 1;
       const P = [[ox, top, oz], [px, top, pz], [px, top + lipH, pz], [ox, top + lipH, oz]];
       const tri = out > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
-      for (const t of tri) { const q = P[t]; ra.pos.push(q[0], q[1], q[2]); ra.nor.push(-dz * out, 0, dx * out); ra.uv.push(0, 0); ra.col.push(wr * 0.85, wg * 0.85, wb * 0.85); }
+      for (const t of tri) { const q = P[t]; lip.pos.push(q[0], q[1], q[2]); lip.nor.push(-dz * out, 0, dx * out); lip.uv.push(0, 0); lip.col.push(wr * 0.85, wg * 0.85, wb * 0.85); }
       const Q = [[a.x, top, a.z], [c.x, top, c.z], [c.x, top + lipH, c.z], [a.x, top + lipH, a.z]];
       const tri2 = out > 0 ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3];
-      for (const t of tri2) { const q = Q[t]; ra.pos.push(q[0], q[1], q[2]); ra.nor.push(dz * out, 0, -dx * out); ra.uv.push(0, 0); ra.col.push(wr * 0.7, wg * 0.7, wb * 0.7); }
+      for (const t of tri2) { const q = Q[t]; lip.pos.push(q[0], q[1], q[2]); lip.nor.push(dz * out, 0, -dx * out); lip.uv.push(0, 0); lip.col.push(wr * 0.7, wg * 0.7, wb * 0.7); }
     }
     if (facade === 'indic' && !apexOk && !raised && b.area > 30) {
       const o = minRect(b.outer);
@@ -1100,19 +1107,22 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
   group.name = 'buildings';
   // (the soups empty as they're welded: they'd otherwise live as long as the closures below, V8
   // keeping a function's whole scope for them: well over 100 MB in a big city)
-  const mk = (a: Acc | Acc[], mat: THREE.Material, detail = false, layers?: number[]) => {
+  const mk = (a: Acc | Acc[], mat: THREE.Material, detail = false, layers?: number[], sized?: number[]) => {
+    // (soups after the first, by how big their pieces are)
+    let from = 0;
+    const small = sized?.map((size, i) => ({ from: (from += (a as Acc[])[i].pos.length / 9), size }));
     const g = weld(Array.isArray(a) ? a : [a], layers);
     if (!g) return;
     const m = new THREE.Mesh(g, mat);
     if (detail) { m.userData.detail = true; m.name = 'detail'; }
-    else nearOrder(m);
+    nearOrder(m, mat !== wallMat && mat !== storeMat, small);
     group.add(m);
   };
   for (const c of CLOTH.values()) mk(c.acc, c.mat);
   CLOTH.clear();
   for (let i = 0; i < C * C; i++) {
     mk(walls[i], wallMat, false, layer0);
-    mk(roofs[i], roofMat);
+    mk([roofs[i], rims[i], lips[i]], roofMat, false, undefined, [LIP * 5, LIP]);
     mk(stores[i], storeMat);
     mk(tiles[i], tileMat);
     mk(tins[i], tinMat);
@@ -1124,6 +1134,9 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
     setNight(k: number) { ROOMS.uRoomNight.value = k; wallMat.emissiveIntensity = k * 0.6; storeMat.emissiveIntensity = k * 0.9; },
   };
 }
+
+/** how wide the lip round a roof's edge is */
+const LIP = 0.28;
 
 /** a world to build something in that isn't kept */
 const ghost = (w: World): World => Object.assign(Object.create(w) as World, { add: <T>(s: T) => s, addRail: <T>(r: T) => r, addWall: <T>(s: T) => s, addFacade() {} });

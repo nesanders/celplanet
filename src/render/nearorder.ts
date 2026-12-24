@@ -1,9 +1,11 @@
 import * as THREE from 'three';
+import { sizes } from './size';
 
 /**
  * Keeps a static mesh's triangles in order, nearest the camera first, so the walls in front are
  * drawn before the ones they hide and the hidden ones are never shaded. The order is redone when
  * the camera has moved far enough to matter (further for a mesh further off), a little each frame.
+ * With `thin`, whatever has got too small to see goes to the end of the order and isn't drawn.
  */
 class NearOrder {
   /** where each triangle's middle is, in the order the index has them */
@@ -15,13 +17,21 @@ class NearOrder {
   sx = Infinity;
   sz = Infinity;
   dist = 0;
+  /** how big the thing each triangle is part of looks, metres (thin) */
+  private size: Float32Array | null = null;
+  /** the pixels a metre was, a metre away, when it was last put in order */
+  scale = 0;
 
-  constructor(readonly mesh: THREE.Mesh) {
+  constructor(readonly mesh: THREE.Mesh, thin: boolean, small?: { from: number; size: number }[]) {
     const g = mesh.geometry, p = g.attributes.position.array, ix = g.index!.array, n = (this.tris = ix.length / 3);
     this.cx = new Float32Array(n); this.cz = new Float32Array(n);
     for (let t = 0; t < n; t++) {
       const a = ix[t * 3] * 3, b = ix[t * 3 + 1] * 3, c = ix[t * 3 + 2] * 3;
       this.cx[t] = (p[a] + p[b] + p[c]) / 3; this.cz[t] = (p[a + 2] + p[b + 2] + p[c + 2]) / 3;
+    }
+    if (thin) {
+      this.size = sizes(p as Float32Array, g.attributes.normal.array as Float32Array, small ? ix.subarray(0, small[0].from * 3) : ix, n);
+      for (const s of small ?? []) this.size.fill(s.size, s.from);
     }
     if (!g.boundingBox) g.computeBoundingBox();
     this.box = g.boundingBox!;
@@ -39,36 +49,55 @@ class NearOrder {
 
   /** a counting sort into 256 rings round the camera */
   sort(x: number, z: number) {
-    this.sx = x; this.sz = z;
-    const { cx, cz, tris: n } = this, at = this.mesh.geometry.index!, ix = at.array as Uint16Array | Uint32Array;
+    this.sx = x; this.sz = z; this.scale = SCALE;
+    const { cx, cz, size, tris: n } = this, at = this.mesh.geometry.index!, ix = at.array as Uint16Array | Uint32Array;
     room(n);
-    let lo = Infinity, hi = 0;
+    let lo = Infinity, hi = 0, seen = n;
+    // (a bit over, for how far the camera can go before the next time)
+    const over = slack(this.dist);
     // (the nearest and furthest as D rounds them, or the nearest could come out in ring -1 and be lost)
-    for (let t = 0; t < n; t++) { D[t] = Math.hypot(cx[t] - x, cz[t] - z); if (D[t] < lo) lo = D[t]; if (D[t] > hi) hi = D[t]; }
+    for (let t = 0; t < n; t++) {
+      D[t] = Math.hypot(cx[t] - x, cz[t] - z);
+      if (size && D[t] - over > size[t] * SCALE) { D[t] = -1; seen--; continue; }
+      if (D[t] < lo) lo = D[t]; if (D[t] > hi) hi = D[t];
+    }
     const k = 255.99 / Math.max(hi - lo, 1e-3);
     COUNT.fill(0);
-    for (let t = 0; t < n; t++) COUNT[1 + (D[t] = Math.floor((D[t] - lo) * k))]++;
-    for (let i = 1; i <= 256; i++) COUNT[i] += COUNT[i - 1];
-    TX.set(cx); TZ.set(cz); TI.set(ix);
+    for (let t = 0; t < n; t++) COUNT[1 + (D[t] = D[t] < 0 ? 256 : Math.floor((D[t] - lo) * k))]++;
+    for (let i = 1; i <= 257; i++) COUNT[i] += COUNT[i - 1];
+    TX.set(cx); TZ.set(cz); TI.set(ix); if (size) TS.set(size);
     for (let t = 0; t < n; t++) {
       const to = COUNT[D[t]]++;
-      cx[to] = TX[t]; cz[to] = TZ[t];
+      cx[to] = TX[t]; cz[to] = TZ[t]; if (size) size[to] = TS[t];
       ix[to * 3] = TI[t * 3]; ix[to * 3 + 1] = TI[t * 3 + 1]; ix[to * 3 + 2] = TI[t * 3 + 2];
     }
     at.needsUpdate = true;
+    if (size) { this.mesh.geometry.setDrawRange(0, seen * 3); this.mesh.visible = seen > 0; }
   }
 }
 
 const COUNT = new Uint32Array(258);
-let D = new Float32Array(0), TX = D, TZ = D, TI = new Uint32Array(0);
-function room(n: number) { if (D.length < n) { D = new Float32Array(n); TX = new Float32Array(n); TZ = new Float32Array(n); TI = new Uint32Array(n * 3); } }
+let D = new Float32Array(0), TX = D, TZ = D, TS = D, TI = new Uint32Array(0);
+function room(n: number) { if (D.length < n) { D = new Float32Array(n); TX = new Float32Array(n); TZ = new Float32Array(n); TS = new Float32Array(n); TI = new Uint32Array(n * 3); } }
 
 const ALL = new Set<NearOrder>();
 /** triangles put in order in one frame, at most (about half a millisecond's work) */
 const PER_FRAME = 24000;
 
-/** keep this static, indexed mesh (its vertices in world places) in order, nearest first */
-export function nearOrder(mesh: THREE.Mesh) { ALL.add(new NearOrder(mesh)); }
+/** how far the camera may go before a mesh this far off is put in order again */
+const slack = (dist: number) => Math.max(8, dist * 0.1);
+/** how many pixels a metre is, a metre away */
+let SCALE = Infinity;
+/** the picture is this many pixels tall (at its sharpest) */
+export function picture(tall: number) { SCALE = tall / 2 / Math.tan(((ZOOM / 2) * Math.PI) / 180); }
+/** the narrowest the camera's view gets, degrees up and down */
+const ZOOM = 54;
+
+/**
+ * Keep this static, indexed mesh (its vertices in world places) in order, nearest first. `thin`: and
+ * leave out what's under a pixel. `small`: the triangles from each of these on are known to be that size.
+ */
+export function nearOrder(mesh: THREE.Mesh, thin = false, small?: { from: number; size: number }[]) { ALL.add(new NearOrder(mesh, thin, small)); }
 
 /** once a frame, with the camera where it will be drawn from; force: all of them now */
 export function sortNear(cam: THREE.PerspectiveCamera, force: boolean) {
@@ -77,8 +106,8 @@ export function sortNear(cam: THREE.PerspectiveCamera, force: boolean) {
   for (const o of ALL) {
     o.look(x, z, cam.near, cam.far);
     const moved = Math.hypot(x - o.sx, z - o.sz);
-    if (!force && (left <= 0 || moved <= Math.max(8, o.dist * 0.1))) continue;
-    if (force && moved < 1) continue;
+    if (!force && (left <= 0 || (moved <= slack(o.dist) && o.scale > SCALE * 0.99))) continue;
+    if (force && moved < 1 && o.scale > SCALE * 0.99) continue;
     o.sort(x, z);
     left -= o.tris;
     // (to the back of the queue, so the rest get their turn)
