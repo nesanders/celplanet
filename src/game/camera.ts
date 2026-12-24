@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp, damp, hLen, wrapAngle } from '../core/math';
+import { clamp, damp, wrapAngle } from '../core/math';
 import type { World } from '../world/collision';
 import type { Skater } from './skater';
 
@@ -54,10 +54,11 @@ export class ChaseCamera {
     } else this.manualT += dt;
     if (reset) { this.yaw = s.facing; this.manualT = 99; this.yawV = 0; }
 
-    const hs = hLen(s.vel);
+    // (jumping about on a train or a boat, the view goes by your own speed, not its)
+    const vx = s.vel.x - s.lent.x, vz = s.vel.z - s.lent.z, hs = Math.hypot(vx, vz);
     // gazing up while rolling slowly: hold the view a while longer before swinging back behind
     if (this.manualT > (this.pitch < -0.25 && hs < 4 ? 4 : 0.9)) {
-      let heading = hs > 1.5 ? Math.atan2(s.vel.x, s.vel.z) : this.yaw;
+      let heading = hs > 1.5 ? Math.atan2(vx, vz) : this.yaw;
       if (s.state === 'grind' || s.state === 'wall' || s.state === 'climb') heading = s.facing;
       if (s.state === 'air' && s.vertAir) heading = this.yaw;
       if (s.state === 'air' && hs < 3) heading = this.yaw; // straight up off a spring pad: hold still

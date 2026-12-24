@@ -40,6 +40,9 @@ export class Skater {
   readonly vel = new THREE.Vector3();
   readonly normal = new THREE.Vector3(0, 1, 0);
   facing = 0;
+  /** standing on something that moves (carry.ts); and the speed it lent you when you jumped off it */
+  carried = false;
+  readonly lent = new THREE.Vector3();
   state: SkaterState = 'skate';
   grounded = true;
   intent: Intent = emptyIntent();
@@ -373,7 +376,7 @@ export class Skater {
     if (this.pos.y < wy - 0.35 && this.state !== 'grind') { ctx.splash(this.pos); return; }
     // remember solid footing (a bridge or a quay over the water counts)
     this.safeT -= dt;
-    if (this.grounded && this.state === 'skate' && this.safeT <= 0 && !(this.pos.y < wy + 0.1) && !this.slippery(ctx.world)) { this.safe.copy(this.pos); this.safeT = 0.5; }
+    if (this.grounded && this.state === 'skate' && this.safeT <= 0 && !this.carried && !(this.pos.y < wy + 0.1) && !this.slippery(ctx.world)) { this.safe.copy(this.pos); this.safeT = 0.5; }
     this.watchdog(dt, ctx);
   }
 

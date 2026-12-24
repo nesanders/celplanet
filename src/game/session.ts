@@ -9,6 +9,7 @@ import { ChaseCamera } from './camera';
 import { Skater, SkaterDef } from './skater';
 import type { SkateCtx } from './types';
 import { TrapCheck } from './trapcheck';
+import { Carry } from './carry';
 
 /** Things that live in the city and react to the skater (traffic, crowds). */
 export interface Actor {
@@ -43,6 +44,8 @@ export class Session implements SkateCtx {
   /** the light each thruster leaves hanging behind it */
   readonly trails: Trail[];
   readonly actors: Actor[] = [];
+  /** what you're riding on */
+  readonly carry = new Carry();
   readonly group = new THREE.Group();
   time = 0;
   timeScale = 1;
@@ -378,7 +381,10 @@ export class Session implements SkateCtx {
       }
     }
 
+    this.carry.begin(this, this.world);
     for (const a of this.actors) a.update(dt, this);
+    this.city.update(dt, this.time, p.pos);
+    this.carry.end(dt, this, this.world);
 
     if (this.respawnT > 0) {
       this.respawnT -= dt;
@@ -388,7 +394,6 @@ export class Session implements SkateCtx {
     p.syncVisual(dt, this);
     p.model.root.visible = this.respawnT <= 0.05 || this.respawnT > 0.9;
     this.jets(dt);
-    this.city.update(dt, this.time, p.pos);
     cam.fovKick = p.boosting ? 1 : Math.max(0, cam.fovKick - dt * 2);
     cam.update(dt, p, this.world, f?.camX ?? 0, f?.camY ?? 0, f?.pressed.camReset ?? false);
     this.particles.update(dt);

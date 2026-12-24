@@ -296,6 +296,7 @@ class RoofTop implements Surface {
   minX = 0; maxX = 0; minZ = 0; maxZ = 0;
   deck = true; name = 'train roof';
   constructor(public c: Coach) {}
+  get pose() { return this.c; }
   set() { const c = this.c, r = c.st.len / 2 + 0.6; this.minX = c.x - r; this.maxX = c.x + r; this.minZ = c.z - r; this.maxZ = c.z + r; }
   height(x: number, z: number) {
     if (x < this.minX || x > this.maxX || z < this.minZ || z > this.maxZ) return -Infinity;
@@ -310,7 +311,7 @@ interface Coach {
   kind: Kind; st: Stock; colour: THREE.Color; top: RoofTop;
   /** its middle, back from the front of the train; which way it faces */
   at: number; face: 1 | -1;
-  on: boolean; x: number; y: number; z: number; yaw: number; pitch: number; ox: number; oy: number; oz: number;
+  on: boolean; x: number; y: number; z: number; yaw: number; pitch: number;
 }
 interface Train {
   l: Line; coaches: Coach[]; len: number; vmax: number; brake: number; street: boolean;
@@ -341,7 +342,6 @@ export class Trains implements Actor {
   private stocks = new Map<Kind, { st: Stock; body: THREE.InstancedMesh; glass: THREE.InstancedMesh | null; used: number }>();
   private glass = toon(GLASS, { detail: false, rim: 0.5, emissive: 0xffd98a, emissiveIntensity: 0 }).clone();
   private frame = 0;
-  private riding: Coach | null = null;
   private view = new View();
   private pt = { x: 0, y: 0, z: 0 };
   private pt2 = { x: 0, y: 0, z: 0 };
@@ -392,7 +392,7 @@ export class Trains implements Actor {
     const colour = new THREE.Color(S.liveries[Math.floor(this.rnd() * S.liveries.length)]), coaches: Coach[] = [];
     let at = 0;
     kinds.forEach((k, i) => {
-      const st = get(k), c: Coach = { kind: k, st, colour: freight ? new THREE.Color(GOODS[Math.floor(this.rnd() * GOODS.length)]) : colour, top: null!, at: at + st.len / 2, face: i === kinds.length - 1 && !freight ? -1 : 1, on: false, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, ox: 0, oy: 0, oz: 0 };
+      const st = get(k), c: Coach = { kind: k, st, colour: freight ? new THREE.Color(GOODS[Math.floor(this.rnd() * GOODS.length)]) : colour, top: null!, at: at + st.len / 2, face: i === kinds.length - 1 && !freight ? -1 : 1, on: false, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, };
       c.top = new RoofTop(c); coaches.push(c); at += st.len + 0.5;
     });
     const dir = l.way || (this.rnd() < 0.5 ? 1 : -1), len = at - 0.5;
@@ -424,12 +424,9 @@ export class Trains implements Actor {
   private pose(t: Train, c: Coach) {
     const m = t.s - t.dir * c.at, b = c.st.len * 0.35, f = this.pt, r = this.pt2;
     const a1 = this.on(t.l, m + t.dir * b, f), a2 = this.on(t.l, m - t.dir * b, r);
-    c.ox = c.x; c.oy = c.y; c.oz = c.z;
-    const was = c.on;
     c.x = (f.x + r.x) / 2; c.y = (f.y + r.y) / 2; c.z = (f.z + r.z) / 2;
     const lim = this.half - 1;
     c.on = (a1 || a2) && Math.abs(c.x) < lim && Math.abs(c.z) < lim;
-    if (!was || Math.abs(c.x - c.ox) + Math.abs(c.z - c.oz) > 8) { c.ox = c.x; c.oy = c.y; c.oz = c.z; }
     const dx = (f.x - r.x) * c.face, dz = (f.z - r.z) * c.face, d = Math.hypot(dx, dz) || 1;
     c.yaw = Math.atan2(dx, dz); c.pitch = Math.atan2((f.y - r.y) * c.face, d);
   }
@@ -494,7 +491,6 @@ export class Trains implements Actor {
     this.frame++;
     const spots = this.frame % 5 === 0;
     if (spots) this.spots.length = 0;
-    const was = this.riding;
     for (const t of this.trains) {
       const l = t.l;
       if (t.wait > 0) { t.wait -= dt; t.v = 0; } else {
@@ -528,17 +524,6 @@ export class Trains implements Actor {
       q.active = last.on; q.v = t.v; q.vx = last.x; q.vy = last.y - RAIL; q.vz = last.z; q.vyaw = last.yaw + (last.face < 0 ? Math.PI : 0); q.type.len = last.st.len;
       this.noise(t, near, by, ses, dt);
       if (spots && near < 280) this.mark(t);
-    }
-    // carried along on the roof
-    this.riding = null;
-    if (P.grounded && P.state === 'skate') {
-      const s = this.world.surfaceAt(P.pos.x, P.pos.z, P.pos.y + 0.1);
-      if (s instanceof RoofTop) {
-        this.riding = s.c;
-        // (from one carriage to the next is the same ride)
-        if (was) { P.pos.x += s.c.x - s.c.ox; P.pos.y += s.c.y - s.c.oy; P.pos.z += s.c.z - s.c.oz; }
-        else P.addTrick(ses, 'TRAIN SURF', 250);
-      }
     }
     this.draw(ses);
   }
@@ -578,7 +563,7 @@ export class Trains implements Actor {
     if (near < by.st.len / 2 + 4 && t.passCd <= 0 && t.v > 5) {
       t.passCd = 12; ses.sfx('trainPass', _p, Math.min(1, t.v / 16));
       // you were on the track in front of it, and now you aren't
-      if (t.warned > 0 && ses.player.state !== 'stun' && !this.riding) ses.player.addTrick(ses, 'CLOSE CALL', 250);
+      if (t.warned > 0 && ses.player.state !== 'stun' && !ses.player.carried) ses.player.addTrick(ses, 'CLOSE CALL', 250);
     }
   }
 

@@ -31,7 +31,13 @@ export interface Surface {
   /** soft to everything but this: courts are open to 'games', graveyards to 'trees' */
   open?: 'games' | 'trees';
   name?: string;
+  /** where it is, if it moves: whoever stands on it goes with it (carry.ts) */
+  pose?: Pose;
 }
+
+/** where a moving thing is and which way it's turned (as three.js turns things: +z towards +x);
+ * `spin`: it goes round and round, so the view stays put */
+export interface Pose { x: number; y: number; z: number; yaw: number; spin?: boolean }
 
 /** how far below a deck's top you can be and still stand on it (ramps up to bridges) */
 export const DECK_REACH = 1.25;
@@ -60,6 +66,7 @@ export class Oriented implements Surface {
   readonly c: number; readonly s: number;
   climb?: THREE.Vector2;
   under?: number;
+  pose?: Pose;
   from?: number;
   constructor(
     public cx: number, public cz: number, public angle: number, public base: number,

@@ -36,6 +36,7 @@ class CarTop implements Surface {
   name = 'car roof';
   x = 0; z = 0; y = 0; c = 1; s = 0;
   constructor(public car: Car) {}
+  get pose() { return this.car; }
   set(x: number, y: number, z: number, yaw: number) {
     const t = this.car.type;
     this.x = x; this.y = y; this.z = z; this.c = Math.cos(yaw); this.s = Math.sin(yaw);
@@ -120,7 +121,6 @@ export class Traffic implements Actor {
   private lamps: THREE.InstancedMesh;
   private target = 0;
   private recount = 0;
-  private riding: Car | null = null;
   private now = 0;
   private frame = 0;
   /** lanes about the player that see traffic, and how much */
@@ -526,8 +526,6 @@ export class Traffic implements Actor {
 
     const dyn = this.world.dynamic;
     dyn.length = 0;
-    const ridingBefore = this.riding;
-    let ridingDx = 0, ridingDz = 0, ridingDy = 0;
 
     for (const c of this.cars) {
       if (!c.active) continue;
@@ -621,7 +619,7 @@ export class Traffic implements Actor {
         const rx = px - c.x, rz = pz - c.z;
         const along = rx * hx + rz * hz, lat = Math.abs(rx * hz - rz * hx);
         const dy = P.pos.y - c.y;
-        if (dy > -1.6 && dy < c.type.roof - 0.2 && along > 0) {
+        if (ses.carry.on !== c && dy > -1.6 && dy < c.type.roof - 0.2 && along > 0) {
           const reach = (c.v * c.v) / (2 * 3.5) + half + 10, wide = c.type.wid / 2 + 1;
           // also where the skater is heading: cutting across the bonnet counts
           const m = Math.min(this.meet(c, px, pz, reach, wide), this.meet(c, px + P.vel.x * 0.6, pz + P.vel.z * 0.6, reach, wide));
@@ -643,7 +641,7 @@ export class Traffic implements Actor {
           if (c.aim && along < 12) c.aimT = Math.max(c.aimT, 1.2);
         } else c.heldT = 0;
         // contact
-        if (dy > -0.5 && dy < c.type.roof - 0.35 && Math.abs(along) < c.type.len / 2 + 0.35 && lat < c.type.wid / 2 + 0.35 && P.state !== 'grind' && P.state !== 'wall') {
+        if (ses.carry.on !== c && dy > -0.5 && dy < c.type.roof - 0.35 && Math.abs(along) < c.type.len / 2 + 0.35 && lat < c.type.wid / 2 + 0.35 && P.state !== 'grind' && P.state !== 'wall') {
           if (c.v > 2.5 && along > 0 && P.stun <= 0) {
             tmpV.set(hx, 0, hz).multiplyScalar(0.8).add(tmpV.clone().set(Math.sign(rx * hz - rz * hx) * hz, 0, -Math.sign(rx * hz - rz * hx) * hx)).normalize();
             P.knock(ses, tmpV, c.v * 0.7 + 5);
@@ -695,7 +693,6 @@ export class Traffic implements Actor {
         c.off += c.offV * dt;
         if (Math.abs(d) < 0.02 && Math.abs(c.offV) < 0.05) { c.off = c.aim; c.offV = 0; }
       }
-      const ox = c.x, oy = c.y, oz = c.z;
       c.s += c.v * dt;
       let gone = false;
       while (c.s >= c.path.len) {
@@ -723,20 +720,9 @@ export class Traffic implements Actor {
       if (dist < 35) {
         c.top.set(c.x, c.y, c.z, c.yaw);
         dyn.push(c.top);
-        if (c === ridingBefore) { ridingDx = c.x - ox; ridingDy = c.y - oy; ridingDz = c.z - oz; }
       }
     }
 
-    // carried along on a car roof
-    this.riding = null;
-    if (P.grounded && P.state === 'skate') {
-      const s = this.world.surfaceAt(P.pos.x, P.pos.z, P.pos.y + 0.1);
-      if (s instanceof CarTop) {
-        this.riding = s.car;
-        if (s.car === ridingBefore) { P.pos.x += ridingDx; P.pos.y += ridingDy; P.pos.z += ridingDz; }
-        else P.addTrick(ses, 'CAR SURF', 150);
-      }
-    }
     this.draw(ses);
   }
 

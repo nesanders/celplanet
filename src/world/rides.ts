@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { MapData } from '../geo/mapdata';
 import type { Ride, SlideLine } from '../geo/parks';
-import { World, Rail, Oriented } from './collision';
+import { World, Rail, Oriented, type Pose, type Surface } from './collision';
 import type { RoadIndex } from './props';
 import { Paint } from './paint';
 import { clamp, mulberry32 } from '../core/math';
@@ -24,7 +24,19 @@ export interface Rides {
   sites: { x: number; z: number; r: number; name?: string }[];
   update(dt: number, t: number, who: THREE.Vector3 | null, far: number): void;
 }
-interface Live { x: number; z: number; r: number; objs: THREE.Object3D[]; tick(t: number): void }
+interface Live { x: number; z: number; r: number; objs: THREE.Object3D[]; tick(t: number): void; /** moving parts to stand on */ tops?: Surface[] }
+
+/** the top of something that goes up and down: round (or square), its height by how far out from the middle */
+class Top implements Surface {
+  minX = 0; maxX = 0; minZ = 0; maxZ = 0; deck = true;
+  readonly pose: Pose = { x: 0, y: 0, z: 0, yaw: 0, spin: true };
+  constructor(readonly name: string, private r: number, private prof: (d: number) => number, private square = false) {}
+  at(x: number, y: number, z: number) { const p = this.pose, r = this.r; p.x = x; p.y = y; p.z = z; this.minX = x - r; this.maxX = x + r; this.minZ = z - r; this.maxZ = z + r; }
+  height(x: number, z: number) {
+    const p = this.pose, dx = Math.abs(x - p.x), dz = Math.abs(z - p.z), d = this.square ? Math.max(dx, dz) : Math.hypot(dx, dz);
+    return d > this.r ? -Infinity : p.y + this.prof(d);
+  }
+}
 
 export function buildRides(md: MapData, world: World, roads: RoadIndex, P: Paint, D: Paint, L: Paint, mat: THREE.Material, seed: number): Rides {
   const group = new THREE.Group(), live: Live[] = [], counts: Record<string, number> = {}, sites: Rides['sites'] = [];
@@ -93,7 +105,12 @@ export function buildRides(md: MapData, world: World, roads: RoadIndex, P: Paint
       count(name);
       sites.push({ x, z, r: Math.max(s.r, 3), name: r.name });
     };
-    const keep = (objs: THREE.Object3D[], R: number, tick: (t: number) => void) => { live.push({ x, z, r: R, objs, tick }); tick(0); };
+    const keep = (objs: THREE.Object3D[], R: number, tick: (t: number) => void, tops?: Surface[]) => { live.push({ x, z, r: R, objs, tick, tops }); tick(0); };
+    /** a turning floor of radius R, h above the base, to stand on and be carried round by */
+    const turntable = (base: number, R: number, h: number, name: string): Pose => {
+      const o = world.add(new Oriented(x, z, 0, base, -R, R, -R, R, (u, v) => (u * u + v * v <= R * R ? h : -Infinity), name));
+      return o.pose = { x, y: base, z, yaw: 0, spin: true };
+    };
     const ux = Math.cos(r.ang), uz = Math.sin(r.ang), yaw = -r.ang, ph = rnd() * 10;
     switch (r.kind) {
       case 'wheel': go(10, (base) => {
@@ -121,21 +138,22 @@ export function buildRides(md: MapData, world: World, roads: RoadIndex, P: Paint
         const g = clamp(R * 0.055, 0.85, 2.2);
         const cars = inst((p) => { p.geo(new THREE.CylinderGeometry(g, g * 0.75, g * 0.9, 8), 0xffffff, new THREE.Matrix4().setPosition(0, -g * 1.5, 0)); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) p.bar(V(a * g * 0.8, -g * 1.1, b * g * 0.8), V(a * g * 0.8, -g * 0.3, b * g * 0.8), 0.05, CREAM, 3); p.geo(new THREE.ConeGeometry(g * 1.15, g * 0.7, 8), GOLD, new THREE.Matrix4().setPosition(0, 0, 0)); }, n);
         const col = new THREE.Color(), M = new THREE.Matrix4(), rot = new THREE.Matrix4().makeRotationY(yaw);
+        const tops = Array.from({ length: n }, () => new Top('big wheel', g * 1.12, (d) => g * 0.35 - d * 0.6));
         for (let k = 0; k < n; k++) cars.setColorAt(k, col.set(PAL[k % 8]));
         for (let k = 0; k < n * 2; k++) { const a = (k / n) * Math.PI; bulb(hub.x + ux * Math.cos(a) * (R + 0.4), hub.y + Math.sin(a) * (R + 0.4), hub.z + uz * Math.cos(a) * (R + 0.4), k, 0.2 + R * 0.006); }
         keep([wheel, cars], R, (t) => {
           const a = ph + t * 0.9 / Math.sqrt(R);
           wheel.rotation.z = a;
-          for (let k = 0; k < n; k++) { const b = a + (k / n) * TAU; M.copy(rot).setPosition(hub.x + ux * Math.cos(b) * R, hub.y + Math.sin(b) * R, hub.z + uz * Math.cos(b) * R); cars.setMatrixAt(k, M); }
+          for (let k = 0; k < n; k++) { const b = a + (k / n) * TAU; M.copy(rot).setPosition(hub.x + ux * Math.cos(b) * R, hub.y + Math.sin(b) * R, hub.z + uz * Math.cos(b) * R); cars.setMatrixAt(k, M); tops[k].at(hub.x + ux * Math.cos(b) * R, hub.y + Math.sin(b) * R, hub.z + uz * Math.cos(b) * R); }
           cars.instanceMatrix.needsUpdate = true;
-        });
+        }, tops);
       }, 'big wheels'); break;
 
       case 'carousel': go(6, (base, R0) => {
         const R = clamp(R0, 4, 12), y = base + 0.45, top = 4.2 + R * 0.12;
         deck(x, z, base, R, 0.45, c1);
         P.geo(new THREE.CylinderGeometry(R * 0.16, R * 0.2, top, 10), GOLD, new THREE.Matrix4().setPosition(x, y + top / 2, z)); solid(x, z, base, R * 0.2, 3);
-        const nH = Math.round(R * 2);
+        const nH = Math.round(R * 2), floor = turntable(base, R * 0.96, 0.59, 'carousel');
         const turn = part((p) => {
           tent(p, 0, top, 0, R * 1.06, R * 0.42, c0, CREAM, 18);
           p.geo(new THREE.SphereGeometry(0.35, 8, 6), GOLD, new THREE.Matrix4().setPosition(0, top + R * 0.44, 0));
@@ -152,7 +170,7 @@ export function buildRides(md: MapData, world: World, roads: RoadIndex, P: Paint
         });
         turn.position.set(x, y, z);
         for (let k = 0; k < 20; k++) { const a = (k / 20) * TAU; bulb(x + Math.cos(a) * R * 1.07, y + top + 0.05, z + Math.sin(a) * R * 1.07, k); }
-        keep([turn], R, (t) => { turn.rotation.y = -(ph + t * 0.55); });
+        keep([turn], R, (t) => { floor.yaw = turn.rotation.y = -(ph + t * 0.55); });
       }, 'carousels'); break;
 
       case 'drop': go(5, (base) => {
@@ -169,12 +187,14 @@ export function buildRides(md: MapData, world: World, roads: RoadIndex, P: Paint
           for (let k = 0; k < 12; k++) { const q = Math.floor(k / 3), o = (k % 3 - 1) * w * 0.8, d = w + 1.35, a = (q / 4) * TAU, X = Math.sin(a) * d + Math.cos(a) * o, Z = Math.cos(a) * d - Math.sin(a) * o; p.box(0.5, 1.0, 0.5, X, 0.9, Z, PAL[k % 8]); p.box(0.28, 0.3, 0.28, X, 1.6, Z, [0xf0b890, 0x8a5a3c, 0xd89868][k % 3]); }
         });
         car.position.set(x, base, z);
+        const seats = new Top('drop tower', w + 1.65, (d) => (d > w + 0.3 ? 0.6 : -Infinity), true);
         // up slowly, a long pause at the top, then down
         const T = 9 + H * 0.12 + 4 + 5, upT = H * 0.12 + 4, fall = Math.sqrt((2 * (H - 5)) / 16);
         keep([car], 8, (t) => {
           const q = (ph * 3 + t) % T, e = q - upT - 3;
           car.position.y = base + 1 + (q < upT ? (q / upT) * (H - 4) : e < 0 ? H - 4 : Math.max(e < fall ? 0 : Math.max(0, Math.sin((e - fall) * 4) * 3 * Math.exp((fall - e) * 2)), H - 4 - 8 * e * e));
-        });
+          seats.at(x, car.position.y, z);
+        }, [seats]);
       }, 'drop towers'); break;
 
       case 'swings': go(8, (base, R0) => {
@@ -224,7 +244,7 @@ export function buildRides(md: MapData, world: World, roads: RoadIndex, P: Paint
       case 'cups': go(6, (base, R0) => {
         const R = clamp(R0, 4, 9);
         deck(x, z, base, R, 0.4, c0);
-        const n = R > 6 ? 7 : 5;
+        const n = R > 6 ? 7 : 5, floor = turntable(base, R * 0.92, 0.48, 'teacups');
         const plate = part((p) => {
           p.geo(new THREE.CylinderGeometry(R * 0.92, R * 0.92, 0.12, 24), CREAM, new THREE.Matrix4());
           for (let k = 0; k < 12; k++) { const a = (k / 12) * TAU; if (k % 2) p.tri(V(0, 0.08, 0), V(Math.cos(a + TAU / 12) * R * 0.9, 0.08, Math.sin(a + TAU / 12) * R * 0.9), V(Math.cos(a) * R * 0.9, 0.08, Math.sin(a) * R * 0.9), c1); }
@@ -240,7 +260,7 @@ export function buildRides(md: MapData, world: World, roads: RoadIndex, P: Paint
         for (let k = 0; k < n; k++) cups.setColorAt(k, col.set(PAL[(k * 3 + 1) % 8]).lerp(new THREE.Color(0xffffff), 0.35));
         keep([plate, cups], R, (t) => {
           const a = ph + t * 0.6;
-          plate.rotation.y = -a;
+          floor.yaw = plate.rotation.y = -a;
           for (let k = 0; k < n; k++) { const b = a + (k / n) * TAU; M.makeRotationY(t * (k % 2 ? 1.6 : -1.3) + k).setPosition(x + Math.cos(b) * R * 0.66, base + 0.5, z + Math.sin(b) * R * 0.66); cups.setMatrixAt(k, M); }
           cups.instanceMatrix.needsUpdate = true;
         });
@@ -300,6 +320,7 @@ export function buildRides(md: MapData, world: World, roads: RoadIndex, P: Paint
         for (const o of l.objs) o.visible = on;
         // still (but there) from across the park
         if (on && d < 260) l.tick(t);
+        if (l.tops && who && d < 12) for (const s of l.tops) if (Math.abs(s.minX + s.maxX - who.x * 2) < 24) world.dynamic.push(s);
       }
     },
   };

@@ -2,12 +2,12 @@ import * as THREE from 'three';
 import type { MapData } from '../geo/mapdata';
 import type { GearKind } from '../geo/playgrounds';
 import { bounds, minRect, pointInRing, ringArea, ringCentroid } from '../geo/geom';
-import { World, Rail, Oriented, type Surface } from './collision';
+import { World, Rail, Oriented, type Pose, type Surface } from './collision';
 import type { RoadIndex } from './props';
 import type { SpringPad } from './skatekit';
 import { Paint } from './paint';
 import { toon } from '../render/toon';
-import { clamp, mulberry32 } from '../core/math';
+import { clamp, damp, mulberry32 } from '../core/math';
 
 // Playground equipment, in every playground on the map: the swings and slides that are mapped where
 // they're mapped, and a set to suit the size of the place where they aren't. It's all skateable:
@@ -127,7 +127,7 @@ export function planPlay(md: MapData, world: World, roads: RoadIndex, seed: numb
   return out;
 }
 
-interface Mover { kind: 'seat' | 'basket' | 'plank' | 'disc' | 'trolley'; x: number; y: number; z: number; ang: number; ph: number; w: number; len: number; slot: number; kids: number[] }
+interface Mover { floor?: Pose; tilt?: { q: number }; a?: number; speed?: number; kind: 'seat' | 'basket' | 'plank' | 'disc' | 'trolley'; x: number; y: number; z: number; ang: number; ph: number; w: number; len: number; slot: number; kids: number[] }
 export interface Play {
   group: THREE.Group; big: THREE.Group; small: THREE.Group; movers: THREE.Object3D[]; pads: SpringPad[]; counts: Record<string, number>;
   sites: PlacedGear[];
@@ -269,8 +269,10 @@ export function buildPlay(placed: PlacedGear[], world: World): Play {
       case 'seesaw': {
         P.bar(p(0, -0.3, -0.22), p(0, 0.62, 0), 0.07, b, 5); P.bar(p(0, -0.3, 0.22), p(0, 0.62, 0), 0.07, b, 5); P.bar(p(0, 0.6, -0.26), p(0, 0.6, 0.26), 0.08, INKY, 6);
         for (const q of [-1.55, 1.55]) { const o = p(q, 0.08, 0); D.geo(new THREE.TorusGeometry(0.17, 0.07, 4, 8), INKY, new THREE.Matrix4().makeRotationX(Math.PI / 2).setPosition(o)); }
-        surf(-0.3, 0.3, -0.25, 0.25, () => 0.6, 'seesaw');
+        const tilt = { q: 0 };
+        surf(-1.7, 1.7, -0.2, 0.2, (u) => 0.71 + u * Math.sin(tilt.q), 'seesaw');
         ride({ kind: 'plank', u: 0, h: 0.66, v: 0, w: 1.1 + rnd() * 0.4, len: 1.7 }, 2, 0.7);
+        movers[movers.length - 1].tilt = tilt;
         break;
       }
       case 'spring': {
@@ -286,8 +288,9 @@ export function buildPlay(placed: PlacedGear[], world: World): Play {
       }
       case 'roundabout': {
         geo(P, new THREE.CylinderGeometry(0.3, 0.4, 0.4, 8), INKY, 0, 0, 0);
-        surf(-1.3, 1.3, -1.3, 1.3, (u, v) => (u * u + v * v < 1.69 ? 0.34 : -Infinity), 'roundabout');
+        const floor = surf(-1.3, 1.3, -1.3, 1.3, (u, v) => (u * u + v * v < 1.69 ? 0.35 : -Infinity), 'roundabout').pose = { x: g.x, y: y0, z: g.z, yaw: 0, spin: true };
         ride({ kind: 'disc', u: 0, h: 0.3, v: 0, w: (rnd() < 0.5 ? -1 : 1) * (0.7 + rnd() * 0.7), len: 0.85 }, 3, 0.55);
+        movers[movers.length - 1].floor = floor;
         break;
       }
       case 'sand': {
@@ -414,10 +417,17 @@ export function buildPlay(placed: PlacedGear[], world: World): Play {
         } else if (m.kind === 'plank') {
           // up, a moment, down with a bump
           const q = m.kids.length > 1 && out ? clamp(Math.sin(t * m.w * 1.6 + m.ph) * 1.5, -1, 1) : there ? (m.kids[0] ? -1 : 1) : 1;
-          M.multiply(T.makeRotationZ(q * 0.29)); mesh.setMatrixAt(i, M);
+          // (with nobody on the other end it goes down under you)
+          const c = Math.cos(m.ang), s = Math.sin(m.ang), u = (who.x - m.x) * c + (who.z - m.z) * s, v = (who.z - m.z) * c - (who.x - m.x) * s;
+          const me = !there && Math.abs(u) < 1.75 && Math.abs(v) < 0.35 && who.y > m.y - 0.7 && who.y < m.y + 0.8 && Math.abs(u) > 0.15;
+          m.tilt!.q = there ? q * 0.29 : damp(m.tilt!.q, me ? -Math.sign(u) * 0.29 : m.tilt!.q < 0 ? -0.29 : 0.29, 5, dt);
+          M.multiply(T.makeRotationZ(m.tilt!.q)); mesh.setMatrixAt(i, M);
           if (there) for (const k of m.kids) seat(k ? 1.45 : -1.45, 0.1, 0, k ? -Math.PI / 2 : Math.PI / 2);
         } else if (m.kind === 'disc') {
-          M.multiply(T.makeRotationY(t * m.w * (there ? 1.4 : 0.12) + m.ph)); mesh.setMatrixAt(i, M);
+          // (kids push it round; empty it barely turns, till you step on)
+          const me = Math.hypot(who.x - m.x, who.z - m.z) < 1.3 && Math.abs(who.y - m.y) < 0.6;
+          const w = m.speed = damp(m.speed ?? 0, m.w * (there ? 1.4 : me ? 1.1 : 0.12), 1.2, dt); m.a = (m.a ?? m.ph) + w * dt; m.floor!.yaw = m.a;
+          M.multiply(T.makeRotationY(m.a)); mesh.setMatrixAt(i, M);
           if (there) for (const k of m.kids) { const a = (k / 3) * TAU + 0.5; seat(Math.cos(a) * m.len, 0.06, Math.sin(a) * m.len, Math.atan2(-Math.cos(a), -Math.sin(a))); }
         } else {
           // down the wire, a bounce at the end, and walked back up
