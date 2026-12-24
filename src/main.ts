@@ -44,6 +44,7 @@ import { PowerTrade, POWERS, POWER_BY_ID, TAG_POINTS } from './game/powers';
 import { Progress } from './game/progress';
 import { Stores } from './game/stores';
 import { Sights } from './game/sights';
+import { FpsMeter } from './ui/fpsmeter';
 import { cullNear, clearNear } from './render/nearinst';
 import { picture } from './render/nearorder';
 import { nearestFirst } from './render/view';
@@ -86,9 +87,9 @@ prof.onMark = pumpMusic;
 // settings
 // ---------------------------------------------------------------------------
 type TimeOfDay = 'live' | 'day' | 'sunset' | 'night';
-interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; view: number; detailDist: number; lean: boolean; safe: number; keyHints: boolean; trade: boolean; free: boolean; rooms: boolean; /** street map: what's been switched on or off in its legend */ map: Record<string, boolean> }
+interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; view: number; detailDist: number; lean: boolean; safe: number; keyHints: boolean; fps: boolean; trade: boolean; free: boolean; rooms: boolean; /** street map: what's been switched on or off in its legend */ map: Record<string, boolean> }
 const mobile = matchMedia('(pointer: coarse)').matches;
-const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile, safe: 0, keyHints: !mobile, trade: true, free: false, rooms: true, map: {} };
+const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile, safe: 0, keyHints: !mobile, fps: false, trade: true, free: false, rooms: true, map: {} };
 const settings: Settings = (() => {
   try { return { ...defaults, ...JSON.parse(localStorage.getItem('celplanet-settings') ?? '{}') }; } catch { return { ...defaults }; }
 })();
@@ -209,6 +210,9 @@ gscreen.insertBefore(viz.canvas, gscreen.firstChild);
 const hud = new HUD(app);
 // manga speed lines over the 3D view when you're flying
 hud.helpers = settings.helpers;
+
+const fps = new FpsMeter(hud.root.querySelector('.loc')!, renderer);
+fps.on = settings.fps;
 
 // ---- key hints: the keyboard's controls in a corner (Settings > KEY HINTS), lit up when they apply
 const keyHints = document.createElement('div');
@@ -1758,6 +1762,7 @@ function buildMenu(page: 'main' | 'settings' | 'flair' | 'powers') {
       { label: 'DETAIL DISTANCE', value: () => DETAIL_NAMES[settings.detailDist] ?? 'ALL', change: (d) => { settings.detailDist = cycle(DETAIL_NAMES.length, settings.detailDist, d); save(); applyCull(); } },
       { label: 'MEMORY SAVER', note: 'next square', value: () => (settings.lean ? 'ON' : 'OFF'), change: () => { settings.lean = !settings.lean; save(); } },
       { label: 'LIGHT GRAPHICS', note: 'for phones short of memory: smaller textures, then no rooms behind the windows (from the next square)', value: () => ['OFF', 'ON', 'LIGHTEST'][settings.safe] ?? 'OFF', change: (d) => { settings.safe = cycle(3, settings.safe, d); save(); } },
+      { label: 'FPS MONITOR', note: 'frames a second, with a line of the last few seconds, on the HUD', value: () => (settings.fps ? 'ON' : 'OFF'), change: () => { fps.on = settings.fps = !settings.fps; save(); } },
       { label: 'TIME OF DAY', value: () => (settings.time === 'live' ? 'LOCAL' : settings.time.toUpperCase()), change: (d) => { settings.time = TIMES[cycle(TIMES.length, TIMES.indexOf(settings.time), d)]; save(); applyTime(); drawTimes(); if (session) setLink(here.lat, here.lon, here.name); } },
       { label: 'AUDIO', head: true },
       { label: 'SOUND', value: () => (settings.sound ? 'ON' : 'OFF'), change: () => { settings.sound = !settings.sound; save(); applyVolumes(); } },
@@ -1932,6 +1937,7 @@ function frame(now: number) {
   if (mode === 'boot') { requestAnimationFrame(frame); return; }
   if (mode === 'globe' || mode === 'loading' || !scene || !session) {
     requestAnimationFrame(frame);
+    fps.gap();
     globe.update(dt, innerWidth, innerHeight);
     dmap.draw();
     // (behind the loading screen it's drawn again only when it has moved, or twice a second in case
@@ -1958,6 +1964,7 @@ function frame(now: number) {
     if (mode !== 'play') { walkman?.update(); deck?.update(); }
     return;
   }
+  fps.begin(now);
   if (q.has('bot')) bot(dt);
   input.poll();
   const f = input.frame;
@@ -1991,6 +1998,7 @@ function frame(now: number) {
     if (f.pressed.back && !f.pressed.pause) menuBack();
   }
   if (paused) {
+    fps.gap();
     // nothing moves and nothing is drawn; keep ticking only while menu input is held
     input.consumeEdges();
     const held = Math.abs(f.moveX) + Math.abs(f.moveY) > 0.3 || Object.values(f.down).some(Boolean);
@@ -2072,10 +2080,11 @@ function frame(now: number) {
   city?.cull.update(session.camera.cam.position);
   post.keepColour(session.player.pos);
   post.render(scene, session.camera.cam, session.time);
+  fps.end();
   if (q.has('bot')) {
     const w = window as unknown as Record<string, unknown>;
     w.botState = { t: session.time, state: session.player.state, pos: session.player.pos.toArray().map((v) => +v.toFixed(1)), cars: traffic?.activeCount, peds: crowd?.activeCount, style: session.styleTotal };
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get trains() { return trains; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };
+(window as unknown as Record<string, unknown>).cel = { fps, get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get trains() { return trains; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };

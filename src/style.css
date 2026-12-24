@@ -618,6 +618,15 @@ body.has-rocket .b-rocket { display: flex; }
 .keyhints div.lit kbd { background: var(--yel); animation: khPulse 1s ease-in-out infinite; }
 .keyhints div.lit span { color: var(--yel); }
 @keyframes khPulse { 50% { transform: translateY(-1px) scale(1.06); } }
+/* the frame rate, under the place's name (Settings > FPS MONITOR) */
+.fps { margin-top: 6px; font: 10px/1.35 var(--mono); letter-spacing: .3px; color: var(--cream); text-shadow: 1px 1px 0 var(--ink), -1px 0 0 var(--ink), 0 -1px 0 var(--ink); white-space: pre; pointer-events: none; }
+.fps.hidden { display: none; }
+.fps b { font-size: 16px; }
+.fps span { margin-left: 7px; }
+.fps .cost { display: grid; grid-template-columns: auto auto; justify-content: start; column-gap: 10px; }
+.fps i { font-style: normal; }
+@media (max-width: 520px) { .fps .cost { grid-template-columns: auto; } }
+.fps canvas { display: block; margin: 2px 0; }
 @media (max-height: 560px) { .keyhints { display: none !important; } }
 
 /* what SUPER JUMP, MAG and ROCKET have left: slim bars over the boost bar, for the ones you have on */

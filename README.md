@@ -1206,6 +1206,11 @@ grounds, so there a park gets its painted buildings, gates and stalls.
 
 ### Performance
 
+Settings > GRAPHICS > FPS MONITOR (off at first) puts the frame rate on the HUD under the place's name:
+frames a second, the slowest frame of the last few seconds, a sparkline of them (a column a frame,
+marks at 30 and 60), the script's time per frame, draws and triangles over all passes, and the
+resolution being drawn at (`src/ui/fpsmeter.ts`).
+
 Profiled with a dense square (République, Paris) in software GL, where the cost of each part is easy
 to see; the frame went from about 426 ms to 234 ms there, and the simulation from 1.5 to 0.8 ms:
 
