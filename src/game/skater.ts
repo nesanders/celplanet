@@ -382,7 +382,9 @@ export class Skater {
     if (this.pos.y < wy - 0.35 && this.state !== 'grind') { ctx.splash(this.pos); return; }
     // remember solid footing (a bridge or a quay over the water counts)
     this.safeT -= dt;
-    if (this.grounded && this.state === 'skate' && this.safeT <= 0 && !this.carried && !(this.pos.y < wy + 0.1) && !this.slippery(ctx.world)) { this.safe.copy(this.pos); this.safeT = 0.5; }
+    if (this.grounded && this.state === 'skate' && this.safeT <= 0 && !this.carried && !(this.pos.y < wy + 0.1) && !this.slippery(ctx.world)
+      // (not something that moves: in the moment you land on it you're not being carried yet)
+      && !ctx.world.surfaceAt(this.pos.x, this.pos.z, this.pos.y + 0.1)?.pose) { this.safe.copy(this.pos); this.safeT = 0.5; }
     this.watchdog(dt, ctx);
   }
 

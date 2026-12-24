@@ -223,14 +223,17 @@ export class Session implements SkateCtx {
     const p = this.player, safe = p.safe, at = this.fell;
     const home = Math.hypot(at.x - safe.x, at.z - safe.z), islet = !this.onMainland(safe.x, safe.z) && !isFinite(this.world.floodAt(safe.x, safe.z));
     p.vel.set(0, 0, 0);
-    if (this.splashes > 1 && home < 60 && !islet) {
+    // the spot remembered is water itself (whatever you stood on has gone): the nearest shore
+    const w = this.world, gone = w.inWater(safe.x, safe.z, w.groundAt(safe.x, safe.z, safe.y + 0.5));
+    if (gone && !this.shore(at.x, at.z)) safe.copy(this.city.spawn);
+    if (this.splashes > 1 && home < 60 && !islet && !gone) {
       const d = Math.min(160, 6 * 2 ** (this.splashes - 2));
       const spot = this.dryLand(safe.x, safe.z, d);
       p.placeNear(this, spot.x, spot.z, this.world.terrainAt(spot.x, spot.z) + 0.6);
       safe.copy(p.pos);
     } else {
-      const s = home > 25 || islet ? this.shore(at.x, at.z) : null;
-      if (s && (islet || s.d + 25 < home)) {
+      const s = home > 25 || islet || gone ? this.shore(at.x, at.z) : null;
+      if (s && (islet || gone || s.d + 25 < home)) {
         p.placeNear(this, s.x, s.z, this.world.terrainAt(s.x, s.z) + 0.6);
         p.facing = Math.atan2(s.x - at.x, s.z - at.z); // the water behind you
         safe.copy(p.pos);
