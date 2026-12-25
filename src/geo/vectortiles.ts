@@ -73,7 +73,7 @@ function readGeom(cmds: number[]): number[][][] {
   return parts;
 }
 
-function decodeTile(buf: Uint8Array): Layer[] {
+export function decodeTile(buf: Uint8Array): Layer[] {
   const p = new Pbf(buf);
   const layers: Layer[] = [];
   while (p.pos < p.end) {
@@ -189,7 +189,7 @@ function tagsFor(layer: string, t: Record<string, Val>, type: number): Record<st
   }
 }
 
-const tileOf = (lat: number, lon: number) => {
+export const tileOf = (lat: number, lon: number) => {
   const n = 2 ** Z;
   return { x: ((lon + 180) / 360) * n, y: ((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * n };
 };

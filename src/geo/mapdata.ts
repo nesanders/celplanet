@@ -44,6 +44,10 @@ export interface Building {
   ridge?: number; across?: boolean;
   /** the outline of an obelisk (drawn as one, unless it's mapped in parts) */
   obelisk?: boolean;
+  /** not drawn by hand: traced from aerial photos (footprints.ts) */
+  traced?: boolean;
+  /** the whole thing is a statue */
+  statue?: StatueTags & { bust: boolean };
   /** what it's for, where that changes how it's built: from its own tags, or the grounds or point it's in */
   use?: Use;
   /** building:architecture, lower case (art_deco, brutalist, ...) */
@@ -145,6 +149,9 @@ export interface Railway {
   upA?: boolean; upB?: boolean;
 }
 
+/** a statue as mapped: the height its feet are at, what it's of and made of, the way it faces (a bearing, radians) */
+export interface StatueTags { min?: number; colour?: string; material?: string; dir?: number; words: (string | undefined)[] }
+
 export type PoiKind = 'shop' | 'food' | 'amenity' | 'tree' | 'lamp' | 'signals' | 'crossing' | 'bus' | 'station' | 'tourism' | 'office';
 export interface Poi {
   x: number; z: number; kind: PoiKind; name?: string;
@@ -158,6 +165,8 @@ export interface Poi {
   h?: number; w?: number;
   /** artworks: artwork_type (mural, statue, sculpture…) */
   art?: string;
+  /** statues: what else the map says about them */
+  fig?: StatueTags;
   /** shops and food: the chain (brand=, else operator=), for its colours */
   brand?: string;
   /** not on the map: put there to go with something that is */
@@ -238,7 +247,16 @@ function monument(t: Record<string, string>): string | null {
   if (t.historic !== 'monument' && t.historic !== 'memorial') return null;
   if (t.building && t.building !== 'no') return null;
   const m = t.memorial ?? '';
-  return m === 'statue' ? 'statue' : m === 'cross' ? 'cross' : m === 'column' ? 'column' : 'monument';
+  return m === 'statue' || t.monument === 'statue' ? 'statue' : m === 'bust' ? 'bust' : m === 'cross' ? 'cross' : m === 'column' ? 'column' : 'monument';
+}
+
+const isStatue = (t: Record<string, string>) => /^(statue|bust)$/.test(t.artwork_type ?? '') || t.man_made === 'statue' || t.building === 'statue' || t['building:part'] === 'statue'
+  || /^(statue|bust)$/.test(t.memorial ?? '') || t.monument === 'statue' || t.historic === 'statue';
+const isBust = (t: Record<string, string>) => t.artwork_type === 'bust' || t.memorial === 'bust';
+function statueTags(t: Record<string, string>): StatueTags {
+  const dir = compass(t.direction), min = num(t.min_height);
+  return { min: isFinite(min) ? min : undefined, colour: t.colour ?? t['building:colour'], material: t.material ?? t['building:material'], dir,
+    words: [t.statue, t.artwork_subject ?? t.subject, t['name:en'], t.name, t.alt_name, t.description?.slice(0, 160)].filter(Boolean) };
 }
 
 const num = (s: string | undefined) => {
@@ -480,7 +498,12 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
         // its outline still matters when it's mapped in 3D parts: they take their look from it
         if (!t.building || t.building === 'no') continue;
       }
-      const part = !!t['building:part'] && t['building:part'] !== 'no';
+      const part = !!t['building:part'] && t['building:part'] !== 'no', statue = isStatue(t);
+      if (statue && !part && (!t.building || t.building === 'no')) {
+        const [x, z] = ringCentroid(ring);
+        md.pois.push({ x, z, kind: 'tourism', name: t.name, sub: 'artwork', art: isBust(t) ? 'bust' : 'statue', h: num(t.height) || undefined, w: Math.sqrt(Math.abs(ringArea(ring))), fig: statueTags(t) });
+        continue;
+      }
       const usable = t.location !== 'underground' && !(num(t.layer) < 0) && t.building !== 'no';
       // a canopy: a roof on posts (a petrol station, a market hall, a platform), skateable on top and under
       const station = t.roller_coaster === 'station';
@@ -522,6 +545,8 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
           material: mat, roofMaterial: t['roof:material']?.split(';')[0],
           ridge: compass(t['roof:direction']), across: t['roof:orientation'] === 'across' || undefined,
           obelisk: t.man_made === 'obelisk' || undefined,
+          traced: t.traced === 'yes' || undefined,
+          statue: statue ? { ...statueTags(t), bust: isBust(t) } : undefined,
           use: useOf(t), brand: t.brand ?? t.operator, arch: t['building:architecture']?.toLowerCase(),
           inside: t.amenity ?? t.shop ?? t.tourism ?? t.leisure ?? t.healthcare ?? (t.office ? 'office' : undefined),
         });
@@ -577,13 +602,14 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
       if (STRUCT.test(t.man_made ?? '') && structOk(t)) { addStructure(t, undefined, [x, z]); continue; }
       const mono = monument(t);
       if (mono && Math.abs(x) <= half && Math.abs(z) <= half) {
-        md.pois.push({ x, z, kind: 'tourism', name: t.name, sub: 'artwork', art: mono, h: num(t.height) || undefined });
+        md.pois.push({ x, z, kind: 'tourism', name: t.name, sub: 'artwork', art: mono, h: num(t.height) || undefined, fig: mono === 'statue' || mono === 'bust' ? statueTags(t) : undefined });
         marks.push({ x, z, strong: true });
         continue;
       }
       if (k && Math.abs(x) <= half && Math.abs(z) <= half && (k === 'tree' || t.tourism === 'artwork')) {
         md.pois.push({
           x, z, kind: k, name: t.name, sub: k === 'tree' ? undefined : 'artwork', art: t.artwork_type,
+          h: k === 'tree' ? undefined : num(t.height) || undefined, fig: k !== 'tree' && isStatue(t) ? statueTags(t) : undefined,
           leaf: t.leaf_type === 'needleleaved' ? 'needle' : t.leaf_type === 'broadleaved' ? 'broad' : undefined,
           evergreen: t.leaf_cycle === 'evergreen' ? true : t.leaf_cycle === 'deciduous' ? false : undefined,
         });
@@ -688,7 +714,7 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
       continue;
     }
     if (t.tourism === 'artwork') {
-      for (const piece of clipLine(pts, half)) md.artLines.push({ pts: piece.pts, art: t.artwork_type ?? 'artwork', name: t.name });
+      if (!(closed(pts) && isStatue(t))) for (const piece of clipLine(pts, half)) md.artLines.push({ pts: piece.pts, art: t.artwork_type ?? 'artwork', name: t.name });
       if (!closed(pts)) continue;
     }
     if (STRUCT.test(t.man_made ?? '') && structOk(t) && !closed(pts)) { addStructure(t, undefined, [pts[0], pts[1]]); continue; }
@@ -708,6 +734,8 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
   let best = '', bestN = 0;
   for (const [k, v] of placeCounts) if (v > bestN) { best = k; bestN = v; }
   md.label = best;
+  tidyTraced(md);
+  standStatues(md);
   mergeParts(md);
   dedupeBuildings(md);
   markLandmarks(md, marks);
@@ -804,6 +832,77 @@ function mergeParts(md: MapData) {
     }
   }
   md.buildings = [...outlines.filter((o, i) => !drop.has(i) && !o.obelisk), ...parts.filter((p) => keep.has(p))];
+}
+
+/**
+ * Statues mapped as buildings (or as a stack of building parts) become figures: `mapfeatures.ts`
+ * models them. A building tagged as a statue that has one standing on it (the Statue of Liberty's
+ * star fort and pedestal) is what it stands on, and stays. A statue with no words of its own takes
+ * its building's.
+ */
+function standStatues(md: MapData) {
+  const figs = md.pois.filter((p) => p.fig);
+  const gone = new Set<Building>();
+  // (parts last: when the whole outline is the statue they go with it)
+  for (const b of md.buildings.filter((o) => o.statue).sort((p, q) => Number(!!p.part) - Number(!!q.part) || q.area - p.area)) {
+    if (gone.has(b)) continue;
+    const st = b.statue!, bb = bounds(b.outer), holds = (x: number, z: number) => x >= bb.minX && x <= bb.maxX && z >= bb.minZ && z <= bb.maxZ && pointInRing(x, z, b.outer);
+    if (figs.some((p) => (p.fig!.min ?? 0) > 2 && holds(p.x, p.z))) continue;
+    const parts = md.buildings.filter((o) => o !== b && o.part && !gone.has(o) && holds(...ringCentroid(o.outer)));
+    if (parts.some((o) => o.statue)) continue;
+    const top = Math.max(isFinite(b.height) ? b.height : 0, ...parts.map((o) => (isFinite(o.height) ? o.height : 0))), w = Math.sqrt(b.area);
+    // wider than it's tall: a base, or a hall, with who knows what on top
+    if (top ? top - b.minHeight < w * 0.7 : b.area > 400) continue;
+    const [x, z] = ringCentroid(b.outer);
+    const poi: Poi = { x, z, kind: 'tourism', name: b.name, sub: 'artwork', art: st.bust ? 'bust' : 'statue', h: top || undefined, w, fig: { ...st, min: b.minHeight > 0.5 ? b.minHeight : undefined } };
+    md.pois.push(poi); figs.push(poi);
+    gone.add(b); for (const o of parts) gone.add(o);
+  }
+  if (gone.size) md.buildings = md.buildings.filter((b) => !gone.has(b));
+  // the same statue mapped as a point and an outline: the one that says more
+  const more = (p: Poi) => (p.h ? 4 : 0) + (p.fig!.min ? 2 : 0) + (p.w ? 1 : 0);
+  const twice = new Set<Poi>();
+  for (const p of figs) for (const q of figs) if (p !== q && !twice.has(p) && !twice.has(q) && Math.hypot(p.x - q.x, p.z - q.z) < Math.max(3, (p.w ?? 0) * 0.6)) {
+    const [keep, drop] = more(p) >= more(q) ? [p, q] : [q, p];
+    keep.fig!.words.push(...drop.fig!.words); keep.name ??= drop.name; twice.add(drop);
+  }
+  if (twice.size) md.pois = md.pois.filter((p) => !twice.has(p));
+  for (const p of figs) if (!p.fig!.words.length) for (const b of md.buildings) if (b.name && pointInRing(p.x, p.z, b.outer)) { p.fig!.words.push(b.name); p.name ??= b.name; break; }
+}
+
+/**
+ * Traced buildings (footprints.ts) give way to the map: gone where a mapped one stands, in water, or
+ * in the road (a lorry, a pier, a photo a few metres off).
+ */
+function tidyTraced(md: MapData) {
+  if (!md.buildings.some((b) => b.traced)) return;
+  const own = md.buildings.filter((b) => !b.traced).map((b) => ({ b, bb: bounds(b.outer), c: ringCentroid(b.outer) }));
+  const wet = md.areas.filter((a) => a.kind === 'water' || a.kind === 'pitch').map((a) => ({ a, bb: bounds(a.outer) }));
+  const G = 40, segs = new Map<number, number[]>(), key = (i: number, j: number) => i * 100003 + j, c = (v: number) => Math.floor(v / G);
+  for (const r of md.roads) if (!r.bridge) for (let k = 0; k + 3 < r.pts.length; k += 2) {
+    const [ax, az, bx, bz] = [r.pts[k], r.pts[k + 1], r.pts[k + 2], r.pts[k + 3]];
+    for (let i = c(Math.min(ax, bx) - 12); i <= c(Math.max(ax, bx) + 12); i++) for (let j = c(Math.min(az, bz) - 12); j <= c(Math.max(az, bz) + 12); j++) {
+      let l = segs.get(key(i, j)); if (!l) segs.set(key(i, j), (l = [])); l.push(ax, az, bx, bz, r.width / 2);
+    }
+  }
+  md.buildings = md.buildings.filter((b) => {
+    if (!b.traced) return true;
+    const [x, z] = ringCentroid(b.outer), bb = bounds(b.outer);
+    for (const o of own) {
+      if (o.bb.minX > bb.maxX || o.bb.maxX < bb.minX || o.bb.minZ > bb.maxZ || o.bb.maxZ < bb.minZ) continue;
+      if (pointInRing(x, z, o.b.outer) || pointInRing(o.c[0], o.c[1], b.outer)) return false;
+      for (let k = 0; k < b.outer.length; k += 2) if (pointInRing(b.outer[k], b.outer[k + 1], o.b.outer)) return false;
+    }
+    for (const { a, bb: w } of wet) if (x > w.minX && x < w.maxX && z > w.minZ && z < w.maxZ && pointInRing(x, z, a.outer) && !a.holes.some((h) => pointInRing(x, z, h))) return false;
+    // the middle, the corners and halfway along the walls all off the carriageway
+    const n = b.outer.length;
+    for (let k = -2; k < n; k += 1) {
+      const [px, pz] = k < 0 ? [x, z] : k % 2 ? [(b.outer[k - 1] + b.outer[(k + 1) % n]) / 2, (b.outer[k] + b.outer[(k + 2) % n]) / 2] : [b.outer[k], b.outer[k + 1]];
+      const l = segs.get(key(c(px), c(pz))) ?? [];
+      for (let q = 0; q < l.length; q += 5) if (segDist(px, pz, l[q], l[q + 1], l[q + 2], l[q + 3])[0] < l[q + 4]) return false;
+    }
+    return true;
+  });
 }
 
 function dedupeBuildings(md: MapData) {

@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import type { CraneMast } from './hoists';
-import type { MapData, Structure } from '../geo/mapdata';
+import type { MapData, StatueTags, Structure } from '../geo/mapdata';
 import { World, Oriented, Rail } from './collision';
 import type { Batcher } from './batcher';
-import type { BuildingInfo } from './buildings';
+import { mappedColour, type BuildingInfo } from './buildings';
+import { buildFigure, figureFor, statueColour } from './statues';
 import type { SpringPad } from './skatekit';
 import type { RoadIndex } from './props';
 import { openGround } from './props';
@@ -434,8 +435,10 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
   }
 
   // ---- public art ---------------------------------------------------------------------------
-  type ArtSpot = { x: number; z: number; art: string; name?: string; h?: number; w?: number };
-  const pieces: ArtSpot[] = md.pois.filter((p) => p.sub === 'artwork').map((p) => ({ x: p.x, z: p.z, art: p.art ?? 'sculpture', name: p.name, h: p.h, w: p.w }));
+  type ArtSpot = { x: number; z: number; art: string; name?: string; h?: number; w?: number; fig?: StatueTags };
+  const pieces: ArtSpot[] = md.pois.filter((p) => p.sub === 'artwork').map((p) => ({ x: p.x, z: p.z, art: p.art ?? 'sculpture', name: p.name, h: p.h, w: p.w, fig: p.fig }));
+  // (the biggest first: they matter most, and there's a limit)
+  pieces.sort((a, b) => Math.max(b.h ?? 0, 12) - Math.max(a.h ?? 0, 12));
   pieces.unshift(...demoArt);
   for (const l of md.artLines) {
     const closed = l.pts.length >= 8 && Math.hypot(l.pts[0] - l.pts[l.pts.length - 2], l.pts[1] - l.pts[l.pts.length - 1]) < 0.1;
@@ -449,6 +452,9 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
       pieces.push({ x, z, art: l.art, name: l.name, w: Math.sqrt(Math.abs(ringArea(ring))) });
     }
   }
+  const cast = new Map<number, THREE.Material>();
+  const castIn = (hex: number) => { let m = cast.get(hex); if (!m) cast.set(hex, (m = toon(hex, { bands: 3, rim: 0.3, rimColor: 0xffffff }))); return m; };
+  const say = (p: ArtSpot) => p.fig?.words.length ? p.fig.words : [p.name];
   const STATUE = /statue|bust|sculpture|stone|installation|artwork|relief/;
   let statues = 0, sculpts = 0, carvings = 0;
   const muralTex: THREE.CanvasTexture[] = [];
@@ -475,7 +481,8 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
     if (carvings < 8 && carving(p)) { carvings++; continue; }
     // a statue mapped with a big footprint is a monument on a tall pedestal (the map's outline is the
     // authority on where it stands, so the road check doesn't apply)
-    const grand = /statue/.test(p.art) && (p.w ?? 0) >= 6;
+    if (p.fig?.min && p.fig.min > 0.5) { raisedStatue(p); statues++; continue; }
+    const grand = /statue/.test(p.art) && ((p.w ?? 0) >= 6 || (p.h ?? 0) > 7);
     if (!openGround(world, p.x, p.z, 1.6) || (!grand && roads.clearance(p.x, p.z) < 1)) continue;
     if (grand) { grandStatue(p); statues++; continue; }
     if (/statue|bust/.test(p.art) || (p.art === 'artwork' && rnd() < 0.5)) { statue(p, /bust/.test(p.art)); statues++; } else { sculpture(p); sculpts++; }
@@ -524,10 +531,8 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
     const m = at(p.x, top, p.z, -yaw), shaft = h * 0.88;
     add(new THREE.CylinderGeometry(r * 0.88, r, shaft, 12).translate(0, shaft / 2, 0), mats.stone, m);
     add(new THREE.BoxGeometry(r * 2.6, r * 0.5, r * 2.6).translate(0, shaft + r * 0.25, 0), mats.stone, m);
-    const fh = h - shaft - r * 0.5;
-    add(new THREE.CylinderGeometry(r * 0.35, r * 0.55, fh * 0.75, 8).translate(0, shaft + r * 0.5 + fh * 0.375, 0), mats.bronze, m);
-    add(new THREE.SphereGeometry(r * 0.3, 8, 6).translate(0, shaft + r * 0.5 + fh * 0.88, 0), mats.bronze, m);
-    world.add(column(p.x, p.z, top, r, h, p.name ?? 'column'));
+    figure({ ...p, fig: undefined }, top + shaft + r * 0.5, rnd() * TAU, h - shaft - r * 0.5);
+    world.add(column(p.x, p.z, top, r, shaft, p.name ?? 'column'));
   }
 
   function plinth(x: number, z: number, yaw: number, w: number, d: number, h: number) {
@@ -543,58 +548,86 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
     return base + h;
   }
 
+  /** which way a statue looks: as mapped, else toward the nearest way past it */
+  function looks(p: ArtSpot) {
+    // (a bearing runs clockwise from north; a figure's face points along (sin a, cos a), south being +z)
+    if (p.fig?.dir !== undefined) return Math.PI - p.fig.dir;
+    for (let r = 0; r <= 60; r += 10) for (let i = 0; i < (r ? 8 : 1); i++) {
+      const a = (i * TAU) / 8, x = p.x + Math.sin(a) * r, z = p.z + Math.cos(a) * r, q = roads.nearest(x, z);
+      if (q && q.d < 12) return r ? a : (q.side > 0 ? Math.PI : 0) - q.ang;
+    }
+    return rnd() * TAU;
+  }
+
+  /** a figure H metres tall (raised arms and all) with its feet at y, facing `face` */
+  function figure(p: ArtSpot, y: number, face: number, H: number, kind = figureFor(say(p), /bust/.test(p.art))) {
+    const k = rnd(), parts = buildFigure(kind, H > 15 ? 18 : H > 5 ? 12 : 8, k);
+    const box = new THREE.Box3(), one = new THREE.Box3();
+    for (const q of parts) { q.g.computeBoundingBox(); box.union(one.copy(q.g.boundingBox!)); }
+    const s = H / box.max.y, m = at(p.x, y, p.z, face), tint = mappedColour(p.fig?.colour);
+    const hex = tint ? tint.getHex() : statueColour(p.fig?.material, kind, k * 7 % 1), deep = new THREE.Color(hex).multiplyScalar(0.76).getHex();
+    const main = castIn(hex), shade = castIn(deep), ink = clamp(H * 0.007, 0.015, 0.22);
+    for (const q of parts) add(q.g.scale(s, s, s), q.slot === 'main' ? main : q.slot === 'glow' ? mats.glow : shade, m, ink);
+    const name = p.name ?? 'statue', person = /^(torch|arms|veiled|sword|angel|person|bust|seated)$/.test(kind);
+    if (person) world.add(column(p.x, p.z, y, (kind === 'bust' ? 0.24 : kind === 'seated' ? 0.42 : 0.27) * s, (kind === 'bust' ? 0.78 : kind === 'seated' ? 1.45 : 1.74) * s, name));
+    else if (kind === 'buddha') world.add(column(p.x, p.z, y, 0.58 * s, 0.6 * s, name)), world.add(column(p.x, p.z, y, 0.26 * s, H, name));
+    else { const w = Math.min(box.max.x, 0.5) * 0.8 * s; world.add(new Oriented(p.x, p.z, -face, y, -w, w, box.min.z * 0.9 * s, box.max.z * 0.85 * s, () => H * 0.72, name)); }
+    // big outstretched arms are there to be ground
+    if (kind === 'arms' && s > 2) {
+      const c = Math.cos(face), n = Math.sin(face), P = (u: number) => V(p.x + u * s * c, y + 1.51 * s, p.z - u * s * n);
+      world.addRail(new Rail(P(-0.95), P(0.95), name, 'coping'));
+    }
+    return kind;
+  }
+
+  /** a tall pedestal from the ground up to where the map says the feet are */
+  function pedestal(p: ArtSpot, yaw: number, W: number, top: number) {
+    const y0 = world.terrainAt(p.x, p.z), ph = top - y0, m = at(p.x, y0, p.z, -yaw);
+    add(new THREE.CylinderGeometry(W * 0.5, W * 0.62, ph, 4, 1).rotateY(Math.PI / 4).scale(1.414, 1, 1.414).translate(0, ph / 2, 0), mats.plinth, m);
+    const cap = clamp(ph * 0.06, 0.3, 2), foot = clamp(ph * 0.1, 0.4, 3);
+    add(new THREE.BoxGeometry(W * 1.14, cap, W * 1.14).translate(0, ph - cap / 2, 0), mats.stone, m);
+    add(new THREE.BoxGeometry(W * 1.4, foot, W * 1.4).translate(0, foot / 2, 0), mats.stone, m);
+    world.add(new Oriented(p.x, p.z, yaw, y0, -W * 0.7, W * 0.7, -W * 0.7, W * 0.7, () => foot, 'pedestal'));
+    world.add(new Oriented(p.x, p.z, yaw, y0, -W * 0.57, W * 0.57, -W * 0.57, W * 0.57, () => ph, 'pedestal'));
+  }
+
+  /** a statue whose feet are up in the air: on whatever stands under it, or a pedestal of its own */
+  function raisedStatue(p: ArtSpot) {
+    const min = p.fig!.min!, want = world.terrainAt(p.x, p.z) + min, face = looks(p);
+    const H = clamp(p.h && p.h > min + 0.5 ? p.h - min : clamp((p.w ?? 1) * 2.4, 2, 40), 0.8, 200);
+    const under = world.groundAt(p.x, p.z, want + 4);
+    let feet = under;
+    if (under < want - 6) { pedestal(p, -face, clamp(p.w ?? H * 0.35, H * 0.25, H * 0.6), want); feet = want; }
+    figure(p, feet, face, H);
+  }
+
   /**
    * A monument statue (Place de la République's Marianne, a general on his column base): a wide
    * step all round you can grind, a tall pedestal, and the figure on top, sized to the footprint
    * the map draws (or to its height tag).
    */
   function grandStatue(p: ArtSpot) {
-    const yaw = rnd() * TAU;
-    const W = clamp((p.w ?? 6) * 0.8, 5, 24);
-    const step = plinth(p.x, p.z, yaw, W, W, 1.1);
-    let ph = clamp(W * 0.9, 3, 16), sc = clamp(W * 0.3, 1.6, 5);
-    if (p.h && p.h > 4) { ph = p.h * 0.6; sc = (p.h * 0.4) / 2.1; }
-    const pw = clamp(W * 0.42, 2.4, 8);
-    const m0 = at(p.x, step, p.z, -yaw);
+    const face = looks(p), h = p.h && p.h > 4 ? p.h : 0, W = clamp(h > 20 ? Math.max((p.w ?? 0) * 0.8, h * (figureFor(say(p)) === 'buddha' ? 0.8 : 0.3)) : (p.w ?? 6) * 0.8, 4, 60);
+    const low = clamp(h * 0.04, 1.1, 3), step = plinth(p.x, p.z, -face, W, W, low);
+    // a colossus is mostly statue; a general on a square is half pedestal
+    const ph = h ? (h - low) * (h > 20 ? 0.16 : 0.42) : clamp(W * 0.9, 3, 16), H = h ? h - low - ph : clamp(W * 0.62, 3.2, 10);
+    // (a seated Buddha's lotus is nearly as wide as it's tall)
+    const pw = clamp(Math.max(W * 0.42, H * (figureFor(say(p)) === 'buddha' ? 0.9 : 0.36)), 2, W * 0.95);
+    const m0 = at(p.x, step, p.z, face);
     add(new THREE.BoxGeometry(pw, ph, pw).translate(0, ph / 2, 0), mats.plinth, m0);
     add(new THREE.BoxGeometry(pw + 0.5, 0.5, pw + 0.5).translate(0, ph - 0.25, 0), mats.stone, m0);
     add(new THREE.BoxGeometry(pw + 0.4, 0.6, pw + 0.4).translate(0, 0.3, 0), mats.stone, m0);
-    world.add(new Oriented(p.x, p.z, yaw, step, -pw / 2 - 0.25, pw / 2 + 0.25, -pw / 2 - 0.25, pw / 2 + 0.25, () => ph, 'pedestal'));
-    figure(p, step + ph, yaw, sc, rnd() < 0.6 ? mats.bronze : mats.stone, false);
+    world.add(new Oriented(p.x, p.z, -face, step, -pw / 2 - 0.25, pw / 2 + 0.25, -pw / 2 - 0.25, pw / 2 + 0.25, () => ph, 'pedestal'));
+    figure(p, step + ph, face, H);
   }
 
   function statue(p: ArtSpot, bust: boolean) {
-    const yaw = rnd() * TAU;
-    const h = bust ? 1.5 : 1.1 + rnd() * 0.6, w = bust ? 1.1 : 2.4 + rnd() * 1.2;
-    const top = plinth(p.x, p.z, yaw, w, w, h);
-    const mat = rnd() < 0.6 ? mats.bronze : mats.stone;
-    figure(p, top, yaw, bust ? 1.3 : 1.15 + rnd() * 0.4, mat, bust);
-  }
-
-  function figure(p: ArtSpot, top: number, yaw: number, sc: number, mat: THREE.Material, bust: boolean) {
-    const m = at(p.x, top, p.z, -yaw);
-    const parts: THREE.BufferGeometry[] = [];
-    if (bust) {
-      parts.push(new THREE.CylinderGeometry(0.42, 0.5, 0.55, 10).translate(0, 0.28, 0));
-      parts.push(new THREE.SphereGeometry(0.24, 10, 8).scale(0.9, 1.1, 0.95).translate(0, 0.82, 0));
-    } else {
-      // a figure in a pose: arm raised, or hand on hip, or on horseback-ish plinth heroics
-      const pose = Math.floor(rnd() * 3);
-      parts.push(new THREE.CylinderGeometry(0.17, 0.2, 0.85, 8).translate(-0.12, 0.43, 0), new THREE.CylinderGeometry(0.17, 0.2, 0.85, 8).translate(0.12, 0.43, 0));
-      parts.push(new THREE.CylinderGeometry(0.3, 0.24, 0.75, 10).translate(0, 1.22, 0));
-      parts.push(new THREE.SphereGeometry(0.17, 10, 8).translate(0, 1.75, 0));
-      if (pose !== 2) parts.push(new THREE.CylinderGeometry(0.4, 0.5, 0.9, 10, 1, true).translate(0, 0.95, 0)); // coat
-      const arm = (side: number, up: boolean) => {
-        const g = new THREE.CylinderGeometry(0.07, 0.08, 0.7, 6).translate(0, -0.35, 0);
-        g.rotateZ(up ? side * 2.6 : side * 0.25);
-        return g.translate(side * 0.32, 1.52, 0);
-      };
-      parts.push(arm(-1, false), arm(1, pose === 0));
-      if (pose === 1) parts.push(new THREE.BoxGeometry(0.06, 1.9, 0.06).translate(0.45, 0.95, 0.1)); // a staff
-      if (pose === 2) parts.push(new THREE.SphereGeometry(0.3, 8, 6).scale(1, 0.4, 1).translate(0, 1.95, 0)); // a hat
-    }
-    for (const g of parts) { g.scale(sc, sc, sc); add(g, mat, m, 0.025); }
-    world.add(column(p.x, p.z, top, (bust ? 0.45 : 0.4) * Math.max(1, sc / 1.4), (bust ? 1.1 : 2) * sc, p.name ?? 'statue'));
+    const face = looks(p), kind = figureFor(say(p), bust), wide = /^(rider|sphinx|lion|bull|horse|elephant|bear|dog)$/.test(kind);
+    const total = p.h && p.h > 0.8 ? p.h : 0;
+    const h = total ? clamp(total * 0.35, 0.3, 1.8) : bust ? 1.3 : 1.1 + rnd() * 0.6, w = bust ? 1 : 2.4 + rnd() * 1.2;
+    const H = total ? total - h : bust ? 1.1 : kind === 'rider' ? 3.6 : wide ? 2.1 : 2.3 + rnd() * 0.7;
+    const top = plinth(p.x, p.z, -face, w, wide ? Math.max(w, H * (kind === 'sphinx' ? 2 : 1.05)) : w, h);
+    figure(p, top, face, H, kind);
   }
 
   /**

@@ -17,7 +17,8 @@ export interface OsmRel {
 }
 export type OsmElement = OsmNode | OsmWay | OsmRel;
 /** fromTiles: built from the simpler vector-tile fallback rather than a live Overpass answer */
-export interface OsmData { elements: OsmElement[]; fromTiles?: boolean }
+/** `filled`: missing houses have been added (footprints.ts) */
+export interface OsmData { elements: OsmElement[]; fromTiles?: boolean; filled?: boolean }
 
 /** where each map that fetchOsm returned came from (a favourite's own copy needs no saving again) */
 export const osmSource = new WeakMap<OsmData, 'fav' | 'cache' | 'preset' | 'live' | 'tiles'>();
@@ -77,6 +78,9 @@ export function overpassQuery(lat: number, lon: number) {
   way["man_made"~"^(crane|water_tower|chimney|lighthouse|tower|windmill)$"](${bb});
   way["tourism"="artwork"](${bb});
   nwr["man_made"="obelisk"](${bb});
+  nwr["man_made"="statue"](${bb});
+  relation["type"="multipolygon"]["tourism"="artwork"](${bb});
+  way["memorial"="statue"](${bb});
   way["roller_coaster"](${bb});
   relation["type"="multipolygon"]["roller_coaster"](${bb});
   nwr["attraction"~"${ATTRACTIONS}"](${bb});
@@ -87,7 +91,7 @@ export function overpassQuery(lat: number, lon: number) {
   way["amenity"="grave_yard"](${bb});
   node["leisure"="fitness_station"](${bb});
   node["historic"="monument"](${bb});
-  node["historic"="memorial"]["memorial"~"^(obelisk|war_memorial|stele|monument|column|statue|cross)$"](${bb});
+  node["historic"="memorial"]["memorial"~"^(obelisk|war_memorial|stele|monument|column|statue|bust|cross)$"](${bb});
 );
 out geom(${bb}) qt;
 relation["type"="route"]["route"~"^(bus|trolleybus|tram|share_taxi|minibus)$"](${bb});

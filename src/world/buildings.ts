@@ -108,7 +108,7 @@ const BRICK_TINTS = ['#ffffff', '#fff4ec', '#f4ecec', '#ffeedd', '#ece6f0'];
 export { minRect as obb };
 
 /** a mapped colour (#hex or a CSS name), softened toward the cel palette */
-function mappedColour(c?: string): THREE.Color | null {
+export function mappedColour(c?: string): THREE.Color | null {
   if (!c) return null;
   const t = c.trim().toLowerCase();
   const hex = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/.test(t) ? (t.startsWith('#') ? t : '#' + t) : null;

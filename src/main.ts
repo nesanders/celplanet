@@ -11,6 +11,7 @@ import { fetchOsm, MapError, osmSource, type OsmData } from './geo/overpass';
 import { MapWait } from './geo/mapwait';
 import { BusyPanel, FullMapWatch } from './ui/mapbusy';
 import { parseOsm } from './geo/mapdata';
+import { fillHouses } from './geo/footprints';
 import { fetchTerrain, type Terrain } from './geo/elevation';
 import { bareEarth } from './geo/bareearth';
 import { prof } from './core/prof';
@@ -193,7 +194,7 @@ const gscreen = h(`<div class="gscreen hidden">
     <button class="gpclose" title="Back to the globe" aria-label="Back to the globe">✕</button>
     <div class="gprow"><h2 class="pname">Somewhere</h2><button class="gfav gren" title="Rename this favorite" aria-label="Rename this favorite" hidden>✎</button><button class="gfav star" aria-label="Favorite this place">☆</button></div><div class="ll"></div><div class="gfavmsg"></div>
     <div class="dslot"></div>
-    <div class="attrib">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</div>
+    <div class="attrib">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, <a href="https://docs.overturemaps.org/attribution" target="_blank" rel="noopener">Overture Maps</a></div>
     <div class="ctitle">CHOOSE CHARACTER</div>
     <div class="crew"></div>
     <div class="crewrow"><div class="cslot"></div><div class="crewblurb"></div></div>
@@ -796,7 +797,7 @@ async function saveFavorite(lat: number, lon: number): Promise<boolean> {
   try {
     await swReady;
     const osm = await fetchOsm(lat, lon, () => {});
-    if (osmSource.get(osm) !== 'fav') await storeFav('osm', lat, lon, JSON.stringify(osm));
+    if (await fillHouses(osm, lat, lon) || osmSource.get(osm) !== 'fav') await storeFav('osm', lat, lon, JSON.stringify(osm));
     await fetchTerrain(new Proj(lat, lon), TERRAIN_HALF, TERRAIN_STEP, () => {});
     return await favSaved(lat, lon);
   } catch { return false; }
@@ -1243,8 +1244,11 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       osm = await fetchOsm(p.lat, p.lon, (m) => status(m), signal, q.get('src') === 'tiles' && !carry ? 'tiles' : 'auto', wait);
       busy.stop();
     }
+    // streets with no houses mapped along them get the real ones, traced from the air
+    const filled = !fixture && await fillHouses(osm, p.lat, p.lon, signal);
+    if (signal.aborted) return;
     // a favourite keeps the map it was played with (not again when that is the saved copy)
-    if (!fixture && favorites.has(p.lat, p.lon) && osmSource.get(osm) !== 'fav') void storeFav('osm', p.lat, p.lon, JSON.stringify(osm));
+    if (!fixture && favorites.has(p.lat, p.lon) && (filled || osmSource.get(osm) !== 'fav')) void storeFav('osm', p.lat, p.lon, JSON.stringify(osm));
     prof.mark('fetch map');
     status('reading the map…', 0.25);
     await new Promise((r) => setTimeout(r, 0));

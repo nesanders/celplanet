@@ -532,6 +532,19 @@ an icon. Every wall you've hit shows your current tag.
   `public/presets/<slug>.elev.gz` (decimetre steps, gzipped: 30–110 KB each, 1.9 MB for all 39,
   against 15–20 MB of raw tiles), identical to a live load to within 5 cm. A preset then needs no
   network at all; the monthly workflow bakes any preset that has no grid yet.
+- **Missing houses** (`src/geo/footprints.ts`). In small towns and the countryside people have often
+  drawn the streets but not the houses. When a square has over 350 m of residential street with no
+  building near it, the real ones come from Overture Maps' traced footprints (up to 2,500 a square).
+  Mapped buildings always win: a traced one that overlaps one of them, stands in water or sits in the
+  road is dropped. They're kept with the square, so it asks once. No answer within nine seconds, and
+  the square loads without them.
+- **Statues** (`src/world/statues.ts`). What a statue is of, from its name and subject in the map,
+  picks a figure: a robed torch-bearer, open arms, a seated Buddha, a veiled saint, a sword-bearer, a
+  rider, an angel, someone seated, a bust, a sphinx, a lion, bull, horse, elephant, bear or dog, or a
+  person in one of five poses. Its mapped height, colour, material and direction do the rest. One
+  mapped as starting up in the air stands on whatever is under it, or on a pedestal built to reach;
+  a statue mapped as a building or a stack of building parts becomes the figure, unless another
+  stands on top of it (the Statue of Liberty's fort and pedestal).
 - **Offline, as an installed app.** Installed to a home screen or desktop (or `?offline=1` in a
   tab), the game asks its service worker (`public/sw.js`) to save everything it needs: code, fonts,
   globe, music samples and every preset's map and topography, about 22 MB, listed with content
@@ -1409,6 +1422,9 @@ voices); the game's tape is unchanged until a review is approved.
 - Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL), via the
   public [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) instances (several are
   tried in turn).
+- Buildings OpenStreetMap doesn't have: footprints traced from aerial photos (Microsoft's, Google's and
+  others) from the [Overture Maps Foundation](https://docs.overturemaps.org/attribution) (ODbL), read
+  a few kilobytes at a time from its public tile file, and only for squares with bare streets.
 - Place search and names: [Nominatim](https://nominatim.org/) (one request per search / pin drop).
 - Detail map: OpenStreetMap standard tiles. These public services have usage policies meant for
   light, interactive use; for a busy deployment, point `src/geo/overpass.ts`, the Nominatim calls in
