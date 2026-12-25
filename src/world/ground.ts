@@ -294,9 +294,16 @@ function seaFromCoast(coast: Pts[], hf: Terrain['hf'], landGrid: Uint8Array): nu
     }
   }
   // a coastline that stops inside the square lets the flood round its end and over the land: if
-  // it's taken most of the square, something's off, so trust only the band beside the line
-  if (out.length > n * n * 0.7) return out.filter((k) => side[k] === 1);
+  // it's taken most of the square, something's off, so trust only the band beside the line. (With
+  // no loose ends there's nothing to leak through: a small island really is mostly sea)
+  if (out.length > n * n * 0.7 && looseEnds(coast, -hf.x0)) return out.filter((k) => side[k] === 1);
   return out;
+}
+
+/** does any stretch of coast stop inside the square, with no other carrying on from there? */
+function looseEnds(coast: Pts[], half: number) {
+  const ends = coast.filter((p) => p.length >= 4).flatMap((p) => [[p[0], p[1]], [p[p.length - 2], p[p.length - 1]]]);
+  return ends.some(([x, z], i) => Math.abs(x) < half && Math.abs(z) < half && !ends.some(([X, Z], k) => k !== i && Math.hypot(X - x, Z - z) < 1));
 }
 
 /** Paints a square window of the ground (x0..x0+span, z0..z0+span) into a size x size canvas. */

@@ -356,7 +356,7 @@ type: SKATE & SPORT (sports, bicycle, shoe and outdoor shops) sells GLIDER, AIR 
 JUMP; HARDWARE (hardware, DIY, garden centres) LADDERS; ELECTRONICS (electronics and phone shops)
 PAINT RADAR and MAG SKATES; ART SUPPLY (art, craft, stationery) PAINT RADAR; GARAGE (car repair,
 tyres, fuel) HITCH; and a ROOFTOP STALL on a flat roof sells ROCKET JUMP. Up to four of each kind,
-spread out; then VENDOR VANS (a box van with its serving hatch propped open over a counter of stock, a
+spread out; then MOD WAGONS (a box van with its serving hatch propped open over a counter of stock, a
 string of bulbs and a menu board on the pavement) park at the kerb selling whatever is still short, until every power-up
 can be bought in at least three places on the square (sparse places get mostly vans). Each shop
 has a glowing door, its sign, a ring to stop in and a light beam you can see from a distance; they

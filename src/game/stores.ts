@@ -14,7 +14,7 @@ import { POWER_BY_ID, POWERS, type PowerId, type PowerTrade } from './powers';
 // fits them: a sports or bike shop the glider, super jump and air dash; a hardware shop ladders; an
 // electronics shop MAG skates and the paint radar; an art supply shop the radar too; a garage or a
 // petrol station HITCH. ROCKET JUMP is only sold from stalls on flat roofs you need a ladder or a
-// super jump to reach. Wherever the map is short of a kind of shop, vendor vans park up and sell
+// super jump to reach. Wherever the map is short of a kind of shop, mod wagons park up and sell
 // what's missing, so every power-up is sold in at least three places. Roll up to a shop's glowing
 // door and stop to trade.
 
@@ -35,7 +35,7 @@ export const SHOP_KINDS: Record<ShopKind, KindDef> = {
   art: { name: 'ART SUPPLY', sells: ['radar'], col: '#c86bff', glyph: 'A', subs: /^(art|craft|stationery|frame|copyshop|games|model|hobby)$/ },
   garage: { name: 'GARAGE', sells: ['hitch'], col: '#ffd400', glyph: 'G', subs: /^(car_repair|car|car_parts|tyres|motorcycle|fuel|motorcycle_repair)$/ },
   roof: { name: 'ROOFTOP STALL', sells: ['rocket'], col: '#ff8a3d', glyph: 'R' },
-  van: { name: 'VENDOR VAN', sells: [], col: '#7dff5a', glyph: 'V' },
+  van: { name: 'MOD WAGON', sells: [], col: '#7dff5a', glyph: 'M' },
 };
 /** shops of one kind at most, and how far apart */
 const PER_KIND = 4, SPACING = 140;
@@ -173,7 +173,7 @@ export class Stores implements Actor {
       add('roof', SHOP_KINDS.roof.name, ['rocket'], cx, info.top, cz, yaw);
       roofs++;
     }
-    // vendor vans: whatever's sold in fewer than three places
+    // mod wagons: whatever's sold in fewer than three places
     const short = () => POWERS.map((p) => ({ id: p.id, n: taken.filter((s) => s.sells.includes(p.id)).length })).filter((o) => o.n < MIN_SELLERS);
     for (let tries = 0, gap = 160; short().length && tries < 6000; tries++) {
       if (tries && tries % 800 === 0) gap *= 0.6;
@@ -380,7 +380,7 @@ export class Stores implements Actor {
     // start on the first thing you could buy here, else the first not yet had
     const i = s.sells.findIndex((id) => this.powers.canAfford(POWER_BY_ID.get(id)!));
     this.sel = Math.max(0, i >= 0 ? i : s.sells.findIndex((id) => !this.powers.owned.has(id)));
-    this.flashT = 0; this.html = '';
+    this.flashT = 0; this.html = ''; this.shown = -1;
     // (a stick still held from skating in doesn't move the selection)
     this.prevY = ses.frame?.moveY ?? 0;
     ses.audio?.fx('ding', 0.4, 1.1);
@@ -430,6 +430,8 @@ export class Stores implements Actor {
   private flash = '';
   private flashT = 0;
   private html = '';
+  /** the row last scrolled to */
+  private shown = -1;
 
   private draw() {
     const s = this.open;
@@ -441,8 +443,14 @@ export class Stores implements Actor {
       return `<div class="srow${i === this.sel ? ' sel' : ''}${had ? ' had' : can ? ' can' : ''}" data-i="${i}" style="--c:${p.color}"><span><b>${p.name}</b><small>${p.blurb}</small></span><em>${tag}</em></div>`;
     }).join('');
     const kindLine = s.name === def.name ? '' : `<small>${def.name}</small>`;
-    const html = `<div class="shead" style="--c:${def.col}"><span>${esc(s.name)}${kindLine}</span><b class="sclose">✕</b></div>
-      <div class="spts">◆ ${pw.points} PTS</div>${rows}<div class="sfoot">${this.flashT > 0 ? this.flash : this.keys}</div>`;
-    if (html !== this.html) { this.html = html; this.el.innerHTML = html; }
+    const html = `<div class="shead" style="--c:${def.col}"><span>${esc(s.name)}${kindLine}</span><b class="sclose" role="button" aria-label="Leave">✕</b></div>
+      <div class="spts">◆ ${pw.points} PTS</div><div class="slist">${rows}</div><div class="sfoot">${this.flashT > 0 ? this.flash : this.keys}</div>`;
+    if (html === this.html) return;
+    // (a long list scrolls: it stays where it was, unless the stick or keys moved on to another row)
+    const at = this.el.querySelector('.slist')?.scrollTop ?? 0;
+    this.html = html; this.el.innerHTML = html;
+    const list = this.el.querySelector<HTMLElement>('.slist')!;
+    list.scrollTop = this.shown < 0 ? 0 : at;
+    if (this.shown !== this.sel) { this.shown = this.sel; list.querySelector('.sel')?.scrollIntoView({ block: 'nearest' }); }
   }
 }

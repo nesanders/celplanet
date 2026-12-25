@@ -5,7 +5,7 @@ import type { LadderPower } from './ladder';
 
 // Power-up trade-ins: instead of finding power-ups lying about the square, you earn points by
 // tagging (a tag is 1, a piece or a rooftop piece 3; twice or three times that up high) and trade them in at the square's shops
-// (src/game/stores.ts: real shops off the map, rooftop stalls and vendor vans, each selling its own
+// (src/game/stores.ts: real shops off the map, rooftop stalls and mod wagons, each selling its own
 // line). What you trade for is yours in this square from then on (src/game/progress.ts keeps it
 // between visits); the pause menu equips and unequips it, and says where each is sold. Turned off (Settings > POWER-UP TRADE-INS, or
 // ?trade=0), the square goes back to the scattered MAG and ladder pickups and the glider is always

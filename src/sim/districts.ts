@@ -6,6 +6,8 @@ import type { Actor, Session } from '../game/session';
 // the map has around here. Cross into another and its name comes up as a title card.
 
 const FINE = /^(neighbourhood|quarter|city_block)$/, MID = /^(suburb|borough)$/;
+/** past this a name on the map is somewhere else's (the next island over, say) */
+const REACH = 1500, REACH_MID = 3000;
 
 export class Districts implements Actor {
   private list: Place[];
@@ -26,7 +28,7 @@ export class Districts implements Actor {
     const P = s.player.pos;
     let best: Place | null = null, bd = Infinity;
     for (const p of this.list) { const d = Math.hypot(p.x - P.x, p.z - P.z); if (d < bd) { bd = d; best = p; } }
-    if (!best || best === this.cur) return;
+    if (!best || best === this.cur || bd > (MID.test(best.kind) ? REACH_MID : REACH)) return;
     // hysteresis: only switch once clearly nearer the new one, so the border doesn't flicker
     const dc = this.cur ? Math.hypot(this.cur.x - P.x, this.cur.z - P.z) : Infinity;
     if (this.cur && bd > dc - 25) return;
