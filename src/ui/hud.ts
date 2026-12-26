@@ -4,7 +4,7 @@ import type { MapData } from '../geo/mapdata';
 import { clipLine } from '../geo/geom';
 import type { Session } from '../game/session';
 import { CAN_MAX, type Graffiti, type Ahead } from '../game/graffiti';
-import { MARK, INK, drawPin, drawCan, drawYou, drawSkater, strokeRoute, drawFlag, drawArrow, drawShop, drawLift, drawDraft, drawRadio, drawDoor, drawPlane, drawBoat, drawTrain } from './mapmarks';
+import { MARK, INK, drawPin, drawCan, drawYou, drawSkater, strokeRoute, drawFlag, drawArrow, drawShop, drawLift, drawDraft, drawRadio, drawDoor, drawPlane, drawBoat, drawTrain, drawPhoto } from './mapmarks';
 import { unseen } from '../game/secrets';
 import type { Uncover } from '../game/uncover';
 
@@ -21,7 +21,7 @@ export const SPOT_COLS = { tag: MARK.tag, piece: MARK.piece, roof: MARK.roof };
 /** the kinds of thing on the street map that can be shown or hidden, and whether they are to begin with */
 export const MAP_LAYERS = {
   tag: true, piece: true, roof: true, crown: true, shops: true, flag: true, route: true,
-  cans: false, high: false, done: false, skaters: false, radios: false, doors: false, secrets: false, lifts: false, drafts: false, highway: false, lines: false, trains: false, boats: false, planes: false,
+  cans: false, high: false, done: false, skaters: false, radios: false, doors: false, secrets: false, lifts: false, drafts: false, highway: false, lines: false, trains: false, boats: false, planes: false, photos: false,
 };
 /** and the kinds of ground under them */
 export const MAP_GROUND = { major: true, street: true, path: true, building: true, park: true, water: true, plaza: true, coaster: true };
@@ -50,6 +50,8 @@ export interface MapExtras {
   drafts?: () => { x: number; z: number }[];
   /** people carrying boom boxes */
   radios?: () => { x: number; z: number }[];
+  /** people with a photo hunt to give */
+  photos?: () => { x: number; z: number }[];
   /** power-up shops (trade-ins) */
   shops?: () => { x: number; z: number; col: string; glyph: string }[];
   /** PAINT RADAR is on: the nearest walls and cans out of the minimap's reach point in from its rim */
@@ -100,6 +102,8 @@ export class HUD {
   jumpKey = 'SPACE';
   /** HELP TIPS level (see HELP_NAMES) */
   helpers = 0;
+  /** somebody's asking something of you (a photo hunt): goes before the spray prompt */
+  ask = '';
   private helpKey = '';
   private helpSince = 0;
   private helpGone = 0;
@@ -482,6 +486,7 @@ export class HUD {
     }
     // other skaters
     if (show('skaters')) for (const o of this.extras.skaters?.() ?? []) { if (!inKnown(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawSkater(g, x, y, ms, o.col); }
+    if (show('photos')) for (const o of this.extras.photos?.() ?? []) if (inKnown(o.x, o.z)) { const [x, y] = P(o.x, o.z); drawPhoto(g, x, y, ms * 1.1); }
     if (show('radios')) for (const o of this.extras.radios?.() ?? []) { if (!inKnown(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawRadio(g, x, y, ms * 1.1, MARK.radio); }
     if (show('shops')) for (const o of this.shopsKnown(s)) { if (!inView(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawShop(g, x, y, ms * 1.15, o.col, o.glyph); }
     // your waypoint, and a dotted line to it
@@ -539,7 +544,7 @@ export class HUD {
   private updatePaint() {
     const gr = this.graffiti;
     this.paint.classList.toggle('hidden', !gr);
-    if (!gr) { this.tipHtml = ''; this.voice.stand('prompt', ''); this.beatBar.classList.remove('show'); return; }
+    if (!gr) { this.tipHtml = ''; this.voice.stand('prompt', this.ask); this.beatBar.classList.remove('show'); return; }
     this.updateHelper(gr.ahead);
     if (gr.held !== this.shownCans) {
       this.cansEl.innerHTML = `<i class="${gr.held ? 'on' : ''}"></i>${gr.held}`;
@@ -555,7 +560,8 @@ export class HUD {
     }
     // the prompt when a spot is in reach
     const n = gr.near;
-    if (n && !gr.rhythm) {
+    if (this.ask && !gr.rhythm) this.voice.stand('prompt', this.ask);
+    else if (n && !gr.rhythm) {
       const cost = n.kind === 'tag' ? 1 : 3, cans = `${cost} can${cost > 1 ? 's' : ''}`, what = n.crown ? 'CROWN PIECE' : n.kind === 'tag' ? 'TAG' : 'PIECE';
       this.voice.stand('prompt', gr.held >= cost
         ? `<kbd>${this.sprayKey}</kbd>${what}<em>${cans}</em>${n.mult > 1 ? `<em class="pays">pays ×${n.mult}</em>` : ''}`
@@ -702,6 +708,10 @@ export class HUD {
       for (const o of this.extras.radios?.() ?? []) {
         if (Math.abs(o.x - p.pos.x) > span * 0.6 || Math.abs(o.z - p.pos.z) > span * 0.6 || !this.known(o.x, o.z)) continue;
         this.upright(g, (o.x - p.pos.x) * k, (o.z - p.pos.z) * k, s.camera.yaw, 1 / scale, 'radio', (g) => drawRadio(g, 0, 0, 1.35, MARK.radio));
+      }
+      for (const o of this.extras.photos?.() ?? []) {
+        if (Math.abs(o.x - p.pos.x) > span * 0.6 || Math.abs(o.z - p.pos.z) > span * 0.6 || !this.known(o.x, o.z)) continue;
+        this.upright(g, (o.x - p.pos.x) * k, (o.z - p.pos.z) * k, s.camera.yaw, 1 / scale, 'photo', (g) => drawPhoto(g, 0, 0, 1.35));
       }
       for (const o of this.shopsKnown(s)) {
         if (Math.abs(o.x - p.pos.x) > span * 0.6 || Math.abs(o.z - p.pos.z) > span * 0.6) continue;

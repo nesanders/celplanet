@@ -19,7 +19,7 @@ import { cylinderBetween } from './shapes';
 
 export interface Mural { x: number; z: number; nx: number; nz: number; w: number }
 /** something that got built: what it is, where its foot is, how tall and how wide (from the middle) */
-export interface Work { what: string; x: number; y: number; z: number; h: number; r: number; name?: string }
+export interface Work { what: string; x: number; y: number; z: number; h: number; r: number; name?: string; /** the way its front looks, if it has one */ yaw?: number }
 
 export interface Features {
   group: THREE.Group;
@@ -467,7 +467,12 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
   const muralTex: THREE.CanvasTexture[] = [];
   let monuments = 0;
   const placed: { x: number; z: number }[] = [];
-  const made = (what: string, p: ArtSpot, h: number, r: number) => { works.push({ what, x: p.x, y: world.terrainAt(p.x, p.z), z: p.z, h, r, name: p.name }); };
+  // (a figure's real height and the way it faces, once it's been stood up)
+  let stood: { top: number; yaw: number } | null = null;
+  const made = (what: string, p: ArtSpot, h: number, r: number) => {
+    const y = world.terrainAt(p.x, p.z);
+    works.push({ what, x: p.x, y, z: p.z, h: stood ? stood.top - y : h, r, name: p.name, yaw: stood?.yaw }); stood = null;
+  };
   // sculptures on cliffs (see carving), found first so their neighbours join them
   const slope = (x: number, z: number) => Math.hypot(world.terrainAt(x + 20, z) - world.terrainAt(x - 20, z), world.terrainAt(x, z + 20) - world.terrainAt(x, z - 20)) / 40;
   const cliffs = pieces.filter((p) => STATUE.test(p.art) && inside(p.x, p.z, 3) && slope(p.x, p.z) >= 0.75);
@@ -577,6 +582,7 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
     const hex = tint ? tint.getHex() : statueColour(p.fig?.material, kind, k * 7 % 1), deep = new THREE.Color(hex).multiplyScalar(0.76).getHex();
     const main = castIn(hex), shade = castIn(deep), ink = clamp(H * 0.007, 0.015, 0.22);
     for (const q of parts) add(q.g.scale(s, s, s), q.slot === 'main' ? main : q.slot === 'glow' ? mats.glow : shade, m, ink);
+    stood = { top: y + H, yaw: face };
     const name = p.name ?? 'statue', person = /^(torch|arms|veiled|sword|angel|person|bust|seated)$/.test(kind);
     if (person) world.add(column(p.x, p.z, y, (kind === 'bust' ? 0.24 : kind === 'seated' ? 0.42 : 0.27) * s, (kind === 'bust' ? 0.78 : kind === 'seated' ? 1.45 : 1.74) * s, name));
     else if (kind === 'buddha') world.add(column(p.x, p.z, y, 0.58 * s, 0.6 * s, name)), world.add(column(p.x, p.z, y, 0.26 * s, H, name));
@@ -715,7 +721,7 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
     mesh.position.set(best.mx + best.nx * 0.05, best.tw + 0.4 + h / 2, best.mz + best.nz * 0.05);
     mesh.lookAt(mesh.position.x + best.nx, mesh.position.y, mesh.position.z + best.nz);
     group.add(mesh);
-    works.push({ what: 'mural', x: mesh.position.x + best.nx * 0.5, y: best.tw + 0.4, z: mesh.position.z + best.nz * 0.5, h, r: w / 2, name: p.name });
+    works.push({ what: 'mural', x: mesh.position.x + best.nx * 0.5, y: best.tw + 0.4, z: mesh.position.z + best.nz * 0.5, h, r: w / 2, name: p.name, yaw: Math.atan2(best.nx, best.nz) });
     murals.push({ x: best.mx, z: best.mz, nx: best.nx, nz: best.nz, w });
     count('murals');
   }

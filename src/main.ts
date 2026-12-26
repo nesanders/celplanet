@@ -49,8 +49,9 @@ import { LadderPower } from './game/ladder';
 import { PowerTrade, POWERS, POWER_BY_ID, TAG_POINTS } from './game/powers';
 import { Progress } from './game/progress';
 import { Guide, readGuide, ENTRIES, SNAPPED, type Thing } from './game/guide';
-import { GuideView, Stamps, type AlbumPhoto } from './ui/guidebook';
-import { putPic, toJpeg } from './core/pics';
+import { PhotoQuests, readPhotos, writePhotos } from './game/photoquest';
+import { GuideView, Stamps } from './ui/guidebook';
+import { putPic, dropPic, toJpeg } from './core/pics';
 import { Uncover, BLOCK_POINTS, ALL_POINTS } from './game/uncover';
 import { Stores } from './game/stores';
 import { Sights } from './game/sights';
@@ -77,7 +78,7 @@ import { Overlay } from './render/fx';
 import { CrewPreview } from './ui/crewpreview';
 import { HUD, MAP_COLS, MAP_LAYERS, MAP_GROUND, HELP_NAMES, wallLayer, type MapLayer } from './ui/hud';
 import { BuildViz } from './ui/buildviz';
-import { MARK, markIcon, drawYou, drawCan, drawPin, drawSkater, strokeRoute, drawFlag, drawShop, drawLift, drawDraft, drawRadio, drawDoor, drawPlane, drawBoat, drawTrain } from './ui/mapmarks';
+import { MARK, markIcon, drawYou, drawCan, drawPin, drawSkater, strokeRoute, drawFlag, drawShop, drawLift, drawDraft, drawRadio, drawDoor, drawPlane, drawBoat, drawTrain, drawPhoto } from './ui/mapmarks';
 import { Gangs } from './sim/gangs';
 import { GlassRoofs } from './game/glassroof';
 import { Secrets, NAMES, unseen } from './game/secrets';
@@ -262,6 +263,7 @@ settings.map = { ...settings.map }; Object.assign(hud.layers, settings.map);
 hud.extras.route = () => route?.path ?? [];
 hud.extras.skaters = () => gangs?.dots() ?? [];
 hud.extras.radios = () => boomboxes?.dots() ?? [];
+hud.extras.photos = () => photos?.dots() ?? [];
 hud.extras.shops = () => stores?.dots() ?? [];
 hud.extras.radar = () => !!powers?.on('radar');
 hud.extras.high = () => city?.high.route.links ?? [];
@@ -303,6 +305,7 @@ const bigMap = h(`<div class="bigmap hidden"><div class="bmwrap">
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 29 * s, s * 0.78, 'roof', false, 5)), 'CROWN PIECE', 'TOP ROOF, PAYS ×5', 'crown')}
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'tag', true)), 'PAINTED', '', 'done')}
       ${legendRow(markIcon((g, s) => drawSkater(g, 15 * s, 15 * s, s * 1.3, MARK.skater)), 'SKATERS', '', 'skaters')}
+      ${legendRow(markIcon((g, s) => drawPhoto(g, 15 * s, 15 * s, s * 1.3)), 'PHOTO HUNT', 'SOMEBODY WITH A CAMERA', 'photos')}
       ${legendRow(markIcon((g, s) => drawRadio(g, 15 * s, 15 * s, s * 1.3, MARK.radio)), 'BOOM BOX', 'WITH ITS OWN TUNE', 'radios')}
       ${legendRow(markIcon((g, s) => drawShop(g, 15 * s, 26 * s, s * 1.2, '#ff2e88', 'S')), 'POWER-UP SHOP', 'STOP AT ITS DOOR TO TRADE', 'shops')}
       ${legendRow(markIcon((g, s) => drawDoor(g, 15 * s, 15 * s, s * 1.25)), 'WAY IN', 'A ROOM TO SKATE THROUGH', 'doors')}
@@ -393,6 +396,7 @@ function updateLegend() {
   set('skaters', sk ? `${sk}` : null);
   const bx = hud.extras.radios?.().length ?? 0;
   set('radios', bx ? `${bx}` : null);
+  { const n = photos?.dots().length ?? 0; set('photos', n ? `${n}` : null); }
   set('route', route && route.points > 1 ? fmtDist(route.dist) : null);
   const rec = bigMap.querySelector<HTMLElement>('.trec')!;
   rec.classList.toggle('on', !!route?.recording);
@@ -477,37 +481,58 @@ const whatsThis = new WhatsThis(app);
 /** the field guide: this square's part of it, its pages, and the stamp for each new find */
 let guide: Guide | null = null;
 const guideView = new GuideView(app, renderer), stamps = new Stamps(hud.root);
-const album: AlbumPhoto[] = [];
-const openGuide = () => { guideView.open(guide, album); wake(); };
+const openGuide = (tab?: 'photos') => { guideView.open(guide, readPhotos().album, tab); wake(); };
+/** somebody with a camera, and the photo they've given you */
+let photos: PhotoQuests | null = null;
+/** photos kept in the album: the oldest go when it's full */
+const ALBUM = 60;
 guideView.onClose = () => { if (mode === 'play') { if (menuPage === 'main') buildMenu('main'); drawMenu(); stillFrame(); wake(); } };
-/** pictures to take on the next frame, each from its own camera, with or without you in it */
-const shots: { cam: THREE.PerspectiveCamera; w: number; h: number; you?: boolean; done: (c: HTMLCanvasElement) => void }[] = [];
+/** pictures to take on the next frame, each from its own camera */
+const shots: { cam: THREE.PerspectiveCamera; w: number; h: number; done: (c: HTMLCanvasElement) => void }[] = [];
 /** (the drawing's gone from the canvas once the frame's over, so it's copied straight off it) */
 function takeShots() {
-  if (!scene || !session) { shots.length = 0; return; }
-  for (const q of shots.splice(0)) {
-    const me = session.player.model.root, was = me.visible, sh = session.player.shadow, wasSh = sh.visible, src = renderer.domElement;
-    if (!q.you) me.visible = sh.visible = false;
-    const asp = q.w / q.h, full = src.width / src.height;
-    // (the picture's cut out of the middle of the frame)
-    q.cam.aspect = full;
-    const v0 = q.cam.fov; if (full < asp) q.cam.fov = (2 * Math.atan((Math.tan((v0 * Math.PI) / 360) * asp) / full) * 180) / Math.PI;
-    q.cam.updateProjectionMatrix(); q.cam.updateMatrixWorld();
-    post.render(scene, q.cam, session.time);
-    const c = document.createElement('canvas'); c.width = q.w; c.height = q.h;
-    const sw = full < asp ? src.width : src.height * asp, shh = full < asp ? src.width / asp : src.height;
-    c.getContext('2d')!.drawImage(src, (src.width - sw) / 2, (src.height - shh) / 2, sw, shh, 0, 0, q.w, q.h);
-    me.visible = was; sh.visible = wasSh; q.cam.fov = v0;
-    q.done(c);
-  }
+  for (const q of shots.splice(0)) { const c = takeShot(q.cam, q.w, q.h); if (c) q.done(c); }
+}
+/** a picture of the square from a camera, cut out of the middle of the frame, without you in it */
+function takeShot(cam: THREE.PerspectiveCamera, w: number, h: number) {
+  if (!scene || !session) return null;
+  const me = session.player.model.root, was = me.visible, sh = session.player.shadow, wasSh = sh.visible, src = renderer.domElement, asp = w / h, full = src.width / src.height, v0 = cam.fov;
+  me.visible = sh.visible = false;
+  cam.aspect = full;
+  if (full < asp) cam.fov = (2 * Math.atan((Math.tan((v0 * Math.PI) / 360) * asp) / full) * 180) / Math.PI;
+  cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  post.render(scene, cam, session.time);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const sw = full < asp ? src.width : src.height * asp, sl = full < asp ? src.width / asp : src.height;
+  c.getContext('2d')!.drawImage(src, (src.width - sw) / 2, (src.height - sl) / 2, sw, sl, 0, 0, w, h);
+  me.visible = was; sh.visible = wasSh; cam.fov = v0;
+  return c;
+}
+/** the same from somewhere else altogether: what's near there is brought out for it, and what's near you put back */
+function shotFrom(eye: THREE.Vector3, at: THREE.Vector3, fov: number, w: number, h: number) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  if (!session) return c;
+  const cam = session.camera.cam.clone(), me = session.player.pos;
+  cam.position.copy(eye); cam.fov = fov; cam.lookAt(at); cam.updateMatrixWorld();
+  sky?.position.copy(eye);
+  city?.cull.update(eye); cullNear(eye.x, eye.z, session.time, true, cam);
+  post.keepColour(eye);
+  const got = takeShot(cam, w, h) ?? c;
+  sky?.position.copy(session.camera.cam.position);
+  city?.cull.update(session.camera.cam.position); cullNear(me.x, me.z, session.time, true, session.camera.cam);
+  post.keepColour(me);
+  return got;
 }
 /** something new for the guide that hasn't a model to pose: a photo of it, from where you're standing */
 function snapFor(t: Thing) {
   if (!session || !SNAPPED.has(t.id.split(':')[0] as never)) return;
   const from = session.camera.cam, cam = from.clone();
   if (!t.room) {
-    cam.lookAt(t.x, t.y, t.z);
-    cam.fov = Math.min(62, Math.max(14, (2 * Math.atan((t.r * 1.5) / Math.max(1, from.position.distanceTo(cam.position.clone().set(t.x, t.y, t.z)))) * 180) / Math.PI));
+    // (from your own eyes, not from behind you, unless there's a tree in them)
+    const at = new THREE.Vector3(t.x, t.y, t.z), eye = session.player.pos.clone(); eye.y += 2.1;
+    if (eye.distanceTo(at) > t.r * 1.2 + 2 && !city?.props.leaves(eye, at)) cam.position.copy(eye);
+    cam.lookAt(at);
+    cam.fov = Math.min(62, Math.max(14, (2 * Math.atan((t.r * 1.25) / Math.max(1, cam.position.distanceTo(new THREE.Vector3(t.x, t.y, t.z)))) * 180) / Math.PI));
   }
   shots.push({ cam, w: 240, h: 168, done: (c) => { void toJpeg(c, 0.8).then((b) => { if (b) void putPic(`guide:${t.id}`, b); }); } });
 }
@@ -1174,6 +1199,7 @@ function teardown() {
   powers?.dispose(); powers = null;
   stores?.dispose(); stores = null;
   sights?.dispose(); sights = null;
+  photos?.dispose(); photos = null; hud.ask = '';
   showPeek(false);
   route?.save(); route = null; gangs = null;
   boomboxes?.dispose(); boomboxes = null; secrets = null;
@@ -1534,6 +1560,34 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       });
       session.actors.push(guide);
     }
+    // photo hunts
+    {
+      const ss = session, pw = powers; let had = false;
+      photos = new PhotoQuests(c, hud.root, seedFor(p.lat, p.lon) ^ 0xca3e4a, {
+        take: shotFrom,
+        area: (x, z) => districts.nearest(x, z),
+        prompt: (html) => { hud.ask = html; },
+        key: () => (input.lastDevice === 'touch' ? 'TRICK' : input.lastDevice === 'gamepad' ? 'X' : keysFor(input.layout, 'trick')[0] ?? 'Q'),
+        onCard: (open) => { app.classList.toggle('at-counter', open); if (open) { had = input.pointerLocked; input.exitPointerLock(); } else if (had && !paused) input.requestPointerLock(); },
+        found: (name, shot, hinted) => {
+          const pts = hinted ? 4 : 6;
+          if (pw && !pw.free) pw.earn(pts);
+          ss.styleTotal += hinted ? 2000 : 3000; ss.sfx('secret');
+          say(name.toUpperCase(), '#5cff6a', `found it · in your album${pw && !pw.free ? ` · +${pts} pts` : ''}`, 'win');
+          const key = `album:${Date.now()}`, at = here.name;
+          void toJpeg(shot).then(async (b) => {
+            if (!b) return;
+            await putPic(key, b);
+            const k = readPhotos(); k.album.push({ key, name, at });
+            while (k.album.length > ALBUM) void dropPic(k.album.shift()!.key);
+            writePhotos(k);
+          });
+        },
+      });
+      photos.populate(c.spawn, dens.urban);
+      // (ahead of whatever else TRICK does here)
+      session.actors.unshift(photos);
+    }
     // the street map, uncovered as you go
     uncover = null;
     if (powers && kept && !free) {
@@ -1550,7 +1604,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     }
     session.actors.push(secrets, traffic, trains, boats, flights, c.high.hoists, c.lifts, crowd, fauna, graffiti, clutter, locals, districts, new GlassRoofs(c.world), ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, boomboxes, sights, gapScorer);
     { const cr = crowd, gg = gangs, ss = session; ss.witnesses.push((at, k) => { cr.witness(at, k, ss); gg.witness(at, k); }); }
-    scene.add(session.group, traffic.group, trains.group, boats.group, flights.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group, mag.group, ladder.group, gangs.group, boomboxes.group);
+    scene.add(session.group, traffic.group, trains.group, boats.group, flights.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group, mag.group, ladder.group, gangs.group, boomboxes.group, photos.group);
     if (stores) scene.add(stores.group);
     await fontReady(design); await graffiti.setDesign(design);
     prof.mark('tag design');
@@ -1817,7 +1871,8 @@ function buildMenu(page: 'main' | 'settings' | 'flair' | 'powers') {
     items = [
       { label: 'RESUME', act: () => { autoFull(); setPaused(false); } },
       { label: 'STREET MAP', act: () => showMap(true) },
-      ...(guide ? [{ label: 'FIELD GUIDE', value: () => (guide ? `${guide.found}/${guide.total}` : ''), act: openGuide }] : []),
+      ...(guide ? [{ label: 'FIELD GUIDE', value: () => (guide ? `${guide.found}/${guide.total}` : ''), act: () => openGuide() }] : []),
+      ...(photos?.quest ? [{ label: 'PHOTO HUNT', value: () => 'SEE THE PHOTO', act: () => { setPaused(false); photos?.show(); } }] : []),
       { label: "WHAT'S THIS?", act: () => startViewPick() },
       ...(powers ? [{ label: 'POWER-UPS ▸', value: () => powers?.free ? 'FREE SKATE' : `${powers?.points ?? 0} PTS`, act: () => { powerMsg = ''; buildMenu('powers'); sel = 0; drawMenu(); } }] : []),
       { label: 'YOU', head: true },
@@ -2201,7 +2256,7 @@ function frame(now: number) {
     ladder.keyLabel = input.lastDevice === 'touch' ? 'LADDER' : input.lastDevice === 'gamepad' ? 'L3' : (keysFor(input.layout, 'ladder')[0] ?? 'G');
     document.body.classList.toggle('has-ladder', ladder.held);
   }
-  touch.setSpray(!!graffiti && (!!graffiti.near || !!graffiti.rhythm));
+  touch.setSpray(!hud.ask && !!graffiti && (!!graffiti.near || !!graffiti.rhythm));
   drawKeyHints();
   hud.update(dt, session); stamps.update(dt);
   // made it to the waypoint
@@ -2230,4 +2285,4 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { fps, get flights() { return flights; }, get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get trains() { return trains; }, get boats() { return boats; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, get uncover() { return uncover; }, get guide() { return guide; }, guideView, shots, stamps, readGuide, ENTRIES, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };
+(window as unknown as Record<string, unknown>).cel = { fps, get flights() { return flights; }, get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get trains() { return trains; }, get boats() { return boats; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, get uncover() { return uncover; }, get guide() { return guide; }, get photos() { return photos; }, readPhotos, guideView, shots, stamps, readGuide, ENTRIES, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };

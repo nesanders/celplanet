@@ -221,7 +221,8 @@ export class Guide implements Actor {
     if (t.sky) return true;
     const w = this.src.city.world, end = Math.max(0, L - t.r - 0.5), n = Math.min(30, Math.ceil(end / 3));
     for (let i = 1; i < n; i++) { const f = (i / n) * (end / Math.max(0.01, L)); const y = c.y + dy * f; if (w.groundAt(c.x + dx * f, c.z + dz * f, y) > y + 0.5) return false; }
-    return true;
+    const m = Math.max(0, L - t.r) / Math.max(0.01, L);
+    return !this.src.city.props.leaves(c, v.set(c.x + dx * m, c.y + dy * m, c.z + dz * m));
   }
 
   /** that's one: into both lists */

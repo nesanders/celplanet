@@ -1,0 +1,405 @@
+import * as THREE from 'three';
+import type { Actor, Session } from './session';
+import type { City } from '../world/city';
+import type { AnimInput } from './anim';
+import { CharacterModel, type Look } from './character';
+import { blobShadowMaterial } from '../render/fx';
+import { toon } from '../render/toon';
+import { disposeTree, keepAlive } from '../render/dispose';
+import { openGround } from '../world/props';
+import { mulberry32 } from '../core/math';
+import { pointInRing } from '../geo/geom';
+import { SKINS, HAIRS, EYES, faceFor } from '../sim/gangs';
+import { esc } from '../core/html';
+import { drawCamera } from '../ui/mapmarks';
+
+// Photo hunts. Here and there somebody with a camera stands about: skate up to them, hit TRICK, and
+// they hand you a photo of a real spot in this square, with no name and no marker. It stays pinned
+// to the screen while you look. Stand about where it was taken, facing the same way, and the
+// corners turn green: TRICK takes your own shot, which says what it was, pays, and goes in the album.
+
+/** a thing worth a photo */
+interface Subject { id: string; what: string; name: string; x: number; y: number; z: number; h: number; r: number; w: number; ring?: number[]; yaw?: number; /** the only way to look at it (a street) */ from?: [number, number] }
+/** where a photo's taken from */
+interface View { eye: THREE.Vector3; at: THREE.Vector3; fov: number; d: number }
+interface Quest { s: Subject; v: View; pic: HTMLCanvasElement; hint: string; asked: boolean }
+interface Giver { model: CharacterModel; shadow: THREE.Mesh; icon: THREE.Sprite; x: number; y: number; z: number; yaw: number; on: boolean; rest: number; near: boolean; anim: AnimInput }
+
+export interface PhotoDone { key: string; name: string; at: string }
+export interface PhotoHooks {
+  /** a picture from there, now */
+  take(eye: THREE.Vector3, at: THREE.Vector3, fov: number, w: number, h: number): HTMLCanvasElement;
+  /** what the map calls the part of town at (x, z), if anything */
+  area(x: number, z: number): string;
+  /** the prompt over the view ('' for none) */
+  prompt(html: string): void;
+  key(): string;
+  onCard(open: boolean): void;
+  /** found: your own shot of it */
+  found(name: string, shot: HTMLCanvasElement, hinted: boolean): void;
+}
+
+const KEY = 'celplanet.photos', PW = 480, PH = 360;
+interface Kept { done: string[]; album: PhotoDone[]; now?: { id: string; asked: boolean } | null }
+export function readPhotos(): Kept {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+    return { done: Array.isArray(s.done) ? s.done : [], album: Array.isArray(s.album) ? s.album.filter((a: PhotoDone) => a && a.key && a.name) : [], now: s.now && typeof s.now.id === 'string' ? s.now : null };
+  } catch { return { done: [], album: [] }; }
+}
+export function writePhotos(k: Kept) { try { localStorage.setItem(KEY, JSON.stringify({ ...k, done: k.done.slice(-400) })); } catch { /* private browsing */ } }
+
+const REACH = 3.6;
+const LINES = ['Took this round here somewhere. Bet you can’t find it.', 'I’ve forgotten where I was standing. You know these streets.', 'Same spot, same view. Can you get it again?', 'One of my favourites. No, I’m not telling you where.', 'Somebody asked me where this is. I said I’d find out.'];
+const WORD: Record<string, string> = {
+  statue: 'a statue', bust: 'a bust', sculpture: 'a sculpture', mural: 'a mural', obelisk: 'an obelisk', column: 'a column', cross: 'a cross', monument: 'a monument', carving: 'a carving', crane: 'a tower crane', water_tower: 'a water tower', chimney: 'a chimney',
+  lighthouse: 'a lighthouse', cooling: 'a cooling tower', needle: 'the tower', tower: 'a lattice tower', mast: 'a mast', windmill: 'a windmill', falls: 'a waterfall', wheel: 'the big wheel', carousel: 'a carousel', drop: 'a drop tower', swings: 'the swings', ship: 'the pirate ship',
+  pendulum: 'the pendulum', cups: 'the teacups', planes: 'the little planes', bumper: 'the bumper cars', street: 'a street corner', building: 'a building',
+};
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3();
+
+export class PhotoQuests implements Actor {
+  readonly group = new THREE.Group();
+  readonly givers: Giver[] = [];
+  readonly subjects: Subject[] = [];
+  quest: Quest | null = null;
+  /** lined up with it */
+  match = false;
+  private rnd: () => number;
+  private kept = readPhotos();
+  private card: HTMLElement; private pin: HTMLElement; private frame: HTMLElement;
+  private open = false; private sel = 0; private openT = 0; private prev = 0; private line = '';
+  private ses: Session | null = null;
+  private from: Giver | null = null;
+  private resumeId: { id: string; asked: boolean } | null = null;
+  private tick = 0;
+  private flash = 0;
+
+  constructor(private city: City, hud: HTMLElement, seed: number, private hooks: PhotoHooks) {
+    this.group.name = 'photographers';
+    this.rnd = mulberry32(seed);
+    this.collect();
+    const div = (cls: string) => { const e = document.createElement('div'); e.className = cls; hud.appendChild(e); return e; };
+    this.frame = div('pqframe'); this.frame.innerHTML = '<i></i><i></i><i></i><i></i>';
+    this.pin = div('pqpin hidden');
+    this.card = div('pqcard hidden');
+    this.pin.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.show(); });
+    this.card.addEventListener('pointerdown', (e) => e.stopPropagation());
+    this.card.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-i]'); if (b) { this.sel = Number(b.dataset.i); this.choose(); } });
+    if (this.kept.now && this.subjects.some((s) => s.id === this.kept.now!.id)) this.resumeId = this.kept.now;
+  }
+
+  dispose() { this.pin.remove(); this.card.remove(); this.frame.remove(); this.hooks.prompt(''); disposeTree(this.group); }
+
+  /** the photographers there are to be asked */
+  dots() { return this.quest ? [] : this.givers.filter((g) => g.on).map((g) => ({ x: g.x, z: g.z })); }
+
+  // ---- what there is to photograph -----------------------------------------------------------
+
+  private collect() {
+    const { md, world, features, parks, falls, buildings } = this.city, lim = md.half - 40;
+    const add = (what: string, name: string | undefined, x: number, y: number, z: number, h: number, r: number, w: number, more: Partial<Subject> = {}) => {
+      if (Math.abs(x) > lim || Math.abs(z) > lim) return;
+      this.subjects.push({ id: `${what}@${md.proj.lat(z).toFixed(4)},${md.proj.lon(x).toFixed(4)}`, what, name: name?.trim() || '', x, y, z, h, r, w, ...more });
+    };
+    for (const k of features.works) if (!/crane|mast|bust|carving/.test(k.what)) add(k.what, k.name, k.x, k.y, k.z, Math.max(2.5, k.h), Math.max(1.5, k.r), /statue|sculpture|mural/.test(k.what) ? (k.name ? 1.6 : 0.7) : 2.4, { yaw: k.yaw });
+    for (const s of parks.rides?.sites ?? []) add(s.kind, s.name, s.x, world.terrainAt(s.x, s.z), s.z, /wheel|drop|pendulum/.test(s.kind) ? s.r * 2 : 6, s.r, 2.4);
+    for (const f of falls.list) if (f.drop > 3) add('falls', f.name, f.x, f.low, f.z, f.drop, Math.min(25, f.len / 2), 3);
+    // buildings with a name, the famous ones above all
+    // (one mapped in several pieces is one building: the biggest piece)
+    let named = 0;
+    const best = new Map<string, number>();
+    for (const i of buildings.infos) { const n = i.b.name?.trim(); if (n) best.set(n, Math.max(best.get(n) ?? 0, i.b.area)); }
+    for (const i of buildings.infos) {
+      const n = i.b.name?.trim(), big = !!i.b.landmark;
+      if (!n || (!big && (i.b.area < 60 || i.b.area > 6000 || named > 80)) || i.b.area < best.get(n)!) continue;
+      best.set(n, Infinity);
+      if (!big) named++;
+      add('building', n, i.cx, i.base, i.cz, i.top - i.base, Math.sqrt(i.b.area / Math.PI), big ? 3 : 1, { ring: i.b.outer });
+    }
+    // and streets: there's always a street
+    const roads = md.roads.filter((r) => r.car && r.name && !r.bridge && r.pts.length >= 4);
+    for (let k = 0; k < Math.min(40, roads.length); k++) {
+      const r = roads[Math.floor(this.rnd() * roads.length)], i = Math.floor(this.rnd() * (r.pts.length / 2 - 1)) * 2, ax = r.pts[i], az = r.pts[i + 1], bx = r.pts[i + 2], bz = r.pts[i + 3], L = Math.hypot(bx - ax, bz - az);
+      if (L < 18) continue;
+      const D = Math.min(30, L), ux = (bx - ax) / L, uz = (bz - az) / L, x = ax + ux * D, z = az + uz * D;
+      add('street', r.name, x, world.terrainAt(x, z), z, 5, 5, 1, { from: [ax, az] });
+    }
+  }
+
+  /** somewhere to stand with nothing between you and it */
+  private viewOf(s: Subject): View | null {
+    // (always the same view of the same thing: a hunt picked up again another day is the same photo)
+    let h = 7; for (const ch of s.id) h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0;
+    const rnd = mulberry32(h);
+    const { world, props, md } = this.city, tall = s.h * 0.62, fit = Math.max(tall / Math.tan(0.42), (s.r * 1.25) / Math.tan(0.52)), eye = new THREE.Vector3(), at = new THREE.Vector3(s.x, s.y + Math.max(1.4, s.h * 0.5), s.z);
+    const clear = (x: number, z: number, y: number) => {
+      _a.copy(eye); _b.set(x, y, z);
+      const L = _a.distanceTo(_b), end = Math.max(0, L - (s.ring ? 0 : s.r * 0.8 + 0.6)), n = Math.min(40, Math.ceil(end / 2.5));
+      for (let i = 1; i <= n; i++) {
+        const t = ((i / n) * end) / L; _d.lerpVectors(_a, _b, t);
+        if (s.ring && pointInRing(_d.x, _d.z, s.ring)) break;
+        if (world.groundAt(_d.x, _d.z, _d.y) > _d.y + 0.2) return false;
+      }
+      return !props.leaves(_a, _d.lerpVectors(_a, _b, end / L));
+    };
+    const front = s.yaw !== undefined, a0 = front ? s.yaw! : rnd() * 6.283, tries: [number, number][] = [];
+    if (s.from) tries.push(s.from);
+    // (from the front, if it has one, or thereabouts; from any side otherwise. Far enough back for all of it, if there's room)
+    else for (const k of s.ring ? [1.7, 1.4, 1.15, 0.95] : [1.15, 1.4, 0.95, 1.8]) for (let i = 0; i < 16; i++) {
+      if (s.what === 'mural' && i > 5) break;
+      const a = a0 + (front ? (i & 1 ? 1 : -1) * Math.ceil(i / 2) * 0.36 + (rnd() - 0.5) * 0.2 : (i / 16) * 6.283), D = Math.min(130, Math.max(s.r + 5, fit * k)); tries.push([s.x + Math.sin(a) * D, s.z + Math.cos(a) * D]);
+    }
+    for (const [x, z] of tries) {
+      if (Math.abs(x) > md.half - 25 || Math.abs(z) > md.half - 25 || !openGround(world, x, z, 1)) continue;
+      eye.set(x, world.terrainAt(x, z) + 1.75, z);
+      if (!clear(s.x, s.z, s.y + s.h * 0.85) || !clear(s.x, s.z, s.y + Math.max(1, s.h * 0.4))) continue;
+      const d = Math.hypot(s.x - x, s.z - z);
+      // (most of a building, not a slice of it between two others)
+      if (s.ring) { const ox = ((s.z - z) / d) * s.r * 0.5, oz = (-(s.x - x) / d) * s.r * 0.5, y = s.y + s.h * 0.5; if (!clear(s.x + ox, s.z + oz, y) || !clear(s.x - ox, s.z - oz, y)) continue; }
+      if (s.from) at.y = eye.y + 1.2;
+      return { eye: eye.clone(), at, d, fov: s.from ? 58 : THREE.MathUtils.clamp((2 * Math.atan(Math.max(s.h * 0.72, s.r * (s.ring ? 1.15 : 0.95)) / Math.hypot(d, at.y - eye.y)) * 180) / Math.PI, 28, 74) };
+    }
+    return null;
+  }
+
+  private pick(x: number, z: number): [Subject, View, HTMLCanvasElement] | null {
+    const done = new Set(this.kept.done);
+    let pool = this.subjects.filter((s) => !done.has(s.id) && Math.hypot(s.x - x, s.z - z) > 90);
+    // (all of them found: round again)
+    if (!pool.length) pool = this.subjects.filter((s) => Math.hypot(s.x - x, s.z - z) > 90);
+    pool = pool.slice();
+    for (let k = 0, shots = 0; k < 40 && shots < 5 && pool.length; k++) {
+      // (first what sort of thing, then which one: a city of offices isn't all offices)
+      const sort = weigh(SORTS.filter((q) => pool.some((s) => sortOf(s) === q[0])), (q) => q[1], this.rnd())[0], s0 = weigh(pool.filter((s) => sortOf(s) === sort), (s) => s.w, this.rnd()), i = pool.indexOf(s0);
+      const [s] = pool.splice(i, 1), v = this.viewOf(s);
+      if (!v) continue;
+      shots++;
+      const pic = this.hooks.take(v.eye, v.at, v.fov, PW, PH);
+      if (interesting(pic)) return [s, v, pic];
+    }
+    return null;
+  }
+
+  // ---- the people ------------------------------------------------------------------------------
+
+  /** how many there are: a couple in a town, four in a big city, nobody where there are no streets */
+  populate(at: { x: number; z: number }, urban: number) {
+    if (this.subjects.length < 2) return;
+    const n = urban < 0.1 ? 1 : urban < 0.7 ? 2 : urban < 1.2 ? 3 : 4;
+    for (let i = 0; i < n; i++) {
+      const g = this.make();
+      if (this.put(g, at.x, at.z, i ? 180 : 35, i ? 760 : 130)) this.givers.push(g); else { this.group.remove(g.model.root, g.shadow, g.icon); disposeTree(g.model.root); }
+    }
+  }
+
+  private make(): Giver {
+    const r = this.rnd, any = <T>(l: readonly T[]) => l[Math.floor(r() * l.length)], coat = any([0xd9a441, 0x4f7f6a, 0x9a4a3a, 0x3f5a8a]);
+    const look: Look = {
+      skin: any(SKINS), hair: any(HAIRS), jacket: coat, jacketAlt: 0x2a2440, pants: any([0x3a3f55, 0x5a4a3a]), skate: 0xfffbe8, wheel: 0x2a2440, hairStyle: any(['cap', 'beanie', 'bob', 'topknot'] as const), headphones: false, goggles: false,
+      number: 36, eyes: any(EYES), brow: 0.1, mouth: 'smirk', build: 0.95 + r() * 0.1, onFoot: true, shirt: 0xfffbe8, dances: ['nod'], ...faceFor(r, 0xffd400, 0.05, 0.3),
+    };
+    const model = new CharacterModel(look);
+    // the camera, on a strap round the neck
+    const ink = toon(0x2a2438), g = new THREE.Group(), put = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => { const q = new THREE.Mesh(geo, m); q.position.set(x, y, z); g.add(q); };
+    put(new THREE.BoxGeometry(0.27, 0.17, 0.09), ink, 0, 0, 0); put(new THREE.BoxGeometry(0.28, 0.05, 0.095), toon(0xc9d3e0), 0, 0.07, 0); put(new THREE.BoxGeometry(0.08, 0.05, 0.07), toon(0xc9d3e0), 0, 0.115, 0);
+    put(new THREE.CylinderGeometry(0.065, 0.07, 0.1, 14).rotateX(Math.PI / 2), ink, 0, -0.01, 0.08); put(new THREE.CylinderGeometry(0.045, 0.045, 0.012, 14).rotateX(Math.PI / 2), toon(0x8fd8ea, { rim: 0.8 }), 0, -0.01, 0.133);
+    for (const s of [-1, 1]) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.36, 0.012), toon(0xffd400)); b.position.set(s * 0.115, 0.22, -0.015); b.rotation.set(-0.12, 0, s * -0.1); g.add(b); }
+    g.position.set(0, 0.16, 0.225); model.torso.add(g);
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 1.35).rotateX(-Math.PI / 2), blobShadowMaterial(0.5)); shadow.renderOrder = 1;
+    const icon = new THREE.Sprite(iconMaterial()); icon.scale.setScalar(0.95);
+    model.root.visible = shadow.visible = icon.visible = false;
+    this.group.add(model.root, shadow, icon);
+    return {
+      model, shadow, icon, x: 0, y: 0, z: 0, yaw: 0, on: false, rest: 0, near: false,
+      anim: { state: 'skate', speed: 0, push: 0, boost: false, brake: false, lean: 0, velY: 0, grounded: true, shootCharge: -1, hasBall: false, spinning: false, vert: false, grab: 'mute', grindStyle: 'frontside', grindSide: 1, dunkName: '', dunkU: 1, hangT: 0, lookYaw: 0, spin: 0, flip: 0 } as AnimInput,
+    };
+  }
+
+  /** onto a pavement (or beside a path) between lo and hi metres from here, away from the others */
+  private put(g: Giver, x: number, z: number, lo: number, hi: number) {
+    const { md, world, roads } = this.city, l = md.roads.filter((r) => !r.bridge && r.pts.length >= 4 && r.cls !== 'steps');
+    if (!l.length) return false;
+    for (let k = 0; k < 500; k++) {
+      const r = l[Math.floor(this.rnd() * l.length)], i = Math.floor(this.rnd() * (r.pts.length / 2 - 1)) * 2, t = this.rnd(), ax = r.pts[i], az = r.pts[i + 1], dx = r.pts[i + 2] - ax, dz = r.pts[i + 3] - az, L = Math.hypot(dx, dz) || 1, s = this.rnd() < 0.5 ? 1 : -1, off = r.width / 2 + (r.car ? 1.6 : 1);
+      const nx = (dz / L) * s, nz = (-dx / L) * s, px = ax + dx * t + nx * off, pz = az + dz * t + nz * off, d = Math.hypot(px - x, pz - z);
+      // (nowhere in range: anywhere will do, in the end)
+      if (d < lo || (d > hi && k < 350) || Math.abs(px) > md.half - 30 || Math.abs(pz) > md.half - 30) continue;
+      if (!openGround(world, px, pz, 0.9) || roads.clearance(px, pz) < 0.8 || world.roomAt(px, world.terrainAt(px, pz) + 0.5, pz, 2)) continue;
+      if (this.givers.some((o) => o !== g && o.on && Math.hypot(o.x - px, o.z - pz) < 160)) continue;
+      g.x = px; g.z = pz; g.y = world.terrainAt(px, pz); g.yaw = Math.atan2(-nx, -nz); g.on = true;
+      g.model.root.position.set(px, g.y, pz); g.model.root.rotation.y = g.yaw;
+      g.shadow.position.set(px, g.y + 0.03, pz); g.icon.position.set(px, g.y + 2.75, pz);
+      return true;
+    }
+    return false;
+  }
+
+  // ---- every frame -----------------------------------------------------------------------------
+
+  update(dt: number, ses: Session) {
+    this.ses = ses;
+    const P = ses.player, p = P.pos, f = ses.frame;
+    if (this.flash > 0) { this.flash -= dt; if (this.flash <= 0) this.frame.classList.remove('flash'); }
+    if (this.resumeId && ses.time > 1.5) this.resume();
+    let by: Giver | null = null;
+    for (const g of this.givers) {
+      // they move on after they've had their photo back
+      if (!g.on) { g.rest -= dt; if (g.rest <= 0 && !this.quest) { g.rest = 20; this.put(g, p.x, p.z, 150, 600); } continue; }
+      const d = Math.hypot(g.x - p.x, g.z - p.z), vis = d < 110;
+      g.model.root.visible = g.shadow.visible = vis;
+      g.icon.visible = !this.quest && d < 160;
+      if (g.icon.visible) g.icon.position.y = g.y + 2.75 + Math.sin(ses.time * 2.4 + g.x) * 0.08;
+      if (!vis) { g.near = false; continue; }
+      // turn to whoever's coming, and wave them over
+      const want = d < 14 ? Math.atan2(p.x - g.x, p.z - g.z) : g.yaw, cur = g.model.root.rotation.y;
+      g.model.root.rotation.y = cur + Math.atan2(Math.sin(want - cur), Math.cos(want - cur)) * Math.min(1, dt * 4);
+      if (d < 12 && !g.near) { g.near = true; if (!this.quest) g.model.animator.trigger('wave', 1); } else if (d > 25) g.near = false;
+      g.model.update(dt, g.anim);
+      if (!this.quest && d < REACH && Math.abs(p.y - g.y) < 1.6) by = g;
+    }
+    if (this.open) { this.counter(dt, ses); return; }
+    const can = !!f && ses.canAct() && !ses.lock && P.grounded && P.state === 'skate';
+    const hit = () => { P.ground.stop(); f!.pressed.trick = false; };
+    if (this.quest) { this.look(dt, ses); if (this.match && can && f!.pressed.trick) { hit(); this.snap(ses); } return; }
+    if (by && can) {
+      this.hooks.prompt(`<kbd>${this.hooks.key()}</kbd>PHOTO HUNT`);
+      if (f!.pressed.trick) { hit(); this.give(by, ses); }
+    } else this.hooks.prompt('');
+  }
+
+  private give(g: Giver, ses: Session) {
+    const got = this.pick(g.x, g.z);
+    this.hooks.prompt('');
+    if (!got) { g.on = false; g.rest = 60; g.model.root.visible = g.shadow.visible = g.icon.visible = false; return; }
+    this.from = g; this.line = LINES[Math.floor(this.rnd() * LINES.length)];
+    ses.audio?.fx('sfxPop', 0.3, 1.4);
+    this.begin(got[0], got[1], got[2], false);
+    this.show();
+  }
+  private begin(s: Subject, v: View, pic: HTMLCanvasElement, asked: boolean) {
+    const area = this.hooks.area(v.eye.x, v.eye.z), h = this.city.md.half / 3, ns = v.eye.z < -h ? 'north' : v.eye.z > h ? 'south' : '', ew = v.eye.x < -h ? 'west' : v.eye.x > h ? 'east' : '';
+    this.quest = { s, v, pic, asked, hint: area ? `Somewhere in ${area}.` : ns || ew ? `Somewhere in the ${ns}${ns && ew ? '-' : ''}${ew} of the map.` : 'Somewhere near the middle of the map.' };
+    this.match = false;
+    this.kept = readPhotos(); this.kept.now = { id: s.id, asked }; writePhotos(this.kept);
+    this.pinUp();
+  }
+  /** the one you were on when you left */
+  private resume() {
+    const r = this.resumeId!, s = this.subjects.find((q) => q.id === r.id)!, v = this.viewOf(s);
+    this.resumeId = null;
+    if (v) this.begin(s, v, this.hooks.take(v.eye, v.at, v.fov, PW, PH), r.asked);
+  }
+
+  /** is this the place? */
+  private look(dt: number, ses: Session) {
+    this.tick -= dt;
+    if (this.tick > 0) return;
+    this.tick = 0.12;
+    const { v } = this.quest!, p = ses.player.pos, dir = ses.camera.cam.getWorldDirection(_d), off = Math.hypot(p.x - v.eye.x, p.z - v.eye.z), room = Math.max(9, v.d * 0.4);
+    // (facing it from where you are, not only along the line it was taken on)
+    const turn = Math.abs(Math.atan2(Math.sin(Math.atan2(dir.x, dir.z) - Math.atan2(v.at.x - p.x, v.at.z - p.z)), Math.cos(Math.atan2(dir.x, dir.z) - Math.atan2(v.at.x - p.x, v.at.z - p.z))));
+    const was = this.match;
+    this.match = ses.canAct() && off < room * (was ? 1.15 : 1) && turn < (was ? 0.55 : 0.45) && Math.abs(p.y - v.eye.y) < 12;
+    this.pin.classList.toggle('warm', Math.hypot(p.x - v.at.x, p.z - v.at.z) < v.d * 1.4 + 12);
+    if (this.match !== was) { this.frame.classList.toggle('show', this.match); if (this.match) ses.audio?.fx('blipHi', 0.3, 1.2); }
+    this.hooks.prompt(this.match ? `<kbd>${this.hooks.key()}</kbd>TAKE THE SHOT` : '');
+  }
+
+  private snap(ses: Session) {
+    const q = this.quest!, p = ses.player.pos, eye = new THREE.Vector3(p.x, p.y + 1.75, p.z), shot = this.hooks.take(eye, q.v.at, q.v.fov, PW, PH);
+    this.frame.classList.remove('show'); void this.frame.offsetWidth; this.frame.classList.add('flash'); this.flash = 0.6;
+    ses.audio?.fx('tick', 0.6, 0.8); ses.audio?.fx('clank', 0.2, 2.2);
+    this.kept = readPhotos(); this.kept.done.push(q.s.id); this.kept.now = null; writePhotos(this.kept);
+    this.end();
+    this.hooks.found(q.s.name || (WORD[q.s.what] ?? 'the place'), shot, q.asked);
+  }
+  /** no longer on one: whoever gave it to you is off somewhere else */
+  private end() {
+    this.quest = null; this.match = false; this.hooks.prompt('');
+    this.frame.classList.remove('show'); this.pin.classList.add('hidden'); this.pin.textContent = '';
+    const g = this.from; this.from = null;
+    if (g) { g.on = false; g.rest = 45; g.model.root.visible = g.shadow.visible = g.icon.visible = false; }
+  }
+
+  // ---- the photo, in your hand and pinned up ----------------------------------------------------
+
+  private pinUp() {
+    const c = document.createElement('canvas'); c.width = 240; c.height = 180; c.getContext('2d')!.drawImage(this.quest!.pic, 0, 0, 240, 180);
+    this.pin.replaceChildren(c, Object.assign(document.createElement('span'), { textContent: 'where?' }));
+    this.pin.classList.remove('hidden', 'warm');
+  }
+  private get picks(): [string, () => void][] {
+    const q = this.quest!;
+    return [['GOT IT', () => this.hide()], ...(q.asked ? [] : [['HINT', () => { q.asked = true; this.sel = 0; this.kept.now = { id: q.s.id, asked: true }; writePhotos(this.kept); this.draw(); }] as [string, () => void]]), ['GIVE UP', () => { this.hide(); this.kept = readPhotos(); this.kept.now = null; writePhotos(this.kept); this.end(); }]];
+  }
+  /** hold it up for a proper look */
+  show() {
+    const ses = this.ses;
+    if (!this.quest || !ses || this.open || ses.atCounter) return;
+    this.open = true; this.sel = 0; this.openT = 0; this.prev = ses.frame ? ses.frame.moveX || ses.frame.moveY : 0;
+    ses.lock = ses.atCounter = true;
+    this.hooks.prompt(''); this.frame.classList.remove('show'); this.match = false;
+    this.card.classList.remove('hidden'); this.draw(); this.hooks.onCard(true);
+  }
+  hide() {
+    if (!this.open) return;
+    this.open = false; this.card.classList.add('hidden'); this.card.textContent = '';
+    if (this.ses) this.ses.lock = this.ses.atCounter = false;
+    this.hooks.onCard(false);
+  }
+  get isOpen() { return this.open; }
+  private choose() { if (this.quest) this.picks[this.sel]?.[1](); }
+  private draw() {
+    const q = this.quest!;
+    this.card.innerHTML = `<div class="pqpol"></div><div class="pqside"><b>PHOTO HUNT</b><p>${esc(this.line || LINES[0])}</p><small>Find the place, stand where it was taken, and take it again.</small>${q.asked ? `<em>${esc(q.hint)}</em>` : ''}
+      <div class="pqbtns">${this.picks.map(([t], i) => `<button data-i="${i}" class="${i === this.sel ? 'sel' : ''}">${t}${t === 'HINT' ? '<i>-2 pts</i>' : ''}</button>`).join('')}</div></div>`;
+    const c = document.createElement('canvas'); c.width = PW; c.height = PH; c.getContext('2d')!.drawImage(q.pic, 0, 0);
+    this.card.firstElementChild!.append(c, Object.assign(document.createElement('span'), { textContent: 'where?' }));
+  }
+  private counter(dt: number, ses: Session) {
+    const P = ses.player, f = ses.frame;
+    this.openT += dt;
+    P.vel.x *= Math.exp(-dt * 8); P.vel.z *= Math.exp(-dt * 8);
+    if (!f) return;
+    const m = Math.abs(f.moveX) > Math.abs(f.moveY) ? f.moveX : -f.moveY, n = this.picks.length;
+    if (Math.abs(m) > 0.6 && Math.abs(this.prev) <= 0.6) { this.sel = (this.sel + Math.sign(m) + n) % n; this.draw(); }
+    this.prev = m;
+    if (this.openT < 0.3) return;
+    if (f.pressed.confirm || f.pressed.trick) this.choose(); else if (f.pressed.back) this.hide();
+  }
+}
+
+const SORTS: [string, number][] = [['work', 5], ['landmark', 3], ['building', 3], ['street', 1.5]];
+const sortOf = (s: Subject) => (s.what === 'street' ? 'street' : s.what !== 'building' ? 'work' : s.w > 1 ? 'landmark' : 'building');
+function weigh<T>(l: T[], w: (t: T) => number, u: number): T {
+  u *= l.reduce((t, q) => t + w(q), 0);
+  for (const q of l) if ((u -= w(q)) <= 0) return q;
+  return l[l.length - 1];
+}
+
+/** is there anything in it? (not a wall in your face, or bare sky) */
+function interesting(pic: HTMLCanvasElement) {
+  const c = document.createElement('canvas'); c.width = 32; c.height = 24;
+  const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(pic, 0, 0, 32, 24);
+  const d = g.getImageData(0, 0, 32, 24).data, n = 32 * 24, bins = new Map<number, number>();
+  let s = 0, q = 0;
+  for (let i = 0; i < n; i++) {
+    const [r, a, b] = [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]], l = r * 0.3 + a * 0.59 + b * 0.11;
+    s += l; q += l * l; const k = ((r >> 5) << 6) | ((a >> 5) << 3) | (b >> 5); bins.set(k, (bins.get(k) ?? 0) + 1);
+  }
+  return Math.sqrt(q / n - (s / n) ** 2) > 24 && bins.size > 14 && Math.max(...bins.values()) < n * 0.5;
+}
+
+let iconMat: THREE.SpriteMaterial | null = null;
+function iconMaterial() {
+  if (iconMat) return iconMat;
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  g.lineWidth = 9; g.strokeStyle = '#14082b'; g.fillStyle = '#ffd400';
+  g.beginPath(); g.arc(64, 56, 48, 0, 7); g.moveTo(50, 100); g.lineTo(64, 122); g.lineTo(78, 100); g.stroke(); g.fill();
+  drawCamera(g, 64, 57, 2.6);
+  const t = keepAlive(new THREE.CanvasTexture(c)); t.colorSpace = THREE.SRGBColorSpace;
+  iconMat = keepAlive(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false }));
+  return iconMat;
+}

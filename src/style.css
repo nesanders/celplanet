@@ -761,3 +761,37 @@ body.has-rocket .b-rocket { display: flex; }
 .gdstamp em { font-style: normal; font-size: 10px; color: var(--ink); background: var(--yel); border-radius: 5px; padding: 1px 5px; }
 .touch-on .gdstamp { left: 12px; font-size: 11px; }
 .app-paused .gdstamp { opacity: 0; }
+
+/* ---------------------------------------------------------------- photo hunts */
+.pqpin { position: absolute; right: 18px; top: calc(12px + clamp(24px, 3.6vw, 40px) * 1.2 + 62px); width: clamp(118px, 13vw, 168px); pointer-events: auto; cursor: pointer; transform: rotate(3deg); }
+.pqpin, .pqpol { background: #fffbe0; border: 3px solid var(--ink); box-shadow: 4px 5px 0 rgba(20,8,43,.5); padding: 6px 6px 0; box-sizing: border-box; }
+.pqpin canvas, .pqpol canvas { display: block; width: 100%; height: auto; border: 2px solid var(--ink); box-sizing: border-box; filter: saturate(.85) sepia(.14) brightness(1.04); }
+.pqpin span, .pqpol span { display: block; text-align: center; font-family: var(--tag); color: var(--ink); font-size: 14px; line-height: 1.5; }
+.pqpin.warm { border-color: var(--yel); }
+.touch-on .pqpin { right: 10px; top: calc(clamp(76px, 10vw, 104px) + 18px); width: 92px; padding: 4px 4px 0; }
+@media (max-height: 480px) { .touch-on .pqpin { width: 72px; top: 84px; } .touch-on .pqpin span { line-height: 1.2; } .touch-on .pqframe { inset: 14% 24% 14% 20%; } }
+@media (max-width: 520px) { .touch-on .pqpin { top: 172px; } .pqframe { inset: 26% 12% 32%; } }
+.touch-on .pqpin span { font-size: 11px; }
+.app-paused .pqpin, .at-counter .pqpin { visibility: hidden; }
+.at-counter .walkman { display: none; }
+.pqframe { position: absolute; inset: 14% 18%; pointer-events: none; opacity: 0; transition: opacity .15s; }
+.pqframe.show { opacity: 1; }
+.pqframe i { position: absolute; width: 42px; height: 42px; border: 6px solid var(--lime); filter: drop-shadow(2px 2px 0 var(--ink)); }
+.pqframe i:nth-child(1) { left: 0; top: 0; border-right: 0; border-bottom: 0; } .pqframe i:nth-child(2) { right: 0; top: 0; border-left: 0; border-bottom: 0; }
+.pqframe i:nth-child(3) { left: 0; bottom: 0; border-right: 0; border-top: 0; } .pqframe i:nth-child(4) { right: 0; bottom: 0; border-left: 0; border-top: 0; }
+.pqframe.flash { inset: 0; opacity: 0; background: #fff; animation: pqflash .5s ease-out; } .pqframe.flash i { display: none; }
+@keyframes pqflash { from { opacity: .95 } to { opacity: 0 } }
+.pqcard { position: absolute; inset: 0; pointer-events: auto; display: flex; align-items: center; justify-content: center; gap: clamp(18px, 4vw, 54px); padding: 16px; background: rgba(20,8,43,.62); z-index: 14; }
+.pqcard .pqpol { width: min(460px, 52vw, 96vh); padding: 11px 11px 0; transform: rotate(-3deg); box-shadow: 8px 9px 0 rgba(20,8,43,.55); }
+.pqcard .pqpol span { font-size: 26px; }
+.pqside { width: min(320px, 38vw); }
+.pqside b { font-weight: normal; display: block; font-size: clamp(24px, 4vw, 44px); line-height: 1; color: var(--yel); -webkit-text-stroke: 2px var(--ink); paint-order: stroke fill; text-shadow: 4px 4px 0 var(--mag); }
+.pqside p { font-family: var(--tag); color: var(--cya); font-size: clamp(16px, 1.9vw, 21px); line-height: 1.25; margin: 14px 0 10px; text-shadow: 1px 1px 0 var(--ink); }
+.pqside small { display: block; font-family: var(--tag); font-size: 14px; color: var(--cream); line-height: 1.35; }
+.pqside em { display: block; font-style: normal; font-family: var(--tag); font-size: 17px; color: var(--yel); margin-top: 10px; }
+.pqbtns { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 18px; }
+.pqbtns button { font-family: var(--block); font-size: 14px; color: var(--ink); background: var(--cream); border: 3px solid var(--ink); border-radius: 9px; padding: 9px 13px; cursor: pointer; box-shadow: 3px 3px 0 var(--ink); touch-action: manipulation; }
+.pqbtns button.sel, .pqbtns button:hover { background: var(--yel); }
+.pqbtns button i { font-style: normal; font-family: var(--mono); font-size: 9px; margin-left: 6px; opacity: .75; }
+@media (max-width: 760px) and (min-height: 521px) { .pqcard { flex-direction: column; gap: 22px; } .pqcard .pqpol { width: min(330px, 84vw); } .pqside { width: min(330px, 84vw); text-align: center; } .pqbtns { justify-content: center; } }
+@media (max-height: 520px) { .pqcard .pqpol { width: min(44vw, 96vh); } .pqside p { margin: 8px 0 6px; } .pqbtns { margin-top: 10px; } .pqbtns button { padding: 7px 10px; font-size: 12px; } }

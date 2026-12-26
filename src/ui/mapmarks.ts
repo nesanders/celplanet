@@ -5,7 +5,7 @@
 
 export const INK = '#14082b';
 export const MARK = {
-  you: '#ffd400', tag: '#ff2e88', piece: '#ff8a1a', roof: '#1ee3ff', done: '#9b93b8', can: '#5cff6a', route: '#ff2e88', skater: '#fffbe0', flag: '#b06aff', lift: '#5cff6a', draft: '#ff8a2e', high: '#ffc21a', radio: '#ff9ec9', train: '#7ee0c8', boat: '#6fb8ff', plane: '#ffb35c',
+  you: '#ffd400', tag: '#ff2e88', piece: '#ff8a1a', roof: '#1ee3ff', done: '#9b93b8', can: '#5cff6a', route: '#ff2e88', skater: '#fffbe0', flag: '#b06aff', lift: '#5cff6a', draft: '#ff8a2e', high: '#ffc21a', radio: '#ff9ec9', train: '#7ee0c8', boat: '#6fb8ff', plane: '#ffb35c', photo: '#ffe14a',
 };
 export type SpotKind = 'tag' | 'piece' | 'roof';
 
@@ -209,6 +209,21 @@ export function drawRadio(g: CanvasRenderingContext2D, x: number, y: number, s: 
     g.fillStyle = '#fffbe0'; g.beginPath(); g.arc(x + d * s, y + 1.2 * s, 1.4 * s, 0, 7); g.fill();
   }
   g.restore();
+}
+
+/** a little camera, centred on (x, y) */
+export function drawCamera(g: CanvasRenderingContext2D, x: number, y: number, s: number) {
+  g.save(); g.translate(x, y); g.scale(s, s);
+  g.fillStyle = INK; g.beginPath(); g.roundRect(-10.8, -5.8, 21.6, 13.8, 2.7); g.roundRect(-4.6, -9.2, 9.2, 5.4, 1.5); g.fill();
+  g.fillStyle = '#fffbe0'; g.beginPath(); g.arc(0, 1.2, 4.8, 0, 7); g.fill();
+  g.fillStyle = INK; g.beginPath(); g.arc(0, 1.2, 2.7, 0, 7); g.fill();
+  g.restore();
+}
+/** somebody with a photo hunt for you: the camera in a round tile */
+export function drawPhoto(g: CanvasRenderingContext2D, x: number, y: number, s: number) {
+  g.save(); g.fillStyle = MARK.photo; g.strokeStyle = INK; g.lineWidth = 2.4 * s;
+  g.beginPath(); g.arc(x, y, 9.6 * s, 0, 7); g.fill(); g.stroke(); g.restore();
+  drawCamera(g, x, y, s * 0.56);
 }
 
 /** a shop: a rounded tile in the shop kind's colour with its letter, standing on (x, y) */

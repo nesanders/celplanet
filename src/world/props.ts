@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { nearOnly } from '../render/nearinst';
 import type { MapData, Road } from '../geo/mapdata';
-import { World, Oriented, Rail, type Surface } from './collision';
+import { World, Oriented, Rail, Grid, type Surface } from './collision';
 import { Batcher } from './batcher';
 import { toon } from '../render/toon';
 import { mulberry32 } from '../core/math';
@@ -145,7 +145,9 @@ export class Thicket implements Surface {
   }
 }
 
-export interface Props { group: THREE.Group; update(dt: number, t: number): void; setNight(k: number): void; trees: number }
+export interface Props { group: THREE.Group; update(dt: number, t: number): void; setNight(k: number): void; trees: number;
+  /** would leaves hide b from a? (they're not solid, but you can't see through them) */
+  leaves(a: THREE.Vector3, b: THREE.Vector3): boolean }
 
 /** the map's barrier=* values that stand up as something (anything else fence-like is a fence) */
 const BARRIER_AS: Record<string, string> = {
@@ -666,8 +668,20 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
     group.add(mesh);
   }
   void cylinderBetween;
+  let crownsAt: Grid<number> | null = null;
+  const hit: number[] = [];
   return {
     group, trees: trees.length,
+    leaves(a, b) {
+      if (!crownsAt) { crownsAt = new Grid<number>(-md.half, md.half * 2, 16); trees.forEach(([x, z, s], i) => crownsAt!.add(i, x - 2.2 * s, z - 2.2 * s, x + 2.2 * s, z + 2.2 * s)); }
+      hit.length = 0; crownsAt.query(Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z), hit);
+      const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, q = dx * dx + dy * dy + dz * dz || 1;
+      for (const i of hit) {
+        const [x, z, s] = trees[i], y = world.terrainAt(x, z) + 3.6 * s, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy + (z - a.z) * dz) / q));
+        if (Math.hypot(a.x + dx * t - x, a.y + dy * t - y, a.z + dz * t - z) < 1.75 * s) return true;
+      }
+      return false;
+    },
     update(dt) { if (waterTex) { waterTex.offset.x += dt * 0.02; waterTex.offset.y += dt * 0.012; } },
     setNight(k) { headMat.emissiveIntensity = k * 1.6; poolMat.opacity = k * 0.7; pools.visible = k > 0.02; },
   };
