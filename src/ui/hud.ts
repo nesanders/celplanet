@@ -90,6 +90,8 @@ export class HUD {
   private shownCans = -1;
   private shownDone = -1;
   private shownFor: Graffiti | null = null;
+  /** the square's been left: keep nothing of it (a wall of paint knows its city, and the city everything else) */
+  forget() { this.graffiti = null; this.shownFor = null; this.md = null; }
   /** the graffiti layer of the current square */
   graffiti: Graffiti | null = null;
   /** what to call the spray button on the current device */
