@@ -482,7 +482,7 @@ export class Fauna implements Actor {
           const r = 3 + this.rnd() * (a.sp.body === 'bird' ? 4 : 10);
           const ang = this.rnd() * Math.PI * 2;
           const tx = a.x + Math.cos(ang) * r, tz = a.z + Math.sin(ang) * r;
-          if (this.ok(a.sp, a.home, tx, tz) || (a.swim && isFinite(this.world.waterAt(tx, tz)))) { a.tx = tx; a.tz = tz; a.state = 'walk'; a.t = 12; }
+          if (this.ok(a.sp, a.home, tx, tz) || (a.swim && Math.abs(this.world.waterAt(tx, tz) - this.world.waterAt(a.x, a.z)) < 0.7)) { a.tx = tx; a.tz = tz; a.state = 'walk'; a.t = 12; }
           else a.t = 1 + this.rnd() * 2;
         }
       } else if (a.state === 'walk') {
@@ -513,7 +513,7 @@ export class Fauna implements Actor {
         let nx = a.x + sx * mv * dt, nz = a.z + sz * mv * dt;
         if (a.state !== 'fly') {
           // keep to the habitat (or the water, for paddlers); slide along the edge otherwise
-          const good = (x: number, z: number) => a.swim ? isFinite(this.world.waterAt(x, z)) : this.ok(a.sp, a.home, x, z);
+          const good = (x: number, z: number) => a.swim ? Math.abs(this.world.waterAt(x, z) - this.world.waterAt(a.x, a.z)) < 0.7 : this.ok(a.sp, a.home, x, z);
           if (!good(nx, nz)) {
             a.yaw += (this.rnd() < 0.5 ? 1 : -1) * Math.PI * 0.5;
             nx = a.x; nz = a.z;

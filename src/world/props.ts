@@ -565,9 +565,23 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
   const capMat = toon(0xb8acc8);
   const hedgeMat = toon(0x4fa556, { bands: 3 });
   const fenceMat = toon(0x9a8fb8);
+  // a long straight run over uneven ground goes in pieces, each as straight as the ground under it
+  const over = (ax: number, az: number, bx: number, bz: number, out: number[], deep = 0) => {
+    const ya = world.terrainAt(ax, az), yb = world.terrainAt(bx, bz); let bend = 0;
+    for (const t of [0.25, 0.5, 0.75]) bend = Math.max(bend, Math.abs(world.terrainAt(ax + (bx - ax) * t, az + (bz - az) * t) - (ya + (yb - ya) * t)));
+    if (deep > 7 || bend < 0.35 || Math.hypot(bx - ax, bz - az) < 3) { out.push(bx, bz); return; }
+    const mx = (ax + bx) / 2, mz = (az + bz) / 2; over(ax, az, mx, mz, out, deep + 1); over(mx, mz, bx, bz, out, deep + 1);
+  };
+  const follow = (p: number[]) => { const out = [p[0], p[1]]; for (let i = 0; i + 3 < p.length; i += 2) over(p[i], p[i + 1], p[i + 2], p[i + 3], out); return out; };
+  /** a box from one end to the other whose top and foot follow the slope between them */
+  const slant = (len: number, tall: number, th: number, ang: number, x: number, y: number, z: number, rise: number) => {
+    const g = new THREE.BoxGeometry(len, tall, th);
+    if (Math.abs(rise) > 0.02) { const a = g.attributes.position; for (let k = 0; k < a.count; k++) a.setY(k, a.getY(k) + (a.getX(k) / len) * rise); }
+    return g.applyMatrix4(new THREE.Matrix4().makeRotationY(-ang).setPosition(x, y, z));
+  };
   for (const bar of md.barriers) {
     yield;
-    const p = bar.pts;
+    const p = follow(bar.pts);
     // what the map's barrier=* lines become: kerbs, gates, ditches, chains and the like are no
     // obstacle at all (a kerb drawn as a 1.4 m wall blocked streets); crash barriers are low and solid
     const kind = BARRIER_AS[bar.kind] ?? (/fence|railing|wire|mesh|pale|chain_link|handrail/.test(bar.kind) ? 'fence' : null);
@@ -581,7 +595,7 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
       if (len < 0.2) continue;
       const ang = Math.atan2(bz - az, bx - ax);
       const ya = world.terrainAt(ax, az), yb = world.terrainAt(bx, bz);
-      const y0 = Math.min(ya, yb);
+      const y0 = Math.min(ya, yb), rise = yb - ya;
       // skip barriers that run across a road (gates, bollards mapped as lines)
       // (fences too: one drawn across a carriageway is a gate or a mapping slip, and it stood there
       // as a see-through panel nothing collided with)
@@ -591,16 +605,14 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
       const mat = kind === 'hedge' ? hedgeMat : kind === 'fence' || kind === 'guard_rail' ? fenceMat : wallMat;
       const top = Math.max(ya, yb) + h;
       // a garden wall the map runs into a building stops at the building
-      if (world.railHitsWall(new THREE.Vector3(ax, top, az), new THREE.Vector3(bx, top, bz))) { prev = null; continue; }
-      const g = new THREE.BoxGeometry(len, top - y0 + 0.3, th);
-      g.applyMatrix4(new THREE.Matrix4().makeRotationY(-ang).setPosition((ax + bx) / 2, (top + y0 - 0.3) / 2, (az + bz) / 2));
-      B.add(g, mat);
+      if (world.railHitsWall(new THREE.Vector3(ax, ya + h, az), new THREE.Vector3(bx, yb + h, bz))) { prev = null; continue; }
+      B.add(slant(len, h + 0.5, th, ang, (ax + bx) / 2, (ya + yb + h - 0.5) / 2, (az + bz) / 2, rise), mat);
       // solid, thin ones included (a sampled height field needs some thickness to find them)
       const ct = Math.max(th, 0.24) / 2;
-      world.add(new Oriented(ax, az, ang, y0, 0, len, -ct, ct, () => top - y0, kind));
+      world.add(new Oriented(ax, az, ang, y0, 0, len, -ct, ct, Math.abs(rise) < 0.02 ? () => top - y0 : (u) => ya - y0 + (rise * u) / len + h, kind));
       if (kind === 'wall' || kind === 'retaining_wall' || kind === 'jersey' || kind === 'guard_rail') {
-        const a = new THREE.Vector3(ax, top + 0.04, az), b = new THREE.Vector3(bx, top + 0.04, bz);
-        B.add(new THREE.BoxGeometry(len, 0.08, th + 0.1).applyMatrix4(new THREE.Matrix4().makeRotationY(-ang).setPosition((ax + bx) / 2, top + 0.02, (az + bz) / 2)), capMat);
+        const a = new THREE.Vector3(ax, ya + h + 0.04, az), b = new THREE.Vector3(bx, yb + h + 0.04, bz);
+        B.add(slant(len, 0.08, th + 0.1, ang, (ax + bx) / 2, (ya + yb) / 2 + h + 0.02, (az + bz) / 2, rise), capMat);
         world.addRail(new Rail(prev && prev.distanceTo(a) < 0.3 ? prev : a, b, 'ledge', 'coping'));
         prev = b;
       }
@@ -617,6 +629,16 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
     const x = hf.x0 + i * hf.step, z = hf.z0 + j * hf.step, s = hf.step * 0.75;
     const x0 = Math.max(-md.half, x - s), x1 = Math.min(md.half, x + s), z0 = Math.max(-md.half, z - s), z1 = Math.min(md.half, z + s);
     if (x1 <= x0 || z1 <= z0) continue;
+    if (world.brink) {
+      // (a river with falls in it runs downhill: tilted from one sample to the next, and cut off square at the edge)
+      const n = hf.n, L = (di: number, dj: number) => { const a = i + di, b = j + dj; return a < 0 || b < 0 || a >= n || b >= n ? NaN : world.waterY[b * n + a]; };
+      const same = (v: number) => (isNaN(v) || Math.abs(v - y) > 0.75 ? y : v), over = (v: number) => y - v > 0.75;
+      const gx = (same(L(1, 0)) - same(L(-1, 0))) / 2, gz = (same(L(0, 1)) - same(L(0, -1))) / 2, h = hf.step * 0.5;
+      const X0 = over(L(-1, 0)) ? x - h : x0, X1 = over(L(1, 0)) ? x + h : x1, Z0 = over(L(0, -1)) ? z - h : z0, Z1 = over(L(0, 1)) ? z + h : z1;
+      const c = (px: number, pz: number) => y + (gx * (px - x) + gz * (pz - z)) / hf.step;
+      wpos.push(X0, c(X0, Z0), Z0, X0, c(X0, Z1), Z1, X1, c(X1, Z0), Z0, X1, c(X1, Z0), Z0, X0, c(X0, Z1), Z1, X1, c(X1, Z1), Z1);
+      continue;
+    }
     wpos.push(x0, y, z0, x0, y, z1, x1, y, z0, x1, y, z0, x0, y, z1, x1, y, z1);
   }
   let waterTex: THREE.CanvasTexture | null = null;

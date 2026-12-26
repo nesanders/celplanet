@@ -34,6 +34,8 @@ class Chart {
       const x = -half + (i + 0.5) * CELL, z = -half + (j + 0.5) * CELL, y = world.waterAt(x, z), k = j * n + i;
       // (nor out along the very rim of the world)
       if (isNaN(y) || Math.max(Math.abs(x), Math.abs(z)) > half - 5 || world.terrainAt(x, z) > y - 0.3) continue;
+      // (nor anywhere near the edge of a waterfall, or under it)
+      if (world.brink) { const t = world.terrain, a = Math.round((x - t.x0) / t.step), b = Math.round((z - t.z0) / t.step); if (world.brink[b * t.n + a]) continue; }
       // (nothing built within reach: open water)
       if (world.surfaces.at(x, z).length) { if (TOUCH.some(([p, q]) => world.groundAt(x + p, z + q, y + 0.4) > y + 0.1)) continue; air[k] = Math.min(99, world.ceilingAt(x, z, y + 0.4) - y); }
       room[k] = 1e3;

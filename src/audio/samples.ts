@@ -266,6 +266,16 @@ const swish = () => render(0.5, (c) => {
   n.connect(bp).connect(g).connect(c.destination); n.start(0);
 });
 
+/** a waterfall, near or far: a rumble with a hiss on top, joined end to end */
+const fallsLoop = () => render(3.0, (c) => {
+  const n = c.createBufferSource(); n.buffer = noiseBuffer(c, 3, 23); n.loop = true;
+  const lo = c.createBiquadFilter(); lo.type = 'lowpass'; lo.frequency.value = 420; lo.Q.value = 0.4;
+  const hi = c.createBiquadFilter(); hi.type = 'bandpass'; hi.frequency.value = 2100; hi.Q.value = 0.35;
+  const a = c.createGain(); a.gain.value = 1.5; const b = c.createGain(); b.gain.value = 0.28;
+  n.connect(lo).connect(a).connect(c.destination); n.connect(hi).connect(b).connect(c.destination);
+  n.start(0);
+});
+
 const grindLoop = () => render(1.0, (c) => {
   const n = c.createBufferSource(); n.buffer = noiseBuffer(c, 1, 19); n.loop = true;
   const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 3200; bp.Q.value = 6;
@@ -613,7 +623,7 @@ export async function buildSampleBank(onProgress?: (p: number) => void): Promise
     ['sfxPop', sfxPop], ['sfxWheels', sfxWheels], ['sfxCatch', sfxCatch], ['sfxFlick', sfxFlick], ['sfxSwat', sfxSwat], ['sfxSqueak', sfxSqueak],
     ['sfxJet', sfxJet], ['sfxRattle', sfxRattle], ['sfxStroke', sfxStroke],
     ['sfxApplause', sfxApplause], ['sfxWhistle', sfxWhistle], ['sfxHorn', sfxHorn], ['sfxScreech', sfxScreech], ['sfxHiss', sfxHiss],
-    ['clank', clank], ['swish', swish], ['grind', grindLoop], ['roll', rollLoop], ['whoosh', whoosh],
+    ['clank', clank], ['swish', swish], ['grind', grindLoop], ['falls', fallsLoop], ['roll', rollLoop], ['whoosh', whoosh],
     ['clav', clav], ['organ', organ], ['moog', moog], ['talk', talk], ['cowbell', cowbell],
     ['congaHi', () => conga(330, false)], ['congaLo', () => conga(220, false)], ['congaSlap', () => conga(340, true)],
     ['blipHi', () => blip(880)], ['blipLo', () => blip(440)], ['ding', () => blip(1320, 0.3, 'triangle')], ['tick', () => blip(2000, 0.03)],

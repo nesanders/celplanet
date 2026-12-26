@@ -129,7 +129,7 @@ const READ = new Set(['id', '@name', 'class', 'subclass', 'subtype', 'sources', 
 function wanted(t: Tags, point: boolean): boolean {
   const is = (k: string, re: RegExp) => re.test(t[k] ?? '');
   if (t.playground || t.attraction || is('man_made', /^(obelisk|statue|crane|water_tower|chimney|lighthouse|tower|windmill)$/)) return true;
-  if (point) return !!(t.amenity || t.shop || t.tourism || t.office) || t.natural === 'tree' || t.man_made === 'mast' || t.emergency === 'fire_hydrant' || t.barrier === 'bollard'
+  if (point) return !!(t.amenity || t.shop || t.tourism || t.office) || t.natural === 'tree' || t.natural === 'waterfall' || t.waterway === 'waterfall' || t.man_made === 'mast' || t.emergency === 'fire_hydrant' || t.barrier === 'bollard'
     || is('highway', /^(traffic_signals|crossing|street_lamp|bus_stop)$/) || is('railway', /^(station|subway_entrance|halt|tram_stop)$/) || t.public_transport === 'station'
     || is('leisure', /^(playground|fitness_station)$/) || t.historic === 'monument' || (t.historic === 'memorial' && is('memorial', /^(obelisk|war_memorial|stele|monument|column|statue|bust|cross)$/));
   return !!(t.building || t['building:part'] || t.landuse || t.leisure || t.waterway || t.roller_coaster || t.water) || t.railway === 'platform' || t.public_transport === 'platform'

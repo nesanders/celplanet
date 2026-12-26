@@ -1,3 +1,4 @@
+import type { Fall } from './falls';
 import * as THREE from 'three';
 import { clamp } from '../core/math';
 import { pointInRing, Pts, bounds } from '../geo/geom';
@@ -242,6 +243,8 @@ export class World {
   allRails: Rail[] = [];
   /** water: surface height per terrain grid sample (NaN = dry) */
   waterY: Float32Array;
+  /** the waterfalls, and which of those samples are close to the edge of one (falls.ts) */
+  falls: Fall[] = []; brink: Uint8Array | null = null;
   /** which of those samples are the sea (1) */
   sea: Uint8Array | null = null;
   /** what the ground is made of, per 2 m cell (surfaces.ts); null until built */
@@ -415,10 +418,12 @@ export class World {
    */
   floodAt(x: number, z: number): number {
     const t = this.terrain, u = (x - t.x0) / t.step, v = (z - t.z0) / t.step, i0 = Math.floor(u), j0 = Math.floor(v);
-    let top = this.waterAt(x, z);
+    const here = this.waterAt(x, z); let top = here;
     for (let j = j0; j <= j0 + 1; j++) for (let i = i0; i <= i0 + 1; i++) {
       if (i < 0 || j < 0 || i >= t.n || j >= t.n || Math.abs(u - i) > 0.75 || Math.abs(v - j) > 0.75) continue;
       const y = this.waterY[j * t.n + i];
+      // (at the foot of a waterfall the water overhead isn't what you're standing in)
+      if (this.brink && !isNaN(y) && !isNaN(top) && Math.abs(y - top) > 0.8) { if (isNaN(here)) top = Math.min(top, y); continue; }
       if (!isNaN(y) && !(top >= y)) top = y;
     }
     return !isNaN(top) && this.terrainAt(x, z) < top ? top : NaN;

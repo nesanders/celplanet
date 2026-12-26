@@ -1,3 +1,4 @@
+import { buildFalls, type Falls } from './falls';
 import { freezeStatic } from '../render/freeze';
 import { Interiors } from './interiors';
 import { pause, steps } from '../core/breathe';
@@ -51,6 +52,7 @@ export interface City {
   venues: Venues;
   /** the high route, the lifts and the updrafts */
   high: Heights;
+  falls: Falls;
   roads: RoadIndex;
   spawn: THREE.Vector3;
   /** sharp ground tiles around the skater */
@@ -209,6 +211,8 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   // (last of all, so what's placed before it, and the walls picked for paint, stay where they were)
   const high = buildHeights(md, world, buildings.infos, features, kit, roads, signs.hung, opts.detail, hseed);
   group.add(high.group);
+  const falls = buildFalls(md, world, roads, opts.sunDir, hseed ^ 0x3a7e, opts.detail);
+  group.add(falls.group);
   // (whatever now stands on a roof with a room under it stops at the roof)
   if (interiors) { interiors.propUp(world); group.add(interiors.group); }
   prof.mark('high route');
@@ -251,8 +255,8 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   prof.mark('cull setup');
   progress(0.9, 'ready');
   return {
-    md, world, group, el, buildings, props, kit, features, parks, play, venues, high, roads, spawn, stats, near: nearGround, extras: [...street.where, ...banners.where], cull,
-    update(dt, t, who) { props.update(dt, t); kit.update(dt, t); features.update(dt, t); parks.update(dt, t, who ?? null, cull.view); play.update(dt, who ?? null); venues.update(dt, who ?? null); boards.update(t); high.update(dt); if (who) interiors?.update(who); interiors?.tick(dt); },
-    setNight(k) { ring?.setNight(k); buildings.setNight(k); props.setNight(k); features.setNight(k); parks.setNight(k); play.setNight(k); venues.setNight(k); signs.setNight(k); boards.setNight(k); },
+    md, world, group, el, buildings, props, kit, features, parks, play, venues, high, falls, roads, spawn, stats, near: nearGround, extras: [...street.where, ...banners.where], cull,
+    update(dt, t, who) { props.update(dt, t); kit.update(dt, t); features.update(dt, t); parks.update(dt, t, who ?? null, cull.view); play.update(dt, who ?? null); venues.update(dt, who ?? null); boards.update(t); high.update(dt); falls.update(dt); if (who) interiors?.update(who); interiors?.tick(dt); },
+    setNight(k) { ring?.setNight(k); buildings.setNight(k); props.setNight(k); features.setNight(k); parks.setNight(k); play.setNight(k); venues.setNight(k); falls.setNight(k); signs.setNight(k); boards.setNight(k); },
   };
 }

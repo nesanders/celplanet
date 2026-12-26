@@ -139,6 +139,7 @@ export class HUD {
   private md: MapData | null = null;
   /** the open sea, which no mapped area covers, in strips: x0, x1, z0, z1 of each */
   private sea: number[] = [];
+  private falls: { pts: number[]; drop: number }[] = [];
 
   /** water, parks, roads and buildings through a projection (k = pixels per metre) */
   private paintBase(g: CanvasRenderingContext2D, P: (x: number, z: number) => [number, number], k: number, view?: { x0: number; z0: number; x1: number; z1: number }, show: (l: MapLayer | '') => boolean = () => true) {
@@ -165,6 +166,8 @@ export class HUD {
     }
     g.strokeStyle = MAP_COLS.water; g.lineCap = 'round'; g.lineJoin = 'round';
     if (show('water')) for (const w of md.waterlines) { if (!near(w.pts)) continue; g.lineWidth = Math.max(2, w.width * k); line(w.pts); g.stroke(); }
+    // (falls: white across the blue)
+    if (show('water') && this.falls.length) { g.strokeStyle = '#ffffff'; for (const f of this.falls) { if (f.drop < 2.5 || !near(f.pts)) continue; g.lineWidth = Math.max(2, 5 * k); line(f.pts); g.stroke(); } g.strokeStyle = MAP_COLS.water; }
     for (const r of md.roads) {
       const kind = r.car ? (/motorway|trunk|primary|secondary/.test(r.cls) ? 'major' : 'street') : 'path';
       if (!show(kind) || !near(r.pts)) continue;
@@ -187,9 +190,10 @@ export class HUD {
   }
 
   /** draw the whole square once: water, parks, roads, buildings */
-  setMap(md: MapData, ground?: (x: number, z: number) => number, sea?: { grid: Uint8Array | null; n: number; x0: number; z0: number; step: number }) {
+  setMap(md: MapData, ground?: (x: number, z: number) => number, sea?: { grid: Uint8Array | null; n: number; x0: number; z0: number; step: number }, falls: { pts: number[]; drop: number }[] = []) {
     this.half = md.half;
     this.sea = [];
+    this.falls = falls.map((f) => ({ pts: f.pts.filter((_, i) => i % 4 < 2), drop: f.drop }));
     if (sea?.grid) for (let j = 0; j < sea.n; j++) for (let i = 0; i < sea.n; i++) {
       if (!sea.grid[j * sea.n + i]) continue;
       const i0 = i; while (i + 1 < sea.n && sea.grid[j * sea.n + i + 1]) i++;

@@ -1119,7 +1119,7 @@ function teardown() {
   fullMap?.dispose(); fullMap = null;
   busy.stop();
   document.body.classList.remove('has-mag', 'has-ladder', 'has-rocket');
-  audio?.loop('roll', 0);
+  audio?.loop('roll', 0); audio?.loop('falls', 0);
   scene = null; city = null; session = null; traffic = null; trains = null; boats = null; crowd = null; locals = null; fauna = null; clutter = null; graffiti = null; hud.graffiti = null; sky = null;
   // (the lights know their scene: holding them kept the whole old square alive on the globe)
   hemi = null; sun = null;
@@ -1531,7 +1531,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       (window as unknown as Record<string, unknown>).fp = { hash: h.toString(16), view: view?.target, spawn: c.spawn.toArray().map((v) => +v.toFixed(2)), stats: c.stats, cars: traffic.activeCount, peds: crowd.activeCount, region: region.id, regionSub: region.sub, regionLabel: region.label, animals: fauna.species, walls: graffiti.spots.length, cans: graffiti.cans.length, clutter: clutter.items.length + clutter.fixed.length, signals: traffic.signals.count, gatherings: crowd.gatherings.map((g) => g.g.kind), locals: locals.ids, skaters: gangs.count, ladders: ladder.count, lines: c.kit.lines.lines.map((l) => [l.name, l.gaps.length]), urban: +dens.urban.toFixed(2), get pr() { return renderer.getPixelRatio(); } };
     }
     document.querySelectorAll('.lgpark').forEach((e) => e.classList.toggle('hidden', !md.coasters.length && !md.rides.length && !md.slides.length));
-    const tr = c.world.terrain; hud.setMap(md, (x, z) => c.world.groundAt(x, z), { grid: c.world.sea, n: tr.n, x0: tr.x0, z0: tr.z0, step: tr.step });
+    const tr = c.world.terrain; hud.setMap(md, (x, z) => c.world.groundAt(x, z), { grid: c.world.sea, n: tr.n, x0: tr.x0, z0: tr.z0, step: tr.step }, c.world.falls);
     setWaypoint(carry?.waypoint ?? null);
     prof.mark('minimap');
     if (q.has('prof')) console.log(prof.report());
@@ -2053,6 +2053,7 @@ function frame(now: number) {
     if (boomboxes?.playing && boomboxes.near > 0.6) beatClock.beats = boomboxes.beats;
     // two half steps when the frame was long, so fast skaters don't tunnel
     const steps = dt > 1 / 40 ? 2 : 1;
+    if (city?.falls.list.length) { const [loud, deep] = city.falls.roar(session.player.pos); audio?.loop('falls', loud * 0.55, 1.15 - deep * 0.45, 900 + loud * 9000); }
     // under the lamps of a room at night, whoever's in it is lit up too
     if (city && hemi && city.world.rooms.length) {
       const p = session.player.pos, r = city.world.roomAt(p.x, p.y + 0.3, p.z);

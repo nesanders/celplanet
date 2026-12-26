@@ -1,3 +1,4 @@
+import { carveCliffs, edges, terraces } from './falls';
 import * as THREE from 'three';
 import type { MapData, Area, Road } from '../geo/mapdata';
 import type { Terrain } from '../geo/elevation';
@@ -104,6 +105,19 @@ function channelLevels(hf: Terrain['hf'], wet: Uint8Array, cells: number[], out:
 /** how far a city canal sits below its banks, and how far the wet cut reaches past the mapped edge */
 export const QUAY_DROP = 1.3, QUAY_PAD = 2.2;
 
+/** the samples within 8 m of a street */
+function streetCells(md: MapData, hf: Terrain['hf']): Uint8Array {
+  const n = hf.n, on = new Uint8Array(n * n);
+  for (const r of md.roads) if (r.car && !r.bridge) for (let k = 0; k + 3 < r.pts.length; k += 2) {
+    const dx = r.pts[k + 2] - r.pts[k], dz = r.pts[k + 3] - r.pts[k + 1], m = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 4));
+    for (let e = 0; e <= m; e++) {
+      const i = Math.round((r.pts[k] + (dx * e) / m - hf.x0) / hf.step), j = Math.round((r.pts[k + 1] + (dz * e) / m - hf.z0) / hf.step);
+      for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) if (i + di >= 0 && j + dj >= 0 && i + di < n && j + dj < n) on[(j + dj) * n + i + di] = 1;
+    }
+  }
+  return on;
+}
+
 /**
  * Rivers, canals and the sea cut into the terrain and levelled. A body with streets and buildings
  * along most of its banks is a city canal or river: it sits deeper (QUAY_DROP below the banks rather
@@ -206,7 +220,7 @@ export function* carveWater(world: World, md: MapData, terrain: Terrain): Genera
   const comp = new Int32Array(n * n).fill(-1);
   const stack: number[] = [];
   const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-  let id = 0;
+  let id = 0, streets: Uint8Array | null = null;
   for (let k = 0; k < n * n; k++) {
     if (!wet[k] || comp[k] >= 0) continue;
     const cells: number[] = [];
@@ -263,9 +277,26 @@ export function* carveWater(world: World, md: MapData, terrain: Terrain): Genera
     for (const c of cells) inner = Math.min(inner, hf.data[c]);
     const drop = city ? QUAY_DROP : 0.6;
     const level = (shore < Infinity ? shore : inner) - drop;
-    if (!(shore < Infinity) || !channelLevels(hf, wet, cells, world.waterY, drop)) for (const c of cells) world.waterY[c] = level;
+    // (waterfalls in it: a level for each stretch between them, and cliffs for the water to come down)
+    const cut = terraces(hf, comp, id, cells, wet, city, md.fallMarks ?? [], md.waterlines, world.waterY);
+    if (cut) {
+      carveCliffs(hf, wet, cells, world.waterY, cut, streets ??= streetCells(md, hf));
+      world.falls.push(...edges(hf, cells, world.waterY, cut, world.brink ??= new Uint8Array(n * n), md.fallMarks ?? []));
+    } else if (!(shore < Infinity) || !channelLevels(hf, wet, cells, world.waterY, drop)) for (const c of cells) world.waterY[c] = level;
     for (const c of cells) hf.data[c] = world.waterY[c] - 2.2;
     id++;
+  }
+  // (what's painted beside falling water: steep bits touching the water are rock, not water)
+  md.cliffInk = undefined;
+  if (world.brink) {
+    const ink: number[] = [], w = world.waterY, d = hf.data;
+    for (let j = 1; j < n - 2; j++) for (let i = 1; i < n - 2; i++) {
+      const k = j * n + i, a = d[k], b = d[k + 1], c = d[k + n], e = d[k + n + 1];
+      if (Math.max(a, b, c, e) - Math.min(a, b, c, e) < 5) continue;
+      let near = false; for (let q = -3; q <= 4 && !near; q++) for (let p = -3; p <= 4; p++) if (!isNaN(w[k + q * n + p] ?? NaN)) { near = true; break; }
+      if (near) ink.push(hf.x0 + i * hf.step, hf.z0 + j * hf.step);
+    }
+    if (ink.length) md.cliffInk = ink;
   }
   return urban;
 }
@@ -589,6 +620,12 @@ export class GroundArt {
           }
         }
       });
+    }
+    // the cliffs beside a waterfall are rock, whatever the map says is at the foot of them
+    const rock = md.cliffInk;
+    if (rock) for (let i = 0; i < rock.length; i += 2) {
+      const x = rock[i], z = rock[i + 1]; if (x < P.x0 - 5 || x > P.x0 + P.span + 5 || z < P.z0 - 5 || z > P.z0 + P.span + 5) continue;
+      g.fillStyle = COVER_COLS[1][((x * 0.25) ^ (z * 0.5)) & 1]; g.fillRect(P.px(x - 0.5), P.pz(z - 0.5), 5 * k, 5 * k);
     }
     // playgrounds: soft ground, and a patch under each swing and slide
     for (const a of md.playPaint?.grounds ?? []) if (P.sees(bbox(a, a.outer), 2)) { P.poly(a, a.fill); g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = Math.max(1, 0.24 * k); g.beginPath(); P.ring(a.outer); g.stroke(); }
