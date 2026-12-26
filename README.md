@@ -959,6 +959,9 @@ an icon. Every wall you've hit shows your current tag.
 - **The sea** (`src/world/ground.ts`): from negative heights in the elevation tiles and from the
   mapped coastline (`natural=coastline`, land on its left), which wins where the tiles are wrong
   near the shore (off Copacabana they read 20 m of dry land well out to sea).
+- Land below sea level (Death Valley, Dead Sea resorts, Baku, Dutch polders) stays dry: where a good
+  part of the mapped streets and buildings stand under zero, the heights are lifted before anything
+  is taken for sea (`sunken` in `src/geo/bareearth.ts`). Squares across the date line join up (`wrapLon`).
 - **Trees** (`src/world/props.ts`): mapped trees and woods follow `leaf_type` (conifers are stacked
   cones) and `leaf_cycle`; in the temperate belts, deciduous trees turn gold and red in autumn
   (September to November up north, March to May down south).
@@ -1347,6 +1350,12 @@ to see; the frame went from about 426 ms to 234 ms there, and the simulation fro
   the curtain lifts. Billboard placement tests parks and plazas by bounding box first. Times
   Square, software GL: the longest freeze while building went from 668 ms to about 300 ms, and
   billboards from 400 to 75 ms. `?prof` prints the stage times; `prof.ends` has when each ended.
+  Long builders (the map, the terrain, water, road grades, decks, props, venues, rooms, signs, lanes,
+  spray spots) are generators run by `steps` (`src/core/breathe.ts`), which draws a frame whenever
+  one is due. Over six cities in software GL the time the page was blocked (long tasks, past their
+  first 50 ms) went from 31.6 s to 17.6 s, tasks over 100 ms from 142 to 89, and the city came out
+  the same to the last triangle. What's left is mostly texture uploads and shader compiles. With
+  MEMORY SAVER on, the city goes to the GPU a few MB at a time (`uploadAll` in `src/render/cull.ts`).
 
 On phones (touch screens default to LOW quality; measured as an iPhone 13 in landscape, Times
 Square, software GL):
