@@ -15,6 +15,15 @@ export const due = () => performance.now() - frameAt > SLICE;
 /** let it draw one if it's due */
 export const pause = async () => { if (due()) await breathe(); };
 
+/** run work that's cut into steps, letting a frame be drawn between two of them whenever one's due */
+export async function steps<T>(work: Generator<unknown, T>): Promise<T> {
+  for (;;) {
+    const r = work.next();
+    if (r.done) return r.value;
+    if (due()) await breathe();
+  }
+}
+
 /** wait until the GPU has done all it's been given (or for `most` ms: a lost context never answers) */
 export async function drawn(r: THREE.WebGLRenderer, stop: AbortSignal, most = 20000) {
   const gl = r.getContext() as WebGL2RenderingContext, fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), t0 = performance.now();

@@ -31,7 +31,7 @@ class Pbf {
   skip(wire: number) {
     if (wire === 0) this.varint();
     else if (wire === 1) this.pos += 8;
-    else if (wire === 2) this.pos += this.varint();
+    else if (wire === 2) { const n = this.varint(); this.pos += n; }
     else if (wire === 5) this.pos += 4;
     else throw new Error('bad wire type');
   }
@@ -73,8 +73,8 @@ function readGeom(cmds: number[]): number[][][] {
   return parts;
 }
 
-/** every layer, or one (`only`), of which the features whose tags pass `want` */
-export function decodeTile(buf: Uint8Array, only?: string, want?: (t: Record<string, Val>) => boolean): Layer[] {
+/** every layer, or one (`only`), of which the features whose tags pass `want`; `keep`: only the tags with these names */
+export function decodeTile(buf: Uint8Array, only?: string, want?: (t: Record<string, Val>) => boolean, keep?: Set<string>): Layer[] {
   const p = new Pbf(buf);
   const layers: Layer[] = [];
   while (p.pos < p.end) {
@@ -82,12 +82,12 @@ export function decodeTile(buf: Uint8Array, only?: string, want?: (t: Record<str
     if (key >> 3 !== 3) { p.skip(key & 7); continue; }
     const l = p.sub();
     let name = '', extent = 4096;
-    const keys: string[] = [], vals: Val[] = [], raw: { type: number; tags: number[]; geom: number[] }[] = [];
+    const keys: string[] = [], at: number[] = [], vals: Val[] = [], raw: { type: number; tags: number[]; geom: number[] }[] = [];
     while (l.pos < l.end) {
       const k = l.varint(), f = k >> 3;
-      if (f === 1) name = utf8.decode(l.bytes());
+      if (f === 1) { name = utf8.decode(l.bytes()); if (only !== undefined && name !== only) break; }
       else if (f === 3) keys.push(utf8.decode(l.bytes()));
-      else if (f === 4) vals.push(readValue(l.sub()));
+      else if (f === 4) { at.push(l.pos); l.skip(2); } // (read when something has it: many are whole lists nobody asks for)
       else if (f === 5) extent = l.varint();
       else if (f === 2) {
         const fp = l.sub();
@@ -106,7 +106,12 @@ export function decodeTile(buf: Uint8Array, only?: string, want?: (t: Record<str
     const features: Feature[] = [];
     for (const r of raw) {
       const tags: Record<string, Val> = {};
-      for (let i = 0; i + 1 < r.tags.length; i += 2) tags[keys[r.tags[i]]] = vals[r.tags[i + 1]];
+      for (let i = 0; i + 1 < r.tags.length; i += 2) {
+        const key = keys[r.tags[i]], v = r.tags[i + 1];
+        if (keep && !keep.has(key)) continue;
+        if (vals[v] === undefined && v < at.length) { l.pos = at[v]; vals[v] = readValue(l.sub()); }
+        tags[key] = vals[v];
+      }
       // (the outlines are most of the work: only of what's wanted)
       if (!want || want(tags)) features.push({ type: r.type, tags, geom: readGeom(r.geom) });
     }

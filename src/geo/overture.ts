@@ -121,6 +121,10 @@ const json = <T>(v: unknown): T | null => { if (typeof v !== 'string' || !v) ret
 /** which map object a feature was made from: "w123" */
 const origin = (f: Feature) => /"record_id":"([nwr]\d+)@/.exec(String(f.tags.sources ?? ''))?.[1];
 
+/** the properties anything here looks at: the rest (names in forty languages, brands, addresses) are most of a tile */
+const READ = new Set(['id', '@name', 'class', 'subclass', 'subtype', 'sources', 'source_tags', '@geometry_source', 'confidence', 'is_underground', 'height', 'min_height', 'num_floors', 'min_floor', 'facade_color', 'facade_material',
+  'roof_shape', 'roof_color', 'roof_material', 'roof_height', 'roof_direction', 'roof_orientation', 'road_flags', 'rail_flags', 'level_rules', 'road_surface', 'width_rules', 'access_restrictions', 'connectors', 'taxonomy', 'operating_status']);
+
 /** what the live query asks for (overpass.ts), of points and of everything else */
 function wanted(t: Tags, point: boolean): boolean {
   const is = (k: string, re: RegExp) => re.test(t[k] ?? '');
@@ -236,7 +240,7 @@ async function convert(lat: number, lon: number, half: number, src: Record<'buil
   const layers = async (tiles: OvTile[], use: (layer: string, fs: Feature[], ext: number, at: (p: number[]) => LL, cut: (g: number[][][]) => boolean) => void) => {
     for (const t of tiles) {
       await pause();
-      for (const l of decodeTile(t.buf)) {
+      for (const l of decodeTile(t.buf, undefined, undefined, READ)) {
         const e = l.extent;
         let lo = 0, hi = e;
         for (const f of l.features) for (const r of f.geom) for (const p of r) { const a = Math.min(p[0], p[1]), b = Math.max(p[0], p[1]); if (a < lo) lo = a; if (b > hi) hi = b; }

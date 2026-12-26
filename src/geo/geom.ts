@@ -40,6 +40,36 @@ export function pointInRing(x: number, z: number, r: Pts) {
   return inside;
 }
 
+/** pointInRing for a ring that's asked about over and over: only the edges at that height are looked at */
+export class RingIndex {
+  private bands: number[][] | null = null;
+  private z0 = 0; private k = 1;
+  constructor(private r: Pts) {
+    const n = r.length;
+    if (n < 80) return;
+    const b = bounds(r), N = Math.min(512, n >> 3);
+    this.z0 = b.minZ; this.k = N / Math.max(1e-6, b.maxZ - b.minZ);
+    this.bands = Array.from({ length: N + 1 }, () => []);
+    for (let i = 0, j = n - 2; i < n; j = i, i += 2) {
+      const a = this.band(Math.min(r[i + 1], r[j + 1])), c = this.band(Math.max(r[i + 1], r[j + 1]));
+      for (let q = a; q <= c; q++) this.bands[q].push(i, j);
+    }
+  }
+  private band(z: number) { return Math.floor((z - this.z0) * this.k); }
+  has(x: number, z: number) {
+    const { r, bands } = this;
+    if (!bands) return pointInRing(x, z, r);
+    const e = bands[this.band(z)];
+    if (!e) return false;
+    let inside = false;
+    for (let q = 0; q < e.length; q += 2) {
+      const i = e[q], j = e[q + 1], zi = r[i + 1], zj = r[j + 1];
+      if (zi > z !== zj > z && x < ((r[j] - r[i]) * (z - zi)) / (zj - zi) + r[i]) inside = !inside;
+    }
+    return inside;
+  }
+}
+
 export function bounds(r: Pts) {
   let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
   for (let i = 0; i < r.length; i += 2) {

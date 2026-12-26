@@ -1,6 +1,6 @@
 import { freezeStatic } from '../render/freeze';
 import { Interiors } from './interiors';
-import { pause } from '../core/breathe';
+import { pause, steps } from '../core/breathe';
 import { gameFonts } from '../core/fonts';
 import { dropSourceAfterUpload } from '../render/dispose';
 import * as THREE from 'three';
@@ -92,9 +92,9 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   const group = new THREE.Group();
   group.name = 'city';
   progress(0.05, 'filling the rivers…');
-  const urbanWater = carveWater(world, md, terrain);
+  const urbanWater = await steps(carveWater(world, md, terrain));
   const crossings = bridgeCrossings(md, world);
-  gradeRoads(world, md);
+  await steps(gradeRoads(world, md));
   prof.mark('water');
   await pause();
   // shop signs and tags are painted with the game's fonts: make sure they've arrived
@@ -107,7 +107,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   prof.mark('buildings');
   group.add(buildings.group);
   // quay walls along city canals (after the buildings, so they stop where a house stands on the water)
-  const quays = buildQuays(world, md, urbanWater);
+  const quays = await steps(buildQuays(world, md, urbanWater));
   group.add(quays.group);
   prof.mark('quays');
   await pause();
@@ -128,7 +128,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   const asphalt = toon(0xffffff, { map: stripeTex((g) => { g.fillStyle = PAINT.asphalt; g.fillRect(0, 0, 64, 64); g.fillStyle = PAINT.marking; g.fillRect(31, 0, 2, 32); g.fillRect(0, 0, 3, 64); g.fillRect(61, 0, 3, 64); }), bands: 3 });
   const walk = toon(0xffffff, { map: stripeTex((g) => { g.fillStyle = PAINT.footway; g.fillRect(0, 0, 64, 64); g.strokeStyle = 'rgba(120,100,80,0.3)'; g.strokeRect(0, 0, 32, 32); g.strokeRect(32, 32, 32, 32); }), bands: 3 });
   const stairs = toon(0xffffff, { map: stripeTex((g) => { g.fillStyle = PAINT.steps; g.fillRect(0, 0, 64, 64); g.fillStyle = 'rgba(90,70,120,0.45)'; g.fillRect(0, 0, 64, 10); }), bands: 3 });
-  buildDecks(md, world, el, BF, { asphalt, walk, stairs });
+  await steps(buildDecks(md, world, el, BF, { asphalt, walk, stairs }));
   prof.mark('decks');
   await pause();
   progress(0.45, 'painting the streets…');
@@ -148,7 +148,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   const nearGround = new NearGround(art, opts.texSize >= 4096);
   await pause();
   progress(0.6, 'shaping the hills…');
-  const ground = terrainMeshes(world, tex, nearGround, 8, quays.caps);
+  const ground = await steps(terrainMeshes(world, tex, nearGround, 8, quays.caps));
   group.add(ground.group);
   prof.mark('terrain mesh');
   group.add(dioramaEdge(world, !opts.ring));

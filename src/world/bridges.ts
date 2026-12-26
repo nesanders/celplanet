@@ -350,7 +350,7 @@ export function elevate(md: MapData, world: World): Elevation {
 }
 
 /** Deck slabs, railings, pillars and collision for every elevated road. */
-export function buildDecks(md: MapData, world: World, el: Elevation, B: Batcher, roadTex: { asphalt: THREE.Material; walk: THREE.Material; stairs: THREE.Material }) {
+export function* buildDecks(md: MapData, world: World, el: Elevation, B: Batcher, roadTex: { asphalt: THREE.Material; walk: THREE.Material; stairs: THREE.Material }): Generator<void, void> {
   const side = toon(0xd8d0e8, { bands: 3 });
   const under = toon(0x8a7fa8, { bands: 2 });
   const pillar = toon(0xc8c0dc, { bands: 3 });
@@ -362,6 +362,7 @@ export function buildDecks(md: MapData, world: World, el: Elevation, B: Batcher,
   void up;
   const crosses = wayCrossing(md, el);
   for (const r of el.decks) {
+    yield;
     const p = r.pts, ys = el.roadY.get(r)!, n = p.length / 2;
     const w = r.width + (r.sidewalk ? 3 : 0) + (r.car ? 1 : 0.6);
     const surf = r.car ? roadTex.asphalt : r.cls === 'steps' ? roadTex.stairs : roadTex.walk;

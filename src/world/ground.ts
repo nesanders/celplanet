@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { MapData, Area, Road } from '../geo/mapdata';
 import type { Terrain } from '../geo/elevation';
-import { pointInRing, bounds, Pts, segDist } from '../geo/geom';
+import { pointInRing, bounds, Pts, segDist, RingIndex } from '../geo/geom';
 import { World } from './collision';
 import { cutPits } from './pits';
 import { toon } from '../render/toon';
@@ -111,20 +111,23 @@ export const QUAY_DROP = 1.3, QUAY_PAD = 2.2;
  * under water at the edge itself, where quays.ts stands a vertical quay wall. Returns which samples
  * belong to such bodies.
  */
-export function carveWater(world: World, md: MapData, terrain: Terrain): Uint8Array {
+export function* carveWater(world: World, md: MapData, terrain: Terrain): Generator<void, Uint8Array> {
   const hf = terrain.hf, n = hf.n;
   // 1 = mapped water (areas, wide waterways), 2 = the sea; pad = within QUAY_PAD outside a mapped edge
   const wet = new Uint8Array(n * n), pad = new Uint8Array(n * n);
   const waterAreas = md.areas.filter((a) => a.kind === 'water');
   const boxes = waterAreas.map((a) => bounds(a.outer));
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const x = hf.x0 + i * hf.step, z = hf.z0 + j * hf.step;
-    for (let k = 0; k < waterAreas.length; k++) {
-      const b = boxes[k];
-      if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) continue;
-      const a = waterAreas[k];
-      if (pointInRing(x, z, a.outer) && !a.holes.some((h) => pointInRing(x, z, h))) { wet[j * n + i] = 1; break; }
+  // (an outline at a time, a row of the grid at a time: only the few edges at that height matter)
+  for (const [k, a] of waterAreas.entries()) {
+    const b = boxes[k], outer = new RingIndex(a.outer), holes = a.holes.map((h) => new RingIndex(h));
+    const i0 = Math.max(0, Math.floor((b.minX - hf.x0) / hf.step)), i1 = Math.min(n - 1, Math.ceil((b.maxX - hf.x0) / hf.step));
+    const j0 = Math.max(0, Math.floor((b.minZ - hf.z0) / hf.step)), j1 = Math.min(n - 1, Math.ceil((b.maxZ - hf.z0) / hf.step));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = hf.x0 + i * hf.step, z = hf.z0 + j * hf.step;
+      if (wet[j * n + i] || x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) continue;
+      if (outer.has(x, z) && !holes.some((h) => h.has(x, z))) wet[j * n + i] = 1;
     }
+    yield;
   }
   const band = (p: Pts, r: number, set: Uint8Array, closed = false) => {
     const m = p.length / 2;
@@ -142,7 +145,7 @@ export function carveWater(world: World, md: MapData, terrain: Terrain): Uint8Ar
     band(wl.pts, wl.width / 2, wet);
     band(wl.pts, wl.width / 2 + QUAY_PAD, pad);
   }
-  for (const a of waterAreas) for (const ring of [a.outer, ...a.holes]) band(ring, QUAY_PAD, pad, true);
+  for (const a of waterAreas) { for (const ring of [a.outer, ...a.holes]) band(ring, QUAY_PAD, pad, true); yield; }
   // what's built up: within 20 m of a building or a street
   const built = new Uint8Array(n * n);
   {
@@ -162,8 +165,9 @@ export function carveWater(world: World, md: MapData, terrain: Terrain): Uint8Ar
         for (let t = 0; t <= k; t++) mark(ax + (bx - ax) * t / k, az + (bz - az) * t / k);
       }
     };
-    for (const b of md.buildings) along(b.outer, true);
-    for (const r of md.roads) if (!r.bridge && r.cls !== 'path' && r.cls !== 'track') along(r.pts, false);
+    let tick = 0;
+    for (const b of md.buildings) { along(b.outer, true); if (++tick % 200 === 0) yield; }
+    for (const r of md.roads) if (!r.bridge && r.cls !== 'path' && r.cls !== 'track') { along(r.pts, false); if (++tick % 100 === 0) yield; }
   }
   // the sea: deep negative DEM heights, or the far side of the mapped coastline, with no streets
   // or buildings nearby
@@ -195,6 +199,7 @@ export function carveWater(world: World, md: MapData, terrain: Terrain): Uint8Ar
       });
     }
   }
+  yield;
   world.sea = wet.map((w) => (w === 2 ? 1 : 0));
   const urban = new Uint8Array(n * n);
   // connected bodies, each levelled at its lowest dry neighbour
@@ -492,7 +497,7 @@ export class GroundArt {
     const full = P.span >= half * 2 - 1;
     // base: the land cover (grass, or snow, rock, sand… by altitude, slope and climate)
     if (opts.cover && !opts.cover.plain) {
-      if (full || !this.coverC) this.coverC = paintCover(g, P.size, half, opts.cover);
+      if (full || !this.coverC) { const it = paintCover(g, P.size, half, opts.cover); let r = it.next(); while (!r.done) { if (full) yield; r = it.next(); } this.coverC = r.value; }
       else {
         const N = this.coverC.width, s = N / (half * 2);
         g.imageSmoothingEnabled = true;
@@ -521,8 +526,10 @@ export class GroundArt {
       g.beginPath(); g.arc(P.px(x), P.pz(z), ur * k, 0, Math.PI * 2); g.fill();
     }
     // paving around every building, as if the plots were paved
+    let tick = 0;
     for (const b of md.buildings) {
       if (!P.sees(bbox(b, b.outer), 5)) continue;
+      if (full && ++tick % 100 === 0) yield;
       g.beginPath();
       P.ring(b.outer);
       // big buildings sit in paved plots; houses get a narrow path round them and keep their lawns
@@ -549,6 +556,7 @@ export class GroundArt {
       rock: COVER_COLS[1][0], snow: COVER_COLS[0][0], scrub: dry('#8fae5a', '#b4ac72'), wetland: '#6fae86',
     };
     for (const kind of order) {
+      if (full) yield;
       md.areas.forEach((a, ai) => {
         if (a.kind !== kind) return;
         const b = bbox(a, a.outer);
@@ -668,8 +676,9 @@ export class GroundArt {
     sh.width = sh.height = P.size;
     const s2 = sh.getContext('2d')!;
     s2.fillStyle = '#000';
-    md.buildings.forEach((b, i) => {
-      if (!P.sees(bbox(b, b.outer), reach)) return;
+    for (const [i, b] of md.buildings.entries()) {
+      if (!P.sees(bbox(b, b.outer), reach)) continue;
+      if (full && ++tick % 100 === 0) yield;
       const h = Math.min(opts.roofOf(i), 90);
       const dx = ox * h, dz = oz * h;
       const r = b.outer, n = r.length / 2;
@@ -686,7 +695,7 @@ export class GroundArt {
       s2.beginPath();
       for (let e = 0; e < n; e++) { const X = P.px(r[e * 2] + dx), Z = P.pz(r[e * 2 + 1] + dz); if (e) s2.lineTo(X, Z); else s2.moveTo(X, Z); }
       s2.closePath(); s2.fill();
-    });
+    }
     g.globalAlpha = 0.28;
     g.drawImage(sh, 0, 0);
     g.globalAlpha = 1;
@@ -694,7 +703,7 @@ export class GroundArt {
     // a dark contact line hugging each footprint
     g.strokeStyle = 'rgba(30,15,70,0.45)';
     g.lineWidth = Math.max(1, 0.5 * k);
-    for (const b of md.buildings) { if (!P.sees(bbox(b, b.outer), 1)) continue; g.beginPath(); P.ring(b.outer); g.stroke(); }
+    for (const b of md.buildings) { if (!P.sees(bbox(b, b.outer), 1)) continue; if (full && ++tick % 200 === 0) yield; g.beginPath(); P.ring(b.outer); g.stroke(); }
   }
 }
 
@@ -877,7 +886,7 @@ function blocks(pos: Float32Array, w: number, h: number, ix: ArrayLike<number>, 
 const NEAR_TOL = 0.012, FAR_TOL = 0.14, FAR_GROUND = 170;
 
 /** The terrain as chunked grid meshes carrying the painted map; `at` says where it's seen from. */
-export function terrainMeshes(world: World, tex: THREE.Texture, near?: NearGround, chunks = 8, extra?: THREE.BufferGeometry | null): { group: THREE.Group; at(eye: THREE.Vector3): void } {
+export function* terrainMeshes(world: World, tex: THREE.Texture, near?: NearGround, chunks = 8, extra?: THREE.BufferGeometry | null): Generator<void, { group: THREE.Group; at(eye: THREE.Vector3): void }> {
   const hf = world.terrain, half = world.half, both: { m: THREE.Mesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry }[] = [];
   const grp = new THREE.Group();
   grp.name = 'terrain';
@@ -929,6 +938,7 @@ export function terrainMeshes(world: World, tex: THREE.Texture, near?: NearGroun
     m.userData.disposables = [geo, far];
     both.push({ m, near: geo, far });
     grp.add(m);
+    yield;
   }
   if (loose.pos.length) {
     const g = new THREE.BufferGeometry();
@@ -1047,7 +1057,7 @@ export function cloudSea(y: number): THREE.Mesh {
  * its length (water left out of it) and the ground under it, fading out a few metres either side,
  * is pulled to that: real streets are graded.
  */
-export function gradeRoads(world: World, md: MapData) {
+export function* gradeRoads(world: World, md: MapData): Generator<void, void> {
   const hf = world.terrain, n = hf.n, st = hf.step;
   const sum = new Float32Array(n * n), wsum = new Float32Array(n * n), wmax = new Float32Array(n * n);
   // the ground's height from the dry samples only: beside a canal the plain blend takes in the bed,
@@ -1066,6 +1076,7 @@ export function gradeRoads(world: World, md: MapData) {
   const STEP = 2, R = 6; // sample spacing, and smoothing radius in samples (three box passes)
   for (const r of md.roads) {
     if (r.bridge || r.cls === 'steps') continue;
+    yield;
     const p = r.pts, xs: number[] = [], zs: number[] = [];
     for (let i = 2; i < p.length; i += 2) {
       const L = Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]), k = Math.max(1, Math.ceil(L / STEP));
@@ -1096,13 +1107,15 @@ export function gradeRoads(world: World, md: MapData) {
       }
       h = o;
     }
-    const core = r.width / 2 + 1, edge = core + 6;
+    const core = r.width / 2 + 1, edge = core + 6, far = edge * edge * 1.0001;
     for (let i = 0; i < m; i++) {
       const x = xs[i], z = zs[i];
       const i0 = Math.max(0, Math.floor((x - edge - hf.x0) / st)), i1 = Math.min(n - 1, Math.ceil((x + edge - hf.x0) / st));
       const j0 = Math.max(0, Math.floor((z - edge - hf.z0) / st)), j1 = Math.min(n - 1, Math.ceil((z + edge - hf.z0) / st));
       for (let j = j0; j <= j1; j++) for (let ii = i0; ii <= i1; ii++) {
-        const d = Math.hypot(hf.x0 + ii * st - x, hf.z0 + j * st - z);
+        const dx = hf.x0 + ii * st - x, dz = hf.z0 + j * st - z;
+        if (dx * dx + dz * dz > far) continue;
+        const d = Math.hypot(dx, dz);
         if (d >= edge) continue;
         const t = d <= core ? 1 : 1 - (d - core) / (edge - core), w = t * t * (3 - 2 * t), k = j * n + ii;
         // the nearest street sets the height: weight by closeness as well

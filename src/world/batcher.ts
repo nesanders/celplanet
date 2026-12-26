@@ -44,7 +44,7 @@ export class Batcher {
       this.bb.getCenter(this.c);
       key += `|${Math.floor(this.c.x / size)},${Math.floor(this.c.z / size)}`;
     }
-    const gg = geo.index ? geo.toNonIndexed() : geo.clone();
+    const gg = geo.index ? geo.toNonIndexed() : geo.userData.once ? geo : geo.clone();
     if (!gg.getAttribute('normal')) gg.computeVertexNormals();
     if (painted) {
       for (const name of Object.keys(gg.attributes)) if (name !== 'position' && name !== 'normal') gg.deleteAttribute(name);

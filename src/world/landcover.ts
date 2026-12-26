@@ -103,8 +103,8 @@ export function landCover(terrain: Terrain, proj: Proj): LandCover {
   return { clim, alt, at, treeOk, plain };
 }
 
-/** Paint the land cover into a canvas (size × size covering ±half), hard-edged, with a little speckle. */
-export function paintCover(g: CanvasRenderingContext2D, size: number, half: number, cover: LandCover): HTMLCanvasElement {
+/** Paint the land cover into a canvas (size × size covering ±half), hard-edged, with a little speckle (a band at a time). */
+export function* paintCover(g: CanvasRenderingContext2D, size: number, half: number, cover: LandCover): Generator<void, HTMLCanvasElement> {
   // classify at half resolution, upscale with smoothing (crisp enough edges at ~0.8 m)
   const N = Math.max(256, size >> 1), m = (half * 2) / N;
   const rgb = COVER_COLS.map((t) => t.map((h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]));
@@ -115,19 +115,33 @@ export function paintCover(g: CanvasRenderingContext2D, size: number, half: numb
   // classifying every pixel is the slow part: classify a coarse grid first, and only look closer
   // inside cells whose corners disagree (the edges between covers)
   const C = 4, M = Math.ceil(N / C) + 1, coarse = new Uint8Array(M * M);
-  for (let J = 0; J < M; J++) for (let I = 0; I < M; I++) coarse[J * M + I] = cover.at(-half + (Math.min(N - 1, I * C) + 0.5) * m, -half + (Math.min(N - 1, J * C) + 0.5) * m);
+  for (let J = 0; J < M; J++) {
+    for (let I = 0; I < M; I++) coarse[J * M + I] = cover.at(-half + (Math.min(N - 1, I * C) + 0.5) * m, -half + (Math.min(N - 1, J * C) + 0.5) * m);
+    if (J % 32 === 31) yield;
+  }
+  // the patches' noise (vnoise), a row at a time: for each cover, the four corners of the square of
+  // noise it was last in, which the next several pixels are in too
+  const K = COVER_COLS.length, row = new Int32Array(K), rv = new Float64Array(K), col = new Int32Array(K), q = new Float64Array(K * 4), on = new Int32Array(K);
   for (let j = 0; j < N; j++) {
     const z = -half + (j + 0.5) * m, J = Math.floor(j / C);
+    for (let cv = 0; cv < K; cv++) { const w = z / 6 - cv * 7, fz = w - (row[cv] = Math.floor(w)); rv[cv] = fz * fz * (3 - 2 * fz); on[cv] = 0; }
     for (let i = 0; i < N; i++) {
       const x = -half + (i + 0.5) * m, I = Math.floor(i / C);
       const c0 = coarse[J * M + I];
       const cv = c0 === coarse[J * M + I + 1] && c0 === coarse[(J + 1) * M + I] && c0 === coarse[(J + 1) * M + I + 1] ? c0 : cover.at(x, z);
       // two-tone cel patches plus sparse light flecks
-      const p = vnoise(x / 6 + cv * 13, z / 6 - cv * 7), f = hash(i * 7 + 3, j * 13 + cv);
-      const col = rgb[cv][p > 0.68 ? 1 : f > 0.985 ? 2 : 0];
+      const w = x / 6 + cv * 13, wi = Math.floor(w), fx = w - wi, u = fx * fx * (3 - 2 * fx), v = rv[cv], Q = cv * 4;
+      if (!on[cv] || col[cv] !== wi) {
+        const r = row[cv];
+        on[cv] = 1; col[cv] = wi;
+        q[Q] = hash(wi, r); q[Q + 1] = hash(wi + 1, r); q[Q + 2] = hash(wi, r + 1); q[Q + 3] = hash(wi + 1, r + 1);
+      }
+      const a = q[Q], c2 = q[Q + 2], p = (a + (q[Q + 1] - a) * u) * (1 - v) + (c2 + (q[Q + 3] - c2) * u) * v;
+      const tone = rgb[cv][p > 0.68 ? 1 : hash(i * 7 + 3, j * 13 + cv) > 0.985 ? 2 : 0];
       const o = (j * N + i) * 4;
-      d[o] = col[0]; d[o + 1] = col[1]; d[o + 2] = col[2]; d[o + 3] = 255;
+      d[o] = tone[0]; d[o + 1] = tone[1]; d[o + 2] = tone[2]; d[o + 3] = 255;
     }
+    if (j % 64 === 63) yield;
   }
   cg.putImageData(img, 0, 0);
   g.imageSmoothingEnabled = true;

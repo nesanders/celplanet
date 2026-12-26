@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { MapData } from '../geo/mapdata';
-import { pointInRing, bounds, segDist, type Pts } from '../geo/geom';
+import { bounds, segDist, RingIndex, type Pts } from '../geo/geom';
 import { World, Oriented, Rail, WallSeg } from './collision';
 import { toon } from '../render/toon';
 
@@ -20,20 +20,20 @@ export interface Quays {
 
 const PIECE = 5;
 
-export function buildQuays(world: World, md: MapData, urban: Uint8Array): Quays {
+export function* buildQuays(world: World, md: MapData, urban: Uint8Array): Generator<void, Quays> {
   const hf = world.terrain, n = hf.n;
   const group = new THREE.Group();
   group.name = 'quays';
   const areas = md.areas.filter((a) => a.kind === 'water');
-  const boxes = areas.map((a) => bounds(a.outer));
+  const boxes = areas.map((a) => bounds(a.outer)), rings = areas.map((a) => ({ outer: new RingIndex(a.outer), holes: a.holes.map((h) => new RingIndex(h)) }));
   const lines = md.waterlines.filter((w) => w.width >= 5);
   const lboxes = lines.map((w) => { const b = bounds(w.pts); const r = w.width / 2; return { minX: b.minX - r, maxX: b.maxX + r, minZ: b.minZ - r, maxZ: b.maxZ + r }; });
   const isWater = (x: number, z: number) => {
     for (let k = 0; k < areas.length; k++) {
       const b = boxes[k];
       if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) continue;
-      const a = areas[k];
-      if (pointInRing(x, z, a.outer) && !a.holes.some((h) => pointInRing(x, z, h))) return true;
+      const a = rings[k];
+      if (a.outer.has(x, z) && !a.holes.some((h) => h.has(x, z))) return true;
     }
     for (let k = 0; k < lines.length; k++) {
       const b = lboxes[k];
@@ -50,8 +50,17 @@ export function buildQuays(world: World, md: MapData, urban: Uint8Array): Quays 
   // bridges: no wall or cap under a deck (it'd fight the deck where it meets the bank)
   const bridgeSegs: number[] = [];
   for (const r of md.roads) if (r.bridge) for (let s = 0; s < r.pts.length / 2 - 1; s++) bridgeSegs.push(r.pts[s * 2], r.pts[s * 2 + 1], r.pts[s * 2 + 2], r.pts[s * 2 + 3], r.width / 2 + 1.5);
+  // (looked up by the square of ground they're over)
+  const over = new Map<number, number[]>(), sq = (v: number) => Math.floor(v / 32), at = (i: number, j: number) => i * 4096 + j;
+  for (let k = 0; k < bridgeSegs.length; k += 5) {
+    const [ax, az, bx, bz, r] = bridgeSegs.slice(k, k + 5);
+    for (let i = sq(Math.min(ax, bx) - r); i <= sq(Math.max(ax, bx) + r); i++) for (let j = sq(Math.min(az, bz) - r); j <= sq(Math.max(az, bz) + r); j++) {
+      const l = over.get(at(i, j)); if (l) l.push(k); else over.set(at(i, j), [k]);
+    }
+  }
   const underBridge = (x: number, z: number) => {
-    for (let k = 0; k < bridgeSegs.length; k += 5) {
+    const near = over.get(at(sq(x), sq(z)));
+    if (near) for (const k of near) {
       const ax = bridgeSegs[k], az = bridgeSegs[k + 1], bx = bridgeSegs[k + 2], bz = bridgeSegs[k + 3], r = bridgeSegs[k + 4];
       if (x < Math.min(ax, bx) - r || x > Math.max(ax, bx) + r || z < Math.min(az, bz) - r || z > Math.max(az, bz) + r) continue;
       if (segDist(x, z, ax, az, bx, bz)[0] <= r) return true;
@@ -89,7 +98,9 @@ export function buildQuays(world: World, md: MapData, urban: Uint8Array): Quays 
   };
   let count = 0;
   const half = world.half - 2;
+  let tick = 0;
   for (const e of edges) {
+    yield;
     const p = e.p, m0 = p.length / 2;
     // resampled into pieces of up to PIECE metres
     const pts: number[] = [];
@@ -114,6 +125,7 @@ export function buildQuays(world: World, md: MapData, urban: Uint8Array): Quays 
     // each vertex: which side is land, the street height there and the water's
     const vs: (V | null)[] = [];
     for (let i = 0; i < m; i++) {
+      if (++tick % 128 === 0) yield;
       const x = pts[i * 2], z = pts[i * 2 + 1];
       if (Math.abs(x) > half || Math.abs(z) > half) { vs.push(null); continue; }
       const a = Math.max(0, i - 1), b = Math.min(m - 1, i + 1);
@@ -142,6 +154,7 @@ export function buildQuays(world: World, md: MapData, urban: Uint8Array): Quays 
     }
     let prev: THREE.Vector3 | null = null;
     for (let i = 0; i < m - 1; i++) {
+      if (++tick % 128 === 0) yield;
       const a = vs[i], b = vs[i + 1];
       if (!a || !b || Math.abs(a.top - b.top) > 1.2) { prev = null; continue; }
       const L = Math.hypot(b.x - a.x, b.z - a.z);
