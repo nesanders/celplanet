@@ -781,7 +781,7 @@ export function* readOsm(osm: OsmData, lat: number, lon: number, half: number, r
   let best = '', bestN = 0;
   for (const [k, v] of placeCounts) if (v > bestN) { best = k; bestN = v; }
   md.label = best;
-  yield* tidyTraced(md);
+  yield* tidyTraced(md, strips);
   standStatues(md);
   yield;
   mergeParts(md);
@@ -928,7 +928,7 @@ function standStatues(md: MapData) {
  * there, or that stand in water or on a pitch, go; those that reach into a street or a neighbour are cut
  * back from it (trim.ts).
  */
-function* tidyTraced(md: MapData): Generator<void, void> {
+function* tidyTraced(md: MapData, strips: Strip[]): Generator<void, void> {
   // (the biggest first: a small one gives way to a big one)
   const traced = md.buildings.filter((b) => b.traced).sort((p, q) => q.area - p.area || p.id - q.id);
   if (!traced.length) return;
@@ -951,12 +951,18 @@ function* tidyTraced(md: MapData): Generator<void, void> {
   const way = (p: Pts, h: number) => { for (let k = 0; k + 3 < p.length; k += 2) ways.add(Math.min(p[k], p[k + 2]) - h, Math.min(p[k + 1], p[k + 3]) - h, Math.max(p[k], p[k + 2]) + h, Math.max(p[k + 1], p[k + 3]) + h, [p[k], p[k + 1], p[k + 2], p[k + 3], h]); };
   for (const r of md.roads) if (!r.bridge) way(r.pts, r.width / 2 + (r.car ? 0.6 : 0.3));
   for (const r of md.railways) if (!r.bridge && !r.tunnel && !r.level) way(r.pts, 2.4);
+  // (nor do buildings stand on an airfield: that's the paint on a runway, or a plane on its stand)
+  const paved = sorter<[number, number, number, number, number]>();
+  for (const [p, h] of [...strips.map((s) => [s.pts, (isFinite(s.width) ? s.width : 24) / 2] as const), ...md.aero.taxiways.map((t) => [t.pts, 4] as const)]) for (let k = 0; k + 3 < p.length; k += 2) paved.add(Math.min(p[k], p[k + 2]) - h, Math.min(p[k + 1], p[k + 3]) - h, Math.max(p[k], p[k + 2]) + h, Math.max(p[k + 1], p[k + 3]) + h, [p[k], p[k + 1], p[k + 2], p[k + 3], h]);
+  open.push(...md.aero.aprons.map((a) => ({ a, bb: bounds(a.outer) })));
   const kept: Building[] = [], stood = sorter<{ r: Pts; bb: ReturnType<typeof bounds> }>();
   let spare = 0, tick = 0;
   for (const b of traced) {
     if (++tick % 32 === 0) yield;
     const bb = bounds(b.outer), [x, z] = ringCentroid(b.outer);
     if (open.some(({ a, bb: w }) => x > w.minX && x < w.maxX && z > w.minZ && z < w.maxZ && pointInRing(x, z, a.outer) && !a.holes.some((h) => pointInRing(x, z, h)))) continue;
+    let laid = false; for (const [ax, az, bx, bz, h] of paved.at(bb)) if (nearSeg(b.outer, ax, az, bx, bz, h)) { laid = true; break; }
+    if (laid) continue;
     // (a camera's outline wavers: half a metre of it is noise)
     let left: Pts[] = [smoothRing(b.outer, 0.6)];
     const whole = left[0];
