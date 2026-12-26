@@ -79,6 +79,7 @@ export class Session implements SkateCtx {
     this.camera.snapBehind(this.player);
     // a coaster train thundering by: the rush of it, wheels clattering, hands-up riders
     if (city.parks.trains) city.parks.trains.onPass = (at, speed) => this.sfx('train', at, Math.min(1, speed / 18));
+    this.landMap(); // (now, and not at the first splash)
   }
 
   get world() { return this.city.world; }
@@ -225,9 +226,11 @@ export class Session implements SkateCtx {
   private shore(x: number, z: number) {
     const w = this.world, t = w.terrain, n = t.n, land = this.landMap(), nrm = new THREE.Vector3();
     let best: { x: number; z: number; d: number } | null = null;
-    for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
+    // (ring by ring out from there, so the first few that will do are the nearest)
+    const ci = Math.round((x - t.x0) / t.step), cj = Math.round((z - t.z0) / t.step), far = Math.max(ci, cj, n - ci, n - cj);
+    for (let r = 0; r <= far && (r - 1) * t.step < (best?.d ?? Infinity); r++) for (let j = Math.max(1, cj - r); j <= Math.min(n - 2, cj + r); j++) for (let i = ci - r; i <= ci + r; i += j === cj - r || j === cj + r ? 1 : Math.max(1, 2 * r)) {
       const k = j * n + i;
-      if (!land[k]) continue;
+      if (i < 1 || i > n - 2 || !land[k]) continue;
       const px = t.x0 + i * t.step, pz = t.z0 + j * t.step, d = Math.hypot(px - x, pz - z);
       if (d >= (best?.d ?? Infinity) || Math.abs(px) > w.half - 6 || Math.abs(pz) > w.half - 6) continue;
       if (!(land[k - 1] && land[k + 1] && land[k - n] && land[k + n] && land[k - n - 1] && land[k - n + 1] && land[k + n - 1] && land[k + n + 1])) continue;

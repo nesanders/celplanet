@@ -1138,7 +1138,7 @@ export class Skater {
   private updateClimb(dt: number, ctx: SkateCtx) {
     let w = this.wall!;
     const it = this.intent, p = this.pos, world = ctx.world;
-    const x0 = p.x, z0 = p.z, w0 = w;
+    const x0 = p.x, y0 = p.y, z0 = p.z, w0 = w;
     this.wallTime += dt;
     const canControl = ctx.canAct();
     // the stick in the wall's own terms: into the wall is up, across is along it
@@ -1180,6 +1180,9 @@ export class Skater {
       p.x = x0; p.z = z0; this.climbAlong = 0;
       if (w !== w0) { w = this.wall = w0; this.facing = Math.atan2(-w.nx, -w.nz); }
     }
+    // indoors the wall goes up to a ceiling, not over onto a roof: that's as far as your head goes
+    const ceil = this.climbUp > 0 ? world.ceilingAt(p.x, p.z, y0) : Infinity;
+    if (ceil < w.top + 0.5 && p.y > ceil - HEAD) { p.y = Math.max(Math.min(p.y, y0), ceil - HEAD); this.climbUp = 0; }
     this.vel.set(w.dx * this.climbAlong, this.climbUp, w.dz * this.climbAlong);
     this.addContinuous(STYLE.grindPerSec * 0.8 * dt * Math.min(1, Math.abs(this.climbUp) / 6 + Math.abs(this.climbAlong) / 6));
     // which way the body points up the wall, for the model
