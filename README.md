@@ -400,6 +400,12 @@ on the card of the place you've picked.
 The footer shows style, best combo, walls and points earned. BACK from a page lands on the row that
 opened it.
 
+### One voice
+
+Everything the game has to say goes through one slot (`src/ui/voice.ts`): street names, sights, points,
+pickups, warnings. One message shows at a time, the more important ones go first, and stale ones are
+dropped, so on a phone nothing is written over anything else.
+
 ### Name tags, landmark cards and the peek map
 
 Rest the camera on something with a name for half a second (a named building, a station, a museum
@@ -607,6 +613,9 @@ an icon. Every wall you've hit shows your current tag.
   as each build stage runs, drawn from the real map and elevation data, then the sheets fall together
   into one before the game starts. It's drawn a few items a frame inside a small time budget, so it
   barely slows the build; skipped in `?bot` test runs.
+- **Solid where it looks solid**: boat rails (and the people aboard), rooftop gear, balconies, awnings,
+  posts, billboards and stalls stop the skater. Thin wires, antennas, bushes and high signs don't.
+  Fences and walls follow the slope of the ground they stand on.
 - **Collision details**: bridge and walkway railings leave gaps where a path or stair meets them,
   and never bridge across a deck to the railing on the other side. Raised decks (filling-station
   canopies, footbridges, overpasses) are solid from below: you bump your head on the underside and

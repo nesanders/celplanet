@@ -267,14 +267,20 @@ const swish = () => render(0.5, (c) => {
 });
 
 /** a waterfall, near or far: a rumble with a hiss on top, joined end to end */
-const fallsLoop = () => render(3.0, (c) => {
-  const n = c.createBufferSource(); n.buffer = noiseBuffer(c, 3, 23); n.loop = true;
+const fallsLoop = async () => {
+  const T = 3, X = 0.5, b = await render(T + X, (c) => {
+  const n = c.createBufferSource(); n.buffer = noiseBuffer(c, T + X, 23);
   const lo = c.createBiquadFilter(); lo.type = 'lowpass'; lo.frequency.value = 420; lo.Q.value = 0.4;
   const hi = c.createBiquadFilter(); hi.type = 'bandpass'; hi.frequency.value = 2100; hi.Q.value = 0.35;
   const a = c.createGain(); a.gain.value = 1.5; const b = c.createGain(); b.gain.value = 0.28;
   n.connect(lo).connect(a).connect(c.destination); n.connect(hi).connect(b).connect(c.destination);
   n.start(0);
 });
+  // (the tail laid over the start, so it goes round without a click)
+  const o = new AudioBuffer({ length: T * b.sampleRate, sampleRate: b.sampleRate, numberOfChannels: 1 }), d = b.getChannelData(0), e = o.getChannelData(0), n = X * b.sampleRate;
+  for (let k = 0; k < e.length; k++) { const q = k / n; e[k] = q < 1 ? d[k] * Math.sqrt(q) + d[k + e.length] * Math.sqrt(1 - q) : d[k]; }
+  return o;
+};
 
 const grindLoop = () => render(1.0, (c) => {
   const n = c.createBufferSource(); n.buffer = noiseBuffer(c, 1, 19); n.loop = true;
