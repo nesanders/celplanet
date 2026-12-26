@@ -467,6 +467,8 @@ body.has-rocket .b-rocket { display: flex; }
 .groutes button:hover { background: #ffd400; }
 .groutes { flex: none; max-height: min(170px, 24vh); overflow-y: auto; }
 .chip.tmbtn { background: var(--lime); color: var(--ink); }
+.chip.gdbtn { background: var(--yel); color: var(--ink); }
+.gw-c { display: flex; gap: 6px; margin-bottom: 6px; white-space: nowrap; }
 
 /* ---- what's this? */
 .bigmap button.on { background: #1ee3ff; }
@@ -748,7 +750,7 @@ body.has-rocket .b-rocket { display: flex; }
 @media (max-width: 760px) {
   .guide .gdtop { flex-wrap: wrap; padding: 8px 10px; }
   .guide .gdtop > b { flex: 1; } .guide .gdtabs { order: 3; flex: none; width: 100%; gap: 6px; }
-  .guide button { font-size: 10px; padding: 8px 7px; } .guide button i { font-size: 9px; } .guide .gdclose { font-size: 15px; padding: 8px 11px; }
+  .guide button { font-size: 9.5px; padding: 8px 5px; } .guide button i { font-size: 8px; } .guide .gdclose { font-size: 15px; padding: 8px 11px; }
   .guide .gdbody { padding: 10px 10px 20px; } .guide .gdgrid { grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 7px; }
   .guide .gdcard b { font-size: 10px; } .guide .gdcard small { font-size: 11px; } .guide .gdalbum { grid-template-columns: 1fr 1fr; gap: 10px; }
 }

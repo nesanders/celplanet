@@ -490,6 +490,12 @@ guideView.onClose = () => { if (mode === 'play') { if (menuPage === 'main') buil
 /** pictures to take on the next frame, each from its own camera */
 const shots: { cam: THREE.PerspectiveCamera; w: number; h: number; done: (c: HTMLCanvasElement) => void }[] = [];
 /** (the drawing's gone from the canvas once the frame's over, so it's copied straight off it) */
+/** the field guide with keys or a pad */
+function guideKeys(f: typeof input.frame, dt: number) {
+  if (f.pressed.pause || f.pressed.back) { guideView.close(); return; }
+  if (Math.abs(f.moveY) > 0.3) guideView.scroll(-f.moveY * 900 * dt);
+  if (Math.abs(f.moveX) > 0.5) { if (menuCd <= 0) { menuCd = 0.28; guideView.turn(Math.sign(f.moveX)); } } else if (Math.abs(f.moveX) < 0.2) menuCd = Math.min(menuCd, 0);
+}
 function takeShots() {
   for (const q of shots.splice(0)) { const c = takeShot(q.cam, q.w, q.h); if (c) q.done(c); }
 }
@@ -814,12 +820,15 @@ const presets = gscreen.querySelector<HTMLElement>('.gpresets')!;
 // your tag, and the squares you've been painting
 const tmChip = h('<div class="chip tmbtn">✎ TAG MAKER</div>');
 tmChip.addEventListener('click', openMaker);
+const gdChip = h('<div class="chip gdbtn">FIELD GUIDE</div>');
+gdChip.addEventListener('click', () => openGuide());
 const gwalls = h('<div class="gwalls"></div>');
 gscreen.querySelector('.gside')!.insertBefore(gwalls, gscreen.querySelector('.ghelp'));
 function renderWalls() {
   const list = Graffiti.progress().slice(0, 6);
-  gwalls.innerHTML = `<div class="gw-h"><span>YOUR WALLS</span></div>`;
-  gwalls.querySelector('.gw-h')!.appendChild(tmChip);
+  gwalls.innerHTML = list.length ? '<div class="gw-h"><span>YOUR WALLS</span></div>' : '';
+  const chips = h('<div class="gw-c"></div>'); chips.append(gdChip, tmChip);
+  gwalls.prepend(chips);
   for (const w of list) {
     const row = h(`<div class="gw"><span></span><b>${w.done}/${w.total}</b></div>`);
     row.querySelector('span')!.textContent = (w.done === w.total ? '★ ' : '') + (favorites.title(w.lat, w.lon) ?? w.name);
@@ -2143,6 +2152,7 @@ function frame(now: number) {
       input.poll();
       const f = input.frame;
       if (setup) { menuCd -= dt; if (f.pressed.pause || f.pressed.back) menuBack(); else menuKeys(f); input.consumeEdges(); walkman?.update(); deck?.update(); return; }
+      if (guideView.isOpen) { menuCd -= dt; guideKeys(f, dt); globeArmed = false; input.consumeEdges(); walkman?.update(); deck?.update(); return; }
       if (Math.abs(f.moveX) + Math.abs(f.moveY) > 0.1) globe.rotate(f.moveX * dt * 40, f.moveY * dt * 30);
       if (!f.down.confirm) globeArmed = true;
       if (asking()) { if (f.pressed.pause || f.pressed.back) cancelAsk(); globeArmed = false; }
@@ -2165,11 +2175,7 @@ function frame(now: number) {
   } else if (maker.isOpen) {
     if (f.pressed.pause) maker.close(true);
   } else if (guideView.isOpen) {
-    if (f.pressed.pause || f.pressed.back) guideView.close();
-    else {
-      if (Math.abs(f.moveY) > 0.3) guideView.scroll(-f.moveY * 900 * dt);
-      if (Math.abs(f.moveX) > 0.5) { if (menuCd <= 0) { menuCd = 0.28; guideView.turn(Math.sign(f.moveX)); } } else if (Math.abs(f.moveX) < 0.2) menuCd = Math.min(menuCd, 0);
-    }
+    guideKeys(f, dt);
   } else if (whatsThis.isOpen) {
     if (f.pressed.pause || f.pressed.back) whatsThis.close();
   } else if (mapOpen) {

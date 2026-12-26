@@ -145,6 +145,29 @@ they stop too, so you can hear it out. A big city has three about (two on phone 
 town one, the wilds none; ones you leave behind turn up again further on. They're on the minimap and
 the street map as little pink boxes.
 
+**Photo hunts:** here and there somebody with a camera is standing about (a camera floats over them;
+PHOTO HUNT on the map, off to begin with; also on the minimap close by). Skate up and hit TRICK: they
+hand you a photo of a real spot somewhere in the square, with no name and no marker. It stays pinned to
+the screen (tap it, or PHOTO HUNT in the pause menu, for a proper look). HINT names the part of town.
+Stand about where it was taken, facing the same way, and green corners close round the view: TRICK takes
+your own, which says what it was, pays 6 points (4 with the hint) in game mode, and goes in the album. A
+city has up to four of them, a town two, the wilds one if there's anything there to photograph; there's one hunt at a time, kept if you leave.
+Subjects are things that are really there (art, landmarks, named buildings, rides, waterfalls, streets)
+with a clear line of sight, and a photo with nothing in it is thrown away (`src/game/photoquest.ts`).
+
+**Field guide:** 188 things to spot in twelve sections: animals, characters, crews, boom boxes, street
+life, boats, trains, planes, rooms, art, big things and places. Get close with it in view and it's
+stamped in. THIS MAP lists only what's really in the square you're in, from scratch the first time
+you go and saved for when you come back (a square mostly over an old one carries on with it), and
+finishing it is marked. EVERYWHERE is all of it, added up over every map, with the maps you've completed.
+PHOTOS is the photo hunt album. It's in the pause menu and on the select screen (`src/game/guide.ts`,
+`src/ui/guidebook.ts`; pictures are kept in this browser).
+
+**Uncovering the map:** in game mode the street map starts as a sketch and fills in with its streets,
+buildings and markers where you've skated, further from high up. Each of the sixteen blocks pays when
+it's done, and so does the whole. What you've uncovered is saved by place. Free skate shows it all
+(`src/game/uncover.ts`).
+
 **Street map and GPS track:** the pause menu's STREET MAP has a legend of everything on it (each
 marker drawn in the legend just as on the map, with counts: cans, walls left by kind, painted,
 skaters), and a GPS TRACK panel. Your route is recorded by default every time you skate (pause it and
@@ -405,7 +428,7 @@ let go.
 
 ### Pause menu
 
-RESUME, STREET MAP, WHAT'S THIS? and POWER-UPS (when trade-ins are on) at the top; then **YOU**
+RESUME, STREET MAP, FIELD GUIDE, PHOTO HUNT (when you're on one), WHAT'S THIS? and POWER-UPS (when trade-ins are on) at the top; then **YOU**
 (TAG MAKER, FLAIR) and **THIS SQUARE** (BACK TO START, FAVORITE, RENAME FAVORITE for one you've starred, COPY LINK, NEW SQUARE MILE); then
 SETTINGS, in four sections: GAMEPLAY (mode, boost, help tips, key hints, name tags), CONTROLS
 (layout, camera, invert Y, fullscreen), GRAPHICS (quality, view and detail distance, memory saver,
