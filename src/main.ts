@@ -10,7 +10,7 @@ import { HALF, TERRAIN_HALF, TERRAIN_STEP, GAME_TITLE, TUNE, BOOST_LEVELS } from
 import { fetchOsm, MapError, osmSource, type OsmData } from './geo/overpass';
 import { MapWait } from './geo/mapwait';
 import { BusyPanel, FullMapWatch } from './ui/mapbusy';
-import { parseOsm } from './geo/mapdata';
+import { parseOsm, readOsm } from './geo/mapdata';
 import { fillHouses } from './geo/footprints';
 import { fetchTerrain, type Terrain } from './geo/elevation';
 import { bareEarth } from './geo/bareearth';
@@ -32,6 +32,7 @@ import { Traffic } from './sim/traffic';
 import { Trains } from './sim/trains';
 import { Boats } from './sim/boats';
 import { Crowd } from './sim/crowd';
+import { crowdSeed, planIndoors } from './sim/indoors';
 import { Locals, CHARACTERS } from './sim/locals';
 import { GapScorer } from './game/gaps';
 import { ROOMS } from './render/rooms';
@@ -57,7 +58,7 @@ import { TagMaker } from './ui/tagmaker';
 import { regionOf } from './geo/region';
 import { localRegion } from './world/buildings';
 import { countryAt, loadCountries } from './geo/country';
-import { breathe, drawn } from './core/breathe';
+import { breathe, drawn, pause, steps } from './core/breathe';
 import { GPU, onGpuLost } from './core/gpu';
 import { paintAhead } from './world/buildings';
 import { GlobeView, DetailMap, type Pick } from './ui/globe';
@@ -1259,7 +1260,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     osm.elements.sort((a, b) => (a.type < b.type ? -1 : a.type > b.type ? 1 : a.id - b.id));
     prof.mark('sort');
     await breathe(); if (signal.aborted) return;
-    const md = parseOsm(osm, p.lat, p.lon, HALF);
+    const md = await steps(readOsm(osm, p.lat, p.lon, HALF));
     prof.mark('parse');
     // ?edge=sketch: past the edge, the rest of the download is drawn as a sketch (off by default: it costs about 5% of a frame)
     const ring = q.get('edge') === 'sketch' ? parseOsm(pastEdge(osm, md.proj, HALF), p.lat, p.lon, HALF + EDGE_MARGIN) : null;
@@ -1302,6 +1303,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     scene.add(hemi, sun);
     const dens = new DensityMap(md, c.buildings.infos);
     prof.mark('density');
+    await pause(); if (signal.aborted) return;
     // the country's character, leaned toward what this square's own map tags show
     const region = localRegion(md);
     traffic = new Traffic(md, c.world, c.el, dens, settings.quality ? 90 : 55, seedFor(p.lat, p.lon), region);
@@ -1309,12 +1311,16 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     trains = new Trains(md, c.world, c.kit.tracks, traffic.left, c.spawn, settings.quality ? 8 : 4, seedFor(p.lat, p.lon) ^ 0x7ac);
     { const tr = traffic, tn = trains; tn.cars = () => tr.cars; tr.trains = () => tn.spots; }
     prof.mark('traffic');
+    await pause(); if (signal.aborted) return;
     // boats, wherever there's water enough
     boats = new Boats(md, c.world, { region: region.id, country: countryAt(p.lat, p.lon), lat: p.lat, lon: p.lon }, seedFor(p.lat, p.lon) ^ 0xb0a7);
     prof.mark('boats');
+    await pause(); if (signal.aborted) return;
+    // (whoever's in the rooms: planned a room at a time)
+    const indoor = await steps(planIndoors(c.world.rooms, c.world, crowdSeed(seedFor(p.lat, p.lon) ^ 0x9e3779b9), settings.quality ? 1 : 0.6)); if (signal.aborted) return;
     // who's out and what they're wearing: the hour the sky shows, and a guess at the weather
     const hour = settings.time === 'live' ? localHour(p.lon) : settings.time === 'night' ? 22.5 : settings.time === 'sunset' ? 18.6 : 13;
-    crowd = new Crowd(md, c.world, c.el, dens, settings.quality ? 220 : 120, seedFor(p.lat, p.lon) ^ 0x9e3779b9, { region: region.id, roads: c.roads, near: c.spawn, climate: (() => { const cl = climateAt(p.lat, p.lon, q.get('hour') ? Number(q.get('hour')) : hour); if (q.get('temp')) cl.temp = Number(q.get('temp')); return cl; })() });
+    crowd = new Crowd(md, c.world, c.el, dens, settings.quality ? 220 : 120, seedFor(p.lat, p.lon) ^ 0x9e3779b9, { region: region.id, roads: c.roads, near: c.spawn, indoor, climate: (() => { const cl = climateAt(p.lat, p.lon, q.get('hour') ? Number(q.get('hour')) : hour); if (q.get('temp')) cl.temp = Number(q.get('temp')); return cl; })() });
     // costume flair earned in this square (by spraying pieces), kept between visits
     flairSeed = seedFor(p.lat, p.lon); flair = loadFlair(flairSeed);
     session = new Session(c, crewDef(), innerWidth / innerHeight, audio, {

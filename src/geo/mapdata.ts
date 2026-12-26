@@ -414,6 +414,12 @@ function poiKind(t: Record<string, string>): PoiKind | null {
 }
 
 export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): MapData {
+  const it = readOsm(osm, lat, lon, half);
+  for (;;) { const r = it.next(); if (r.done) return r.value; }
+}
+
+/** the same, a step at a time */
+export function* readOsm(osm: OsmData, lat: number, lon: number, half: number): Generator<void, MapData> {
   const proj = new Proj(lat, lon);
   const geomPts = (g: ({ lat: number; lon: number } | null)[] | undefined): Pts => {
     const out: Pts = [];
@@ -593,7 +599,9 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
     } else addPolygon(t, outers, inners, id);
   };
 
+  let tick = 0;
   for (const e of osm.elements) {
+    if (++tick % 64 === 0) yield;
     const t = e.tags ?? {};
     if (e.type === 'node') {
       const k = poiKind(t);
@@ -739,10 +747,12 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
   let best = '', bestN = 0;
   for (const [k, v] of placeCounts) if (v > bestN) { best = k; bestN = v; }
   md.label = best;
-  tidyTraced(md);
+  yield* tidyTraced(md);
   standStatues(md);
+  yield;
   mergeParts(md);
-  dedupeBuildings(md);
+  yield;
+  yield* dedupeBuildings(md);
   markLandmarks(md, marks);
   md.coasters = joinTrack(track, half);
   // (the quick map has only some of the pieces: whole circuits, or none, rather than bits of track)
@@ -882,7 +892,7 @@ function standStatues(md: MapData) {
  * there, or that stand in water or on a pitch, go; those that reach into a street or a neighbour are cut
  * back from it (trim.ts).
  */
-function tidyTraced(md: MapData) {
+function* tidyTraced(md: MapData): Generator<void, void> {
   // (the biggest first: a small one gives way to a big one)
   const traced = md.buildings.filter((b) => b.traced).sort((p, q) => q.area - p.area || p.id - q.id);
   if (!traced.length) return;
@@ -906,8 +916,9 @@ function tidyTraced(md: MapData) {
   for (const r of md.roads) if (!r.bridge) way(r.pts, r.width / 2 + (r.car ? 0.6 : 0.3));
   for (const r of md.railways) if (!r.bridge && !r.tunnel && !r.level) way(r.pts, 2.4);
   const kept: Building[] = [], stood = sorter<{ r: Pts; bb: ReturnType<typeof bounds> }>();
-  let spare = 0;
+  let spare = 0, tick = 0;
   for (const b of traced) {
+    if (++tick % 32 === 0) yield;
     const bb = bounds(b.outer), [x, z] = ringCentroid(b.outer);
     if (open.some(({ a, bb: w }) => x > w.minX && x < w.maxX && z > w.minZ && z < w.maxZ && pointInRing(x, z, a.outer) && !a.holes.some((h) => pointInRing(x, z, h)))) continue;
     // (a camera's outline wavers: half a metre of it is noise)
@@ -957,7 +968,7 @@ function tidyTraced(md: MapData) {
 /** this much of the ground built over: a leafy suburb has 0.1 to 0.2, Old Delhi 0.3 to 0.6 */
 const PACKED = 0.26;
 
-function dedupeBuildings(md: MapData) {
+function* dedupeBuildings(md: MapData): Generator<void, void> {
   const bs = md.buildings;
   const bb = bs.map((b) => bounds(b.outer));
   const order = bs.map((_, i) => i).sort((a, b) => bb[a].minX - bb[b].minX);
@@ -975,6 +986,7 @@ function dedupeBuildings(md: MapData) {
   };
   const score = (i: number) => (bs[i].tagged ? 1e6 : 0) + (isFinite(bs[i].height) ? bs[i].height : 0) + bs[i].area * 1e-3;
   for (let oi = 0; oi < order.length; oi++) {
+    if (oi % 64 === 63) yield;
     const a = order[oi];
     if (gone.has(a)) continue;
     for (let oj = oi + 1; oj < order.length; oj++) {

@@ -75,8 +75,9 @@ export class Batcher {
     this.add(geo, mat, m, outline);
   }
 
-  build(parent: THREE.Object3D) {
+  *build(parent: THREE.Object3D): Generator<void, void> {
     for (const p of this.patches.values()) {
+      yield;
       const all = join(p.geos.map((q) => q.g)), n = all.getAttribute('position').count, col = new Uint8Array(n * 4).fill(255);
       let v = 0;
       for (const q of p.geos) {
@@ -100,6 +101,7 @@ export class Batcher {
     }
     this.patches.clear();
     for (const g of this.groups.values()) {
+      yield;
       const merged = mergeGeometries(g.geos, false);
       if (!merged) continue;
       merged.computeBoundingSphere();

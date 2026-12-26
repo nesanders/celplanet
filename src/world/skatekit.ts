@@ -71,7 +71,7 @@ function rampGeo(prof: Prof, len: number, v0: number, v1: number, segs: number, 
   return { surface: s, caps: c };
 }
 
-export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], el: Elevation, roads: RoadIndex, B: Batcher, detail: number): SkateKit {
+export function* buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], el: Elevation, roads: RoadIndex, B: Batcher, detail: number): Generator<void, SkateKit> {
   const group = new THREE.Group();
   group.name = 'skatekit';
   const rnd = mulberry32(md.buildings.length * 7 + md.roads.length);
@@ -197,6 +197,7 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
 
   // ---- 1. handrails on every flight of steps (decks already have theirs)
   for (const r of md.roads) {
+    yield;
     if (r.cls !== 'steps' || el.decks.has(r)) continue;
     const p = r.pts;
     for (const sgn of [1, -1]) {
@@ -213,6 +214,7 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
 
   // ---- 2. guard rails along sidewalks, on straight stretches
   for (const r of md.roads) {
+    yield;
     if (!r.car || !r.sidewalk || el.decks.has(r) || r.width < 6) continue;
     const p = r.pts;
     for (let i = 0; i < p.length / 2 - 1; i++) {
@@ -272,6 +274,7 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
   };
   let budget = Math.round(26 * detail);
   for (const { a, b } of openAreas) {
+    yield;
     if (budget <= 0) break;
     for (let tries = 0; tries < 10; tries++) {
       const x = b.minX + rnd() * (b.maxX - b.minX), z = b.minZ + rnd() * (b.maxZ - b.minZ);
@@ -281,6 +284,7 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
   }
   // pedestrian streets: ledges and rails down the middle
   for (const r of md.roads) {
+    yield;
     if (r.cls !== 'pedestrian' || el.decks.has(r) || r.width < 5) continue;
     const p = r.pts;
     for (let i = 0; i < p.length / 2 - 1; i++) {
@@ -297,7 +301,7 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
   }
 
   // ---- 3b. lines: chains of roofs linked by gaps, with a way up from the street and a rail back down
-  const lines = buildLines({
+  const lines = yield* buildLines({
     md, world, infos, roads, B, rnd, detail, freeOf, claim, clearRect, addKicker, addPad, place,
     ramp: (prof, len, v0, v1) => rampGeo(prof, len, v0, v1, 4), art: artMats, rampBody, postMat, count,
   });
@@ -307,6 +311,7 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
   // (not raised parts or canopies: there's open air under their walls)
   const order = infos.filter((i) => i.b.minHeight <= 1).sort(() => rnd() - 0.5);
   for (const info of order) {
+    yield;
     const ring = info.b.outer, n = ring.length / 2;
     for (let e = 0; e < n; e++) {
       const f = (e + 1) % n;
@@ -369,6 +374,7 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
   const roofTops = infos.filter((i) => i.height > 4 && i.b.area > 250 && !i.pitched && !i.crowned);
   let roofK = Math.round(40 * detail);
   for (const info of roofTops.sort(() => rnd() - 0.5)) {
+    yield;
     if (roofK <= 0) break;
     // nearest other roof of similar height within 8-20 m
     let best: BuildingInfo | null = null, bd = 22;
@@ -402,6 +408,7 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
   let wires = Math.round(45 * detail);
   const tall = infos.filter((i) => i.height >= 7 && i.height <= 45 && !i.pitched);
   for (const info of tall.sort(() => rnd() - 0.5)) {
+    yield;
     if (wires <= 0) break;
     let best: BuildingInfo | null = null, bd = 48;
     for (const o of tall) {
@@ -447,6 +454,7 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
   const sleeper = toon(0x5a4438);
   const tracks: SkateKit['tracks'] = [];
   for (const rw of md.railways) {
+    yield;
     const ys = el.railY.get(rw)!;
     const p = rw.pts, n = p.length / 2;
     // the map only gives the track's height at its vertices: split a stretch wherever the ground
@@ -544,7 +552,7 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
 
   // ---- 7. ways out: stadium bowls, courtyards and other pits walled in higher than a jump get
   // escape pads (green) that throw you over the wall onto somewhere you can skate off from
-  escapePits(world, md.half, pads, addPad, count);
+  yield* escapePits(world, md.half, pads, addPad, count);
 
   // starting spots: skate spots first, else the middle of the biggest open plaza or the square's centre
   if (!spots.length) {
@@ -590,12 +598,13 @@ export function buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], 
  * square is flood-filled backwards from its edges: a cell can get out if it can step, jump or drop
  * onto a neighbour that can. Whatever is left over (walled courtyards, stadium pitches) is a pit.
  */
-function escapePits(world: World, half: number, pads: SpringPad[], addPad: (x: number, z: number, y: number, yaw: number, vy: number, h?: number) => void, count: (k: string) => void) {
+function* escapePits(world: World, half: number, pads: SpringPad[], addPad: (x: number, z: number, y: number, yaw: number, vy: number, h?: number) => void, count: (k: string) => void): Generator<void, void> {
   const C = 2.5, N = Math.floor((half * 2) / C), g = PHYS.gravity;
   const climb = (PHYS.jumpSpeed * PHYS.jumpSpeed) / (2 * g) - 0.25; // what a jump gets you up onto
   const X = (i: number) => -half + (i + 0.5) * C;
   const H = new Float32Array(N * N), wet = new Uint8Array(N * N);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    if (!i && j % 16 === 15) yield;
     const x = X(i), z = X(j), k = j * N + i;
     H[k] = world.groundAt(x, z);
     wet[k] = isNaN(world.waterAt(x, z)) ? 0 : 1;
@@ -636,6 +645,7 @@ function escapePits(world: World, half: number, pads: SpringPad[], addPad: (x: n
   let budget = 400;
   pits.sort((a, b) => b.length - a.length);
   for (const cells of pits) {
+    yield;
     const area = cells.length * C * C;
     if (area < 12 || budget <= 0) continue;
     const want = Math.min(4, 1 + Math.floor(area / 5000));

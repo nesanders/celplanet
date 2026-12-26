@@ -47,7 +47,7 @@ function waterTex() {
   return t;
 }
 
-export function buildVenues(md: MapData, world: World, roads: RoadIndex, seed: number, region: RegionId): Venues {
+export function* buildVenues(md: MapData, world: World, roads: RoadIndex, seed: number, region: RegionId): Generator<void, Venues> {
   const c: Ctx = { md, world, roads, P: new Paint(300), D: new Paint(170), G: new Paint(300), W: new Wire(), A: new Wire(), region, ink: (md.venueInk = []), pads: [], counts: {}, crew: new Crew(), used: [] };
   // (a square built twice from the same map starts afresh)
   md.structures = md.structures.filter((s) => !s.made); md.pois = md.pois.filter((p) => !p.made);
@@ -55,15 +55,21 @@ export function buildVenues(md: MapData, world: World, roads: RoadIndex, seed: n
   const each = (kind: string, f: (v: MapData['venues'][number], seed: number) => void, max: number) => md.venues.filter((v) => v.kind === kind).sort((a, b) => areaOf(b) - areaOf(a)).slice(0, max).forEach((v, i) => f(v, seedOf(v) + i));
   each('skatepark', (v, s) => skatepark(c, v, s), 8);
   each('track', (v) => track(c, v), 8);
+  yield;
   each('court', (v, s) => court(c, v, s), 90);
+  yield;
   pools(c, md.venues.filter((v) => v.kind === 'pool').sort((a, b) => areaOf(b) - areaOf(a)).slice(0, 30), seedOf);
+  yield;
   each('site', (v, s) => site(c, v, s), 24);
   each('gym', (v, s) => gym(c, v, s), 16);
   each('dogs', (v, s) => dogs(c, v, s), 10);
+  yield;
   each('graves', (v, s) => graves(c, v, s), 8);
   each('marina', (v, s) => marina(c, v, s), 6);
+  yield;
   const crops = farms(c, md.venues.filter((v) => v.kind === 'farm').sort((a, b) => areaOf(b) - areaOf(a)).slice(0, 120), seedOf);
 
+  yield;
   const group = new THREE.Group(), big = new THREE.Group(), small = new THREE.Group();
   group.name = 'venues'; big.name = 'venues far'; small.name = 'venues near';
   const mat = toon(0xffffff, { vertexColors: true });
@@ -71,6 +77,7 @@ export function buildVenues(md: MapData, world: World, roads: RoadIndex, seed: n
   for (const m of c.P.build(mat)) big.add(m);
   for (const m of c.D.build(mat, true)) small.add(m);
   for (const m of c.G.build(lamp)) small.add(m);
+  yield;
   const wire = toon(0xe4def0, { map: meshTex(), side: THREE.DoubleSide, detail: false });
   wire.alphaTest = 0.4;
   for (const m of c.W.build(wire)) small.add(m);

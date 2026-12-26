@@ -12,7 +12,7 @@ import { augmentParts, personMaterial, personParts, RIG, bake, box } from './mes
 import { GLOWS, glowMaterial } from '../game/face';
 import { planGatherings, type Gathering, type Role, type Slot, type GatherKind, type PropKind } from './gatherings';
 import { planLife } from './life';
-import { onLoop, planIndoors } from './indoors';
+import { onLoop } from './indoors';
 import type { RegionId } from '../geo/region';
 import type { RoadIndex } from '../world/props';
 import { BUSY, CARRY, PAL, dressFor, outfitParts, pickArchetype, type Archetype, type Carry, type Climate, type Outfit } from './outfits';
@@ -155,7 +155,7 @@ export class Crowd implements Actor {
   /** how far off people are drawn (phones: nearer; specks at 120 m cost as much as anyone) */
   drawDist = DRAW_DIST;
 
-  constructor(private md: MapData, private world: World, el: Elevation, private dens: DensityMap, public max = 220, seed = 1, opts: { region?: RegionId; roads?: RoadIndex; near?: { x: number; z: number }; climate?: Climate } = {}) {
+  constructor(private md: MapData, private world: World, el: Elevation, private dens: DensityMap, public max = 220, seed = 1, opts: { region?: RegionId; /** who's in the rooms (planIndoors) */ indoor?: Gathering[]; roads?: RoadIndex; near?: { x: number; z: number }; climate?: Climate } = {}) {
     this.rnd = mulberry32(seed);
     this.group.name = 'crowd';
     this.climate = opts.climate ?? { temp: 18, hour: 13, part: 'day' };
@@ -166,7 +166,7 @@ export class Crowd implements Actor {
     // and everyday life: picnics, sunbathers, kids in the yard, a game on the court… (their own dice again)
     const life = opts.region ? planLife(md, world, opts.roads, dens, opts.region, this.climate, mulberry32(seed ^ 0x3c6ef372), opts.near, big) : [];
     // and whoever's in the rooms
-    const indoor = planIndoors(world.rooms, world, seed ^ 0x1b873593, max > 150 ? 1 : 0.6);
+    const indoor = opts.indoor ?? [];
     const plans = [...big, ...life, ...indoor];
     const gN = plans.reduce((n, g) => n + g.slots.length, 0);
     const walkers = max;

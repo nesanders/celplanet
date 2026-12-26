@@ -331,10 +331,11 @@ export class World {
    * be cut after the fact: where one runs on into a taller neighbour, trim it at the wall and drop
    * the part inside.
    */
-  trimEdgesAtWalls(names = ['roof edge', 'gutter', 'roof ridge']) {
+  *trimEdgesAtWalls(names = ['roof edge', 'gutter', 'roof ridge']) {
     let cut = 0;
     for (const r of this.allRails.slice()) {
       if (!names.includes(r.name)) continue;
+      yield;
       // wholly inside a taller part of the building: nothing to reach
       const c = r.a.clone().lerp(r.b, 0.5);
       if (this.insideBuilding(c.x, c.y, c.z)) { this.removeRail(r); cut++; continue; }

@@ -73,7 +73,7 @@ function reach(v: number, dh: number) {
   return d < 0 ? 0 : (v * (vy + Math.sqrt(d))) / G;
 }
 
-export function buildLines(T: LineTools): Lines {
+export function* buildLines(T: LineTools): Generator<void, Lines> {
   const { world, infos, roads, B } = T;
   let rnd = T.rnd;
   const out: Lines = { lines: [], roofs: [], railKey: new Map(), gaps: new Map() };
@@ -219,6 +219,7 @@ export function buildLines(T: LineTools): Lines {
   // (after the rest and with dice of their own, so the others come out as they would have)
   const decks = cands.filter((i) => i.garage), usual = Math.min(starts.length, 400);
   for (let attempt = 0; attempt < usual + decks.length; attempt++) {
+    yield;
     const extra = attempt >= usual;
     if (!extra && out.lines.length >= want) { attempt = usual - 1; continue; }
     if (attempt === usual) rnd = mulberry32(0x6a7a9e ^ infos.length);

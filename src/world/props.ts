@@ -153,7 +153,7 @@ const BARRIER_AS: Record<string, string> = {
   guard_rail: 'guard_rail', jersey_barrier: 'jersey', block: 'jersey',
 };
 
-export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRoads: Road[], B: Batcher, detail: number, treeOk: (x: number, z: number) => boolean = () => true): Props {
+export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundRoads: Road[], B: Batcher, detail: number, treeOk: (x: number, z: number) => boolean = () => true): Generator<void, Props> {
   const group = new THREE.Group();
   group.name = 'props';
   const rnd = mulberry32(2024);
@@ -242,6 +242,7 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
   const DENSE_MAX = Math.round(14000 * detail), BUSH_MAX = Math.round(6000 * detail);
   const woods: { th: Thicket; needles: number }[] = [];
   for (const a of md.areas) {
+    yield;
     if (a.kind !== 'wood' || polyArea(a.outer) < 1500) continue;
     const th = new Thicket(a.outer, a.holes, world, (x, z) => roads.clearance(x, z) > 1.8 && isNaN(world.waterAt(x, z)) && treeOk(x, z) && world.groundAt(x, z) - world.terrainAt(x, z) < 0.05);
     if (!th.cells) continue;
@@ -260,6 +261,7 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
   for (let c = 0; c < 3; c++) { share[c] = expect[c] > 0 ? Math.min(1, left / expect[c]) : 0; left = Math.max(0, left - expect[c] * share[c]); }
   const bushP = 0.55 * Math.min(1, BUSH_MAX / Math.max(1, edgeCells * 0.55));
   for (const { th, needles } of woods) {
+    yield;
     th.each((x, z, depth) => {
       const c = cls(depth);
       if (dense.length < DENSE_MAX && rnd() < WANT[c] * share[c]) dense.push([x + (rnd() - 0.5) * th.cell, z + (rnd() - 0.5) * th.cell, 1.35 + rnd() * 0.9, rnd() < needles]);
@@ -267,6 +269,7 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
     });
   }
   for (const a of md.areas) {
+    yield;
     if (a.kind !== 'park' && a.kind !== 'wood' && a.kind !== 'grass') continue;
     if (a.kind === 'wood' && polyArea(a.outer) >= 1500) continue;
     const needles = a.leaf === 'needle' ? 1 : a.leaf === 'mixed' ? 0.5 : 0;
@@ -285,11 +288,13 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
   // shared out over every meadow and marsh alike (about 3.5 blades of grass or reeds to a clump)
   let wantT = 0, wantR = 0;
   for (const a of md.areas) {
+    yield;
     if (a.kind === 'wetland') wantR += polyArea(a.outer) / 18 * detail * 3.5;
     else if ((a.kind === 'grass' && a.wild) || a.kind === 'scrub') wantT += polyArea(a.outer) / 14 * detail * 3.5;
   }
   const fT = Math.min(1, TUFT_MAX / Math.max(1, wantT)), fR = Math.min(1, REED_MAX / Math.max(1, wantR));
   for (const a of md.areas) {
+    yield;
     const grassy = (a.kind === 'grass' && a.wild) || a.kind === 'scrub', wet = a.kind === 'wetland';
     if (!grassy && !wet) continue;
     const b = bounds(a.outer), area = polyArea(a.outer);
@@ -312,6 +317,7 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
   }
   // street trees along leafy streets
   for (const r of groundRoads) {
+    yield;
     if (!r.car || !/residential|tertiary|secondary|living_street|unclassified/.test(r.cls) || rnd() > 0.55 * detail) continue;
     for (const sgn of [1, -1]) {
       const line = offsetLine(r.pts, sgn * (r.width / 2 + 1.6));
@@ -328,6 +334,7 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
   trunkGeo.translate(0, 1.3, 0);
   const crownParts: THREE.BufferGeometry[] = [];
   for (const [x, y, z, s] of [[0, 3.6, 0, 1.6], [0.7, 3.1, 0.3, 1.1], [-0.6, 3.2, -0.4, 1.15], [0.1, 4.5, 0.1, 1.05]]) {
+    yield;
     const g = new THREE.IcosahedronGeometry(s, 0);
     g.translate(x, y, z);
     crownParts.push(g);
@@ -353,6 +360,7 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
   })();
   const solid = trees.length;
   for (const [x, z, sc, needle] of dense) {
+    yield;
     trees.push([x, z, sc, needle, needle]);
     // just the trunk is solid (thin, so there's room to weave between them)
     const y = world.terrainAt(x, z), r = 0.15 * sc;
@@ -371,6 +379,7 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
   const autumn = Math.abs(lat) > 33 && Math.abs(lat) < 62 && (lat > 0 ? month >= 8 && month <= 10 : month >= 2 && month <= 4);
   const fall = ['#f0a63a', '#e8763a', '#d84a3a', '#f2c84a', '#c8843a', '#8cb84a'];
   let bi = 0, pi = 0;
+  yield;
   trees.forEach(([x, z, s, needle, evergreen], i) => {
     const y = world.terrainAt(x, z);
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28);
@@ -499,6 +508,7 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
   // when nothing says either way, bigger streets get them; streets tagged lit=no stay dark
   const anyLit = groundRoads.some((r) => r.lit !== undefined);
   for (const r of groundRoads) {
+    yield;
     if (lamps.length > 2500) break;
     const want = r.lit ?? (!anyLit && lamps.length < 40 && r.car && /primary|secondary|tertiary|trunk/.test(r.cls));
     if (!want) continue;
@@ -556,6 +566,7 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
   const hedgeMat = toon(0x4fa556, { bands: 3 });
   const fenceMat = toon(0x9a8fb8);
   for (const bar of md.barriers) {
+    yield;
     const p = bar.pts;
     // what the map's barrier=* lines become: kerbs, gates, ditches, chains and the like are no
     // obstacle at all (a kerb drawn as a 1.4 m wall blocked streets); crash barriers are low and solid
@@ -596,6 +607,7 @@ export function buildProps(md: MapData, world: World, roads: RoadIndex, groundRo
     }
   }
 
+  yield;
   // ---- water surface: a plane per wet grid sample, slightly oversized so it meets the banks
   const hf = world.terrain;
   const wpos: number[] = [];

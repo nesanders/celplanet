@@ -137,7 +137,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   // (what stands in the playgrounds is settled first: the ground is painted to suit)
   const roads = new RoadIndex(md.roads);
   const vseed = Math.abs(Math.round(md.proj.lat0 * 1e4) * 11 ^ Math.round(md.proj.lon0 * 1e4) * 3);
-  const venues = buildVenues(md, world, roads, vseed, regionAt(md.proj.lat0, md.proj.lon0).id);
+  const venues = await steps(buildVenues(md, world, roads, vseed, regionAt(md.proj.lat0, md.proj.lon0).id));
   prof.mark('venues');
   const gear = planPlay(md, world, roads, Math.abs(Math.round(md.proj.lat0 * 1e4) * 5 ^ Math.round(md.proj.lon0 * 1e4)));
   prof.mark('plan playgrounds');
@@ -168,13 +168,13 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   group.add(play.group, venues.group);
   prof.mark('playgrounds');
   world.asking = 'trees';
-  const props = buildProps(md, world, roads, groundRoads, B, opts.detail, clearOfRides(md, cover.treeOk));
+  const props = await steps(buildProps(md, world, roads, groundRoads, B, opts.detail, clearOfRides(md, cover.treeOk)));
   world.asking = '';
   group.add(props.group);
   prof.mark('props');
   await pause();
   progress(0.8, 'building the skate spots…');
-  const kit = buildSkateKit(md, world, buildings.infos, el, roads, B, opts.detail);
+  const kit = await steps(buildSkateKit(md, world, buildings.infos, el, roads, B, opts.detail));
   group.add(kit.group);
   prof.mark('skate kit');
   await pause();
@@ -188,7 +188,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   prof.mark('map features');
   await pause();
   // buildings' own grind edges stop where they meet a taller neighbour
-  world.trimEdgesAtWalls();
+  await steps(world.trimEdgesAtWalls());
   prof.mark('trim edges');
   const boards = buildBillboards(md, world, buildings.infos, roads, Math.round(md.proj.lat0 * 1e4));
   group.add(boards.group);
@@ -215,7 +215,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   await pause();
   const smalls = new THREE.Group(), bigs = new THREE.Group();
   smalls.name = 'small'; bigs.name = 'big';
-  B.build(smalls); BF.build(bigs);
+  await steps(B.build(smalls)); await steps(BF.build(bigs));
   group.add(smalls, bigs);
   prof.mark('batch merge');
   await pause();

@@ -370,6 +370,7 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
   const courts = carveCourts(md);
   // and rooms to skate into: chosen here, hollowed out as their building goes up
   const rooms = interiors ? planInteriors(md, world, courts) : null;
+  await pause();
   // neighbourhood density: footprint coverage on a 50 m grid, smoothed
   const G = Math.ceil((half * 2) / 50), cov = new Float32Array(G * G);
   const cell = (x: number, z: number) => Math.min(G - 1, Math.max(0, Math.floor((x + half) / 50))) + Math.min(G - 1, Math.max(0, Math.floor((z + half) / 50))) * G;
@@ -416,6 +417,7 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
   dropAhead();
   const storeMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRADIENT_3, vertexColors: true, emissive: 0xffffff, emissiveIntensity: 0 });
   addRooms(storeMat, store, 4, [0, 0], store);
+  await pause();
   /** the shop fronts along an arcade */
   let innerMat: THREE.MeshToonMaterial | null = null;
   const decorQ: (() => void)[] = [];

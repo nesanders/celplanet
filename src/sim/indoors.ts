@@ -169,9 +169,13 @@ export function onLoop(lp: Loop, t: number, side: number, out: { x: number; y: n
   out.yaw = f === 0 && lp.face[i] !== null ? lp.face[i]! : Math.atan2(dx, dz);
 }
 
-export function planIndoors(rooms: Room[], world: World, seed: number, full: number): Gathering[] {
+/** its own dice, from the crowd's */
+export const crowdSeed = (seed: number) => seed ^ 0x1b873593;
+
+export function* planIndoors(rooms: Room[], world: World, seed: number, full: number): Generator<void, Gathering[]> {
   const out: Gathering[] = [];
   for (const [ri, room] of rooms.entries()) for (const [fi, level] of (room.floors ?? [undefined]).entries()) {
+    yield;
     const r = mulberry32(seed ^ (0x51ab7 + ri * 7919 + fi * 104729)), nav = new Nav(room, world, level), folk = level?.folk ?? room.folk;
     // (it's busiest at street level)
     const fill = room.kind === 'mall' ? full * (full < 1 ? 0.65 : 0.8) : level?.ring ? full * 0.6 : full;
