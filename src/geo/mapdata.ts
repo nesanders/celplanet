@@ -422,6 +422,9 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
   for (;;) { const r = it.next(); if (r.done) return r.value; }
 }
 
+/** a waterfall somebody built: a fountain, or the one in the mall */
+const made = (t: Record<string, string>) => t.amenity === 'fountain' || !!t.artwork_type || t.indoor === 'yes' || !!t.fountain;
+
 /** the same, a step at a time */
 export function* readOsm(osm: OsmData, lat: number, lon: number, half: number): Generator<void, MapData> {
   const proj = new Proj(lat, lon);
@@ -610,7 +613,7 @@ export function* readOsm(osm: OsmData, lat: number, lon: number, half: number): 
     if (e.type === 'node') {
       const k = poiKind(t);
       const x = proj.x(e.lon), z = proj.z(e.lat);
-      if (t.waterway === 'waterfall' || t.natural === 'waterfall') { if (Math.abs(x) < half && Math.abs(z) < half) (md.fallMarks ??= []).push({ pts: [x, z], kind: 'waterfall', name: t.name }); continue; }
+      if (t.waterway === 'waterfall' || t.natural === 'waterfall') { if (!made(t) && Math.abs(x) < half && Math.abs(z) < half) (md.fallMarks ??= []).push({ pts: [x, z], kind: 'waterfall', name: t.name }); continue; }
       if (t.leisure === 'playground' && Math.abs(x) < half - 14 && Math.abs(z) < half - 14) { md.playgrounds.push({ outer: patchAt(x, z, 9), holes: [], name: t.name, gear: [], guess: true }); continue; }
       if (t.leisure === 'fitness_station' && Math.abs(x) < half - 14 && Math.abs(z) < half - 14) { md.venues.push({ kind: 'gym', outer: patchAt(x, z, 6), holes: [], name: t.name, guess: true }); continue; }
       if (t.playground) { const q = gearKind(t); if (q && Math.abs(x) < half - 6 && Math.abs(z) < half - 6) gear.push({ kind: q, x, z }); continue; }
@@ -726,7 +729,7 @@ export function* readOsm(osm: OsmData, lat: number, lon: number, half: number): 
       for (const piece of clipLine(pts, half)) md.railways.push({ pts: piece.pts, bridge: up, layer: up ? Math.max(1, layer) : Math.max(0, layer), tunnel, kind: t.railway, name: t.name, level: upstairs || undefined, siding: /^(yard|siding|spur|crossover)$/.test(t.service ?? '') || undefined });
       continue;
     }
-    if ((/^(waterfall|weir|dam)$/.test(t.waterway ?? '') || t.natural === 'waterfall') && pts.length > 3) (md.fallMarks ??= []).push({ pts, kind: t.waterway ?? 'waterfall', name: t.name });
+    if ((/^(waterfall|weir|dam)$/.test(t.waterway ?? '') || t.natural === 'waterfall') && !made(t) && pts.length > 3) (md.fallMarks ??= []).push({ pts, kind: t.waterway ?? 'waterfall', name: t.name });
     if (t.waterway && /^(river|canal|stream)$/.test(t.waterway) && t.tunnel !== 'yes' && t.tunnel !== 'culvert') {
       const width = num(t.width) || (t.waterway === 'river' ? 14 : t.waterway === 'canal' ? 9 : 2.5);
       for (const piece of clipLine(pts, half + 30)) md.waterlines.push({ pts: piece.pts, width, kind: t.waterway as 'river' | 'canal' | 'stream' });

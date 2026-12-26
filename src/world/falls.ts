@@ -157,8 +157,8 @@ export function terraces(
     if (!B.foot.size && B.top.size && mine.length > 120) { B.hi = pct([...B.top].map(O), 0.5); B.lo = pct(mine.map(O), 0.08); B.k = 1; for (const c of mine) if (O(c) < B.lo + (B.hi - B.lo) * 0.15) B.foot.add(c); }
     if (!B.top.size || !B.foot.size) { const v = pct([...edge].map(O), 0.5); for (const c of mine) o[at(c)] = v; B.hi = B.lo = v; continue; }
     // (a long low step right across a wide river is the survey's, not the river's)
-    // (in a town a "waterfall" of a metre or two is a fountain or something in a mall)
-    B.ok = mark ? D >= (city && mark.kind === 'waterfall' ? 4 : 0.9) : D >= (city || mine.length > 150 ? 5 : 3.5) ? runs(lines, hf, bandOf, b, O, mid, comp, id) : false;
+    // (in a city the survey sees towers and terraces in the harbour: there it has to be on the map, and more than a metre or two)
+    B.ok = mark ? D >= (city && mark.kind === 'waterfall' ? 4 : 0.9) : !city && D >= (mine.length > 150 ? 5 : 3.5) ? runs(lines, hf, bandOf, b, O, mid, comp, id) : false;
   }
   if (!bands.some((b) => b.ok)) return null;
   // (where there's one the rest are too: a fall comes down on every side of the pool under it)

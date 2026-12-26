@@ -605,6 +605,7 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
       const mat = kind === 'hedge' ? hedgeMat : kind === 'fence' || kind === 'guard_rail' ? fenceMat : wallMat;
       const top = Math.max(ya, yb) + h;
       // a garden wall the map runs into a building stops at the building
+      if (world.insideBuilding((ax + bx) / 2, (ya + yb) / 2 + 0.5, (az + bz) / 2)) { prev = null; continue; }
       if (world.railHitsWall(new THREE.Vector3(ax, ya + h, az), new THREE.Vector3(bx, yb + h, bz))) { prev = null; continue; }
       B.add(slant(len, h + 0.5, th, ang, (ax + bx) / 2, (ya + yb + h - 0.5) / 2, (az + bz) / 2, rise), mat);
       // solid, thin ones included (a sampled height field needs some thickness to find them)
