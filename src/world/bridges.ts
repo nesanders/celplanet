@@ -103,6 +103,61 @@ export function bridgeCrossings(md: MapData, world: World) {
   return made;
 }
 
+/**
+ * A deck lifted clear of the ground all along: points are put in where a rise comes through it, and
+ * across a slope it's lifted some, so the uphill side isn't buried (not all the way beside a bank or a
+ * wall). Where it meets other ways it stays put, and the lift eases in from there.
+ */
+function overGround(r: Road, ys: Float32Array, ground: (x: number, z: number) => number, joined: (node: number) => boolean): Float32Array {
+  const p = r.pts, n = p.length / 2, s = cumLen(p), W = (r.width + (r.sidewalk ? 3 : 0) + (r.car ? 1 : 0.6)) / 2;
+  const fixed: number[] = [], stays = (i: number) => i === 0 || i === n - 1 || (!!r.nodes[i] && joined(r.nodes[i]));
+  for (let i = 0; i < n; i++) if (stays(i)) fixed.push(s[i]);
+  /** how high it has to be, `d` along, at (x, z) on the way (ux, uz) */
+  const need = (x: number, z: number, ux: number, uz: number, d: number) => {
+    const c = ground(x, z); let off = Infinity; for (const q of fixed) off = Math.min(off, Math.abs(q - d));
+    return Math.max(c, Math.min(c + Math.min(0.5, off * 0.2), Math.max(ground(x - uz * W, z + ux * W), ground(x + uz * W, z - ux * W)))) + 0.04;
+  };
+  const Y = Float32Array.from(ys), pts: number[] = [], nodes: number[] = [], out: number[] = [];
+  let more = false;
+  for (let i = 1; i < n - 1; i++) {
+    if (stays(i)) continue;
+    const dx = p[i * 2 + 2] - p[i * 2 - 2], dz = p[i * 2 + 3] - p[i * 2 - 1], l = Math.hypot(dx, dz) || 1;
+    Y[i] = Math.max(Y[i], need(p[i * 2], p[i * 2 + 1], dx / l, dz / l, s[i]));
+  }
+  for (let i = 0; i < n; i++) {
+    pts.push(p[i * 2], p[i * 2 + 1]); nodes.push(r.nodes[i] ?? 0); out.push(Y[i]);
+    if (i === n - 1) break;
+    const L = s[i + 1] - s[i]; if (L < 1.2) continue;
+    const ux = (p[i * 2 + 2] - p[i * 2]) / L, uz = (p[i * 2 + 3] - p[i * 2 + 1]) / L, k = Math.ceil(L / 0.75), at: number[] = [];
+    for (let j = 0; j <= k; j++) { const d = (L * j) / k; at.push(need(p[i * 2] + ux * d, p[i * 2 + 1] + uz * d, ux, uz, s[i] + d)); }
+    /** the worst place between two points, and then either side of it */
+    const split = (a: number, ya: number, b: number, yb: number) => {
+      let worst = 0.06, w = -1;
+      for (let j = a + 1; j < b; j++) { const under = at[j] - (ya + ((yb - ya) * (j - a)) / (b - a)); if (under > worst) { worst = under; w = j; } }
+      if (w < 0) return;
+      split(a, ya, w, at[w]);
+      const d = (L * w) / k; pts.push(p[i * 2] + ux * d, p[i * 2 + 1] + uz * d); nodes.push(0); out.push(at[w]); more = true;
+      split(w, at[w], b, yb);
+    };
+    split(0, Y[i], k, Y[i + 1]);
+  }
+  if (!more) return Y;
+  // where the ground comes up like a wall (a quay, a bank), a ramp up to it instead of a step: the
+  // low side's brought up, as far as the nearest join on that side lets it be
+  const m = out.length, S = cumLen(pts), pin = nodes.map((nd, i) => i === 0 || i === m - 1 || (!!nd && joined(nd))), base = out.slice(), G0 = r.car ? 0.2 : r.cls === 'steps' ? 0.9 : 0.42;
+  for (let a = 0, b = 1; b < m; b++) {
+    if (!pin[b]) continue;
+    // (no gentler than the whole way between the joins)
+    const G = Math.max(G0, (Math.abs(out[b] - out[a]) / Math.max(0.1, S[b] - S[a])) * 1.15);
+    const lift = (i: number, from: number) => { const top = Math.min(out[a] + G * (S[i] - S[a]), out[b] + G * (S[b] - S[i]), base[i] + 4); out[i] = Math.max(out[i], Math.min(top, out[from] - G * Math.abs(S[i] - S[from]))); };
+    for (let i = a + 1; i < b; i++) lift(i, i - 1);
+    for (let i = b - 1; i > a; i--) lift(i, i + 1);
+    a = b;
+  }
+  r.pts = pts; r.nodes = nodes;
+  return Float32Array.from(out);
+}
+
 export function elevate(md: MapData, world: World): Elevation {
   const roadY = new Map<Road, Float32Array>();
   const decks = new Set<Road>();
@@ -317,6 +372,24 @@ export function elevate(md: MapData, world: World): Elevation {
     const D = r.cls === 'steps' ? Math.max(lineLength(p), (deckH - g0) / 0.65) : Math.max(r.car ? 60 : 20, (deckH - g0) / (r.car ? 0.1 : 0.25));
     climb(r, hit as 0 | 1, deckH, 0, D);
   }
+  // Every height so far is at a point of the map: a rise between two of them would swallow the way
+  // (a footpath up to a bridge went under the grass for metres). Bring it up over the ground.
+  // (first the joins that lie part way down a bank: with only decks meeting there, up level with the top)
+  {
+    const joins = new Map<number, { r: Road; k: number }[]>();
+    for (const r of decks) r.nodes.forEach((nd, k) => { if (!nd) return; let l = joins.get(nd); if (!l) joins.set(nd, l = []); l.push({ r, k }); });
+    for (const [nd, l] of joins) {
+      if ((at.get(nd) ?? []).some((r) => !decks.has(r))) continue;
+      const y0 = Math.max(...l.map(({ r, k }) => roadY.get(r)![k])); let y = y0;
+      for (const { r, k } of l) for (const e of [k - 1, k + 1]) {
+        const p = r.pts; if (e < 0 || e >= p.length / 2) continue;
+        const x = p[k * 2], z = p[k * 2 + 1], dx = p[e * 2] - x, dz = p[e * 2 + 1] - z, L = Math.hypot(dx, dz);
+        for (const d of [1, 2, 3]) if (d <= L) y = Math.max(y, ground(x + (dx / L) * d, z + (dz / L) * d) + 0.04 - d * 0.1);
+      }
+      if (y > y0 + 0.2 && y < y0 + 6) for (const { r, k } of l) roadY.get(r)![k] = y;
+    }
+  }
+  for (const r of decks) { const ys = overGround(r, roadY.get(r)!, ground, (nd) => (at.get(nd)?.length ?? 0) > 1); roadY.set(r, ys); }
   const railY = new Map<Railway, Float32Array>();
   for (const rw of md.railways) {
     const p = rw.pts, n = p.length / 2, ys = new Float32Array(n);

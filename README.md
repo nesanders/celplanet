@@ -749,6 +749,9 @@ an icon. Every wall you've hit shows your current tag.
   a painted texture with roads, lane markings, zebra crossings, parking stalls and cel cast shadows.
   Collision is a height field over a spatial grid, as in the original engine, extended with decks,
   arbitrary-angle walls and moving car roofs.
+  Raised streets and paths take their height at each point of the map, and get more points wherever
+  the ground comes up through them in between (`overGround`), so a street climbing to a bridge is
+  never lost under a rise; where the ground steps up like a wall they ramp up to it.
 - **Lines** (`src/world/lines.ts`, scored by `src/game/gaps.ts`): roof-to-roof runs with lift rails,
   aimed pads, wires and rails back down, built before the rest of the kit so they get first pick of space.
 - **Skate kit** (`src/world/skatekit.ts`): procedurally placed on top of the real layout — handrails
