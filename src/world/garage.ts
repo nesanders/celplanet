@@ -340,6 +340,7 @@ export function buildGarage(p: RoomPlan, ctx: RoomCtx, own: Own): { room: Room; 
     const block = (u: number, v: number, turn: number, hu: number, hv: number) => { const [x, z] = P2(u, v); blocks.push({ x, z, ang: ang + turn, hu, hv }); };
     block(0, 0, 0, mid.u, mid.v); block(lift.u, lift.v, 0, lift.hu, lift.hv);
     // (nothing so tall there's no room for you on top of it)
+    // (under a low ceiling there may be no car you could still get over: that floor stands empty)
     const types = lv === n ? CARS : CARS.filter((q) => q.H + 1.5 <= F - SLAB + 0.08);
     const lane = lv === jumpAt && g.jump ? g.jump : null, placed: { u: number; v: number; e: number; car: boolean; a: number }[] = [];
     const len = R0.length / 2, fullness = lv === 0 ? 0.62 : lv === n ? 0.24 : 0.58 - 0.2 * (lv / n);
@@ -369,7 +370,7 @@ export function buildGarage(p: RoomPlan, ctx: RoomCtx, own: Own): { room: Room; 
         // pillars down the middle rows, between one bay and the next
         if (inner && nv > 0 !== (av < 0 && !lines.some((l) => l.v === av && l.two)) && i % 3 === 1) { const [pu, pv] = q(-2.5, -1.3); posts.set(`${pu.toFixed(1)},${pv.toFixed(1)}`, [pu, pv]); }
         run++;
-        const car = rnd() < fullness; placed.push({ u, v, e, car, a: turn });
+        const car = rnd() < fullness && types.length > 0; placed.push({ u, v, e, car, a: turn });
         if (car) {
           const type = types[Math.floor(rnd() * types.length)], nose = rnd() < 0.7 ? Math.PI : 0, a = turn + nose, o = (rnd() - 0.5) * 0.3, [cu, cv] = q(-0.1 + o, (rnd() - 0.5) * 0.2);
           parked(k, cu, cv, a, y + 0.02, type, hex(PAINTS[Math.floor(rnd() * PAINTS.length)]));
