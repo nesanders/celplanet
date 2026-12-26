@@ -832,7 +832,8 @@ export function addNearGround(m: THREE.Material, near: NearGround) {
           vec2 have = uNearTiles[int(slot.y) * 3 + int(slot.x)];
           vec2 d = abs(vWPos.xz - uNearC);
           float inside = (1.0 - smoothstep(uNearT * 1.5 - 12.0, uNearT * 1.5 - 2.0, max(d.x, d.y))) * step(distance(have, tile), 0.5);
-          if (inside > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(uNear, fract(vWPos.xz / (uNearT * 3.0))).rgb, inside);
+          // (left to the sampler to wrap: a fract() here jumps at the seam, which reads as very far away, and drew a dashed line)
+          if (inside > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(uNear, vWPos.xz / (uNearT * 3.0)).rgb, inside);
         }`);
   };
   m.customProgramCacheKey = () => `${prevKey()}|near`;

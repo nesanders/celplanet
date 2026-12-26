@@ -1,4 +1,4 @@
-import { groundFrom, type Terrain } from './elevation';
+import { groundFrom, Heightfield, type Terrain } from './elevation';
 import type { MapData } from './mapdata';
 
 // Some elevation sources aren't bare earth where a city is dense and tall: radar (SRTM) heights
@@ -67,7 +67,33 @@ function morph(a: Float32Array, n: number, r: number, max: boolean) {
  */
 function opening(a: Float32Array, n: number, r: number) { return morph(morph(a, n, r, false), n, r, true); }
 
+/**
+ * Land below sea level (Death Valley, the Dead Sea, Baku, a polder): heights under zero are the sea
+ * bed anywhere else, and came out flooded. It's land if a good part of what's mapped on the ground
+ * stands down there; how far to lift it all, so that only what's lower still counts as sea.
+ */
+function sunken(t: Terrain, md: MapData): number {
+  const { raw } = t, at: number[] = [];
+  for (const r of md.roads) if (!r.bridge && r.layer === 0) for (let k = 0; k < r.pts.length; k += 2) at.push(raw.at(r.pts[k], r.pts[k + 1]));
+  for (const b of md.buildings) if (!b.traced) at.push(raw.at(b.outer[0], b.outer[1]));
+  if (at.length < 20 || at.filter((h) => h < -2).length < at.length * 0.3) return 0;
+  // (with no coast in the square there's no sea in it: what water there is, is mapped)
+  let low = Infinity;
+  if (md.coast?.length) low = at.sort((a, b) => a - b)[Math.floor(at.length * 0.01)];
+  else for (const h of raw.data) low = Math.min(low, h);
+  return Math.max(0, 3 - low);
+}
+
+/** the terrain with what isn't land taken out of it, and land that's under sea level told from the sea bed */
 export function bareEarth(t: Terrain, md: MapData): Terrain {
+  const lift = t.ok ? sunken(t, md) : 0;
+  if (!lift) return settle(t, md);
+  const raw = new Heightfield(t.raw.n, t.raw.x0, t.raw.z0, t.raw.step, t.raw.data.map((h) => h + lift)), g = groundFrom(raw, raw.data);
+  const r = settle({ ...t, raw, hf: g.hf, base: g.base }, md);
+  return { ...r, base: r.base - lift };
+}
+
+function settle(t: Terrain, md: MapData): Terrain {
   if (!t.ok) return t;
   const raw = t.raw, n = raw.n, st = raw.step, x0 = raw.x0, z0 = raw.z0, N = n * n;
   // the main roads, every 40 m along them (on the ground: not bridges, not raised)
