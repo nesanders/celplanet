@@ -529,7 +529,7 @@ an icon. Every wall you've hit shows your current tag.
   issue, which the next clean run closes. Mount Everest is flagged as bare land and goes straight to the bare hills.
   Presets ship their topography too: `tools/bake_elevation.ts` samples the elevation tiles through
   the game's own code (`sampleTerrain` in `src/geo/elevation.ts`) and writes the height grid as
-  `public/presets/<slug>.elev.gz` (decimetre steps, gzipped: 30–110 KB each, 1.9 MB for all 39,
+  `public/presets/<slug>.elev.gz` (decimetre steps, gzipped: 30–110 KB each, 2 MB for all 40,
   against 15–20 MB of raw tiles), identical to a live load to within 5 cm. A preset then needs no
   network at all; the monthly workflow bakes any preset that has no grid yet.
 - **Missing buildings** (`src/geo/footprints.ts`). OpenStreetMap is drawn by hand, and in many places
@@ -1135,7 +1135,10 @@ until you ask.
 - **Favourites**: the card for any square you pick has a star; up to ten squares beyond the presets
   can be starred. A favourite's map data and terrain are saved on the device (Cache API) when you
   star it, or the first time you skate it, so it plays offline in the installed app. A saved copy
-  isn't saved again on every load; one that came from the simpler tile map (when Overpass was busy)
+  isn't saved again on every load. The saved map always carries the buildings OpenStreetMap lacks
+  (from Overture Maps): a full map that arrives in the background gets them before it replaces the
+  copy, and favourites saved without them are completed on the globe screen when you're online. The
+  last dozen squares you skated stay on the device too, quick maps included. One that came from the simpler tile map (when Overpass was busy)
   gets one short try at the full map each time you load it online. They're listed first in the preset
   menu, and **FAVORITE** is in the pause menu. ✎ on the card (or RENAME FAVORITE in the pause menu)
   gives one a name of your own, up to 40 characters: it shows on the globe screen, in the HUD and
@@ -1214,6 +1217,29 @@ and small ones are merged per patch of ground, and the small ones are dropped at
   stubble. Plants are only stood up near the skater, and bow down around them and in the way of the
   camera. Also vineyards with wires to grind, orchards, allotments with sheds, polytunnels, and
   farmyards with barns, silos, tractors and haystacks.
+
+### Waterfalls
+
+Rivers used to be levelled reach by reach, so a waterfall came out as a slope. Now a river with falls in
+it steps down (`src/world/falls.ts`).
+
+- **Where**: from the elevation data, wherever a river drops steeply along its course, and wherever the
+  map marks a waterfall, weir or dam across it. A marked line decides where the edge is when the survey
+  is vague about it. In a city it has to be on the map: over a harbour the survey sees the towers. Built
+  waterfalls (fountains, the one in the mall) aren't counted.
+- **What happens to the land**: each stretch between falls gets its own water level, the ramp the survey
+  shows becomes a cliff, and the rock beside it is painted as rock. Streets keep their slope.
+- **Small streams** aren't cut into the ground; where one comes down a steep face, the falling water
+  follows the rock (Multnomah, Yosemite).
+- **What you see and hear**: banded, streaked water that whitens on its way down, foam and spray at the
+  foot, a rainbow by day at the biggest one, and a roar that gets deeper with size and louder as you get
+  near. Falls are white lines on the map, and named ones introduce themselves with their height.
+- **Going over**: you can. You land in the pool and are fished out as from any water. Boats and
+  swimming animals keep away from the edge.
+- **Try**: Niagara Falls in the menu (the Horseshoe, American and Bridal Veil falls, with Clifton Hill
+  and Queen Victoria Park beside them), or search for Iguazu, High Force, Minnehaha, Rochester, Rhine
+  Falls, Montmorency. Where the map and the survey disagree by a few hundred metres, as at Victoria
+  Falls, only parts of the falls come out.
 
 ### Amusement parks
 
