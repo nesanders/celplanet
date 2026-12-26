@@ -223,7 +223,7 @@ export function* buildField(md: MapData, world: World, infos: BuildingInfo[], ro
     return lanes.some((l) => { for (let i = 0; i + 3 < l.p.length; i += 2) for (const [a, b] of pts) if (segDist(a, b, l.p[i], l.p[i + 1], l.p[i + 2], l.p[i + 3])[0] < l.w) return true; return false; });
   };
   const place = (stand: Stand | null, x: number, z: number, yaw: number, room: number, chance: number, slot = false): boolean => {
-    const fits = usable.filter((k) => planeSpan(k) <= room - 2 && (!stand || !bridgeAt(x, z, 26) || planeLen(k) > 24)).sort((p, q) => planeSpan(q) - planeSpan(p));
+    const fits = usable.filter((k) => planeSpan(k) <= room - 2 && (!stand || !bridgeAt(x, z, 42) || (planeLen(k) > 24 && k !== 'prop'))).sort((p, q) => planeSpan(q) - planeSpan(p));
     if (!fits.length) return false;
     let k0 = rnd() < 0.7 ? 0 : Math.min(fits.length - 1, 1 + Math.floor(rnd() * 2)); if (room > 88 && fits.length > 2) k0 = Math.floor(rnd() * Math.min(4, fits.length));
     for (const kind of [...fits.slice(k0), ...fits.slice(0, k0).reverse()]) {
@@ -239,7 +239,7 @@ export function* buildField(md: MapData, world: World, infos: BuildingInfo[], ro
       }
       if (byLane(px, pz, yaw, kind)) continue;
       // (if there's a jet bridge, the door goes where that ends)
-      if (stand) { const n = Math.sin(yaw), q = Math.cos(yaw), st = planeStock(kind); for (const b of a.bridges) for (const i of [0, b.length - 2]) { const dx = b[i] - px, dz = b[i + 1] - pz, w = dx * n + dz * q - st.door.z, u = Math.abs(dx * q - dz * n); if (u < st.r + 9 && Math.abs(w) < 14 && Math.abs(w) > 0.3 && clear(px + n * w, pz + q * w, yaw, kind) && !byLane(px + n * w, pz + q * w, yaw, kind)) { px += n * w; pz += q * w; break; } } }
+      if (stand) { const n = Math.sin(yaw), q = Math.cos(yaw), st = planeStock(kind); for (const b of a.bridges) for (const i of [0, b.length - 2]) { const dx = b[i] - px, dz = b[i + 1] - pz, w = dx * n + dz * q - st.door.z, u = Math.abs(dx * q - dz * n); if (u < st.r + 9 && Math.abs(w) < 20 && Math.abs(w) > 0.3 && clear(px + n * w, pz + q * w, yaw, kind) && !byLane(px + n * w, pz + q * w, yaw, kind)) { px += n * w; pz += q * w; break; } } }
       taken.push({ x: px, z: pz, yaw, kind });
       if (stand) lead(stand, kind);
       if (rnd() > chance) return true;
@@ -319,12 +319,12 @@ export function* buildField(md: MapData, world: World, infos: BuildingInfo[], ro
       if (!inside(pts[i], pts[i + 1], 3) || !inside(pts[i + 2], pts[i + 3], 3)) { bad = true; break; }
       const up = (u: number) => ((yb - ya) * u) / l, q = (u: number, h: number, v: number) => f.p(u, up(u) + h, v);
       for (const s of [1, -1]) {
-        const side = (h0: number, h1: number, hex: number, o: number) => { const A = q(0, h0, s * (w + o)), B = q(e, h0, s * (w + o)), C = q(e, h1, s * (w + o)), D = q(0, h1, s * (w + o)); if (s > 0) c.P.quad(D, C, B, A, hex); else c.P.quad(A, B, C, D, hex); };
+        const side = (h0: number, h1: number, hex: number, o: number) => { const A = q(0, h0, s * (w + o)), B = q(e, h0, s * (w + o)), C = q(e, h1, s * (w + o)), D = q(0, h1, s * (w + o)); if (s > 0) c.P.quad(A, B, C, D, hex); else c.P.quad(D, C, B, A, hex); };
         side(-0.35, tall, 0xeef0fa, 0); side(1.0, 1.95, GLASSY, 0.03); side(-0.35, 0.1, HIVIS, 0.04);
         f.rail([0, tall + 0.05, s * w], [l, up(l) + tall + 0.05, s * w], 'jet bridge');
       }
       c.P.quad(q(0, tall, w), q(e, tall, w), q(e, tall, -w), q(0, tall, -w), 0xc4c2da); c.P.quad(q(0, -0.35, -w), q(e, -0.35, -w), q(e, -0.35, w), q(0, -0.35, w), 0x8a88a8);
-      for (const [u, s] of [[0, -1], [e, 1]]) { const A = q(u, -0.35, -w), B = q(u, -0.35, w), C = q(u, tall, w), D = q(u, tall, -w); if (s > 0) c.P.quad(D, C, B, A, 0xb6b4d0); else c.P.quad(A, B, C, D, 0xb6b4d0); }
+      for (const [u, s] of [[0, -1], [e, 1]]) { const A = q(u, -0.35, -w), B = q(u, -0.35, w), C = q(u, tall, w), D = q(u, tall, -w); if (s > 0) c.P.quad(A, B, C, D, 0xb6b4d0); else c.P.quad(D, C, B, A, 0xb6b4d0); }
       f.surf(0, e, -w, w, (u) => up(u) + tall, 'jet bridge', { deck: true, under: tall + 0.4 });
     }
     if (bad) continue;
@@ -417,7 +417,7 @@ export function* buildField(md: MapData, world: World, infos: BuildingInfo[], ro
     world.add(new Frame(c, x, z, 0, y).solid(0, 0, 0.14, 0.14, 6, 'windsock')); count('windsocks');
   }
   // ---- lights: edges white, ends green and red, taxiways blue; the approach's; the four that say you're on the slope
-  const glow = (x: number, z: number, hex: number, h = 0.32, r = 0.17) => { if (!inside(x, z, 2) || !isNaN(world.waterAt(x, z)) || world.groundAt(x, z) - ground(x, z) > 0.3) return; const y = ground(x, z); c.D.bar(new THREE.Vector3(x, y - 0.05, z), new THREE.Vector3(x, y + h - 0.08, z), 0.05, HIVIS, 4); c.G.geo(new THREE.IcosahedronGeometry(r, 0), hex, new THREE.Matrix4().setPosition(x, y + h, z)); };
+  const far: number[] = [], tint: number[] = [], _c = new THREE.Color(), glow = (x: number, z: number, hex: number, h = 0.32, r = 0.17) => { if (!inside(x, z, 2) || !isNaN(world.waterAt(x, z)) || world.groundAt(x, z) - ground(x, z) > 0.3) return; const y = ground(x, z); c.D.bar(new THREE.Vector3(x, y - 0.05, z), new THREE.Vector3(x, y + h - 0.08, z), 0.05, HIVIS, 4); c.G.geo(new THREE.IcosahedronGeometry(r, 0), hex, new THREE.Matrix4().setPosition(x, y + h, z)); far.push(x, y + h, z); _c.set(hex); tint.push(_c.r, _c.g, _c.b); };
   for (const o of ops) {
     const r = o.r; if (!r.here || r.soft) continue; const P = (s: number, v: number): [number, number] => [o.x + o.ux * s - o.uz * v, o.z + o.uz * s + o.ux * v], hw = r.width / 2 + 1.6;
     for (let s = 60 * Math.ceil(Math.max(30, o.s0) / 60); s < Math.min(o.len - 30, o.s1); s += 60) for (const v of [hw, -hw]) { const [x, z] = P(s, v); if (!a.taxiways.some((t) => { for (let i = 0; i + 3 < t.pts.length; i += 2) if (segDist(x, z, t.pts[i], t.pts[i + 1], t.pts[i + 2], t.pts[i + 3])[0] < t.width / 2 + 1) return true; return false; })) glow(x, z, 0xfff4c8); }
@@ -433,11 +433,15 @@ export function* buildField(md: MapData, world: World, infos: BuildingInfo[], ro
 
   // nothing else is put down where the planes go
   if (hasField(a)) { const on = zone(a, half, 4, 6, 6); world.add({ minX: -half, maxX: half, minZ: -half, maxZ: half, name: 'airfield', soft: true, height: (x, z) => (on(x, z) ? world.terrainAt(x, z) + 1 : -Infinity) } as Surface); }
+  // (after dark they're to be seen from the far end, so never smaller than a few dots)
+  const shine = new THREE.PointsMaterial({ size: 3.2, vertexColors: true, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }); let stars: THREE.Points | null = null;
+  shine.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <logdepthbuf_vertex>', 'gl_PointSize = clamp( gl_PointSize, 7.0, 70.0 );\n#include <logdepthbuf_vertex>'); s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n float gd = length( gl_PointCoord - 0.5 ) * 2.0; diffuseColor.a *= gd < 0.4 ? 1.0 : 0.55 * max( 0.0, 1.0 - gd );'); };
+  if (far.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(far, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(tint, 3)); stars = new THREE.Points(g, shine); stars.name = 'runway lights'; stars.visible = false; stars.frustumCulled = false; group.add(stars); }
   const mat = toon(0xffffff, { vertexColors: true }), lamp = new THREE.MeshBasicMaterial({ vertexColors: true });
   for (const m of c.P.build(mat)) big.add(m); for (const m of c.D.build(mat, true)) small.add(m); for (const m of c.G.build(lamp)) { m.userData.detail = false; big.add(m); }
   c.crew.build(mat); group.add(c.crew.group); lamp.color.setScalar(0.85);
   if (here.length) c.counts.runways = here.length;
-  return { group, big, small, movers: c.crew.movers, parked, slots, taxi, ops, counts: c.counts, update(dt, who) { c.crew.update(dt, who); }, setNight(k) { c.crew.setNight(k); lamp.color.setScalar(0.85 + 0.9 * k); } };
+  return { group, big, small, movers: c.crew.movers, parked, slots, taxi, ops, counts: c.counts, update(dt, who) { c.crew.update(dt, who); }, setNight(k) { c.crew.setNight(k); lamp.color.setScalar(0.85 + 0.9 * k); shine.opacity = k; if (stars) stars.visible = k > 0.05; } };
 }
 const FITS: Record<PlaneKind, 1> = { light: 1, biz: 1, prop: 1, regional: 1, jet: 1, wide: 1, jumbo: 1 };
 const ringOf = (x: number, z: number, r: number, n = 28): Pts => { const o: Pts = []; for (let i = 0; i < n; i++) o.push(x + Math.cos((i / n) * TAU) * r, z + Math.sin((i / n) * TAU) * r); return o; };

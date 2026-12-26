@@ -798,6 +798,19 @@ an icon. Every wall you've hit shows your current tag.
   it for the clearest way, keep to the right, keep off each other, and where the water ends turn
   round, or back out if there's no room. The number depends on the size of the water, the same on
   every device. Decks and roofs can be stood on (BOAT HOP), and they're a layer on the map.
+- **Airports** (`src/world/airport.ts`, `src/sim/flights.ts`, `src/sim/planekit.ts`, `src/sim/taxi.ts`,
+  `src/geo/aero.ts`): wherever the map has one. The runways are levelled and marked as real ones are
+  (their own numbers, threshold bars, aiming points, tyre marks), with taxiways, holding lines and
+  signs, aprons, lights after dark, windsocks, hangar doors and a control tower. Planes stand where
+  the map has stands, as big as the stand and the runway allow, in seven kinds from a light aircraft
+  to a four-engined jumbo, with steps, belt loaders, fuel trucks and jet bridges to skate on. Others
+  land, turn off, taxi in, are pushed back, wait at the line and take off, along the mapped
+  taxiways; where the airfield runs off the square they roll out over its edge. Wings and roofs
+  carry you, a moving plane knocks you down, and the engines blow you backwards.
+- **Flyovers**: a table of the world's paved and busy runways (`public/globe/runways.bin`, made by
+  `tools/build_airports.py`) says which squares lie under an approach. Planes come over those as high
+  as they would really be there. Everywhere has the odd light aircraft, and airliners drawing trails.
+  PLANE on the street map's legend shows the ones in the square.
 - **Going along for the ride** (`src/game/carry.ts`): any surface that moves says where it is, and
   whoever is standing on it is moved and turned with it: boats, car and train roofs, playground
   roundabouts, carousels, teacups, drop towers and the big wheel. Jump and you keep its speed, so
@@ -1485,6 +1498,7 @@ voices); the game's tape is unchanged until a review is approved.
   a few kilobytes at a time from its public tile file. The quick
   map comes from the same files: OpenStreetMap's data, and business names from Meta, Microsoft and others
   (CDLA-Permissive-2.0).
+- Runways: [OurAirports](https://ourairports.com/data/) (public domain).
 - Place search and names: [Nominatim](https://nominatim.org/) (one request per search / pin drop).
 - Detail map: OpenStreetMap standard tiles. These public services have usage policies meant for
   light, interactive use; for a busy deployment, point `src/geo/overpass.ts`, the Nominatim calls in

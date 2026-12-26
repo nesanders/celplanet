@@ -52,12 +52,19 @@ interface Plane {
   off: [number, number, number] | null; join: boolean;
   tops: (Surface & { set(): void })[]; spin: number; blown: number; cruise: number;
 }
-interface Fleet { st: PlaneStock; parts: { m: THREE.InstancedMesh; cut: boolean; what: 'body' | 'glass' | 'gear' | 'prop' }[]; n: number; k: number }
+/** its outline on the ground, all of a piece */
+function shade(st: PlaneStock): THREE.BufferGeometry {
+  // (the wing in its two stretches, then the tailplane)
+  const [w, v, t] = st.wings, h = st.len / 2, half: [number, number][] = [[0, h], [st.r * 0.75, h - st.r * 1.4], [st.r, Math.min(w.f0, h - st.r * 2)], [w.x1, w.f1], [v.x1, v.f1], [v.x1, v.b1], [w.x1, w.b1], [st.r, w.b0], [st.r * 0.6, Math.min(t.f0, w.b0 - 0.5)], [t.x1, t.f1], [t.x1, t.b1], [st.r * 0.2, Math.max(t.b0, -h + 0.3)], [0, -h]];
+  const s = new THREE.Shape([...half, ...half.slice(1, -1).reverse().map(([x, z]) => [-x, z] as [number, number])].map(([x, z]) => new THREE.Vector2(x, z))), g = new THREE.ShapeGeometry(s), p = g.getAttribute('position') as THREE.BufferAttribute, ix = g.index!;
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i), 0, p.getY(i)); for (let i = 0; i < ix.count; i += 3) { const a = ix.getX(i + 1); ix.setX(i + 1, ix.getX(i + 2)); ix.setX(i + 2, a); } g.computeVertexNormals(); g.computeBoundingSphere(); return g;
+}
+interface Fleet { st: PlaneStock; parts: { m: THREE.InstancedMesh; cut: boolean; what: 'body' | 'glass' | 'gear' | 'prop' }[]; shade: THREE.InstancedMesh; s: number; n: number; k: number }
 /** an airliner far overhead, and the trails behind it */
 interface High { x: number; z: number; yaw: number; s: number; y: number; group: THREE.Group; on: boolean }
 
 const FAR = 3300, UP = new THREE.Vector3(0, 1, 0);
-const _m = new THREE.Matrix4(), _w = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _p = new THREE.Vector3(), _d = new THREE.Vector3(), _1 = new THREE.Vector3(1, 1, 1), _c = new THREE.Color();
+const _m = new THREE.Matrix4(), _w = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _p = new THREE.Vector3(), _d = new THREE.Vector3(), _1 = new THREE.Vector3(1, 1, 1), _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3(), _c = new THREE.Color();
 const A: [number, number] = [0, 0], B: [number, number] = [0, 0];
 
 export class Flights implements Actor {
@@ -89,9 +96,10 @@ export class Flights implements Actor {
     for (const p of field.parked) want.add(p.kind); for (const s of this.slots) want.add(s.kind);
     const mat = toon(0xffffff, { vertexColors: true, detail: false, paintMask: true, rim: 0.25, bands: 3 }), h = md.half - 0.15;
     const walls = [new THREE.Plane(new THREE.Vector3(1, 0, 0), h), new THREE.Plane(new THREE.Vector3(-1, 0, 0), h), new THREE.Plane(new THREE.Vector3(0, 0, 1), h), new THREE.Plane(new THREE.Vector3(0, 0, -1), h)], cut = (m: THREE.Material) => { const c = m.clone(); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; c.clippingPlanes = walls; c.side = THREE.DoubleSide; return c; };
+    const dusk = new THREE.MeshBasicMaterial({ color: 0x1a0b40, transparent: true, opacity: 0.4, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
     const matC = cut(mat), glassC = this.glassC = cut(this.glass) as THREE.MeshToonMaterial;
     for (const kind of want) {
-      const st = planeStock(kind), n = field.parked.filter((p) => p.kind === kind).length + 10, f: Fleet = { st, parts: [], n: 0, k: 0 };
+      const st = planeStock(kind), n = field.parked.filter((p) => p.kind === kind).length + 10, sh = new THREE.InstancedMesh(shade(st), dusk, n), f: Fleet = { st, parts: [], shade: sh, s: 0, n: 0, k: 0 }; sh.name = `plane ${kind} shadow`; sh.frustumCulled = false; sh.count = 0; sh.visible = false; sh.renderOrder = 1; this.group.add(sh);
       const add = (g: THREE.BufferGeometry, m: THREE.Material, what: Fleet['parts'][0]['what'], c: boolean, num: number) => { const i = new THREE.InstancedMesh(g, m, num); i.name = `plane ${kind} ${what}`; i.frustumCulled = false; i.count = 0; i.visible = false; if (what !== 'glass') for (let k = 0; k < num; k++) i.setColorAt(k, _c.set(0xffffff)); this.group.add(i); f.parts.push({ m: i, cut: c, what }); };
       for (const c of [false, true]) { const num = c ? 8 : n; add(st.body, c ? matC : mat, 'body', c, num); add(st.glass, c ? glassC : this.glass, 'glass', c, num); add(st.gear, c ? matC : mat, 'gear', c, num); if (st.prop) add(st.prop.geo, c ? matC : mat, 'prop', c, num * st.prop.at.length); }
       this.fleet.set(kind, f);
@@ -412,7 +420,7 @@ export class Flights implements Actor {
     // behind it with the power on
     if (p.thrust > 0.28 && p.down && st.kind !== 'light' && w < -st.len * 0.1 && dy < 9 && !P.carried) {
       const far = -w - st.len * 0.1, reach = 26 + 62 * p.thrust, k = (1 - far / reach) * clamp((st.span * 0.36 + far * 0.2 - a) / 5, 0, 1); if (far > reach || k <= 0) return;
-      P.vel.x -= n * k * p.thrust * 46 * dt; P.vel.z -= c * k * p.thrust * 46 * dt;
+      const blow = k * p.thrust * 30, along = -(P.vel.x * n + P.vel.z * c), add = Math.max(0, blow - along) * Math.min(1, dt * 5); P.vel.x -= n * add; P.vel.z -= c * add;
       if (k * p.thrust > 0.3 && p.blown <= 0 && P.state !== 'stun') { p.blown = 25; P.addTrick(ses, 'JET BLAST', 200); ses.camera.shake(0.3, 0.6); }
     }
   }
@@ -449,7 +457,9 @@ export class Flights implements Actor {
 
   private draw(ses: Session, dt: number) {
     const cam = ses.camera.cam, view = this.view.look(cam), eye = cam.position, h = this.world.half; let lights = 0;
-    for (const f of this.fleet.values()) f.n = f.k = 0;
+    for (const f of this.fleet.values()) f.n = f.k = f.s = 0;
+    /** the shadow beneath, lying the way the ground does */
+    const under = (st: PlaneStock, q: Pose) => { const f = this.fleet.get(st.kind)!; if (f.s >= f.shade.instanceMatrix.count) return; const n = Math.sin(q.yaw), c = Math.cos(q.yaw), L = st.len * 0.4, S = st.span * 0.4, G = (w: number, u: number) => this.ground(q.x + n * w + c * u, q.z + c * w - n * u), a = G(L, 0), b = G(-L, 0), l = G(0, S), r = G(0, -S); _x.set(c * 2 * S, l - r, -n * 2 * S).normalize(); _z.set(n * 2 * L, a - b, c * 2 * L).normalize(); _y.crossVectors(_z, _x).normalize(); _x.crossVectors(_y, _z); _w.makeBasis(_x, _y, _z).setPosition(q.x, Math.max(this.ground(q.x, q.z), (a + b) / 2, (l + r) / 2) + 0.09, q.z); f.shade.setMatrixAt(f.s++, _w); };
     const put = (st: PlaneStock, q: Pose, pitch: number, bank: number, colour: THREE.Color, wheels: boolean, cut: boolean, spin: number) => {
       const f = this.fleet.get(st.kind)!, i = cut ? f.k++ : f.n++; _q.setFromEuler(_e.set(-pitch, q.yaw, bank)); _m.compose(_p.set(q.x, q.y, q.z), _q, _1);
       for (const e of f.parts) {
@@ -458,7 +468,7 @@ export class Flights implements Actor {
         e.m.setMatrixAt(i, e.what === 'gear' && !wheels ? _w.makeScale(0, 0, 0) : _m); if (e.what === 'body') e.m.setColorAt(i, colour);
       }
     };
-    for (const p of this.field.parked) { const st = planeStock(p.kind); if (Math.hypot(p.pose.x - eye.x, p.pose.z - eye.z) < 1100 && view.sees(p.pose.x, p.pose.y + 3, p.pose.z, Math.max(st.len, st.span) * 0.55)) put(st, p.pose, 0, 0, _c.setHex(p.colour), true, false, p.pose.x); }
+    for (const p of this.field.parked) { const st = planeStock(p.kind); if (Math.hypot(p.pose.x - eye.x, p.pose.z - eye.z) < 1100 && view.sees(p.pose.x, p.pose.y + 3, p.pose.z, Math.max(st.len, st.span) * 0.55)) { put(st, p.pose, 0, 0, _c.setHex(p.colour), true, false, p.pose.x); under(st, p.pose); } }
     const dot = (p: Plane, x: number, y: number, z: number, r: number, hex: number) => { if (lights >= this.lights.instanceMatrix.count) return; _d.set(x, y, z).applyMatrix4(_m); const d = _d.distanceTo(eye); _w.makeScale(1, 1, 1).setPosition(_d); const s = Math.max(r, d * r * 0.011); _w.elements[0] = _w.elements[5] = _w.elements[10] = s; this.lights.setMatrixAt(lights, _w); this.lights.setColorAt(lights++, _c.setHex(hex)); };
     for (const p of this.planes) {
       // (rolling along beyond the edge, or under the horizon there)
@@ -467,6 +477,7 @@ export class Flights implements Actor {
       if (!view.sees(q.x, q.y + 3, q.z, Math.max(st.len, st.span) * 0.6 + 4)) continue;
       const R = Math.max(st.len, st.span) / 2, cut = p.down && (Math.abs(q.x) + R > h || Math.abs(q.z) + R > h), high = q.y - this.level; if (cut && (Math.abs(q.x) - R > h || Math.abs(q.z) - R > h)) continue;
       put(st, q, p.pitch, p.bank, p.colour, p.down || st.kind === 'light' || (p.phase === 'climb' ? high < 60 : p.phase === 'approach' || (p.phase === 'over' && p.slope < 0 && high < 330)), cut, p.spin);
+      if (!cut && Math.abs(q.x) + R < h && Math.abs(q.z) + R < h && (p.down || (high < 90 && (p.phase === 'approach' || p.phase === 'climb') && this.world.groundAt(q.x, q.z, 1e4) - this.world.terrainAt(q.x, q.z) < 0.6))) under(st, q);
       if (cut || (p.phase === 'stand' && p.thrust < 0.05)) continue;
       // red to its left, green to its right, a flash at the tail, and the big ones in front, coming in
       dot(p, st.tip[0], st.tip[1], st.tip[2], 0.16, 0xff3a4a); dot(p, -st.tip[0], st.tip[1], st.tip[2], 0.16, 0x3aff8a); const beat = (this.t + p.spin * 0) % 1.2;
@@ -474,6 +485,7 @@ export class Flights implements Actor {
       if (!p.down || p.phase === 'roll' || p.v > 4) { const face = ((eye.x - q.x) * Math.sin(q.yaw) + (eye.z - q.z) * Math.cos(q.yaw)) / Math.max(1, Math.hypot(eye.x - q.x, eye.z - q.z)); if (face > 0.2 && high < 420) dot(p, st.lamp[0], st.lamp[1], st.lamp[2] + 0.3, 0.3 + 0.45 * face * (0.45 + this.night * 0.55), 0xfff8dc); }
     }
     for (const f of this.fleet.values()) for (const e of f.parts) { const n = Math.min((e.cut ? f.k : f.n) * (e.what === 'prop' ? f.st.prop!.at.length : 1), e.m.instanceMatrix.count); e.m.count = n; e.m.visible = n > 0; uploadUsed(e.m); }
+    for (const f of this.fleet.values()) { f.shade.count = f.s; f.shade.visible = f.s > 0; uploadUsed(f.shade); }
     this.lights.count = lights; this.lights.visible = lights > 0; uploadUsed(this.lights);
     for (const q of this.high) { if (!q.on) continue; q.s += 78 * dt; if (q.s > 3300) { q.on = false; q.group.visible = false; continue; } q.group.visible = true; q.group.position.set(q.x + Math.sin(q.yaw) * q.s, this.level + q.y, q.z + Math.cos(q.yaw) * q.s); q.group.quaternion.setFromAxisAngle(UP, q.yaw); }
     if (this.vapour) this.vapour.color.setScalar(1 - 0.55 * this.night);

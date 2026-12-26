@@ -216,7 +216,7 @@ export function* carveWater(world: World, md: MapData, terrain: Terrain): Genera
   }
   yield;
   // (airfields are dry, whatever the heights or an old outline say)
-  if (hasField(md.aero)) { const on = zone(md.aero, md.half, 4, 14, 6); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (wet[j * n + i] && on(hf.x0 + i * hf.step, hf.z0 + j * hf.step)) wet[j * n + i] = 0; }
+  if (hasField(md.aero)) { const on = zone(md.aero, md.half, 4, 14, 6), by = zone(md.aero, md.half, 4, 70, 40); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (wet[j * n + i] && (on(hf.x0 + i * hf.step, hf.z0 + j * hf.step) || (wet[j * n + i] === 2 && !md.coast?.length && by(hf.x0 + i * hf.step, hf.z0 + j * hf.step)))) wet[j * n + i] = 0; }
   world.sea = wet.map((w) => (w === 2 ? 1 : 0));
   const urban = new Uint8Array(n * n);
   // connected bodies, each levelled at its lowest dry neighbour

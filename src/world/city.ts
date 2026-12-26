@@ -100,8 +100,9 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   const urbanWater = await steps(carveWater(world, md, terrain));
   const crossings = bridgeCrossings(md, world);
   await steps(gradeRoads(world, md));
-  await steps(gradeField(world, md));
   prof.mark('water');
+  await steps(gradeField(world, md));
+  prof.mark('level airfield');
   await pause();
   // shop signs and tags are painted with the game's fonts: make sure they've arrived
   await gameFonts();
