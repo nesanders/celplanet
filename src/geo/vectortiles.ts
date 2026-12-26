@@ -73,7 +73,8 @@ function readGeom(cmds: number[]): number[][][] {
   return parts;
 }
 
-export function decodeTile(buf: Uint8Array): Layer[] {
+/** every layer, or one (`only`), of which the features whose tags pass `want` */
+export function decodeTile(buf: Uint8Array, only?: string, want?: (t: Record<string, Val>) => boolean): Layer[] {
   const p = new Pbf(buf);
   const layers: Layer[] = [];
   while (p.pos < p.end) {
@@ -101,14 +102,15 @@ export function decodeTile(buf: Uint8Array): Layer[] {
         raw.push(ft);
       } else l.skip(k & 7);
     }
-    layers.push({
-      name, extent,
-      features: raw.map((r) => {
-        const tags: Record<string, Val> = {};
-        for (let i = 0; i + 1 < r.tags.length; i += 2) tags[keys[r.tags[i]]] = vals[r.tags[i + 1]];
-        return { type: r.type, tags, geom: readGeom(r.geom) };
-      }),
-    });
+    if (only !== undefined && name !== only) continue;
+    const features: Feature[] = [];
+    for (const r of raw) {
+      const tags: Record<string, Val> = {};
+      for (let i = 0; i + 1 < r.tags.length; i += 2) tags[keys[r.tags[i]]] = vals[r.tags[i + 1]];
+      // (the outlines are most of the work: only of what's wanted)
+      if (!want || want(tags)) features.push({ type: r.type, tags, geom: readGeom(r.geom) });
+    }
+    layers.push({ name, extent, features });
   }
   return layers;
 }

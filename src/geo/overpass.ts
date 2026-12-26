@@ -5,6 +5,7 @@ import { Proj } from './project';
 import { HALF, MARGIN } from '../config';
 import { fetchVectorOsm } from './vectortiles';
 import { fetchOverture } from './overture';
+import { seekHouses } from './footprints';
 import { favorites, readFav, storeFav } from './favorites';
 import { presetAt } from '../ui/places';
 import { ATTRACTIONS } from './parks';
@@ -18,8 +19,8 @@ export interface OsmRel {
 }
 export type OsmElement = OsmNode | OsmWay | OsmRel;
 /** fromTiles: built from ready-made tiles (the quick map, or the last resort) rather than a live Overpass answer */
-/** `filled`: missing houses have been added (footprints.ts) */
-export interface OsmData { elements: OsmElement[]; fromTiles?: boolean; filled?: boolean }
+/** `filled`: missing buildings have been added, and how (footprints.ts) */
+export interface OsmData { elements: OsmElement[]; fromTiles?: boolean; filled?: boolean | number }
 
 /** where each map that fetchOsm returned came from (a favourite's own copy needs no saving again) */
 export const osmSource = new WeakMap<OsmData, 'fav' | 'cache' | 'preset' | 'live' | 'tiles'>();
@@ -180,6 +181,9 @@ export async function fetchOsm(lat: number, lon: number, status: (msg: string) =
   if (favData && !navigator.onLine) { status('map data saved on this device'); return from(favData, 'fav'); }
   const bundled = await fromPreset(lat, lon, signal);
   if (bundled) { status('map data bundled with the game'); return from(bundled, 'preset'); }
+
+  // (the buildings the map lacks come from elsewhere: no need to wait for one to ask for the other)
+  void seekHouses(lat, lon, signal);
 
   const w = wait ?? new MapWait();
   if (source === 'quick') w.takeSimple();

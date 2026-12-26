@@ -3,14 +3,18 @@
 //   npx -y tsx tools/fetch_presets.ts            fetch the presets that have no file yet
 //   npx -y tsx tools/fetch_presets.ts --all      refetch every preset (the monthly workflow does this)
 //   npx -y tsx tools/fetch_presets.ts shibuya    (re)fetch the named ones
+//   npx -y tsx tools/fetch_presets.ts --traced   only look again for buildings the map lacks (--all or names too)
+// Buildings OpenStreetMap lacks are added from Overture Maps (src/geo/footprints.ts), so the game
+// needn't ask for them and the presets still work offline.
 // Behind an HTTPS proxy, run it with NODE_USE_ENV_PROXY=1. Requests go one at a time with pauses,
 // to be polite to the volunteer servers. A preset that can't be fetched keeps its old file; the
 // run carries on and exits with status 1, listing the failures (also in failures.txt when
 // PRESET_FAILURES names that file, for the workflow's alert issue).
-// Map data © OpenStreetMap contributors, ODbL.
+// Map data © OpenStreetMap contributors, Overture Maps Foundation, ODbL.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { PLACES } from '../src/ui/places';
+import { FILLED, tracedBuildings } from '../src/geo/footprints';
 import { overpassQuery, type OsmData, type OsmElement } from '../src/geo/overpass';
 
 const SERVERS = [
@@ -76,19 +80,28 @@ async function fetchOne(lat: number, lon: number): Promise<OsmData> {
 
 mkdirSync(OUT, { recursive: true });
 const args = process.argv.slice(2), all = args.includes('--all'), only = args.filter((a) => !a.startsWith('--'));
+const justTraced = args.includes('--traced');
 const failed: string[] = [];
 let changed = 0;
 for (const p of PLACES) {
   const file = new URL(`${p.slug}.json.gz`, OUT);
   const had = existsSync(file);
-  if (!all && (only.length ? !only.includes(p.slug) : had)) continue;
+  if (!all && (only.length ? !only.includes(p.slug) : had && !justTraced)) continue;
   console.log(`${p.slug} (${p.lat}, ${p.lon})`);
   try {
-    const d = trim(await fetchOne(p.lat, p.lon));
+    const text = had ? gunzipSync(readFileSync(file)).toString() : '';
+    const d: OsmData = justTraced && had ? { elements: (JSON.parse(text) as OsmData).elements.filter((e) => e.tags?.traced !== 'yes') } : trim(await fetchOne(p.lat, p.lon));
+    // (left out, the game looks for them itself)
+    try {
+      const add = await tracedBuildings(p.lat, p.lon, AbortSignal.timeout(60_000));
+      for (const e of add) d.elements.push(e);
+      d.filled = FILLED;
+      console.log(`  ${add.length} buildings the map lacks`);
+    } catch (e) { if (justTraced) throw e; console.log(`  no traced buildings: ${(e as Error).message}`); }
     // a stable order, so an unchanged square writes an identical file
     d.elements.sort((a, b) => (a.type < b.type ? -1 : a.type > b.type ? 1 : a.id - b.id));
     const json = JSON.stringify(d);
-    const old = had ? gunzipSync(readFileSync(file)).toString() : '';
+    const old = text;
     // a square doesn't lose half its map in a month: a much smaller answer is a broken server
     const oldN = old ? (JSON.parse(old) as OsmData).elements.length : 0;
     if (d.elements.length < oldN * 0.6) throw new Error(`only ${d.elements.length} elements, had ${oldN}`);
@@ -103,7 +116,7 @@ for (const p of PLACES) {
     console.log(`  FAILED: ${(e as Error).message}`);
     failed.push(`${p.slug}: ${(e as Error).message}`);
   }
-  await sleep(4000);
+  await sleep(justTraced ? 300 : 4000);
 }
 console.log(`${changed} updated, ${failed.length} failed`);
 if (process.env.PRESET_FAILURES) writeFileSync(process.env.PRESET_FAILURES, failed.join('\n'));

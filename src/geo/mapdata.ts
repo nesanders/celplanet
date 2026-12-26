@@ -4,6 +4,7 @@
 import type { OsmData, OsmWay, OsmRel } from './overpass';
 import { Proj } from './project';
 import { Pts, assembleRings, clipRing, clipLine, ringArea, orient, simplifyRing, bounds, lineLength, pointInRing, ringCentroid, segDist, minRect } from './geom';
+import { besideOf, clearOf, nearSeg, overlap, smoothRing } from './trim';
 import { gearAt, gearKind, patchAt, settlePlay, type Gear, type Playground } from './playgrounds';
 import type { PlayPaint } from '../world/playground';
 import { settleVenues, venueOf, type Venue } from './venues';
@@ -191,6 +192,8 @@ export interface MapData {
   /** street clutter asked for by the city builder, placed first */
   extraClutter?: ClutterAsk[];
   waterlines: Waterline[];
+  /** archaeological sites and graveyards: nothing traced from the air stands there */
+  relics?: Pts[];
   /** the shoreline of the sea (natural=coastline), drawn with the land on its left */
   coast?: Pts[];
   railways: Railway[];
@@ -647,6 +650,8 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
     const w = e as OsmWay;
     const pts = geomPts(w.geometry);
     if (pts.length < 4) continue;
+    // (ruins and tombs look like houses from the air)
+    if (!t.building && (t.historic === 'archaeological_site' || t.landuse === 'cemetery' || t.amenity === 'grave_yard') && closed(pts)) (md.relics ??= []).push(pts);
     if (t.natural === 'coastline') {
       // kept whole (not clipped): which side is sea is read off the nearest stretch of it
       (md.coast ??= []).push(pts);
@@ -873,39 +878,84 @@ function standStatues(md: MapData) {
 }
 
 /**
- * Traced buildings (footprints.ts) give way to the map: gone where a mapped one stands, in water, or
- * in the road (a lorry, a pier, a photo a few metres off).
+ * Buildings traced from the air (footprints.ts), fitted in among what's mapped: those that are already
+ * there, or that stand in water or on a pitch, go; those that reach into a street or a neighbour are cut
+ * back from it (trim.ts).
  */
 function tidyTraced(md: MapData) {
-  if (!md.buildings.some((b) => b.traced)) return;
-  const own = md.buildings.filter((b) => !b.traced).map((b) => ({ b, bb: bounds(b.outer), c: ringCentroid(b.outer) }));
-  const wet = md.areas.filter((a) => a.kind === 'water' || a.kind === 'pitch').map((a) => ({ a, bb: bounds(a.outer) }));
-  const G = 40, segs = new Map<number, number[]>(), key = (i: number, j: number) => i * 100003 + j, c = (v: number) => Math.floor(v / G);
-  for (const r of md.roads) if (!r.bridge) for (let k = 0; k + 3 < r.pts.length; k += 2) {
-    const [ax, az, bx, bz] = [r.pts[k], r.pts[k + 1], r.pts[k + 2], r.pts[k + 3]];
-    for (let i = c(Math.min(ax, bx) - 12); i <= c(Math.max(ax, bx) + 12); i++) for (let j = c(Math.min(az, bz) - 12); j <= c(Math.max(az, bz) + 12); j++) {
-      let l = segs.get(key(i, j)); if (!l) segs.set(key(i, j), (l = [])); l.push(ax, az, bx, bz, r.width / 2);
+  // (the biggest first: a small one gives way to a big one)
+  const traced = md.buildings.filter((b) => b.traced).sort((p, q) => q.area - p.area || p.id - q.id);
+  if (!traced.length) return;
+  const own = md.buildings.filter((b) => !b.traced);
+  const G = 32, c = (v: number) => Math.floor(v / G), key = (i: number, j: number) => i * 100003 + j;
+  /** things by the squares they touch */
+  const sorter = <T>() => {
+    const m = new Map<number, T[]>();
+    return {
+      add(x0: number, z0: number, x1: number, z1: number, o: T) { for (let i = c(x0); i <= c(x1); i++) for (let j = c(z0); j <= c(z1); j++) { const k = key(i, j), l = m.get(k); if (l) l.push(o); else m.set(k, [o]); } },
+      at(b: { minX: number; minZ: number; maxX: number; maxZ: number }) { const s = new Set<T>(); for (let i = c(b.minX); i <= c(b.maxX); i++) for (let j = c(b.minZ); j <= c(b.maxZ); j++) for (const o of m.get(key(i, j)) ?? []) s.add(o); return s; },
+    };
+  };
+  const mapped = sorter<{ r: Pts; bb: ReturnType<typeof bounds>; c: [number, number] }>();
+  for (const b of own) { const bb = bounds(b.outer); mapped.add(bb.minX, bb.minZ, bb.maxX, bb.maxZ, { r: b.outer, bb, c: ringCentroid(b.outer) }); }
+  // (what a camera takes for a roof there is a boat, a tent, a rock or a stand of parasols)
+  const open = [...md.areas.filter((a) => /^(water|pitch|sand|rock|snow|wetland)$/.test(a.kind)), ...(md.relics ?? []).map((outer) => ({ outer, holes: [] as Pts[] }))].map((a) => ({ a, bb: bounds(a.outer) }));
+  // streets and tracks, with the width that has to stay clear
+  const ways = sorter<[number, number, number, number, number]>();
+  const way = (p: Pts, h: number) => { for (let k = 0; k + 3 < p.length; k += 2) ways.add(Math.min(p[k], p[k + 2]) - h, Math.min(p[k + 1], p[k + 3]) - h, Math.max(p[k], p[k + 2]) + h, Math.max(p[k + 1], p[k + 3]) + h, [p[k], p[k + 1], p[k + 2], p[k + 3], h]); };
+  for (const r of md.roads) if (!r.bridge) way(r.pts, r.width / 2 + (r.car ? 0.6 : 0.3));
+  for (const r of md.railways) if (!r.bridge && !r.tunnel && !r.level) way(r.pts, 2.4);
+  const kept: Building[] = [], stood = sorter<{ r: Pts; bb: ReturnType<typeof bounds> }>();
+  let spare = 0;
+  for (const b of traced) {
+    const bb = bounds(b.outer), [x, z] = ringCentroid(b.outer);
+    if (open.some(({ a, bb: w }) => x > w.minX && x < w.maxX && z > w.minZ && z < w.maxZ && pointInRing(x, z, a.outer) && !a.holes.some((h) => pointInRing(x, z, h)))) continue;
+    // (a camera's outline wavers: half a metre of it is noise)
+    let left: Pts[] = [smoothRing(b.outer, 0.6)];
+    const whole = left[0];
+    if (whole.length < 6) continue;
+    for (const o of mapped.at(bb)) {
+      if (o.bb.minX > bb.maxX || o.bb.maxX < bb.minX || o.bb.minZ > bb.maxZ || o.bb.maxZ < bb.minZ) continue;
+      // the same building drawn twice: the hand-drawn one is it
+      if (pointInRing(x, z, o.r) || pointInRing(o.c[0], o.c[1], b.outer)) { left = []; break; }
+      left = left.flatMap((r) => (overlap(r, o.r) ? besideOf(r, o.r, 0.15) : [r]));
+      if (!left.length) break;
+    }
+    if (left.length) for (const [ax, az, bx, bz, h] of ways.at(bb)) {
+      left = left.flatMap((r) => (nearSeg(r, ax, az, bx, bz, h - 0.05) ? clearOf(r, ax, az, bx, bz, h) : [r]));
+      if (!left.length) break;
+    }
+    // neighbours in a row are traced one at a time, and overlap
+    if (left.length) for (const o of stood.at(bb)) {
+      if (o.bb.minX > bb.maxX || o.bb.maxX < bb.minX || o.bb.minZ > bb.maxZ || o.bb.maxZ < bb.minZ) continue;
+      if (pointInRing(x, z, o.r)) { left = []; break; }
+      left = left.flatMap((r) => (overlap(r, o.r) ? besideOf(r, o.r, 0.05) : [r]));
+      if (!left.length) break;
+    }
+    for (const r of left) {
+      const outer = r === whole ? r : orient(smoothRing(simplifyRing(r, 0.3), 0.3), true), area = Math.abs(ringArea(outer));
+      // (big enough, and thick enough, to be a building still)
+      if (outer.length < 6 || area < 20 || (2 * area) / ringPerimeter(outer) < 1.8) continue;
+      kept.push(Object.assign(b.outer === outer || left.length === 1 ? b : { ...b, id: 9.5e14 + spare++ }, { outer, area, holes: [] }));
+      const o = bounds(outer);
+      stood.add(o.minX, o.minZ, o.maxX, o.maxZ, { r: outer, bb: o });
     }
   }
-  md.buildings = md.buildings.filter((b) => {
-    if (!b.traced) return true;
-    const [x, z] = ringCentroid(b.outer), bb = bounds(b.outer);
-    for (const o of own) {
-      if (o.bb.minX > bb.maxX || o.bb.maxX < bb.minX || o.bb.minZ > bb.maxZ || o.bb.maxZ < bb.minZ) continue;
-      if (pointInRing(x, z, o.b.outer) || pointInRing(o.c[0], o.c[1], b.outer)) return false;
-      for (let k = 0; k < b.outer.length; k += 2) if (pointInRing(b.outer[k], b.outer[k + 1], o.b.outer)) return false;
-    }
-    for (const { a, bb: w } of wet) if (x > w.minX && x < w.maxX && z > w.minZ && z < w.maxZ && pointInRing(x, z, a.outer) && !a.holes.some((h) => pointInRing(x, z, h))) return false;
-    // the middle, the corners and halfway along the walls all off the carriageway
-    const n = b.outer.length;
-    for (let k = -2; k < n; k += 1) {
-      const [px, pz] = k < 0 ? [x, z] : k % 2 ? [(b.outer[k - 1] + b.outer[(k + 1) % n]) / 2, (b.outer[k] + b.outer[(k + 2) % n]) / 2] : [b.outer[k], b.outer[k + 1]];
-      const l = segs.get(key(c(px), c(pz))) ?? [];
-      for (let q = 0; q < l.length; q += 5) if (segDist(px, pz, l[q], l[q + 1], l[q + 2], l[q + 3])[0] < l[q + 4]) return false;
-    }
-    return true;
-  });
+  md.buildings = own.concat(kept);
+  // where they stand wall to wall (an old town, a bazaar) they're town houses, not homes with gardens
+  const C = 50, cell = (v: number) => Math.floor(v / C), cov = new Map<number, number>();
+  const spot = new Map(md.buildings.map((b) => { const [x, z] = ringCentroid(b.outer); return [b, [cell(x), cell(z)] as const]; }));
+  for (const b of md.buildings) if (!b.part) { const [i, j] = spot.get(b)!, k = key(i, j); cov.set(k, (cov.get(k) ?? 0) + b.area / (C * C)); }
+  for (const b of kept) {
+    if (b.kind !== 'house' || b.tagged) continue;
+    const [i, j] = spot.get(b)!;
+    let sum = 0;
+    for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) sum += Math.min(1, cov.get(key(i + di, j + dj)) ?? 0) * (di || dj ? 1 : 2);
+    if (sum / 10 > PACKED) b.kind = 'yes';
+  }
 }
+/** this much of the ground built over: a leafy suburb has 0.1 to 0.2, Old Delhi 0.3 to 0.6 */
+const PACKED = 0.26;
 
 function dedupeBuildings(md: MapData) {
   const bs = md.buildings;

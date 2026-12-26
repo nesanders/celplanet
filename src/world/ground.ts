@@ -176,12 +176,24 @@ export function carveWater(world: World, md: MapData, terrain: Terrain): Uint8Ar
         if (ii >= 0 && jj >= 0 && ii < n && jj < n) landGrid[jj * n + ii] = 1;
       }
     };
-    for (const b of md.buildings) for (let k = 0; k < b.outer.length; k += 2) mark(b.outer[k], b.outer[k + 1]);
+    for (const b of md.buildings) if (!b.traced) for (let k = 0; k < b.outer.length; k += 2) mark(b.outer[k], b.outer[k + 1]);
     for (const r of md.roads) if (!r.bridge) for (let k = 0; k < r.pts.length; k += 2) mark(r.pts[k], r.pts[k + 1]);
+    // (what was only traced from the air may be a ship: it holds off the DEM, not the coastline)
+    const mappedLand = landGrid.slice();
+    for (const b of md.buildings) if (b.traced) for (let k = 0; k < b.outer.length; k += 2) mark(b.outer[k], b.outer[k + 1]);
     if (terrain.ok) for (let k = 0; k < n * n; k++) if (terrain.raw.data[k] < -2 && !landGrid[k] && !wet[k]) wet[k] = 2;
     // the DEM isn't always right near the shore (off Copacabana it reads 20 m of dry land a long way
     // out to sea), but the coastline is: it runs with the land on its left
-    if (md.coast?.length) for (const k of seaFromCoast(md.coast, hf, landGrid)) if (!wet[k]) wet[k] = 2;
+    if (md.coast?.length) {
+      for (const k of seaFromCoast(md.coast, hf, mappedLand)) if (!wet[k]) wet[k] = 2;
+      const at = (v: number, o: number) => Math.max(0, Math.min(n - 1, Math.round((v - o) / hf.step)));
+      md.buildings = md.buildings.filter((b) => {
+        if (!b.traced) return true;
+        let sea = 0;
+        for (let k = 0; k < b.outer.length; k += 2) if (wet[at(b.outer[k + 1], hf.z0) * n + at(b.outer[k], hf.x0)] === 2) sea++;
+        return sea < b.outer.length / 4;
+      });
+    }
   }
   world.sea = wet.map((w) => (w === 2 ? 1 : 0));
   const urban = new Uint8Array(n * n);

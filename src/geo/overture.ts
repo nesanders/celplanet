@@ -51,16 +51,25 @@ function tileId(z: number, x: number, y: number) {
 /** one tile over the square */
 export interface OvTile { z: number; x: number; y: number; buf: Uint8Array }
 
-/** the last square's building tiles: the quick map and the missing houses (footprints.ts) both read them */
-let last: { key: string; tiles: OvTile[] } | null = null;
+/** the last square's building tiles: the quick map and the missing buildings (footprints.ts) both read them */
+let last: { key: string; signal: AbortSignal; tiles: Promise<OvTile[]> } | null = null;
 
 /** done with them */
 export const dropTiles = () => { last = null; };
 
 /** the tiles of one theme over a square, at the file's finest zoom; with `limit` bytes, the ones covering most of it */
-export async function overtureTiles(theme: Theme, lat: number, lon: number, half: number, signal: AbortSignal, limit = Infinity): Promise<OvTile[]> {
-  const key = `${theme}/${lat},${lon},${half}`;
-  if (last?.key === key) return last.tiles;
+export function overtureTiles(theme: Theme, lat: number, lon: number, half: number, signal: AbortSignal, limit = Infinity): Promise<OvTile[]> {
+  if (theme !== 'buildings') return readTiles(theme, lat, lon, half, signal, limit);
+  const key = `${lat},${lon},${half}`;
+  // (whoever asked first may have given up on it, or been let down)
+  if (last?.key === key && !last.signal.aborted) return last.tiles;
+  const tiles = readTiles(theme, lat, lon, half, signal, limit), mine = { key, signal, tiles };
+  last = mine;
+  tiles.catch(() => { if (last === mine) last = null; });
+  return tiles;
+}
+
+async function readTiles(theme: Theme, lat: number, lon: number, half: number, signal: AbortSignal, limit: number): Promise<OvTile[]> {
   // the newest release (they come out monthly, and only the last couple are kept)
   const list = await (await fetch(`${BUCKET}/?list-type=2&prefix=tiles/&delimiter=/`, { signal })).text();
   const release = [...list.matchAll(/<Prefix>tiles\/([\d.-]+)\/<\/Prefix>/g)].map((m) => m[1]).sort().pop();
@@ -100,9 +109,7 @@ export async function overtureTiles(theme: Theme, lat: number, lon: number, half
   }));
   let total = 0;
   const take = found.filter((f) => !!f).sort((p, q) => q.cover - p.cover).filter((f) => (total += f.len) <= limit);
-  const tiles = await Promise.all(take.map(async (f) => ({ z, x: f.x, y: f.y, buf: await unpack(await read(data + f.off, f.len)) })));
-  if (theme === 'buildings') last = { key, tiles };
-  return tiles;
+  return Promise.all(take.map(async (f) => ({ z, x: f.x, y: f.y, buf: await unpack(await read(data + f.off, f.len)) })));
 }
 
 // ---- features back into map elements --------------------------------------------------------------

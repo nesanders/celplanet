@@ -208,6 +208,8 @@ function guessLevels(b: Building, density: number, r: () => number) {
   if (/^(industrial|warehouse|manufacture|hangar|barn|greenhouse|farm_auxiliary)$/.test(k)) return 2;
   if (/^(church|cathedral|mosque|temple|chapel)$/.test(k)) return 4;
   if (k === 'school' || k === 'kindergarten') return 3;
+  // (nobody has mapped it, so it's no landmark tower: a few floors, the small ones fewer)
+  if (b.traced) return b.area < 45 ? 1 + Math.round(r() * 1.6) : b.area < 350 ? 2 + Math.round(r() * 2.2) : 1 + Math.round(r() * (1 + density * 3));
   if (b.area < 60) return 1 + Math.round(r() * 1.5 + density * 2);
   const base = /^(apartments|residential|dormitory|hotel)$/.test(k) ? 4 : /^(commercial|office|retail)$/.test(k) ? 4 : 2;
   // a plain "building" out on its own (a farm, a mountain hut, an observatory's offices) stays low:
