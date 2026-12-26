@@ -1469,7 +1469,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     hud.graffiti = graffiti;
     prof.mark('graffiti');
     await breathe(); if (signal.aborted) return;
-    clutter = new Clutter(md, c.world, c.roads, region.id, settings.quality ? 1 : 0.6, seedFor(p.lat, p.lon) ^ 0x2c1b3c6d, c.spawn);
+    clutter = new Clutter(md, c.world, c.roads, region.id, settings.quality ? 1 : 0.6, seedFor(p.lat, p.lon) ^ 0x2c1b3c6d, c.spawn, c.world.rooms.flatMap((r, room) => (r.loose ?? []).map((q) => ({ ...q, room }))));
     prof.mark('clutter');
     await breathe(); if (signal.aborted) return;
     // one-of-a-kind characters: a few per square, never the same one twice in it
@@ -1938,7 +1938,7 @@ function buildMenu(page: 'main' | 'settings' | 'flair' | 'powers') {
       { label: 'BOOST', value: () => (TUNE.boost === 1 ? 'CLASSIC' : `${TUNE.boost}× LONGER`), change: (d) => { settings.boost = cycle(BOOST_LEVELS.length, settings.boost, d); TUNE.boost = BOOST_LEVELS[settings.boost]; save(); } },
       { label: 'MODE', note: 'GAME: earn power-ups by tagging and trade at the shops; FREE SKATE: all of them from the start (from the next square)', value: () => (settings.free ? 'FREE SKATE' : 'GAME'), change: () => { settings.free = !settings.free; save(); drawModes(); } },
       { label: 'MAPS', note: 'FULL: wait for all the detail (you can still skip the wait); QUICK: always skip it, for a square in seconds with some walls, parks, rides and monuments missing', value: () => (settings.quick ? 'QUICK' : 'FULL'), change: () => { settings.quick = !settings.quick; save(); } },
-      { label: 'ROOMS INSIDE', note: 'arcades, stations, markets, galleries, malls, parking garages and a secret or two to skate into, cut into real buildings (from the next square)', value: () => (settings.rooms ? 'ON' : 'OFF'), change: () => { settings.rooms = !settings.rooms; save(); } },
+      { label: 'ROOMS INSIDE', note: 'arcades, stations, malls, bowling alleys, libraries, skate halls, picture houses, garages, a secret or two and more to skate into, cut into real buildings (from the next square)', value: () => (settings.rooms ? 'ON' : 'OFF'), change: () => { settings.rooms = !settings.rooms; save(); } },
       { label: 'HELP TIPS', value: () => HELP_NAMES[settings.helpers] ?? 'ON', change: (d) => { settings.helpers = cycle(HELP_NAMES.length, settings.helpers, d); hud.helpers = settings.helpers; save(); } },
       ...(touchy() ? [] : [{ label: 'KEY HINTS', value: () => (settings.keyHints ? 'ON' : 'OFF'), change: () => { settings.keyHints = !settings.keyHints; save(); drawKeyHints(); } }]),
       { label: 'NAME TAGS', value: () => (settings.sights ? 'ON' : 'OFF'), change: () => { settings.sights = !settings.sights; if (sights) sights.enabled = settings.sights; save(); } },

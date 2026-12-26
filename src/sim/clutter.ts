@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Loose } from '../world/interiors';
 import { nearOnly, type NearInstances } from '../render/nearinst';
 import type { MapData } from '../geo/mapdata';
 import type { RegionId } from '../geo/region';
@@ -257,6 +258,18 @@ const KINDS: KindDef[] = [
       s.box(1.6, 0.55, 0.8, 0, 0, 0, '#cfc6b8'); s.box(1.44, 0.02, 0.64, 0, 0.53, 0, '#5a3a26');
       s.ball(0.3, -0.45, 0.72, 0, '#4fae58'); s.ball(0.34, 0.1, 0.76, 0.05, '#3f9a50'); s.ball(0.26, 0.55, 0.7, -0.05, '#6fc860'); s.ball(0.08, 0.3, 0.9, 0.2, '#ff7ab0'); s.ball(0.08, -0.2, 0.92, -0.15, '#ffd23f');
     } },
+  // ---------------------------------------------------------------- what's in the rooms (interiors.ts)
+  { id: 'pin', behave: 'tumble', mat: 'wood', mass: 0.8, label: 'PIN DOWN', pts: 10, shape: (s) => {
+    const at: [number, number][] = [[0.03, 0], [0.06, 0.12], [0.03, 0.25], [0.036, 0.32], [0.014, 0.375]];
+    for (let i = 0; i + 1 < at.length; i++) s.cyl(at[i + 1][0], at[i][0], at[i + 1][1] - at[i][1], 0, at[i][1], 0, WHITE, 7);
+    s.cyl(0.036, 0.0385, 0.022, 0, 0.225, 0, '#e0302a', 7); s.cyl(0.035, 0.035, 0.016, 0, 0.262, 0, '#e0302a', 7);
+  } },
+  { id: 'bowlball', behave: 'ball', mat: 'wood', mass: 3, label: 'GUTTERSNIPE', pts: 20, tint: ['#e0302a', '#2f6fd8', '#8a3ad0', '#1fa86a'], shape: (s) => {
+    s.ball(0.15, 0, 0.15, 0, WHITE, 1); for (const [x, z] of [[0.03, 0.04], [-0.03, 0.04], [0, -0.03]]) s.box(0.026, 0.01, 0.026, x, 0.29, z, '#1c1828');
+  } },
+  { id: 'basketball', behave: 'ball', mat: 'plastic', mass: 0.5, label: 'AIR BALL', pts: 30, shape: (s) => {
+    s.ball(0.125, 0, 0.125, 0, '#f07a2a', 1); s.ball(0.128, 0, 0.125, 0, '#3a2430', 1, 0.16);
+  } },
 ];
 const K = Object.fromEntries(KINDS.map((k, i) => [k.id, i])) as Record<string, number>;
 
@@ -297,6 +310,9 @@ const REGION_MIX: Partial<Record<RegionId, Partial<Record<string, number>>>> = {
   oceania: { hydrant: 0.6, wheelie: 2, newsbox: 0.4, scooter: 1.4, meter: 1, vending: 0.2, stall: 0.4 },
 };
 
+/** ten pins at the end of a lane: how many are down, since when, and when the last one went */
+interface Rack { pins: Item[]; down: number; t: number; said: boolean; x: number; z: number }
+
 interface Item {
   k: number; idx: number;
   x: number; y: number; z: number;
@@ -314,6 +330,8 @@ interface Item {
   dirty: boolean;
   /** afloat on a river or lake */
   wet?: boolean;
+  /** the ten pins it's one of, and whether it's been counted down yet */
+  rack?: Rack; down?: boolean;
 }
 
 /** light things bob on the water; metal furniture, plant pots and the like go to the bottom */
@@ -348,9 +366,10 @@ export class Clutter implements Actor {
   private resetT = 0;
   private lastSfx = 0;
   private spares: Item[] = [];
+  private racks: Rack[] = [];
   private center: THREE.Vector3[] = [];
 
-  constructor(private md: MapData, private world: World, private roads: RoadIndex, region: RegionId, detail: number, seed: number, avoid?: THREE.Vector3) {
+  constructor(private md: MapData, private world: World, private roads: RoadIndex, region: RegionId, detail: number, seed: number, avoid?: THREE.Vector3, indoors: (Loose & { room: number })[] = []) {
     this.group.name = 'clutter';
     this.rnd = mulberry32(seed);
     const geos = KINDS.map((k) => { const s = new Shape(); k.shape(s); return s.geometry(); });
@@ -358,7 +377,7 @@ export class Clutter implements Actor {
     // (sizes as built, before centring: placement asks for them a lot)
     this.boxes = geos.map((g) => g.boundingBox!.clone());
     for (const g of geos) { const b = g.boundingBox!; const c = new THREE.Vector3(); b.getCenter(c); g.translate(-c.x, -c.y, -c.z); this.center.push(c); g.computeBoundingBox(); }
-    const placed: { k: number; x: number; z: number; ang: number; tint?: string }[] = [];
+    const placed: { k: number; x: number; z: number; ang: number; tint?: string; y?: number; rack?: string }[] = [];
     const mix = REGION_MIX[region] ?? {};
     const rate = (id: string) => (mix[id] ?? (id === 'pillarbox' || id === 'phonebooth' ? 0 : 1));
     const lat = md.proj.lat0, lon = md.proj.lon0;
@@ -563,6 +582,10 @@ export class Clutter implements Actor {
       }
     }
 
+    // ---- what the rooms have lying about, where they say
+    for (const q of indoors) if (K[q.id] !== undefined) placed.push({ k: K[q.id], x: q.x, y: q.y, z: q.z, ang: q.ang, tint: q.tint ?? KINDS[K[q.id]].tint?.[0], rack: q.rack === undefined ? undefined : `${q.room}/${q.rack}` });
+    const racks = new Map<string, Rack>();
+
     // ---- build: an instanced mesh per kind; solid fixtures go into the collision world
     const byKind: number[][] = KINDS.map(() => []);
     placed.forEach((p, i) => byKind[p.k].push(i));
@@ -578,7 +601,7 @@ export class Clutter implements Actor {
       mesh.name = def.id;
       const b = geos[k].boundingBox!, hx = (b.max.x - b.min.x) / 2, hy = (b.max.y - b.min.y) / 2, hz = (b.max.z - b.min.z) / 2;
       list.forEach((pi, idx) => {
-        const p = placed[pi], y0 = world.terrainAt(p.x, p.z);
+        const p = placed[pi], y0 = p.y ?? world.terrainAt(p.x, p.z);
         col.set(p.tint ?? '#ffffff');
         mesh.setColorAt(idx, col);
         if (def.behave === 'fixed') {
@@ -595,6 +618,7 @@ export class Clutter implements Actor {
           hx, hy, hz, home: [p.x, y0 + hy, p.z, -p.ang], scored: false, ground: true, slow: 0, tipped: false, dirty: true, cd: 0,
         };
         this.items.push(it);
+        if (p.rack) { let k = racks.get(p.rack); if (!k) { racks.set(p.rack, (k = { pins: [], down: 0, t: 0, said: false, x: p.x, z: p.z })); this.racks.push(k); } k.pins.push(it); it.rack = k; }
         const key = this.cell(p.x, p.z);
         let l = this.grid.get(key);
         if (!l) this.grid.set(key, l = []);
@@ -696,6 +720,7 @@ export class Clutter implements Actor {
   private launch(it: Item) {
     if (it.st === 0 || it.st === 2) {
       if (it.st === 0) this.displaced.add(it);
+      if (it.rack && !it.down) { it.down = true; it.rack.down++; it.rack.t = 0; }
       it.st = 1;
       this.active.push(it);
     }
@@ -785,6 +810,48 @@ export class Clutter implements Actor {
     if (def.label) P.addTrick(ses, def.label, def.pts ?? 30);
   }
 
+  /**
+   * Bowling: a ball or a flying pin that touches a standing one sends it over too, all ten down is
+   * a strike however you did it, and once you've moved off the machine sets them up again.
+   */
+  private bowl(dt: number, ses: Session) {
+    const P = ses.player.pos;
+    for (const R of this.racks) {
+      if (Math.abs(R.x - P.x) > 45 || Math.abs(R.z - P.z) > 45) continue;
+      if (R.down < R.pins.length) for (const it of this.active) {
+        const ball = it.k === K.bowlball || it.k === K.basketball || it.k === K.ball, sp = Math.hypot(it.vx, it.vz);
+        if ((!ball && it.rack !== R) || sp < 0.8 || Math.abs(it.x - R.x) > 3 || Math.abs(it.z - R.z) > 3) continue;
+        const reach = ball ? it.hx + 0.075 : 0.27;
+        for (const q of R.pins) {
+          if (q.st !== 0) continue;
+          const dx = q.x - it.x, dz = q.z - it.z, d = Math.hypot(dx, dz) || 0.01;
+          if (d > reach || Math.abs(q.y - it.y) > 0.5) continue;
+          const on = Math.max(0, (it.vx * dx + it.vz * dz) / d); if (on < 0.5) continue;
+          const k = on * (ball ? 0.95 : 0.75), a = (this.rnd() - 0.5) * 0.7, nx = (dx * Math.cos(a) - dz * Math.sin(a)) / d, nz = (dx * Math.sin(a) + dz * Math.cos(a)) / d;
+          q.vx = nx * k; q.vz = nz * k; q.vy = 0.5 + k * 0.12; q.w.set(nz * k * 3, (this.rnd() - 0.5) * 4, -nx * k * 3); q.scored = true;
+          this.sound(ses, 'wood', v1.set(q.x, q.y, q.z), k / 6); this.launch(q);
+          const lose = ball && it.k === K.bowlball ? 0.95 : 0.6; it.vx *= lose; it.vz *= lose;
+        }
+      }
+      if (!R.down) continue;
+      R.t += dt;
+      if (!R.said && R.down === R.pins.length) { R.said = true; ses.player.addTrick(ses, 'STRIKE', 400); ses.sfx('ring', v1.set(R.x, P.y + 1.5, R.z), 0.7); }
+      if (R.t > 7 && Math.hypot(R.x - P.x, R.z - P.z) > 3.5) {
+        for (const q of R.pins) if (q.st !== 0) this.home(q);
+        R.down = 0; R.t = 0; R.said = false;
+      }
+    }
+  }
+
+  /** back where it belongs, as if nothing had happened */
+  private home(it: Item) {
+    const i = this.active.indexOf(it); if (i >= 0) this.active.splice(i, 1);
+    it.x = it.home[0]; it.y = it.home[1]; it.z = it.home[2]; it.q.setFromAxisAngle(v2.set(0, 1, 0), it.home[3]);
+    it.wet = false; it.sy = 1; it.st = 0; it.scored = false; it.tipped = false; it.vx = it.vy = it.vz = 0; it.w.set(0, 0, 0); it.cd = 0;
+    if (it.rack && it.down) { it.down = false; it.rack.down--; }
+    this.write(it); this.displaced.delete(it);
+  }
+
   /** which kind an item is (tests and debugging) */
   kindId(it: Item) { return KINDS[it.k].id; }
 
@@ -837,6 +904,8 @@ export class Clutter implements Actor {
         for (let n = 0; n < 4; n++) ses.particles.emit(v1.set(f.x - s * 0.15, f.y + 0.45, f.z + c * 0.15), v2.set(-s * 5 + (Math.random() - 0.5), 4 + Math.random() * 3, c * 5 + (Math.random() - 0.5)), 0.6, WATER[n % 3], 0.9, 12);
       }
     }
+
+    if (this.racks.length) this.bowl(dt, ses);
 
     // ---- physics for whatever is on the move
     const g = 16;
@@ -932,12 +1001,7 @@ export class Clutter implements Actor {
         if (it.st === 1 && !it.wet) continue;
         if (Math.hypot(it.home[0] - px, it.home[2] - pz) < 110 || Math.hypot(it.x - px, it.z - pz) < 110) continue;
         if (this.spares.includes(it)) { it.st = 3; this.write(it); this.displaced.delete(it); continue; }
-        it.x = it.home[0]; it.y = it.home[1]; it.z = it.home[2];
-        it.q.setFromAxisAngle(v2.set(0, 1, 0), it.home[3]);
-        if (it.wet) { it.wet = false; const ai = this.active.indexOf(it); if (ai >= 0) this.active.splice(ai, 1); }
-        it.sy = 1; it.st = 0; it.scored = false; it.tipped = false; it.vx = it.vy = it.vz = 0; it.w.set(0, 0, 0);
-        this.write(it);
-        this.displaced.delete(it);
+        this.home(it);
       }
     }
   }

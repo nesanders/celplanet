@@ -64,7 +64,9 @@ const SCENE: Row[] = [
 ];
 const ROOM: Row[] = [
   ['station', 'Station hall', 'A great room with trains to catch'], ['gallery', 'Gallery', 'Pictures on white walls'], ['market', 'Arcade', 'A way through, with shops along it'], ['warehouse', 'Warehouse', 'Crates and ramps, behind a roller door'],
-  ['garage', 'Parking garage', 'Round and round, up and up'], ['mall', 'Mall', 'Escalators and a fountain under glass'], ['lobby', 'Lobby', 'At the foot of a very tall building'], ['secret', 'Secret room', 'A lamp and an arrow, where there should be nothing'],
+  ['garage', 'Parking garage', 'Round and round, up and up'], ['mall', 'Mall', 'Escalators and a fountain under glass'], ['lobby', 'Lobby', 'At the foot of a very tall building'],
+  ['skate', 'Skate hall', 'Ramps, with a roof on'], ['bowling', 'Bowling alley', 'Ten pins to a lane, and no rule about how'], ['games', 'Game centre', 'Dark, loud and flashing'], ['court', 'Sports hall', 'A hoop at each end and a game going'], ['baths', 'Empty baths', 'Somebody let the water out'],
+  ['food', 'Food hall', 'Long tables under lanterns'], ['theatre', 'Picture house', 'Red seats and one film'], ['garden', 'Winter garden', 'Palms under glass'], ['servers', 'Data centre', 'Rows of machines, winking'], ['library', 'Library', 'Shelves, lamps and quiet'], ['secret', 'Secret room', 'A lamp and an arrow, where there should be nothing'],
 ];
 const ART: Row[] = [
   ['statue', 'Statue', 'Somebody important, holding still'], ['bust', 'Bust', 'Head and shoulders only'], ['sculpture', 'Sculpture', 'Nobody agrees what it is'], ['mural', 'Mural', 'A whole wall, painted by somebody else'], ['obelisk', 'Obelisk', 'Four sides and a point'],

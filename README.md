@@ -155,7 +155,7 @@ city has up to four of them, a town two, the wilds one if there's anything there
 Subjects are things that are really there (art, landmarks, named buildings, rides, waterfalls, streets)
 with a clear line of sight, and a photo with nothing in it is thrown away (`src/game/photoquest.ts`).
 
-**Field guide:** 188 things to spot in twelve sections: animals, characters, crews, boom boxes, street
+**Field guide:** 198 things to spot in twelve sections: animals, characters, crews, boom boxes, street
 life, boats, trains, planes, rooms, art, big things and places. Get close with it in view and it's
 stamped in. THIS MAP lists only what's really in the square you're in, from scratch the first time
 you go and saved for when you come back (a square mostly over an old one carries on with it), and
@@ -270,8 +270,8 @@ calls.
 ### Rooms inside
 
 A square has rooms cut into its real buildings, with open doorways you skate straight through: the
-denser it is the more there are, from 2 in a village and 7 in a town to 15 or so in Paris, 19 in
-Shibuya and 25 round Times Square. They're the same rooms in the same places on a phone as on a
+denser it is the more there are, from 3 in a suburb and 11 in a town to 24 or so in Paris, 33 in
+Shibuya and 44 round Times Square. They're the same rooms in the same places on a phone as on a
 desktop. **ROOMS INSIDE** in the settings turns them off from the next square (`?interiors=0` or `1` overrides it):
 
 - **An arcade**: a glass-vaulted walk through a block from one street to the next, shop fronts down
@@ -279,6 +279,20 @@ desktop. **ROOMS INSIDE** in the settings turns them off from the next square (`
 - **A hall**: one big room with two or three ways in. A station gets a clock, departure boards and
   rows of benches; a market gets stalls with counters to grind; a museum or library gets a gallery;
   a warehouse gets crates, ledges and ramps. High ones have a balcony with stairs and rails.
+- **Ten more kinds of room** (`src/world/halls.ts`), a third of all the rooms there are, from a dozen
+  metres long to nearly fifty, each with its own floor, roof and light:
+  - *A skate hall*: a big quarter pipe, a funbox with a rail and a hubba, a spine and ledges.
+  - *A bowling alley*: every pin's real. Put a ball, yourself or anything else down a lane; all ten is
+    a STRIKE, and they're set up again once you've moved off. The dividers grind.
+  - *A game centre*: rows of flashing machines, a prize counter, claw machines.
+  - *A sports hall*: a basketball court with a game on, a stand to ride up where there's room.
+  - *Empty baths*: a tiled pool with the water let out, coping all round, deeper at one end.
+  - *A food hall*: kitchens round the walls, long tables, lanterns.
+  - *A picture house*: a stage with a ramp up to it, rows of seats to grind, and a film showing.
+  - *A winter garden*: palms and flower beds under glass, a fountain, a class on mats.
+  - *A data centre*: racks of lights, and cable trays that ramp up from the floor to grind along the top.
+  - *A library*: bookcases, reading tables, a globe.
+  What the map calls a library, a cinema, a sports centre and so on gets the room to match.
 - **A shopping mall**: one in a city, two in the densest or where the map has several. Two or three floors of shops round
   an open middle under a glass roof. Escalators run in pairs, up and down, to a bridge across the
   middle: they carry you, and the handrails on the way up take a grind to the top. The balustrades

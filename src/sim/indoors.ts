@@ -76,6 +76,7 @@ export class Nav {
 
   private inside(x: number, z: number) {
     if (this.level?.ring) return pointInRing(x, z, this.level.ring);
+    if (this.room.keepOut?.some((p) => pointInRing(x, z, p))) return false;
     if (this.room.polys.some((p) => pointInRing(x, z, p))) return true;
     return this.room.doors.some((d) => { const o = (x - d.x) * d.nx + (z - d.z) * d.nz; return o > -0.8 && o < 3 && Math.abs(-(x - d.x) * d.nz + (z - d.z) * d.nx) < d.w / 2; });
   }
@@ -184,7 +185,7 @@ export function* planIndoors(rooms: Room[], world: World, seed: number, full: nu
     // whoever has a place: most seats, every counter, some of the rest
     for (const a of folk.anchors) {
       if (r() > (a.p ?? 1) * (a.p === undefined ? 1 : fill)) continue;
-      const fixed = a.role === 'diner' || a.role === 'clerk' || a.role === 'leaner', j = fixed ? 0 : 0.18;
+      const fixed = a.y < room.y0 - 0.6 || a.role === 'diner' || a.role === 'clerk' || a.role === 'leaner', j = fixed ? 0 : 0.18;
       const x = a.x + (r() - 0.5) * j, z = a.z + (r() - 0.5) * j, yaw = a.yaw + (r() - 0.5) * (a.role === 'clerk' ? 0 : 0.35);
       if (!fixed && nav.space(x, z) < 0.24) continue;
       // someone browsing drifts along what they're looking at: as far as there's room to
@@ -201,6 +202,13 @@ export function* planIndoors(rooms: Room[], world: World, seed: number, full: nu
       for (let i = 0, n = Math.round(6 + 5 * fill); i < n; i++) { const a = (i / n) * 6.2832 + r() * 0.2, d = 3.1 + r() * 0.5; cy.slots.push({ role: 'clap', x: c.x + Math.sin(a) * d, z: c.z + Math.cos(a) * d, y, yaw: a + Math.PI }); }
       nav.stand(c.x, c.z, 3.9);
       out.push(cy);
+    }
+    // a game going on in the middle, with everyone else keeping off the court
+    const G = folk.game;
+    if (G) {
+      const y = nav.floor(G.x, G.z), gm: Gathering = { kind: 'pickup', x: G.x, z: G.z, y, r: Math.hypot(G.hu, G.hv) + 1, slots: [], room, ball: 'basket' }, ux = Math.sin(G.yaw), uz = Math.cos(G.yaw), n = full < 1 ? 6 : 8;
+      for (let i = 0; i < n; i++) { const u = ((i >> 1) / (n / 2 - 1) - 0.5) * 2 * G.hu, v = (i % 2 ? 1 : -1) * G.hv * (0.45 + r() * 0.4); gm.slots.push({ role: 'baller', x: G.x + ux * u + uz * v, z: G.z + uz * u - ux * v, y, yaw: r() * 6.28, look: 'sport' }); }
+      out.push(gm);
     }
     // streams of people: from one way in to another by way of a few things to look at, and round again
     for (let li = 0; li < folk.loops.length; li++) {
@@ -233,8 +241,9 @@ export function* planIndoors(rooms: Room[], world: World, seed: number, full: nu
         const kid = pair && r() < 0.35;
         const carry = room.look === 'garage' ? (k < 0.4 ? 'bags' : k < 0.6 ? 'phone' : k < 0.7 ? 'cup' : 'none') : room.kind === 'arcade' || room.look === 'market' || room.look === 'mall' ? (k < 0.5 ? 'bags' : k < 0.62 ? 'cup' : 'none') : room.look === 'station' ? (k < 0.4 ? 'case' : k < 0.55 ? 'phone' : k < 0.65 ? 'cup' : 'none')
           : room.look === 'lobby' ? (k < 0.4 ? 'case' : k < 0.62 ? 'phone' : k < 0.8 ? 'cup' : 'none')
+          : room.look === 'library' ? (k < 0.4 ? 'parcel' : k < 0.5 ? 'phone' : 'none') : room.look === 'food' || room.look === 'theatre' ? (k < 0.35 ? 'cup' : k < 0.5 ? 'bags' : 'none') : room.look === 'garden' ? (k < 0.3 ? 'camera' : k < 0.4 ? 'cup' : 'none') : room.look === 'servers' || room.look === 'games' || room.look === 'bowling' ? (k < 0.3 ? 'phone' : k < 0.45 ? 'cup' : 'none') : room.look === 'skate' || room.look === 'court' || room.look === 'baths' ? (k < 0.2 ? 'cup' : 'none')
           : room.look === 'gallery' ? (k < 0.35 ? 'camera' : k < 0.5 ? 'phone' : 'none') : k < 0.55 ? 'parcel' : 'none';
-        const look: Look | undefined = room.look === 'warehouse' && room.kind === 'hall' ? 'apron' : undefined;
+        const look: Look | undefined = room.look === 'warehouse' && room.kind === 'hall' ? 'apron' : room.look === 'baths' ? 'swim' : (room.look === 'court' || room.look === 'skate') && r() < 0.6 ? 'sport' : undefined;
         g.slots.push({ role: 'passer', x: lp.x[0], y: lp.y[0], z: lp.z[0], yaw: 0, loop: lp, s: off, lat: side, carry, look });
         if (pair) g.slots.push({ role: 'passer', x: lp.x[0], y: lp.y[0], z: lp.z[0], yaw: 0, loop: lp, s: off + (side < 0.3 ? 0.75 : 0.15), lat: -side, look: kid ? 'kid' : look });
       }

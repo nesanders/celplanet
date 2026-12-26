@@ -13,6 +13,8 @@ import { planSecrets, buildSecret, backDoor, type SecretKind, type DanceFloor } 
 import { planLobbies, buildLobby, liftPolys, showLift, stripMat, paletteOf, type Lift, type LiftPlan } from './lobby';
 import { beatClock } from '../game/anim';
 import type { SpringPad } from './skatekit';
+import { FITS, NEW_LOOKS, SIGNS, STYLES, Film, digPool, fillHall, isNew, layFloor, layRoof, mapped, ownDie, type Filled, type Fit, type NewLook, type Wall } from './halls';
+import type { Pit } from './pits';
 
 // Rooms you skate into straight off the street: an arcade running through a block from one street
 // to the next, or a big hall with doorways on two or three sides. They're cut out of real buildings:
@@ -34,7 +36,7 @@ export interface Door {
   /** the floor at the facade, and the top of the opening */
   y: number; top: number;
 }
-export type Look = 'station' | 'gallery' | 'market' | 'warehouse' | 'garage' | 'mall' | 'bowl' | 'club' | 'lobby';
+export type Look = 'station' | 'gallery' | 'market' | 'warehouse' | 'garage' | 'mall' | 'bowl' | 'club' | 'lobby' | NewLook;
 export interface RoomPlan {
   b: Building;
   kind: 'arcade' | 'hall' | 'garage' | 'mall' | 'bowl' | 'club' | 'lobby';
@@ -56,12 +58,18 @@ export interface RoomPlan {
   need: number;
   /** which of the arcade (or mall) colourings */
   tint?: number;
+  /** one of the last lot planned: it goes after everything else in every list */
+  late?: boolean;
+  /** the hole in the floor of the baths */
+  pool?: Pit;
 }
 
 /** a corner of someone's round through a room: how long they stop there, looking which way */
 export interface Stop { x: number; z: number; wait?: number; face?: number }
 /** where a room's people go (src/sim/indoors.ts puts them there) */
-export interface Folk { anchors: Anchor[]; loops: Stop[][]; rings: { x: number; z: number }[] }
+export interface Folk { anchors: Anchor[]; loops: Stop[][]; rings: { x: number; z: number }[]; /** a ball game: its middle, how far it spreads each way, and which way it's played */ game?: { x: number; z: number; hu: number; hv: number; yaw: number } }
+/** something that can be knocked about (src/sim/clutter.ts): `rack` is the ten pins it's one of */
+export interface Loose { id: string; x: number; y: number; z: number; ang: number; tint?: string; rack?: number }
 /** a board on a wall inside to paint on: its middle, which way it faces, and how big a picture it takes */
 export interface Board { x: number; y: number; z: number; nx: number; nz: number; w: number; h: number; big: boolean; floor: number }
 
@@ -87,6 +95,8 @@ export interface Room {
   boards: Board[];
   /** where cans of paint hang */
   cans: { x: number; y: number; z: number }[];
+  /** what's lying about in it, where its people don't walk, and the lights that go on and off by turns */
+  loose?: Loose[]; keepOut?: Pts[]; blink?: THREE.Object3D[]; late?: boolean;
 }
 
 /** one floor of a garage or a mall: its outline, what stands on it, and who's there */
@@ -244,6 +254,32 @@ export function* planInteriors(md: MapData, world: World, taken: Map<Building, u
   const far = (b: Building, d: number) => { const [x, z] = ringCentroid(b.outer); return [...out.values()].every((r) => { const [u, w] = ringCentroid(r.b.outer); return Math.hypot(x - u, z - w) > d; }); };
   const built = builtUp(md), want = roomsFor(built), count = (...kinds: RoomPlan['kind'][]) => [...out.values()].filter((p) => kinds.includes(p.kind)).length;
 
+  /** n more rooms of the new kinds, each what the map says it is or else whichever there's least of that will go in */
+  const addMore = function* (n: number, tally: Record<NewLook, number>) {
+    const list = md.buildings.filter((b) => b.area >= 330 && !b.part && !b.solid && !b.landmark && b.minHeight <= 0.5 && !b.arena && !taken.has(b) && !out.has(b)
+      && !/^(church|mosque|temple|parking|fuel|greenhouse|hospital|fire|park|school)$/.test(b.use ?? '')
+      && !/^(roof|house|detached|semidetached_house|bungalow|terrace|farm|church|cathedral|chapel|mosque|temple|synagogue|shrine|prison|garage|garages|parking|hut|shed)$/.test(b.kind)
+      && (!b.roofShape || b.roofShape === 'flat') && !(b.height < 5.6))
+      .map((b) => { const [x, z] = ringCentroid(b.outer), look = mapped(b, tagsIn.get(b) ?? []), die = ownDie(b, md, x, z); return { b, look, die, failed: new Set<NewLook>(), s: (look ? 60 : 0) - away(b) / 40 + Math.min(b.area, 2400) / 400 + (isFinite(b.height) ? 0 : -4) + (b.name ? 2 : 0) + die * 6 }; })
+      .sort((a, c) => c.s - a.s).slice(0, 420);
+    let made = 0, tries = 0;
+    for (const gap of [150, 95, 60, 38]) for (const c of list) {
+      if (made >= n || tries > 900) return;
+      if (out.has(c.b) || !far(c.b, gap)) continue;
+      const want = c.look ? [c.look] : [...NEW_LOOKS].sort((a, d) => tally[a] - tally[d] || ((c.die * 7919 * (NEW_LOOKS.indexOf(a) + 3)) % 1) - ((c.die * 7919 * (NEW_LOOKS.indexOf(d) + 3)) % 1));
+      let looked = 0;
+      for (const l of want) {
+        // (only what there's least of, or next to least)
+        if (looked >= 3 || (!c.look && tally[l] > tally[want[0]] + 1)) break;
+        if (c.failed.has(l) || c.b.area < FITS[l].area || c.b.height < FITS[l].need) continue;
+        yield; looked++; tries++;
+        const p = planHall(c.b, l, world, other, street, FITS[l]);
+        if (!p) { c.failed.add(l); continue; }
+        p.late = true; tally[l]++; made++; out.set(c.b, p); break;
+      }
+    }
+  };
+
   // --- malls, where the map has them
   yield;
   planMalls(md, world, other, street, tagsIn, taken, out, built, built > 4 ? 2 : 1, true);
@@ -323,6 +359,12 @@ export function* planInteriors(md: MapData, world: World, taken: Map<Building, u
   // --- and last, with the rest settled, lobbies in a few of the tallest towers
   yield;
   yield* planLobbies(md, world, other, street, taken, out);
+  // --- and after all that, half as many again of ten more kinds (halls.ts). (Last, so every room
+  // there was before them is where it was; and what the map calls a library is one, wherever it came.)
+  yield;
+  const tally = Object.fromEntries(NEW_LOOKS.map((l) => [l, 0])) as Record<NewLook, number>;
+  for (const [b, p] of out) if (p.kind === 'hall') { const l = mapped(b, tagsIn.get(b) ?? []), h = p.hall!; if (l && h.hl * 2 >= FITS[l].minU && h.hw * 2 >= FITS[l].minV) { p.look = l; p.clear = FITS[l].clear; tally[l]++; } }
+  yield* addMore(Math.ceil(out.size * 0.5), tally);
   for (const p of out.values()) settle(p, world);
   return out;
 }
@@ -419,24 +461,26 @@ export function waysOut(b: Building, world: World, other: Other, street: Street,
   return found.sort((p, q) => q.s - p.s);
 }
 
-function planHall(b: Building, look: Look, world: World, other: Other, street: Street): RoomPlan | null {
-  const MAXU = 46, MAXV = 25, box = boxIn(b, other, MAXU, MAXV, 11);
+function planHall(b: Building, look: Look, world: World, other: Other, street: Street, fit?: Fit): RoomPlan | null {
+  const MAXU = fit?.maxU ?? 46, MAXV = fit?.maxV ?? 25, box = boxIn(b, other, MAXU, MAXV, 11);
   if (!box) return null;
   const { W, u0, u1, v0, v1 } = box, o = box;
   const longU = u1 - u0 >= v1 - v0, du = Math.min(u1 - u0, longU ? MAXU : MAXV), dv = Math.min(v1 - v0, longU ? MAXV : MAXU);
-  if (Math.max(du, dv) < 20 || Math.min(du, dv) < 12.5) return null;
+  if (Math.max(du, dv) < (fit?.minU ?? 20) || Math.min(du, dv) < (fit?.minV ?? 12.5)) return null;
   let pick: { s: number; p: RoomPlan } | null = null;
   const places = (a: number, e: number, d: number) => (e - a - d < 1.5 ? [(a + e) / 2] : [(a + e) / 2, a + d / 2, e - d / 2]);
   for (const cu of places(u0, u1, du)) for (const cv of places(v0, v1, dv)) {
     const [hx, hz] = W(cu, cv), ang = o.ang + (longU ? 0 : Math.PI / 2), hl = (longU ? du : dv) / 2, hw = (longU ? dv : du) / 2;
-    const DW = 3, found = waysOut(b, world, other, street, hx, hz, ang, hl, hw, DW, 36, DOOR_H);
+    const DW = fit?.dw ?? 3, found = waysOut(b, world, other, street, hx, hz, ang, hl, hw, DW, 36, fit ? Math.min(DOOR_H, fit.need - 1.5) : DOOR_H);
     if (found.length < 2) continue;
+    // (most of them have something to put across the far end: a way in at each end and one in the side won't do)
+    if (fit && found.length > 2 && found.some((q) => q.side === 0) && found.some((q) => q.side === 1)) found.splice(found.map((q) => q.side < 2).lastIndexOf(true), 1);
     // the floor is level, so the doors have to be too (what's left over is a ramp in the passage)
     for (let k = found.length; k >= 2; k--) {
       const set = found.slice(0, Math.min(3, k)), y = set.reduce((t, q) => t + q.d.y, 0) / set.length;
       if (set.some((q) => Math.abs(q.d.y - y) > 0.12 + q.d.len * 0.11)) { continue; }
       const sc = set.reduce((t, q) => t + q.s + 12, 0) + (set.length >= 2 && set.some((p) => set.some((q) => p.side + q.side === 1 || p.side + q.side === 5)) ? 8 : 0);
-      if (!pick || sc > pick.s) pick = { s: sc, p: { b, kind: 'hall', look, name: b.name ?? '', doors: set.map((q) => q.d), hall: { cx: hx, cz: hz, ang, hl, hw }, hw: DW, floor: y, clear: Math.min(12, 7 + hw * 0.4), need: 7 } };
+      if (!pick || sc > pick.s) pick = { s: sc, p: { b, kind: 'hall', look, name: b.name ?? '', doors: set.map((q) => q.d), hall: { cx: hx, cz: hz, ang, hl, hw }, hw: DW, floor: y, clear: fit?.clear ?? Math.min(12, 7 + hw * 0.4), need: fit?.need ?? 7 } };
       break;
     }
   }
@@ -458,6 +502,7 @@ function settle(p: RoomPlan, world: World) {
   }
   for (const d of p.doors) { const y = Math.max(world.terrainAt(d.A[0], d.A[1]), world.terrainAt(d.B[0], d.B[1]), world.terrainAt(d.x, d.z)) + 0.03; d.top += y - d.y; d.y = y; }
   if (p.kind === 'arcade') p.floor = Math.max(p.doors[0].y, p.doors[1].y);
+  if (p.look === 'baths') { const pit = digPool(p); if (pit) p.pool = world.addPit(pit); }
 }
 
 /** the plan's shapes: an arcade's walk and its two thresholds, or a hall and its passages */
@@ -519,6 +564,16 @@ export const LOOKS: Record<Look | 'arcade', Palette> = {
   gallery: pal({ floorA: '#d9b98a', floorB: '#cba873', edge: '#6a4a38', dado: '#ece6e0', wall: '#fbf7f0', trim: '#ffffff', ceil: '#e8eef4', rib: '#b8c2d0', glow: '#ffffff', accent: '#5a7ae0', bench: '#3a3a4c' }),
   market: pal({ floorA: '#d8dcdc', floorB: '#b8c2c6', edge: '#4a5a6a', dado: '#c2543f', wall: '#f6ead0', trim: '#fdf6e6', ceil: '#8fc7c0', rib: '#2f6a5a', glow: '#fff2b8', accent: '#ffb52e', bench: '#8a5a38' }),
   warehouse: pal({ floorA: '#b9bcc4', floorB: '#aeb2bb', edge: '#e8b830', dado: '#7a4a40', wall: '#b8705c', trim: '#d8d4cc', ceil: '#5a6478', rib: '#e07a3a', glow: '#fff4c8', accent: '#e8b830', bench: '#c89458' }),
+  skate: pal({ floorA: '#c9cfe0', floorB: '#b4bcd4', edge: '#4a5488', dado: '#1f9a98', wall: '#e8ecf8', trim: '#ffffff', ceil: '#39406c', rib: '#ff7a4a', glow: '#f4fdff', accent: '#ff5a3c', bench: '#d9a25e' }),
+  bowling: pal({ floorA: '#2a1c52', floorB: '#5a3aa8', edge: '#22e4ff', dado: '#4a2a9a', wall: '#5c34b0', trim: '#e8dcff', ceil: '#241848', rib: '#8a6ae0', glow: '#ffd8f4', accent: '#ff3fa4', bench: '#b87a3e' }),
+  games: pal({ floorA: '#1a1a44', floorB: '#3a4ae0', edge: '#ff7a3a', dado: '#243a9a', wall: '#3044b4', trim: '#c8d4ff', ceil: '#141436', rib: '#5a7aff', glow: '#d0f0ff', accent: '#ffd23a', bench: '#8a5a38' }),
+  court: pal({ floorA: '#f0c080', floorB: '#e4ae68', edge: '#3a5ac0', dado: '#2f62d0', wall: '#f8f0dc', trim: '#ffffff', ceil: '#48608c', rib: '#d8e0f0', glow: '#fffbe0', accent: '#ff6a2a', bench: '#c8843c' }),
+  baths: pal({ floorA: '#f4fbfb', floorB: '#d8eef0', edge: '#2a8ab0', dado: '#2fb0c4', wall: '#e8f8f4', trim: '#ffffff', ceil: '#8cd8f4', rib: '#ffffff', glow: '#e4fcff', accent: '#ff7a5a', bench: '#d8a868' }),
+  food: pal({ floorA: '#f6e2c0', floorB: '#d8694a', edge: '#6a3a2a', dado: '#2f7a5a', wall: '#ffe9b8', trim: '#fff8e8', ceil: '#6a4438', rib: '#3a2a34', glow: '#fff0b8', accent: '#ffb52e', bench: '#b8743c' }),
+  theatre: pal({ floorA: '#5a1430', floorB: '#8a2444', edge: '#ffc83a', dado: '#6a1a3a', wall: '#a83050', trim: '#ffd87a', ceil: '#3a1840', rib: '#e8a83a', glow: '#fff0b0', accent: '#d8283c', bench: '#8a4a2a' }),
+  garden: pal({ floorA: '#ece4d0', floorB: '#d4cbb0', edge: '#a89c7c', dado: '#5aa078', wall: '#d8f0dc', trim: '#fffdf2', ceil: '#90d4f8', rib: '#f8fff8', glow: '#e8fcf4', accent: '#ff7a9a', bench: '#b87a44' }),
+  servers: pal({ floorA: '#5a70b8', floorB: '#7d92d4', edge: '#26326a', dado: '#2f49a8', wall: '#6f8ee8', trim: '#e0ecff', ceil: '#34468e', rib: '#5a78d0', glow: '#c8f4ff', accent: '#22e4ff', bench: '#4a5a9a' }),
+  library: pal({ floorA: '#a8683c', floorB: '#94582f', edge: '#4a2a1c', dado: '#1f6a54', wall: '#f4e4c0', trim: '#fff4d8', ceil: '#c8925a', rib: '#6a3f24', glow: '#ffeeb0', accent: '#d8453a', bench: '#8a4c28' }),
 };
 
 /** what buildBuildings lends for the shop fronts along an arcade: a stretch of them from P to Q */
@@ -557,6 +612,17 @@ export class Kit {
   }
   /** things in the room worth stopping for */
   readonly sights: Stop[] = [];
+  readonly loose: Loose[] = [];
+  /** how many sets of pins there are so far */
+  readonly racks = { n: 0 };
+  /** floor its people don't walk on */
+  readonly keepOut: Pts[] = [];
+  /** what's lit by turns: one lot, then the other */
+  readonly blink: [Soup, Soup] = [soup(), soup()];
+  /** the same kit, drawing what's only there every other beat */
+  on(i: number): Kit { return Object.assign(Object.create(this) as Kit, { s: this.blink[i & 1] }); }
+  /** the same kit, with its frame turned by `a` */
+  turned(a: number): Kit { const ang = this.ang + a; return Object.assign(Object.create(this) as Kit, { ang, c: Math.cos(ang), n: Math.sin(ang) }); }
   /** which way (du, dv) is, as a heading */
   yaw(du: number, dv: number) { return Math.atan2(du * this.c - dv * this.n, du * this.n + dv * this.c); }
   /** somebody belongs here, facing (du, dv) */
@@ -625,7 +691,9 @@ export class Interiors {
     p.doors.forEach((d, i) => own(new PolySurface(polys[i + 1], [], top, 'roof', true, top - d.top)));
     const floorAt = p.kind === 'arcade' ? (x: number, z: number) => arcadeFloor(p, x, z) : (x: number, z: number) => hallFloor(p, x, z);
     const box = { minX: bb.minX, maxX: bb.maxX, minZ: bb.minZ, maxZ: bb.maxZ };
-    own({ ...box, name: 'interior floor', height: (x: number, z: number) => (x >= bb.minX && x <= bb.maxX && z >= bb.minZ && z <= bb.maxZ && inPoly(x, z, polys) ? floorAt(x, z) : -Infinity) });
+    const pool = p.pool;
+    if (pool) own(pool);
+    own({ ...box, name: 'interior floor', height: (x: number, z: number) => (x >= bb.minX && x <= bb.maxX && z >= bb.minZ && z <= bb.maxZ && !pool?.aim(x, z, 0.6) && inPoly(x, z, polys) ? floorAt(x, z) : -Infinity) });
     // nothing from the street's own furniture gets put inside, or in front of a door
     own({ ...box, name: 'interior', soft: true, height: (x: number, z: number) => (inPoly(x, z, polys) ? floorAt(x, z) + 3 : -Infinity) });
     for (const d of p.doors) {
@@ -639,12 +707,15 @@ export class Interiors {
     for (const d of p.doors) portal(k, p, d);
     const geo = weld([k.s]);
     if (geo) g.add(new THREE.Mesh(geo, lit()));
+    const blink = k.blink.flatMap((s) => { const q = s.pos.length ? weld([s]) : null; return q ? [new THREE.Mesh(q, lit())] : []; });
+    if (blink.length) g.add(...blink);
+    if (this.shows) { const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(this.shows.pos, 3)); q.setAttribute('uv', new THREE.Float32BufferAttribute(this.shows.uv, 2)); q.computeBoundingSphere(); g.add(new THREE.Mesh(q, new THREE.MeshBasicMaterial({ map: (this.film ??= new Film()).tex, side: THREE.DoubleSide }))); this.shows = undefined; }
     const signs = doorSigns(p);
     if (signs) this.group.add(signs); // (seen from down the street, room shown or not)
     g.visible = false;
     this.group.add(g);
     this.voids.push({ polys, top, mine });
-    const room: Room = { ...box, polys, kind: p.kind, name: p.name, doors: p.doors.map((d) => ({ x: d.x, z: d.z, nx: d.nx, nz: d.nz, y: d.y, w: d.s1 - d.s0, top: d.top })), y0: Math.min(p.floor, ...p.doors.map((d) => d.y)), y1: ceil, group: g, look: p.look, folk: k.folk, boards: k.boards, cans: k.cans };
+    const room: Room = { ...box, polys, kind: p.kind, name: p.name, doors: p.doors.map((d) => ({ x: d.x, z: d.z, nx: d.nx, nz: d.nz, y: d.y, w: d.s1 - d.s0, top: d.top })), y0: Math.min(p.floor, ...p.doors.map((d) => d.y)), y1: ceil, group: g, look: p.look, folk: k.folk, boards: k.boards, cans: k.cans, loose: k.loose, keepOut: k.keepOut, blink: blink.length > 1 ? blink : undefined, late: p.late };
     this.rooms.push(room); world.rooms.push(room);
     return g;
   }
@@ -663,6 +734,10 @@ export class Interiors {
     return g;
   }
 
+  /** the film on in the picture houses, and the screen in the room being built */
+  private film: Film | null = null;
+  private shows: Filled['screen'];
+  private time = 0;
   private stepMat: THREE.MeshBasicMaterial | null = null;
   private mall(p: RoomPlan, ctx: RoomCtx) {
     const mine = new Set<Surface>(), own: Own = (s) => { mine.add(s); return ctx.world.add(s); };
@@ -740,6 +815,9 @@ export class Interiors {
 
   /** what moves in the rooms */
   tick(dt: number) {
+    this.time += dt;
+    const on = Math.floor(this.time * 2.2) % 2;
+    for (const r of this.rooms) if (r.group.visible) { if (r.blink) { r.blink[0].visible = !on; r.blink[1].visible = !!on; } if (r.look === 'theatre') this.film?.play(this.time); }
     for (const d of this.dance) if (d.room.group.visible) {
       d.ball.rotation.y += dt * 0.7; d.spots.rotation.y += dt * 0.35; for (const m of [d.ball, d.spots]) { m.updateMatrix(); m.matrixWorld.copy(m.matrix); } // (nothing here moves by itself: see freezeStatic)
       const step = Math.floor(beatClock.beats * 2); if (step === d.step) continue; d.step = step;
@@ -762,7 +840,7 @@ export class Interiors {
     let n = 0;
     // (nothing to grind across the front of a lift house; and the lobbies go last in the list, so whatever's counted off along it stays put)
     for (const l of this.lifts) world.openEdge(l.x, l.y1, l.z, 3.1);
-    for (const list of [this.rooms, world.rooms]) list.sort((a, b) => Number(a.kind === 'lobby') - Number(b.kind === 'lobby'));
+    for (const list of [this.rooms, world.rooms]) list.sort((a, b) => (a.late ? 2 : Number(a.kind === 'lobby')) - (b.late ? 2 : Number(b.kind === 'lobby')));
     for (const v of this.voids) {
       const bb = bounds(v.polys.flat());
       for (const s of world.surfaces.query(bb.minX, bb.minZ, bb.maxX, bb.maxZ)) {
@@ -901,19 +979,20 @@ export class Interiors {
 
   // --- a hall: one big room with things to skate in it, dressed for what the building is
   private hall(p: RoomPlan, ctx: RoomCtx, ceil: number, own: <T extends Surface>(s: T) => T): Kit {
-    const { world } = ctx, h = p.hall!, C = LOOKS[p.look], k = new Kit(h.cx, h.cz, h.ang), y = p.floor, { hl, hw } = h;
+    const { world } = ctx, h = p.hall!, C = LOOKS[p.look], k = new Kit(h.cx, h.cz, h.ang), y = p.floor, { hl, hw } = h, st = isNew(p.look) ? STYLES[p.look] : null;
     const loc = (x: number, z: number): V2 => [(x - h.cx) * k.c + (z - h.cz) * k.n, -(x - h.cx) * k.n + (z - h.cz) * k.c];
     // big floor tiles with a border
+    if (st) layFloor(k, C, st.floor, hl, hw, y, p.pool && ((u, v) => { const [x, , z] = k.W(u, v, 0); return p.pool!.aim(x, z, 0.1); }));
     const nu = Math.max(6, Math.round((2 * hl) / 2.4)), nv = Math.max(5, Math.round((2 * hw) / 2.4));
-    for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+    if (!st) for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
       const a = -hl + (2 * hl * i) / nu, b = -hl + (2 * hl * (i + 1)) / nu, c = -hw + (2 * hw * j) / nv, e = -hw + (2 * hw * (j + 1)) / nv;
       const rim = i === 0 || j === 0 || i === nu - 1 || j === nv - 1;
       k.quad([k.W(a, c, y + 0.01), k.W(b, c, y + 0.01), k.W(b, e, y + 0.01), k.W(a, e, y + 0.01)], rim ? C.edge : (i + j) % 2 ? C.floorB : C.floorA, rim ? 0.8 : 0.93);
     }
     // the four walls, open where a passage comes in
-    const rise = Math.min(2.6, (ceil - y) * 0.24), ys = ceil - rise;
+    const rise = st?.roof === 'panels' || st?.roof === 'truss' ? 0 : Math.min(2.6, (ceil - y) * 0.24), ys = ceil - rise;
     const doorLoc = p.doors.map((d) => ({ c: loc(d.C[0], d.C[1]), d: loc(d.D[0], d.D[1]), door: d }));
-    const freeSide: boolean[] = [], blank: { S: (typeof sides)[number]; si: number; a: number; b: number }[] = [];
+    const walls: Wall[] = [], freeSide: boolean[] = [], blank: { S: (typeof sides)[number]; si: number; a: number; b: number }[] = [];
     const sides: { P: (s: number, o: number, y: number) => number[]; L: number; long: boolean; v: number }[] = [
       { P: (s, o, yy) => k.W(-hl + s, -hw + o, yy), L: 2 * hl, long: true, v: -1 }, { P: (s, o, yy) => k.W(-hl + s, hw - o, yy), L: 2 * hl, long: true, v: 1 },
       { P: (s, o, yy) => k.W(-hl + o, -hw + s, yy), L: 2 * hw, long: false, v: -1 }, { P: (s, o, yy) => k.W(hl - o, -hw + s, yy), L: 2 * hw, long: false, v: 1 },
@@ -925,7 +1004,7 @@ export class Interiors {
       const DADO = 1.5, rect = (a: number, b: number, y0: number, y1: number, o: number, c: C3, sh: number | number[] = 1) => { if (b - a > 0.01 && y1 - y0 > 0.01) k.quad([S.P(a, o, y0), S.P(b, o, y0), S.P(b, o, y1), S.P(a, o, y1)], c, sh); };
       const spans: [number, number][] = []; let at = 0;
       for (const g of gaps) { spans.push([at, g.a]); at = g.b; }
-      spans.push([at, S.L]);
+      spans.push([at, S.L]); walls[si] = { at: S.P, L: S.L, spans };
       for (const [a, b] of spans) { rect(a, b, y, y + DADO, 0, C.dado, [0.7, 0.7, 0.92, 0.92]); rect(a, b, y + DADO, y + DADO + 0.18, 0.06, C.trim); rect(a, b, y + DADO, ys, 0, C.wall, [0.8, 0.8, 0.98, 0.98]);
         const p0 = S.P(a, 0, 0), p1 = S.P(b, 0, 0), q = S.P(a, 1, 0); if (b - a > 4.4) blank.push({ S, si, a, b }); if (b - a > 3) wallRide(world, p0[0], p0[2], p1[0], p1[2], q[0] - p0[0], q[2] - p0[2], y, ys); }
       for (const g of gaps) {
@@ -936,36 +1015,47 @@ export class Interiors {
       // tall windows between pilasters
       const n = Math.max(2, Math.round(S.L / 5.2)), w = S.L / n;
       for (let i = 0; i < n; i++) {
-        const m = (i + 0.5) * w, over = gaps.find((g) => m + 1.3 > g.a - 0.4 && m - 1.3 < g.b + 0.4), y0 = Math.max(y + 2.6, over ? over.top + 0.7 : 0), y1 = ys - 0.75;
+        const m = (i + 0.5) * w, over = gaps.find((g) => m + 1.3 > g.a - 0.4 && m - 1.3 < g.b + 0.4), y0 = Math.max(st?.windows === 'high' ? ys - 2.3 : y + 2.6, over ? over.top + 0.7 : 0), y1 = ys - (st?.windows === 'high' ? 0.5 : 0.75);
         if (i > 0 && !gaps.some((g) => i * w > g.a - 0.6 && i * w < g.b + 0.6)) { rect(i * w - 0.3, i * w + 0.3, y, ys, 0.22, C.trim, [0.7, 0.7, 0.95, 0.95]); }
-        if (y1 - y0 < 1.2) continue;
+        if (y1 - y0 < 1.2 || st?.windows === 'none') continue;
         rect(m - 1.35, m + 1.35, y0 - 0.15, y1 + 0.15, 0.04, C.trim, 0.9); rect(m - 1.2, m + 1.2, y0, y1, 0.07, C.glow, [0.8, 0.8, 1, 1]);
         rect(m - 0.05, m + 0.05, y0, y1, 0.09, C.rib, 0.8); for (let q = y0 + 1.1; q < y1 - 0.3; q += 1.1) rect(m - 1.2, m + 1.2, q, q + 0.08, 0.09, C.rib, 0.8);
       }
       // the end walls fill in under the vault
-      if (!S.long) { const N = 10; for (let i = 0; i < N; i++) { const a = i / N, b = (i + 1) / N, f = (t: number) => ys + rise * Math.sin(Math.PI * t); k.quad([S.P(a * S.L, 0, ys), S.P(b * S.L, 0, ys), S.P(b * S.L, 0, f(b)), S.P(a * S.L, 0, f(a))], C.wall, 0.96); } }
+      if (!S.long && rise) { const N = 10; for (let i = 0; i < N; i++) { const a = i / N, b = (i + 1) / N, f = (t: number) => ys + rise * Math.sin(Math.PI * t); k.quad([S.P(a * S.L, 0, ys), S.P(b * S.L, 0, ys), S.P(b * S.L, 0, f(b)), S.P(a * S.L, 0, f(a))], C.wall, 0.96); } }
     });
     // the vault over it, coffered, with a strip of skylight
     const nb = Math.max(4, Math.round((2 * hl) / 3.6)), SEG = 10, arch = (w: number) => ys + rise * Math.sin(Math.PI * w);
-    for (let i = 0; i < nb; i++) for (let s = 0; s < SEG; s++) {
+    const deep = Math.min(1.1, (ceil - y) * 0.13), under = st?.roof === 'truss' ? ceil - deep : ys;
+    if (st && st.roof !== 'vault') layRoof(k, C, st.roof, hl, hw, under, ceil);
+    else for (let i = 0; i < nb; i++) for (let s = 0; s < SEG; s++) {
       const a = -hl + (2 * hl * i) / nb, b = -hl + (2 * hl * (i + 1)) / nb, w0 = s / SEG, w1 = (s + 1) / SEG, V = (w: number) => -hw + 2 * hw * w;
       const Q = (m: number, mw: number, dy: number) => [k.W(a + m, V(w0 + mw), arch(w0 + mw) + dy), k.W(b - m, V(w0 + mw), arch(w0 + mw) + dy), k.W(b - m, V(w1 - mw), arch(w1 - mw) + dy), k.W(a + m, V(w1 - mw), arch(w1 - mw) + dy)];
       k.quad(Q(0, 0, 0.02), s === 4 || s === 5 ? C.rib : C.ceil, s === 4 || s === 5 ? 0.85 : 0.72);
       k.quad(Q(0.28, 0.012, 0), s === 4 || s === 5 ? C.glow : C.ceil, s === 4 || s === 5 ? 1 : 0.92);
     }
     passages(k, p, C, y);
-    furnish(k, p, own, world, y, ys, ceil, freeSide, (u, v, r) => doorLoc.every((q) => { const m = [(q.c[0] + q.d[0]) / 2, (q.c[1] + q.d[1]) / 2]; return Math.hypot(u - m[0], v - m[1]) > r; }));
+    const did = furnish(k, p, own, world, y, st ? under : ys, ceil, freeSide, (u, v, r) => doorLoc.every((q) => { const m = [(q.c[0] + q.d[0]) / 2, (q.c[1] + q.d[1]) / 2]; return Math.hypot(u - m[0], v - m[1]) > r; }), walls, doorLoc.map((q): V2 => [(q.c[0] + q.d[0]) / 2, (q.c[1] + q.d[1]) / 2]));
+    this.shows = did?.screen;
     // boards to paint: a big one on the widest wall there is, and a few for a quick tag
     const bal = k.balcony, taken: [number, number, number][] = [];
     const hang = (q: (typeof blank)[number], s: number, big: boolean, w: number) => {
       const m = q.S.P(s, 0, 0), i = q.S.P(s, 1, 0), low = big ? 0.55 : 1;
       k.board(m[0], m[2], i[0] - m[0], i[2] - m[2], w, w / 2, y + low + w / 4, 0.26, big, y, C.wall, C.rib); taken.push([q.si, s - w / 2 - 1.2, s + w / 2 + 1.2]);
     };
-    const wide = blank.filter((q) => q.si !== bal).sort((a, b) => b.b - b.a - (a.b - a.a))[0];
+    if (st) {
+      // (wherever nothing's been stood against the wall: as wide as will go, up to what the room's height takes)
+      const clear = (q: (typeof blank)[number], s: number, w: number) => { if (did?.covered.includes(q.si) || s - w / 2 < q.a + 0.5 || s + w / 2 > q.b - 0.5 || (q.si === bal && s < 11) || taken.some(([i, a, b]) => i === q.si && s + w / 2 > a && s - w / 2 < b)) return false; for (let d = -w / 2; d <= w / 2 + 0.01; d += w / 8) for (const o of [0.5, 1.1]) { const m = q.S.P(s + d, o, 0); if (world.groundAt(m[0], m[2], y + 0.6) > y + 0.12) return false; } return true; };
+      const find = (w: number, first: number) => { for (let n = 0; n < blank.length; n++) { const q = blank[(n + first) % blank.length], L = q.b - q.a; for (const f of [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9]) if (clear(q, q.a + L * f, w)) return [q, q.a + L * f] as const; } return null; };
+      blank.sort((a, b) => b.b - b.a - (a.b - a.a));
+      for (let w = Math.min(st.windows === 'none' ? 4.4 : 8, (under - y - 1.2) * 2); w >= 3.4; w -= 0.7) { const q = find(w, 0); if (q) { hang(q[0], q[1], true, w); break; } }
+      for (let i = 0, n = hl > 11 ? 3 : 2; i < n; i++) { const w = 3 - (i % 2) * 0.6, q = find(w, i + 1); if (q) hang(q[0], q[1], false, w); }
+    }
+    const wide = st ? undefined : blank.filter((q) => q.si !== bal).sort((a, b) => b.b - b.a - (a.b - a.a))[0];
     if (wide) { const w = Math.min(wide.b - wide.a - 1.4, 8.4, (ys - y - 1.2) * 2); hang(wide, (wide.a + wide.b) / 2, w > 4.4, w > 4.4 ? w : Math.min(w, 3.2)); }
     let small = 0;
     for (const f of [0.5, 0.2, 0.8]) for (const q of blank) {
-      if (small >= 3) break;
+      if (st || small >= 3) break;
       const s = q.a + (q.b - q.a) * f, w = Math.min(3.2, q.b - q.a - 1.2);
       // (not behind the stairs, and one to a wall)
       if (s - w / 2 < q.a + 0.5 || s + w / 2 > q.b - 0.5 || (q.si === bal && s < 11) || taken.some(([i, a, b]) => i === q.si && (small < 2 || (s + w / 2 > a && s - w / 2 < b)))) continue;
@@ -1043,10 +1133,10 @@ function clockHands(k: Kit, u: number, v: number, y: number, r: number, alongU: 
 }
 
 /** what's in the middle of a hall, by its look; `open(u, v, r)`: more than r from any way in */
-function furnish(k: Kit, p: RoomPlan, own: Own, world: World, y: number, ys: number, ceil: number, freeSide: boolean[], open: (u: number, v: number, r: number) => boolean) {
-  const C = LOOKS[p.look], { hl, hw } = p.hall!;
+function furnish(k: Kit, p: RoomPlan, own: Own, world: World, y: number, ys: number, ceil: number, freeSide: boolean[], open: (u: number, v: number, r: number) => boolean, walls: Wall[], doors: V2[]): Filled | undefined {
+  const C = LOOKS[p.look], { hl, hw } = p.hall!, fresh = isNew(p.look);
   // --- a balcony down one long side, stairs up at one end, rails to grind along both
-  const bal = ys - y > 5.6 && hl > 12 && hw > 7.5 ? (freeSide[1] ? 1 : freeSide[0] ? -1 : 0) : 0;
+  const bal = (!fresh || STYLES[p.look as NewLook].balcony) && ys - y > 5.6 && hl > 12 && hw > 7.5 ? (freeSide[1] ? 1 : freeSide[0] ? -1 : 0) : 0;
   const D = 3.6, BH = 3.4, RUN = 7.2, u0 = -hl + 1.2, stairV = (g: number) => g * (hw - D / 2);
   if (bal) {
     k.balcony = bal > 0 ? 1 : 0; k.can((-hl + 1.2 + 7.2 + hl) / 2, bal * (hw - 1.6), y + BH + 0.9);
@@ -1067,9 +1157,10 @@ function furnish(k: Kit, p: RoomPlan, own: Own, world: World, y: number, ys: num
     // posts under it
     for (let u = a + 1.5; u < hl - 0.5; u += 5.2) { k.box(u, g > 0 ? v0 + 0.3 : v1 - 0.3, 0.16, 0.16, y, y + BH - 0.4, C.rib); solid(k, own, u, g > 0 ? v0 + 0.3 : v1 - 0.3, 0.16, 0.16, y, BH - 0.45, 'post'); }
   }
-  k.can(hl - 3, -(bal || 1) * (hw - 2.4), y + 0.9);
   // the floor left over: from wall to balcony
   const lo = bal < 0 ? -hw + D : -hw, hi = bal > 0 ? hw - D : hw, mid = (lo + hi) / 2, half = (hi - lo) / 2;
+  if (fresh) return fillHall({ k, p, own, world, y, ys, ceil, walls, doors, lo, hi }, C);
+  k.can(hl - 3, -(bal || 1) * (hw - 2.4), y + 0.9);
   if (p.look === 'station' || p.look === 'gallery') {
     // a round desk with a clock over it (or a plinth with something on it), and rows of benches
     if (p.look === 'station') {
@@ -1181,8 +1272,8 @@ function stepTexture() {
 function doorSigns(p: RoomPlan): THREE.Mesh | null {
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 96;
   const g = cv.getContext('2d'); if (!g) return null;
-  const bg = p.kind === 'arcade' ? '#4a2a78' : p.look === 'station' ? '#1f5a50' : p.look === 'gallery' ? '#2c3c8a' : p.look === 'market' ? '#a8362a' : p.look === 'garage' ? '#1f4fc0' : p.look === 'mall' ? '#b82a72' : p.look === 'lobby' ? '#2c2470' : '#3a3440';
-  const text = (p.name && p.name.length <= 30 ? p.name : p.kind === 'arcade' ? 'ARCADE' : p.look === 'station' ? 'STATION' : p.look === 'gallery' ? 'GALLERY' : p.look === 'market' ? 'MARKET HALL' : p.look === 'garage' ? 'PARKING' : p.look === 'mall' ? 'SHOPPING MALL' : p.look === 'lobby' ? 'SKY LOBBY' : 'WAREHOUSE').toUpperCase();
+  const own = isNew(p.look) ? SIGNS[p.look] : null, bg = own ? own[1] : p.kind === 'arcade' ? '#4a2a78' : p.look === 'station' ? '#1f5a50' : p.look === 'gallery' ? '#2c3c8a' : p.look === 'market' ? '#a8362a' : p.look === 'garage' ? '#1f4fc0' : p.look === 'mall' ? '#b82a72' : p.look === 'lobby' ? '#2c2470' : '#3a3440';
+  const text = (p.name && p.name.length <= 30 ? p.name : own ? own[0] : p.kind === 'arcade' ? 'ARCADE' : p.look === 'station' ? 'STATION' : p.look === 'gallery' ? 'GALLERY' : p.look === 'market' ? 'MARKET HALL' : p.look === 'garage' ? 'PARKING' : p.look === 'mall' ? 'SHOPPING MALL' : p.look === 'lobby' ? 'SKY LOBBY' : 'WAREHOUSE').toUpperCase();
   g.fillStyle = bg; g.fillRect(0, 0, 512, 96); g.strokeStyle = '#ffd84a'; g.lineWidth = 7; g.strokeRect(6, 6, 500, 84);
   g.fillStyle = '#fff6d8'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '700 56px "Bungee", "Arial Black", sans-serif';
   const w = g.measureText(text).width; if (w > 452) g.font = `700 ${Math.floor((56 * 452) / w)}px "Bungee", "Arial Black", sans-serif`;
