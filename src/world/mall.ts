@@ -355,7 +355,7 @@ function stall(k: Kit, own: Own, world: World, u: number, v: number, y: number, 
   for (const a of [-1.25, 1.25]) k.box(u + a, v, 0.05, 0.05, y + 1, y + 2.7, C.rib);
   for (let i = 0; i < 6; i++) { const a = u - 1.5 + i * 0.5, q = i % 2 ? C.trim : c; for (const e of [-1, 1]) k.quad([k.W(a, v, y + 3.05), k.W(a + 0.5, v, y + 3.05), k.W(a + 0.5, v + e * 0.95, y + 2.62), k.W(a, v + e * 0.95, y + 2.62)], q, e > 0 ? 1 : 0.88); }
   for (let i = 0; i < 4; i++) k.box(u - 0.9 + i * 0.6, v, 0.2, 0.3, y + 1.03, y + 1.28, [hex('#ff8ac0'), hex('#ffd23a'), hex('#8fd0ff'), hex('#7ac24a')][i]);
-  const [x, , z] = k.W(u, v, 0); own(new Oriented(x, z, k.ang, y, -1.3, 1.3, -0.65, 0.65, () => 1.05, 'stall'));
+  const [x, , z] = k.W(u, v, 0); own(new Oriented(x, z, k.ang, y, -1.3, 1.3, -0.65, 0.65, (a, b) => (Math.abs(a) > 1.17 && Math.abs(b) < 0.08 ? 2.7 : Math.abs(a) < 1.1 && Math.abs(b) < 0.3 ? 1.28 : 1.05), 'stall'));
   for (const e of [-1, 1]) world.addRail(new Rail(new THREE.Vector3(...(k.W(u - 1.3, v + e * 0.65, y + 1.07) as C3)), new THREE.Vector3(...(k.W(u + 1.3, v + e * 0.65, y + 1.07) as C3)), 'stall', 'coping'));
   k.who('vendor', u, v + g * 1.1, y, 0, -g, { v: 0, look: 'apron' }); k.who('browser', u - 0.5, v - g * 1.2, y, 0, g, { p: 0.9 }); k.who('queuer', u + 0.7, v - g * 1.3, y, 0, g, { p: 0.6, carry: 'bags' });
 }

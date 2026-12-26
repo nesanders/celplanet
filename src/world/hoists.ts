@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { MapData } from '../geo/mapdata';
 import { pointInRing } from '../geo/geom';
-import { World, Oriented } from './collision';
+import { World, Oriented, DECK_REACH } from './collision';
 import type { BuildingInfo } from './buildings';
 import { openGround, type RoadIndex } from './props';
 import { Paint } from './paint';
@@ -104,6 +104,8 @@ export class Hoists implements Actor {
       P.bar(V(u, -1.5, y1 + 3.4), V(u, mid + 0.3, y1 + 3.6), 0.12, YELLOW, 5);
       P.box(0.7, 0.5, 0.7, V(u, -1.8, 0).x, y1 + 0.25, V(u, -1.8, 0).z, YELLOW);
       P.bar(V(u, mid, y0 + 0.1), V(u, mid, y1 + 3.55), 0.03, DARK, 3);
+      // (solid, with its counterweight)
+      const leg = V(u, -1.25, 0); world.add(new Oriented(leg.x, leg.z, Math.atan2(uz, ux), y1, -0.2, 0.2, -0.9, 0.9, () => 3.4, 'hoist frame'));
     }
     // green arrows up the wall between the ropes
     for (let y = g + 5; y < y1 - 2; y += y < g + 16 ? 4 : 14) this.arrow(V, y, 0.07);
@@ -152,7 +154,9 @@ export class Hoists implements Actor {
 
   private add(x: number, z: number, ux: number, uz: number, nx: number, nz: number, y0: number, y1: number, roof: BuildingInfo | null) {
     const ang = Math.atan2(uz, ux), flip = -uz * nx + ux * nz; // the frame's v axis runs out from the wall or into it
-    const surf = new Oriented(x, z, ang, y0, -HU, HU, flip > 0 ? IN : -OUT, flip > 0 ? OUT : -IN, () => 0, 'hoist', false, true);
+    // (its floor, and the frame at either end that the ropes hold it by)
+    const mid = (flip > 0 ? 1 : -1) * OUT / 2, lo = flip > 0 ? IN : -OUT, hi = flip > 0 ? OUT : -IN;
+    const surf = new Oriented(x, z, ang, y0, -HU, HU, lo, hi, (u, v) => (Math.abs(Math.abs(u) - HU + 0.25) < 0.12 && Math.abs(v - mid) < OUT / 2 - 0.1 ? 2.5 : 0), 'hoist', false, true);
     // (they don't all start together)
     const k = this.list.length;
     this.list.push({ x: x + nx * OUT / 2, z: z + nz * OUT / 2, ang: flip > 0 ? ang : ang + Math.PI, y0, y1, roof, y: k % 2 ? y1 : y0, vy: 0, goal: k % 2 ? y1 : y0, wait: 1 + (k * 1.7) % 5, vmax: clamp((y1 - y0) / 9, 4, 9), rider: false, surf });
@@ -217,7 +221,7 @@ export class Hoists implements Actor {
         h.vy = Math.sign(left) * v;
         if (Math.abs(left) <= v * dt) { h.y = h.goal; h.vy = 0; h.wait = 3; if (rider) s.sfx('ring', p.pos); } else h.y += h.vy * dt;
       }
-      h.surf.base = h.y;
+      h.surf.base = h.y; h.surf.from = h.y - DECK_REACH;
       // carried up or down with it; scooped up if it comes down where you stand
       if (rider || (over && p.grounded && h.y > p.pos.y && h.y - p.pos.y < 1.2)) p.pos.y = h.y;
       if (d < 70) dyn.push(h.surf);

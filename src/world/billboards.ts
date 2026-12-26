@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { MapData } from '../geo/mapdata';
-import type { World } from './collision';
+import { Oriented, type World } from './collision';
 import type { BuildingInfo } from './buildings';
 import type { RoadIndex } from './props';
 import { GRADIENT_3 } from '../render/toon';
@@ -201,6 +201,8 @@ export function buildBillboards(md: MapData, world: World, infos: BuildingInfo[]
       rects.push({ x: cx, z: cz, ux: c.ux, uz: c.uz, w, y0, y1 });
       world.addFacade(cx, cz, lx, lz, c.nx, c.nz, w, 0.6, y0 - 0.1, y1 + 0.1, 'billboard');
       placedHere++;
+      // (solid: under it from the street, on top of it from the roof, never through it)
+      { const b = new Oriented(cx + c.nx * 0.2, cz + c.nz * 0.2, Math.atan2(lz, lx), y0, -w / 2, w / 2, -0.18, 0.18, () => h, 'billboard', false, true); b.from = y0 - 0.5; b.under = h; world.add(b); }
       const screen = rnd() < 0.45;
       if (screen) screens++;
       const G = geos[screen ? 1 : 0], design = Math.floor(rnd() * DESIGNS);

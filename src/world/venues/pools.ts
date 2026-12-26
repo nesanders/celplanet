@@ -95,7 +95,7 @@ function deck(c: Ctx, v: Venue, seed: number, dry: boolean) {
   }
 }
 function umbrella(f: Frame, u: number, w: number, hex: number) {
-  const { P, D } = f.k; f.bar(D, [u, -0.1, w], [u, 2.35, w], 0.035, CREAM, 5);
+  const { P, D } = f.k; f.bar(D, [u, -0.1, w], [u, 2.35, w], 0.035, CREAM, 5); f.solid(u, w, 0.07, 0.07, 2.3, 'umbrella');
   for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2, b = ((i + 1) / 8) * Math.PI * 2, t = f.p(u, 2.5, w), p = f.p(u + Math.cos(a) * 1.3, 2.05, w + Math.sin(a) * 1.3), q = f.p(u + Math.cos(b) * 1.3, 2.05, w + Math.sin(b) * 1.3); P.tri(t, q, p, i % 2 ? CREAM : hex); P.tri(t, p, q, i % 2 ? CREAM : hex); }
 }
 

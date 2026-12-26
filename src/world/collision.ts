@@ -444,7 +444,7 @@ export class World {
     const dyn = this.dynamic;
     for (let i = 0; i < dyn.length; i++) {
       const v = dyn[i].height(x, z);
-      if (v > h && (!dyn[i].deck || y >= v - DECK_REACH)) h = v;
+      if (v > h && (!dyn[i].deck || y >= (dyn[i].from ?? v - DECK_REACH))) h = v;
     }
     return h;
   }

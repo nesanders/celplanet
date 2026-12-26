@@ -175,7 +175,7 @@ export function buildPlay(placed: PlacedGear[], world: World): Play {
     /** a square deck on four posts, with a roof */
     const deck = (u: number, v: number, h: number, w: number, roof: number, hex: number) => {
       box(P, u, h - 0.08, v, w * 2, 0.16, w * 2, WOOD);
-      for (const i of [-1, 1]) for (const j of [-1, 1]) post(u + i * w * 0.94, v + j * w * 0.94, h + 1.75, 0.075, hex);
+      for (const i of [-1, 1]) for (const j of [-1, 1]) { post(u + i * w * 0.94, v + j * w * 0.94, h + 1.75, 0.075, hex); stub(u + i * w * 0.94, v + j * w * 0.94, 0.09, h + 1.7); }
       const top = p(u, h + 1.7 + w * 1.15, v), R = w * 1.28, q = [p(u - R, h + 1.66, v - R), p(u + R, h + 1.66, v - R), p(u + R, h + 1.66, v + R), p(u - R, h + 1.66, v + R)];
       for (let k = 0; k < 4; k++) P.tri(q[(k + 1) % 4], q[k], top, k % 2 ? roof : CREAM);
       P.quad(q[0], q[1], q[2], q[3], INKY);
@@ -185,6 +185,7 @@ export function buildPlay(placed: PlacedGear[], world: World): Play {
     /** a panel filling one side of a deck, a round window in it */
     const guard = (ua: number, va: number, ub: number, vb: number, h: number, hex: number) => {
       sheet(P, p(ua, h + 0.05, va), p(ub, h + 0.05, vb), p(ub, h + 0.72, vb), p(ua, h + 0.72, va), hex);
+      { const q = p((ua + ub) / 2, 0, (va + vb) / 2), l = Math.hypot(ub - ua, vb - va) / 2; world.add(new Oriented(q.x, q.z, g.ang + Math.atan2(vb - va, ub - ua), y0, -l, l, -0.07, 0.07, () => h + 0.72, 'play tower')); }
       const m = p((ua + ub) / 2, h + 0.39, (va + vb) / 2), n = new THREE.Vector3(-(vb - va), 0, ub - ua).normalize(), N = new THREE.Vector3(n.x * c - n.z * s, 0, n.x * s + n.z * c);
       const f = new THREE.CylinderGeometry(0.2, 0.2, 0.1, 8).applyMatrix4(new THREE.Matrix4().makeRotationX(Math.PI / 2));
       D.geo(f, INKY, new THREE.Matrix4().lookAt(N, new THREE.Vector3(), new THREE.Vector3(0, 1, 0)).setPosition(m));
@@ -234,8 +235,9 @@ export function buildPlay(placed: PlacedGear[], world: World): Play {
       }
       case 'swing': case 'basket': {
         const L = g.hu - 0.3, H = g.kind === 'basket' ? 2.7 : 2.4, n = g.kind === 'basket' ? 1 : g.big ? 4 : 2;
-        for (const q of [-1, 1]) for (const r of [-1, 1]) { P.bar(p(q * (L + 0.12), -0.4, r * 0.95), p(q * L, H, 0), 0.07, a, 6); stub(q * (L + 0.08), r * 0.75, 0.1, 1.2); }
-        if (g.big && n > 2) { for (const r of [-1, 1]) P.bar(p(0, -0.4, r * 0.95), p(0, H, 0), 0.07, a, 6); stub(0, 0.75, 0.1, 1.2); stub(0, -0.75, 0.1, 1.2); }
+        for (const q of [-1, 1]) for (const r of [-1, 1]) { P.bar(p(q * (L + 0.12), -0.4, r * 0.95), p(q * L, H, 0), 0.07, a, 6); }
+        const end = (u: number) => surf(u - 0.09, u + 0.09, -0.92, 0.92, (_, v) => H * (1 - Math.abs(v) / 0.95), 'swing frame'); end(-L - 0.06); end(L + 0.06);
+        if (g.big && n > 2) { for (const r of [-1, 1]) P.bar(p(0, -0.4, r * 0.95), p(0, H, 0), 0.07, a, 6); end(0); }
         P.bar(p(-L - 0.15, H, 0), p(L + 0.15, H, 0), 0.08, b, 6);
         rail(p(-L - 0.15, H + 0.09, 0), p(L + 0.15, H + 0.09, 0), 'swing bar');
         for (let k = 0; k < n; k++) ride({ kind: g.kind === 'basket' ? 'basket' : 'seat', u: ((k + 0.5) / n - 0.5) * 2 * (L - 0.1), h: H - 0.06, v: 0, w: 0.45 + rnd() * 0.35, len: H - 0.06 - 0.5 }, g.kind === 'basket' ? 2 : 1, 0.62);

@@ -672,7 +672,7 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
     const yaw = rnd() * TAU, kind = Math.floor(rnd() * 4), mat = art[Math.floor(rnd() * art.length)];
     const top = plinth(p.x, p.z, yaw, 2.2, 2.2, 0.45);
     const m = at(p.x, top, p.z, -yaw);
-    if (kind === 0) { add(new THREE.TorusGeometry(1.1, 0.28, 10, 24).translate(0, 1.4, 0), mat, m); world.add(column(p.x, p.z, top, 0.4, 2.7, p.name ?? 'sculpture')); }
+    if (kind === 0) { add(new THREE.TorusGeometry(1.1, 0.28, 10, 24).translate(0, 1.4, 0), mat, m); world.add(new Oriented(p.x, p.z, yaw, top, -1.4, 1.4, -0.3, 0.3, (u) => 1.4 + Math.sqrt(Math.max(0, 1.96 - u * u)), p.name ?? 'sculpture')); }
     else if (kind === 1) {
       for (let k = 0; k < 4; k++) add(new THREE.BoxGeometry(0.5, 0.9, 0.5).rotateY(k * 0.5).rotateZ(0.2 * (k % 2 ? 1 : -1)).translate(0, 0.45 + k * 0.85, 0), k % 2 ? mat : mats.stone, m);
       world.add(column(p.x, p.z, top, 0.45, 3.4, p.name ?? 'sculpture'));

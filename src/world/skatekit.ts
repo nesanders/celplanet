@@ -126,6 +126,7 @@ export function* buildSkateKit(md: MapData, world: World, infos: BuildingInfo[],
       const p = new THREE.Vector3().lerpVectors(a, b, 0.03 + (i / n) * 0.94);
       const g = world.terrainAt(p.x, p.z);
       if (p.y - g < 0.15 || p.y - g > 3) continue;
+      if (p.y - g > 1.2) world.add(new Oriented(p.x, p.z, 0, g, -0.07, 0.07, -0.07, 0.07, () => p.y - g - 0.3, 'rail post'));
       B.add(cylinderBetween(new THREE.Vector3(p.x, g, p.z), new THREE.Vector3(p.x, p.y - 0.04, p.z), 0.04, 5), postMat, undefined, 0.015);
     }
   };

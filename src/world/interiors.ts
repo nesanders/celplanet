@@ -1072,7 +1072,7 @@ function furnish(k: Kit, p: RoomPlan, own: Own, world: World, y: number, ys: num
       const v = mid + r, c = goods[i % goods.length];
       k.box(u, v, 1.9, 0.6, y, y + 0.95, C.bench); k.box(u, v, 2, 0.7, y + 0.95, y + 1.03, C.trim);
       for (let q = 0; q < 4; q++) k.box(u - 1.35 + q * 0.9, v, 0.36, 0.45, y + 1.03, y + 1.25, goods[(i + q) % goods.length]);
-      for (const a of [-1.9, 1.9]) for (const b of [-0.62, 0.62]) k.box(u + a, v + b, 0.05, 0.05, y, y + 2.75, C.rib);
+      for (const a of [-1.9, 1.9]) for (const b of [-0.62, 0.62]) { k.box(u + a, v + b, 0.05, 0.05, y, y + 2.75, C.rib); solid(k, own, u + a, v + b, 0.07, 0.07, y, 2.7, 'stall'); }
       for (let q = 0; q < 6; q++) { const a = u - 2.1 + q * 0.7, col = q % 2 ? C.trim : c; for (const g of [-1, 1]) k.quad([k.W(a, v, y + 3.2), k.W(a + 0.7, v, y + 3.2), k.W(a + 0.7, v + g * 1.05, y + 2.7), k.W(a, v + g * 1.05, y + 2.7)], col, g > 0 ? 1 : 0.85); }
       { const o = r > 0 ? 1 : -1; k.who('vendor', u - 0.5, v + o * 1.1, y, 0, -o, { v: i % 2, look: 'apron' }); if (i % 2) k.who('vendor', u + 1.1, v + o * 1.15, y, 0, -o, { v: 1, look: 'apron', p: 0.5 });
         k.who('browser', u - 0.9, v - o * 1.2, y, 0, o, { p: 0.95 }); k.who('browser', u + 0.9, v - o * 1.55, y, 0, o, { p: 0.75 }); k.who('kibitz', u + 2.5, v - o * 0.7, y, -1, o * 0.6, { p: 0.4, look: i % 3 ? undefined : 'kid' }); k.sights.push(k.stop(u + 0.2, v - o * 1.9, 4, 0, o)); }

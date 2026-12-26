@@ -21,6 +21,8 @@ export interface BoatStock {
   liveries: number[];
   /** the deck's half width and height at t (0 stern, 1 bow), and what stands on it */
   wide(t: number): number; deck(t: number): number; blocks: Block[];
+  /** how far its sides stand above the deck */
+  lip: number;
   /** how much it rolls in the swell, and leans under sail */
   roll: number; heel: number;
 }
@@ -32,6 +34,7 @@ const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 class Yard {
   body: Part[] = []; glassy: Part[] = []; blocks: Block[] = [];
   wide = (_t: number) => 0; deck = (_t: number) => 0;
+  lip = 0;
   private folk = 0;
   constructor(readonly L: number, readonly W: number) {}
 
@@ -44,7 +47,9 @@ class Yard {
   }
   solid(x0: number, x1: number, z0: number, z1: number, h0: number, h1 = h0) { this.blocks.push({ x0, x1, z0, z1, h0, h1 }); return this; }
   glass(w: number, h: number, l: number, x: number, y: number, z: number) { this.glassy.push({ g: box(w, h, l, x, y + h / 2, z), c: WHITE }); return this; }
+  /** (one that stands up, as thick as a post or more, is solid) */
   bar(a: THREE.Vector3, b: THREE.Vector3, r: number, c: number, sides = 5, r1 = r) {
+    if (r > 0.045 && Math.abs(a.x - b.x) < 0.35 && Math.abs(a.z - b.z) < 0.35 && Math.abs(b.y - a.y) > 1) this.solid(a.x - r - 0.04, a.x + r + 0.04, a.z - r - 0.04, a.z + r + 0.04, Math.max(a.y, b.y));
     const d = b.clone().sub(a), l = d.length();
     return this.put(new THREE.CylinderGeometry(r1, r, l, sides).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), d.normalize())).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2), c);
   }
@@ -63,7 +68,7 @@ class Yard {
     const { L, W } = this, n = 12, bow = o.bow ?? 0.3, aft = o.aft ?? 0, stern = o.stern ?? 0.8, full = o.full ?? 0.62, lip = o.lip ?? 0.12, ends = stern < 0.1;
     const wide = this.wide = (t: number) => (W / 2) * (t > full ? Math.max(0.015, Math.cos(((t - full) / (1 - full)) * 1.57) ** 0.75) : t < 0.38 ? (ends ? Math.max(0.015, Math.sin((t / 0.38) * 1.57) ** 0.75) : stern + (1 - stern) * Math.sin((t / 0.38) * 1.57)) : 1);
     const up = (t: number) => o.h + bow * Math.max(0, (t - 0.4) / 0.6) ** 2 + aft * Math.max(0, (0.4 - t) / 0.4) ** 2;
-    this.deck = (t) => up(t) - lip;
+    this.deck = (t) => up(t) - lip; this.lip = lip;
     const zs = (t: number, k: number) => -L / 2 + L * (ends ? 0.5 + (t - 0.5) * k : 1 - (1 - t) * 1 - t * (1 - k)); // (raked in towards the water)
     const side: number[] = [], boot: number[] = [], deck: number[] = [], rim: number[] = [];
     const quad = (a: number[], p: THREE.Vector3, q: THREE.Vector3, r: THREE.Vector3, s: THREE.Vector3) => { for (const v of [p, r, q, p, s, r]) a.push(v.x, v.y, v.z); };
@@ -85,6 +90,7 @@ class Yard {
   }
   /** somebody aboard: sitting or standing with their feet (or seat) at y, facing `yaw` */
   person(x: number, y: number, z: number, yaw = 0, how: 'sit' | 'stand' = 'sit', top?: number) {
+    { const r = this.W < 1.5 ? 0.17 : 0.2; this.solid(x - r, x + r, z - r, z + r, y + (how === 'sit' ? 0.95 : 1.7)); }
     const k = this.folk++, m = new THREE.Matrix4().makeRotationY(yaw).setPosition(x, y, z), p = (g: THREE.BufferGeometry, c: number) => this.put(g.applyMatrix4(m), c);
     const hip = how === 'sit' ? 0.08 : 0.86, shirt = top ?? TOPS[(k * 3 + Math.round(this.L)) % TOPS.length], skin = SKIN[(k * 5 + Math.round(this.W * 3)) % 4], legs = [0x2f5fd0, 0x4a3a78, 0xfff6e0][k % 3];
     p(new THREE.CylinderGeometry(0.17, 0.14, 0.56, 6).translate(0, hip + 0.3, 0), shirt);
@@ -106,17 +112,17 @@ class Yard {
     if (o.solid !== false) this.solid(x - w / 2 - 0.15, x + w / 2 + 0.15, z - l / 2 - 0.15, z + l / 2 + 0.15, y + h + 0.1);
     return this;
   }
-  /** a rail of posts and a bar along each side, from z0 to z1 at half width w */
+  /** a rail of posts and a bar along each side, from z0 to z1 at half width w: it holds you in till you jump it */
   rails(w: number, y: number, z0: number, z1: number, h = 0.9, c = CREAM) {
     const n = Math.max(1, Math.round((z1 - z0) / 2.2));
-    for (const s of [-1, 1]) { this.put(box(0.05, 0.05, z1 - z0, s * w, y + h, (z0 + z1) / 2), c); this.put(box(0.035, 0.035, z1 - z0, s * w, y + h * 0.5, (z0 + z1) / 2), c); for (let i = 0; i <= n; i++) this.put(box(0.05, h, 0.05, s * w, y + h / 2, z0 + ((z1 - z0) * i) / n), c); }
+    for (const s of [-1, 1]) { this.solid(s * w - 0.1, s * w + 0.1, z0 - 0.05, z1 + 0.05, y + h); this.put(box(0.05, 0.05, z1 - z0, s * w, y + h, (z0 + z1) / 2), c); this.put(box(0.035, 0.035, z1 - z0, s * w, y + h * 0.5, (z0 + z1) / 2), c); for (let i = 0; i <= n; i++) this.put(box(0.05, h, 0.05, s * w, y + h / 2, z0 + ((z1 - z0) * i) / n), c); }
     return this;
   }
   funnel(x: number, y: number, z: number, r: number, h: number, c = RED) { return this.put(new THREE.CylinderGeometry(r * 0.92, r, h, 10).translate(x, y + h / 2, z), c).put(new THREE.CylinderGeometry(r * 0.95, r * 0.95, h * 0.22, 10).translate(x, y + h * 0.92, z), DARK).solid(x - r, x + r, z - r, z + r, y + h); }
   flag(x: number, y: number, z: number, c: number) { return this.bar(V(x, y, z), V(x, y + 1.5, z - 0.3), 0.03, STEEL, 4).cloth([V(x, y + 1.5, z - 0.3), V(x, y + 1.05, z - 0.22), V(x, y + 0.95, z - 1), V(x, y + 1.4, z - 1.1)], c); }
   tyres(n: number, y: number) { for (let i = 0; i < n; i++) for (const s of [-1, 1]) { const t = 0.12 + (i / Math.max(1, n - 1)) * 0.5; this.put(new THREE.TorusGeometry(0.34, 0.13, 5, 9).rotateY(Math.PI / 2).translate(s * (this.wide(t) + 0.08), y, -this.L / 2 + this.L * t), DARK); } return this; }
   done(kind: BoatKind, o: { air: number; v: number; liveries: number[]; roll?: number; heel?: number; work?: BoatStock['work'] }): BoatStock {
-    return { kind, len: this.L, wid: this.W, air: o.air, v: o.v, body: bake(this.body), glass: this.glassy.length ? bake(this.glassy) : null, work: o.work ?? null, liveries: o.liveries, wide: this.wide, deck: this.deck, blocks: this.blocks, roll: o.roll ?? 0.02, heel: o.heel ?? 0 };
+    return { kind, len: this.L, wid: this.W, air: o.air, v: o.v, body: bake(this.body), glass: this.glassy.length ? bake(this.glassy) : null, work: o.work ?? null, liveries: o.liveries, wide: this.wide, deck: this.deck, lip: this.lip, blocks: this.blocks, roll: o.roll ?? 0.02, heel: o.heel ?? 0 };
   }
 }
 
@@ -141,7 +147,7 @@ const MAKE: Record<BoatKind, () => BoatStock> = {
     y.put(new THREE.SphereGeometry(0.25, 9, 7).scale(0.9, 0.9, 1.2).translate(0, 2.56, 1.4), WHITE, true).put(new THREE.ConeGeometry(0.12, 0.42, 6).rotateX(1.75).translate(0, 2.5, 1.82), 0xff8a34);
     for (const s of [-1, 1]) y.put(new THREE.SphereGeometry(0.75, 9, 6).scale(0.2, 0.6, 1.25).translate(s * 0.88, 0.75, -0.2), WHITE, true).put(new THREE.SphereGeometry(0.035, 5, 4).translate(s * 0.2, 2.63, 1.52), DARK);
     y.box(1.4, 0.1, 0.4, 0, 0.42, -0.45, 0xff7ac0).box(1.4, 0.5, 0.1, 0, 0.5, -0.7, 0xff7ac0).person(-0.36, 0.56, -0.4).person(0.36, 0.56, -0.4);
-    return y.solid(-0.7, 0.7, 0.6, 1.5, 1.1, 0.8).done('swan', { air: 2.9, v: 0.95, liveries: [0xffffff, 0xffffff, 0xffa8d0, 0xffffff, 0xffe27a], roll: 0.03 });
+    return y.solid(-0.7, 0.7, 0.5, 1.7, 1.15).solid(-0.2, 0.2, 1.05, 1.95, 2.7).solid(-0.35, 0.35, -2, -1.2, 1.1).solid(-0.7, 0.7, -0.78, -0.62, 1).solid(-1, -0.76, -1, 0.6, 1.1).solid(0.76, 1, -1, 0.6, 1.1).done('swan', { air: 2.9, v: 0.95, liveries: [0xffffff, 0xffffff, 0xffa8d0, 0xffffff, 0xffe27a], roll: 0.03 });
   },
   dinghy: () => new Yard(4.6, 1.8).hull({ h: 0.52, bow: 0.16, stern: 0.75, lip: 0.18, deck: CREAM, boot: 0x2f6ad8, paint: false }).bar(V(0, 0.3, 0.6), V(0, 6.4, 0.45), 0.05, STEEL, 5, 0.03).bar(V(0, 1.15, 0.6), V(0.25, 1.1, -1.9), 0.035, STEEL)
     .cloth([V(0, 1.2, 0.56), V(0.25, 1.18, -1.85), V(0.24, 2.6, -1.5), V(0.14, 4.4, -0.7), V(0, 6.3, 0.42)], WHITE, true).cloth([V(0, 0.9, 2.1), V(0.12, 1, 0.7), V(0, 4.9, 0.5)], CREAM).person(-0.62, 0.42, -0.9, 1.57).solid(-0.06, 0.06, 0.5, 0.65, 6)
@@ -151,9 +157,9 @@ const MAKE: Record<BoatKind, () => BoatStock> = {
     .cloth([V(0, 2.65, 1.02), V(0.6, 2.62, -3.9), V(0.6, 5.5, -3.2), V(0.4, 9.5, -1.7), V(0.1, 14.2, 0.9)], WHITE, true).cloth([V(0, 1.6, 5.2), V(0.9, 2, 0.3), V(0.5, 6.5, 0.7), V(0, 12.8, 1.1)], CREAM)
     .person(-0.8, 1.3, -3.2, 0.8).person(0.7, 1.3, -3.6, -0.6).person(0, 1, -4.4, 0, 'stand').flag(0, 1.1, -5.2, RED).done('yacht', { air: 15.2, v: 3.4, liveries: SAIL, roll: 0.025, heel: 0.13 }),
   speed: () => new Yard(7, 2.5).hull({ h: 0.85, bow: 0.3, stern: 0.9, full: 0.55, lip: 0.2, deck: CREAM, boot: DARK }).box(1.9, 0.12, 2.3, 0, 0.92, 2, WHITE, { paint: true, solid: true })
-    .put(new THREE.BoxGeometry(1.9, 0.6, 0.05).rotateX(-0.6).translate(0, 1.3, 0.75), GLASS).box(1.7, 0.45, 0.5, 0, 0.66, -1.6, RED).box(0.5, 0.5, 0.5, -0.5, 0.66, 0.1, RED).box(0.5, 0.8, 0.55, 0, 0.6, -3.4, DARK).person(-0.5, 1.2, 0.1).person(0.45, 1.15, -1.5)
+    .put(new THREE.BoxGeometry(1.9, 0.6, 0.05).rotateX(-0.6).translate(0, 1.3, 0.75), GLASS).solid(-0.95, 0.95, 0.58, 0.95, 1.55).box(1.7, 0.45, 0.5, 0, 0.66, -1.6, RED, { solid: true }).box(0.5, 0.5, 0.5, -0.5, 0.66, 0.1, RED, { solid: true }).box(0.5, 0.8, 0.55, 0, 0.6, -3.4, DARK, { solid: true }).person(-0.5, 1.2, 0.1).person(0.45, 1.15, -1.5)
     .done('speed', { air: 2.8, v: 9.5, liveries: BRIGHT, roll: 0.03 }),
-  jetski: () => new Yard(3, 1.15).hull({ h: 0.5, bow: 0.25, stern: 0.85, full: 0.45, lip: 0.02, boot: DARK, deck: DARK }).box(0.5, 0.4, 1.3, 0, 0.5, -0.4, DARK).put(new THREE.ConeGeometry(0.42, 1.1, 6).rotateX(1.2).translate(0, 0.75, 0.75), WHITE, true).bar(V(-0.4, 1.15, 0.35), V(0.4, 1.15, 0.35), 0.035, DARK).person(0, 0.95, -0.35)
+  jetski: () => new Yard(3, 1.15).hull({ h: 0.5, bow: 0.25, stern: 0.85, full: 0.45, lip: 0.02, boot: DARK, deck: DARK }).box(0.5, 0.4, 1.3, 0, 0.5, -0.4, DARK, { solid: true }).solid(-0.3, 0.3, 0.25, 1.1, 1.15, 0.75).put(new THREE.ConeGeometry(0.42, 1.1, 6).rotateX(1.2).translate(0, 0.75, 0.75), WHITE, true).bar(V(-0.4, 1.15, 0.35), V(0.4, 1.15, 0.35), 0.035, DARK).person(0, 0.95, -0.35)
     .done('jetski', { air: 2.3, v: 11, liveries: BRIGHT, roll: 0.05 }),
   fishing: () => new Yard(13, 4.4).hull({ h: 1.5, bow: 1.1, aft: 0.15, stern: 0.78, lip: 0.45, deck: 0xc08a50 }).cabin(2.5, 2.2, 2.6, 0, 1.05, 2, CREAM, { sill: 0.5, roof: RED }).funnel(0.8, 3.3, 1.2, 0.18, 0.9, DARK)
     .bar(V(0, 1.1, 0.2), V(0, 7.4, 0), 0.1, STEEL).bar(V(0, 3, -0.1), V(0, 6.4, -5), 0.08, GOLD).bar(V(0, 7.3, 0), V(0, 6.4, -5), 0.02, DARK, 3).bar(V(0, 6.4, -5), V(0, 2.6, -5.4), 0.02, DARK, 3)
@@ -176,7 +182,7 @@ const MAKE: Record<BoatKind, () => BoatStock> = {
     const c = [0xff4f6a, 0x2fb4ee, 0xffc628, 0x3ac87a, 0xff8a34];
     [[10.5, 1], [4.2, 2], [-2.1, 1]].forEach(([z, n], i) => { for (let k = 0; k < n; k++) for (const s of [-1, 1]) y.box(2.4, 2.5, 6, s * 1.25, 1.25 + k * 2.5, z, c[(i * 2 + k + (s > 0 ? 1 : 0)) % 5], { solid: true }); });
     y.solid(-1.2, 1.2, 13.5, 16.6, 3.75, 1.4).put(new THREE.CylinderGeometry(0.05, 1.7, 3.2, 4, 1).rotateY(Math.PI / 4).scale(1, 1, 1).rotateX(0).translate(0, 2.8, -8.4).scale(1.1, 1, 1), 0xd8b878);
-    y.put(new THREE.BoxGeometry(2.4, 0.12, 4).rotateX(0.66).translate(0, 2.5, 15.05), STEEL).box(4.6, 0.9, 5, 0, 1.25, -8.4, 0x6a6680, { solid: true });
+    y.put(new THREE.BoxGeometry(2.4, 0.12, 4).rotateX(0.66).translate(0, 2.5, 15.05), STEEL).box(4.6, 0.9, 5, 0, 1.25, -8.4, 0x6a6680, { solid: true }).solid(-1.3, 1.3, -9.6, -7.2, 2.9).solid(-0.7, 0.7, -9, -7.8, 3.7);
     return y.person(1.6, 1.3, -11, 0.4, 'stand', 0xff8a34).tyres(5, 0.9).flag(0, 1.4, -17.3, RED).done('barge', { air: 6.6, v: 2.4, liveries: [0x3a3648, 0x1f7a56, 0xb8483a, 0x2f5fa8], roll: 0.003 });
   },
   tug: () => new Yard(15, 5.6).hull({ h: 1.5, bow: 1, stern: 0.8, full: 0.7, lip: 0.35, deck: 0xb8483a }).cabin(3.4, 2.1, 4.4, 0, 1.2, 1.4, CREAM, { sill: 0.4, band: 0.25 }).cabin(2.6, 1.8, 2.4, 0, 3.4, 1.9, WHITE, { sill: 0.42, band: 0.42, roof: RED })
@@ -196,7 +202,7 @@ const MAKE: Record<BoatKind, () => BoatStock> = {
   },
   steamer: () => {
     const y = new Yard(30, 8).hull({ h: 1.1, bow: 0.3, stern: 0.9, full: 0.72, lip: 0.08 }).cabin(6.4, 2.4, 20, 0, 1.05, -1.4, CREAM, { sill: 0.32, band: 0.42, roof: RED }).cabin(5, 2.2, 13, 0, 3.55, -0.4, CREAM, { sill: 0.32, band: 0.42, roof: RED }).cabin(2.6, 1.7, 2.6, 0, 5.85, 3.4, WHITE, { sill: 0.38, band: 0.45, roof: GOLD }).rails(3.1, 3.55, -11.2, 8.4);
-    for (const s of [-1, 1]) { y.funnel(s * 1.5, 5.85, 5.6, 0.38, 5.4, DARK); y.put(new THREE.CylinderGeometry(0.75, 0.42, 0.5, 9).translate(s * 1.5, 11.3, 5.6), GOLD); y.box(0.3, 1.6, 4, s * 3.1, 0.6, -13.6, RED); for (let i = 0; i < 7; i++) y.bar(V(s * 3.5, 1.05, -10.5 + i * 3.2), V(s * 3.5, 3.5, -10.5 + i * 3.2), 0.07, WHITE); }
+    for (const s of [-1, 1]) { y.funnel(s * 1.5, 5.85, 5.6, 0.38, 5.4, DARK); y.put(new THREE.CylinderGeometry(0.75, 0.42, 0.5, 9).translate(s * 1.5, 11.3, 5.6), GOLD); y.box(0.3, 1.6, 4, s * 3.1, 0.6, -13.6, RED, { solid: true }); for (let i = 0; i < 7; i++) y.bar(V(s * 3.5, 1.05, -10.5 + i * 3.2), V(s * 3.5, 3.5, -10.5 + i * 3.2), 0.07, WHITE); }
     return y.person(-2, 3.55, 7.4, 0, 'stand').person(1.6, 3.55, 7.6, 0.4, 'stand').person(0.4, 3.55, -9.6, 3, 'stand').done('steamer', { air: 12.2, v: 2.4, liveries: [0xffffff, 0xffffff, 0xffd8e8], roll: 0.004,
       work: { geo: part((p) => { for (let k = 0; k < 10; k++) p.push({ g: new THREE.BoxGeometry(5.8, 0.6, 0.1).translate(0, 1.75, 0).rotateX((k / 10) * 6.283), c: k % 2 ? RED : 0xff8a34, paint: false }); for (const x of [-2.8, 0, 2.8]) p.push({ g: new THREE.TorusGeometry(1.7, 0.09, 4, 14).rotateY(Math.PI / 2).translate(x, 0, 0), c: GOLD, paint: false }); }), how: 'wheel', at: [0, 1.3, -14.6] } });
   },
@@ -206,8 +212,8 @@ const MAKE: Record<BoatKind, () => BoatStock> = {
   gondola: () => {
     const y = new Yard(8.8, 1.36).hull({ h: 0.46, bow: 0.75, aft: 0.65, stern: 0, full: 0.6, lip: 0.14, paint: false, col: 0x2a2434, deck: 0x7a3040, boot: 0x1c1626, rim: GOLD });
     // the toothed iron at the bow, a red seat for two, and the oarsman up at the stern
-    y.box(0.06, 1, 0.12, 0, 1.05, 4.35, STEEL).box(0.06, 0.2, 0.5, 0, 1.95, 4.45, STEEL); for (let i = 0; i < 4; i++) y.box(0.05, 0.07, 0.3, 0, 1.15 + i * 0.18, 4.5, STEEL);
-    y.box(1, 0.16, 0.5, 0, 0.34, -0.7, 0xd8344a, {}).box(1, 0.5, 0.12, 0, 0.5, -1, 0xd8344a).person(-0.27, 0.6, -0.65).person(0.27, 0.6, -0.65).box(0.8, 0.2, 0.9, 0, 0.4, -2.9, 0x7a3040).person(0, 0.6, -2.9, 0, 'stand', 0xfff6e0);
+    y.solid(-0.12, 0.12, 4.1, 4.5, 2.1).box(0.06, 1, 0.12, 0, 1.05, 4.35, STEEL).box(0.06, 0.2, 0.5, 0, 1.95, 4.45, STEEL); for (let i = 0; i < 4; i++) y.box(0.05, 0.07, 0.3, 0, 1.15 + i * 0.18, 4.5, STEEL);
+    y.box(1, 0.16, 0.5, 0, 0.34, -0.7, 0xd8344a, {}).box(1, 0.5, 0.12, 0, 0.5, -1, 0xd8344a, { solid: true }).person(-0.27, 0.6, -0.65).person(0.27, 0.6, -0.65).box(0.8, 0.2, 0.9, 0, 0.4, -2.9, 0x7a3040).person(0, 0.6, -2.9, 0, 'stand', 0xfff6e0);
     y.put(new THREE.CylinderGeometry(0.28, 0.28, 0.04, 9).translate(0, 2.32, -2.9), 0xf0d08a).put(new THREE.CylinderGeometry(0.16, 0.16, 0.1, 9).translate(0, 2.37, -2.9), 0xd8344a);
     return y.done('gondola', { air: 2.6, v: 1, liveries: [0x2a2434], roll: 0.025, work: { geo: part((p) => p.push({ g: new THREE.CylinderGeometry(0.03, 0.04, 3.4, 5).rotateZ(0.5).rotateX(-0.35).translate(0.75, -0.5, -0.4), c: TEAK, paint: false })), how: 'paddle', at: [0.3, 1.5, -2.7] } });
   },
@@ -215,7 +221,7 @@ const MAKE: Record<BoatKind, () => BoatStock> = {
     const y = new Yard(10.5, 1.7).hull({ h: 0.55, bow: 1.1, aft: 0.15, stern: 0.55, full: 0.45, lip: 0.2, deck: TEAK, boot: WOOD });
     for (const s of [-1, 1]) for (const z of [-2.6, 0, 2.4]) y.bar(V(s * 0.68, 0.4, z), V(s * 0.68, 1.95, z), 0.035, STEEL, 4);
     y.box(1.7, 0.08, 5.8, 0, 1.95, -0.1, 0xff8a34, { solid: true }); for (const [i, h] of [RED, GOLD, 0x3ac87a].entries()) y.put(new THREE.TorusGeometry(0.16, 0.05, 4, 8).rotateX(1.2).translate(0, 1.35 + i * 0.09, 4.8 + i * 0.05), h);
-    y.box(0.5, 0.45, 0.6, 0, 0.6, -4.5, 0x3ac87a).bar(V(0, 0.9, -4.6), V(0.3, 0, -7.6), 0.05, STEEL).person(-0.1, 0.4, -3.7).person(-0.3, 0.45, -1.4).person(0.3, 0.45, 0.2).person(-0.25, 0.45, 1.5);
+    y.box(0.5, 0.45, 0.6, 0, 0.6, -4.5, 0x3ac87a, { solid: true }).bar(V(0, 0.9, -4.6), V(0.3, 0, -7.6), 0.05, STEEL).person(-0.1, 0.4, -3.7).person(-0.3, 0.45, -1.4).person(0.3, 0.45, 0.2).person(-0.25, 0.45, 1.5);
     return y.done('longtail', { air: 2.8, v: 4.6, liveries: [0xd8503c, 0x2f7fb8, 0x24a88c, 0xffc628, 0xe0a868], roll: 0.03 });
   },
   junk: () => {

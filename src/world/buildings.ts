@@ -502,6 +502,7 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
         const tv = (y: number) => vo + (y - base) / 12.8;
         const nrm = [su * c, 0, su * s], back = [-su * c, 0, -su * s];
         const C = W(su * hl, 0, eave);
+        world.add(new Oriented(o.cx, o.cz, o.ang, eave, Math.min(su * hl, su * (hl - 0.2)), Math.max(su * hl, su * (hl - 0.2)), -hw, hw, (_, v) => (Math.abs(v) < tw ? ytop : left[2 + 2 * Math.min(steps - 1, Math.floor((hw - Math.abs(v)) / d))][1]) - eave, 'gable'));
         for (let i = 0; i < outline.length - 1; i++) {
           const [va, ya] = outline[i], [vb, yb] = outline[i + 1];
           if (Math.abs(va - vb) < 1e-4 && Math.abs(ya - yb) < 1e-4) continue;
@@ -1017,7 +1018,9 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
         if (len < 1.2) continue;
         for (let i = 0; i < k; i++) {
           const x = ax + ((bx - ax) * i) / k, z = az + ((bz - az) * i) / k;
-          postBox(ra, x, z, world.terrainAt(x, z) - 0.2, edgeY, 0.06, pc);
+          const g = world.terrainAt(x, z);
+          postBox(ra, x, z, g - 0.2, edgeY, 0.06, pc);
+          if (edgeY - g > 1) world.add(new Oriented(x, z, 0, g, -0.08, 0.08, -0.08, 0.08, () => Math.max(0, edgeY - g - 0.3), 'canopy post'));
         }
       }
       if (peakOk) { info.ridge = peakY; }

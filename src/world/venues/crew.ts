@@ -123,9 +123,15 @@ export class Crew {
     if (who) for (const a of this.list) {
       if ((this.night && !a.late) || (a.x - who.x) ** 2 + (a.z - who.z) ** 2 > LIVE * LIVE) continue;
       const m = this.meshes.get(a.pose + a.look)!;
-      if (a.move(this.t, M4)) m.setMatrixAt(m.count++, M4);
+      if (!a.move(this.t, M4)) continue;
+      m.setMatrixAt(m.count++, M4);
+      // (nobody's skated through: you slide round them)
+      const e = M4.elements, dx = who.x - e[12], dz = who.z - e[14], d = Math.hypot(dx, dz);
+      if (d < BODY && who.y > e[13] - 1.5 && who.y < e[13] + 1.4) { const k = d > 0.02 ? BODY / d : 0; who.x = e[12] + (k ? dx * k : BODY); who.z = e[14] + dz * k; }
     }
     for (const m of this.meshes.values()) { m.visible = m.count > 0; if (m.visible) m.instanceMatrix.needsUpdate = true; }
   }
 }
 const M4 = new THREE.Matrix4();
+/** how near somebody's middle yours can come */
+const BODY = 0.55;

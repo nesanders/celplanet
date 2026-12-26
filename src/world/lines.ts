@@ -160,6 +160,7 @@ export function* buildLines(T: LineTools): Generator<void, Lines> {
     const L = a.distanceTo(b);
     for (let s = 2; s < L - 1; s += 7) {
       const p = new THREE.Vector3().lerpVectors(a, b, s / L), g = world.groundAt(p.x, p.z, p.y - 0.3);
+      if (p.y - g > 1.2) world.add(new Oriented(p.x, p.z, 0, g, -0.08, 0.08, -0.08, 0.08, () => p.y - g - 0.3, 'pylon'));
       if (p.y - g > 0.4) B.add(cylinderBetween(new THREE.Vector3(p.x, g, p.z), new THREE.Vector3(p.x, p.y - 0.08, p.z), 0.06, 5), T.postMat, undefined, 0.015);
       if (lift) {
         // glowing arrows up the rail

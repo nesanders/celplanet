@@ -232,6 +232,9 @@ export function buildParks(md: MapData, world: World, roads: RoadIndex, pads: Sp
     for (let e = 0; e < 5; e++) { const p = T(-1.2 + e * 0.6, 2.22, 1.0); L.geo(new THREE.OctahedronGeometry(0.17), [0xffe08a, 0xff8ab8, 0x8ae4ff][e % 3], new THREE.Matrix4().setPosition(p)); }
     world.add(new Oriented(x, z, -yaw, g, -1.3, 1.3, -0.7, 0.7, () => 1.23, 'stall'));
     world.addRail(new Rail(T(-1.3, 1.25, 0.7), T(1.3, 1.25, 0.7), 'stall counter', 'coping'));
+    // (the awning holds you if you come down on it; the posts under it stop you)
+    for (const a of [-1.15, 1.15]) for (const b of [-0.55, 0.55]) { const q = T(a, 0, b); world.add(new Oriented(q.x, q.z, -yaw, g, -0.08, 0.08, -0.08, 0.08, () => 2.6, 'stall')); }
+    const top = new Oriented(x, z, -yaw, g, -1.4, 1.4, -1, 1, (_, v) => 2.95 - 0.45 * Math.abs(v), 'awning', false, true); top.from = g + 2; world.add(top);
   }
 
   function balloons(x: number, z: number) {
@@ -241,7 +244,7 @@ export function buildParks(md: MapData, world: World, roads: RoadIndex, pads: Sp
       const a = k * 2.4, d = 0.32 * Math.sqrt(k + 0.4), p = V(x + Math.cos(a) * d, g + 3.4 + (k % 4) * 0.36, z + Math.sin(a) * d);
       D.geo(new THREE.SphereGeometry(0.33, 7, 6).scale(1, 1.2, 1), PAL[k % 8], new THREE.Matrix4().setPosition(p)); D.bar(tie, V(p.x, p.y - 0.36, p.z), 0.012, CREAM, 3);
     }
-    world.add(new Oriented(x, z, 0, g, -0.35, 0.35, -0.35, 0.35, () => 0.5, 'balloon stand'));
+    world.add(new Oriented(x, z, 0, g, -0.35, 0.35, -0.35, 0.35, (u, v) => (Math.abs(u) < 0.1 && Math.abs(v) < 0.1 ? 1.5 : 0.5), 'balloon stand'));
   }
 
   /** two towers with pointed caps and an arch between, the park's name on it */

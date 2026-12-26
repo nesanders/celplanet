@@ -62,6 +62,7 @@ function texQuad(d: DecorCtx, x0: number, z0: number, x1: number, z1: number, y0
 function balconies(d: DecorCtx, e: Edge, t: number, w: number, deep: number, glass: boolean): number {
   const mx = e.ax + e.dx * e.len * t, mz = e.az + e.dz * e.len * t;
   const hx = e.dx * w / 2, hz = e.dz * w / 2, ox = e.nx * deep, oz = e.nz * deep;
+  const front = -e.dz * e.nx + e.dx * e.nz > 0 ? 1 : -1;
   const slab = mul(d.wall, 1.06), par = glass ? GLASSY : mul(d.wall, 0.96);
   let k = 0;
   for (let y = d.firstFloor; y + 1.2 < d.top - 0.6; y += FLOOR) {
@@ -71,7 +72,9 @@ function balconies(d: DecorCtx, e: Edge, t: number, w: number, deep: number, gla
     face(d.ra, [[D[0], y - 0.2, D[1]], [C[0], y - 0.2, C[1]], [C[0], y + 1.0, C[1]], [D[0], y + 1.0, D[1]]], [e.nx, 0, e.nz], par);
     face(d.ra, [[A[0], y - 0.2, A[1]], [D[0], y - 0.2, D[1]], [D[0], y + 1.0, D[1]], [A[0], y + 1.0, A[1]]], [-e.dx, 0, -e.dz], mul(par, 0.88));
     face(d.ra, [[B[0], y - 0.2, B[1]], [C[0], y - 0.2, C[1]], [C[0], y + 1.0, C[1]], [B[0], y + 1.0, B[1]]], [e.dx, 0, e.dz], mul(par, 0.88));
-    d.world.add(new Oriented(mx + ox / 2, mz + oz / 2, Math.atan2(e.dz, e.dx), y, -w / 2, w / 2, -deep / 2, deep / 2, () => 0, 'balcony', false, true));
+    // (its parapet holds you in, and keeps you out; you stand on the floor behind it)
+    const b = new Oriented(mx + ox / 2, mz + oz / 2, Math.atan2(e.dz, e.dx), y, -w / 2, w / 2, -deep / 2, deep / 2, (u, v) => (Math.abs(u) > w / 2 - 0.12 || v * front > deep / 2 - 0.12 ? 1 : 0), 'balcony', false, true);
+    b.from = y - 0.6; d.world.add(b);
     k++;
   }
   if (k) d.world.addFacade(mx, mz, e.dx, e.dz, e.nx, e.nz, w, deep, d.firstFloor - 0.2, d.firstFloor + (k - 1) * FLOOR + 1.0, 'balcony');

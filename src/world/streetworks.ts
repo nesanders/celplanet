@@ -327,6 +327,7 @@ export function buildStreetWorks(md: MapData, world: World, infos: BuildingInfo[
       f.box(u, 0.62, 0.77, 0.1, 0.05, 0.22, dark);
     }
     f.rail(world, [-len / 2, -0.1, 0.97], [len / 2 - 0.2, -0.1, 0.97], 'bike dock');
+    f.solid(world, -len / 2, len / 2 - 0.1, -0.7, 1.15, () => 0.9, 'bikes'); f.solid(world, len / 2 - 0.05, len / 2 + 0.45, -0.8, -0.4, () => 1.2, 'dock kiosk');
     used.push({ x: f.cx, z: f.cz, r: len / 2 + 1 });
   }
   return res;

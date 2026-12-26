@@ -88,7 +88,9 @@ class Top implements Surface {
   height(x: number, z: number) {
     if (x < this.minX || x > this.maxX || z < this.minZ || z > this.maxZ) return -Infinity;
     const b = this.pose, s = b.st, dx = x - b.x, dz = z - b.z, n = Math.sin(b.yaw), c = Math.cos(b.yaw), w = dx * n + dz * c, u = dx * c - dz * n, t = w / s.len + 0.5;
-    let h = t >= 0 && t <= 1 && Math.abs(u) <= s.wide(t) + 0.06 ? s.deck(t) : -Infinity;
+    let h = -Infinity;
+    // (the deck, and its sides standing up round it)
+    if (t >= 0 && t <= 1) { const W = s.wide(t), a = Math.abs(u); if (a <= W + 0.06) h = s.deck(t) + (a > W * 0.9 - 0.02 || w < 0.12 - s.len / 2 ? s.lip : 0); }
     for (const k of s.blocks) if (u > k.x0 && u < k.x1 && w > k.z0 && w < k.z1) h = Math.max(h, k.h0 + ((k.h1 - k.h0) * (w - k.z0)) / (k.z1 - k.z0));
     return h === -Infinity ? h : b.y + h;
   }

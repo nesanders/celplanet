@@ -218,7 +218,7 @@ export function buildGarage(p: RoomPlan, ctx: RoomCtx, own: Own): { room: Room; 
   // ---- ramps, and the rails along them
   const V3 = (u: number, v: number, y: number) => new THREE.Vector3(...(k.W(u, v, y) as C3));
   const rail = (a: THREE.Vector3, b: THREE.Vector3) => {
-    world.addRail(new Rail(a, b, 'garage rail', 'coping'));
+    world.addRail(new Rail(a, b, 'garage rail', 'rail'));
     const d = b.clone().sub(a), l = d.length(), t = 0.05, sx = (-d.z / Math.hypot(d.x, d.z)) * t, sz = (d.x / Math.hypot(d.x, d.z)) * t, q = (e: THREE.Vector3, o: number, y: number) => [e.x + sx * o, e.y + y, e.z + sz * o];
     k.quad([q(a, -1, 0), q(b, -1, 0), q(b, 1, 0), q(a, 1, 0)], C.accent, 1); for (const o of [-1, 1]) k.quad([q(a, o, -0.1), q(b, o, -0.1), q(b, o, 0), q(a, o, 0)], C.accent, 0.8);
     return l;
