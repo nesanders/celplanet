@@ -146,6 +146,9 @@ const SORTS: Record<string, { end: Kind; mid: Kind; n: number; v: number; brake:
   narrow_gauge: { end: 'little', mid: 'littleMid', n: 4, v: 8, brake: 1.2, liveries: [0xb8383a, 0x1f7a56, 0xe8a030] },
   monorail: { end: 'mono', mid: 'monoMid', n: 5, v: 13, brake: 1.2, liveries: [0xf6f6f2, 0xffd24a, 0xff7ac0, 0x2fb0ff] },
 };
+/** the end carriage (or the engine) of a kind of line's train, by itself; the sorts there are */
+export const TRAIN_SORTS = [...Object.keys(SORTS), 'goods'];
+export function trainModel(sort: string) { const S = SORTS[sort], st = MAKE[S ? S.end : 'loco'](); return { body: st.body, glass: st.glass, colour: S ? S.liveries[0] : 0xd89030 }; }
 const GOODS = [0xb8483a, 0x2f7fb8, 0x3a8a5a, 0xd89030, 0x6a6680, 0xe0dccc, 0x8a4a78, 0x24507a];
 
 // ---- lines ---------------------------------------------------------------------------------

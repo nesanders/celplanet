@@ -1,0 +1,248 @@
+import * as THREE from 'three';
+import type { Actor, Session } from './session';
+import type { City } from '../world/city';
+import type { Room } from '../world/interiors';
+import { apart } from './progress';
+import { ringCentroid } from '../geo/geom';
+import { ANIMALS, homeOf, rangeOf, type Fauna } from '../sim/fauna';
+import { BOAT_KINDS, type BoatKind } from '../sim/boatkit';
+import type { PlaneKind } from '../sim/planekit';
+import { TRAIN_SORTS, type Trains } from '../sim/trains';
+import { CHARACTERS, type Locals, type SpotKind } from '../sim/locals';
+import { CREWS, type Gangs } from '../sim/gangs';
+import { KINDS, type Boomboxes } from '../sim/boomboxes';
+import type { Boats } from '../sim/boats';
+import type { Flights } from '../sim/flights';
+import type { Crowd } from '../sim/crowd';
+
+// The field guide: every kind of thing there is to come across, ticked off by getting close to one
+// and looking at it for a moment. There's a list for each square mile (what's really about there,
+// to be found from scratch, with something to show for finding all of it) and one for the whole
+// world, which only ever grows. Both are kept on this device between visits.
+
+export type Cat = 'animal' | 'folk' | 'crew' | 'radio' | 'scene' | 'boat' | 'train' | 'plane' | 'room' | 'art' | 'big' | 'place';
+export const CATS: [Cat, string][] = [['animal', 'ANIMALS'], ['folk', 'CHARACTERS'], ['crew', 'SKATE CREWS'], ['radio', 'BOOM BOXES'], ['scene', 'STREET LIFE'], ['boat', 'BOATS'], ['train', 'TRAINS'], ['plane', 'PLANES'],
+  ['room', 'ROOMS'], ['art', 'ART & MONUMENTS'], ['big', 'BIG THINGS'], ['place', 'PLACES']];
+export interface Entry { id: string; cat: Cat; key: string; name: string; clue: string }
+/** the ones whose picture is a photo of the real thing, taken as you find it; the rest pose for theirs */
+export const SNAPPED = new Set<Cat>(['scene', 'room', 'art', 'big', 'place']);
+
+const HOME: Partial<Record<string, string>> = {
+  park: 'in the parks', grass: 'on open grass', wood: 'among the trees', scrub: 'in the scrub', water: 'on the water', wetland: 'in the marshes', sand: 'on the sand', plaza: 'on the squares', farmland: 'out in the fields',
+};
+const LANDS: Record<string, string> = {
+  na: 'North America', latam: 'Latin America', uk: 'Britain & Ireland', nordic: 'the Nordics', eu: 'Europe', med: 'the Mediterranean', mena: 'the Middle East', africa: 'Africa', south_asia: 'South Asia',
+  se_asia: 'Southeast Asia', japan: 'Japan', east_asia: 'East Asia', oceania: 'Australia & New Zealand',
+};
+const SPOT: Record<SpotKind, string> = {
+  plaza: 'a square', park: 'a park', ped: 'a street without cars', street: 'an ordinary street', crossing: 'a crossing', food: 'somewhere to eat', water: 'the water', beach: 'the beach', tall: 'a tall building', wild: 'the wilds', station: 'a station', arena: 'a stadium',
+};
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+const NAMES: Record<string, string> = { sika: 'Sika deer', lizard: 'Monitor lizard', heron: 'Heron', buffalo: 'Water buffalo' };
+
+type Row = [key: string, name: string, clue: string];
+const BOAT: Record<BoatKind, [string, string]> = {
+  row: ['Rowing boat', 'Two oars, going backwards'], swan: ['Swan pedalo', 'A big white bird with seats in it'], canoe: ['Canoe', 'One paddle, two ends'], kayak: ['Kayak', 'Low in the water, and quick to turn'],
+  dinghy: ['Sailing dinghy', 'One small sail'], yacht: ['Yacht', 'A tall sail, where the water is deep'], speed: ['Speedboat', 'Listen for the engine'], jetski: ['Jet ski', 'A motorbike, more or less'],
+  fishing: ['Fishing boat', 'Gulls follow it home'], taxi: ['Water taxi', 'A ride with no wheels'], tour: ['Tour boat', 'Rows of seats, all facing the view'], barge: ['Barge', 'Long, slow and flat'], tug: ['Tug', 'Small and very strong'],
+  ferry: ['Ferry', 'Over and back, all day'], ship: ['Container ship', 'The biggest thing afloat'], steamer: ['Paddle steamer', 'Look for the wheel at the back'], motoryacht: ['Motor yacht', "Somebody's very large toy"],
+  gondola: ['Gondola', 'Black, slim, and in one city above all'], longtail: ['Longtail boat', 'Its engine is on a stick, in Southeast Asia'], junk: ['Junk', 'Red ribbed sails, in the South China Sea'], dhow: ['Dhow', 'A leaning sail, in Arabia and East Africa'],
+};
+const PLANE: Record<PlaneKind, [string, string]> = {
+  light: ['Light aircraft', 'One propeller, buzzing over almost anywhere'], prop: ['Turboprop', 'Two propellers, on short hops'], biz: ['Business jet', 'Small, sharp, and parked by itself'], regional: ['Regional jet', 'The smaller one at the gate'],
+  jet: ['Airliner', 'At nearly every airport'], wide: ['Wide-body jet', 'Needs a very long runway'], jumbo: ['Jumbo', 'Two decks, at the biggest airports'],
+};
+const TRAIN: Record<string, [string, string]> = {
+  tram: ['Tram', 'On rails, in the road'], light_rail: ['Light rail', 'Something between a tram and a train'], subway: ['Metro train', 'It comes up for air here and there'], rail: ['Passenger train', 'On the main line'],
+  narrow_gauge: ['Little train', 'On a narrow track, taking its time'], monorail: ['Monorail', 'One rail, well overhead'], goods: ['Goods train', 'A long one, that stops for nobody'],
+};
+const SCENE: Row[] = [
+  ['cypher', 'Dance cypher', 'A ring of people round somebody spinning'], ['capoeira', 'Capoeira', 'A fight that is really a dance'], ['speech', 'Speaker', 'Somebody has a lot to say'], ['protest', 'March', 'Follow the placards'],
+  ['taichi', 'Tai chi', 'Everybody moving very slowly at once'], ['drums', 'Drum circle', 'You will hear it first'], ['dance', 'Dance class', 'All in step, out in the open'], ['picnic', 'Picnic', 'A blanket on the grass'],
+  ['beach', 'Beach day', 'Towels and parasols'], ['yard', 'Playtime', 'Children, running'], ['pickup', 'Pickup game', 'Ten players and one ball'], ['cafe', 'Café tables', 'Coffee on the pavement'], ['yoga', 'Yoga', 'Mats in the park'],
+  ['busstop', 'Bus queue', 'A line, waiting'], ['chess', 'Chess', 'Two thinking, some watching'], ['market', 'Street market', 'Stalls, and people picking things over'], ['fishing', 'Fishing', 'Rods over the water'],
+];
+const ROOM: Row[] = [
+  ['station', 'Station hall', 'A great room with trains to catch'], ['gallery', 'Gallery', 'Pictures on white walls'], ['market', 'Arcade', 'A way through, with shops along it'], ['warehouse', 'Warehouse', 'Crates and ramps, behind a roller door'],
+  ['garage', 'Parking garage', 'Round and round, up and up'], ['mall', 'Mall', 'Escalators and a fountain under glass'], ['lobby', 'Lobby', 'At the foot of a very tall building'], ['secret', 'Secret room', 'A lamp and an arrow, where there should be nothing'],
+];
+const ART: Row[] = [
+  ['statue', 'Statue', 'Somebody important, holding still'], ['bust', 'Bust', 'Head and shoulders only'], ['sculpture', 'Sculpture', 'Nobody agrees what it is'], ['mural', 'Mural', 'A whole wall, painted by somebody else'], ['obelisk', 'Obelisk', 'Four sides and a point'],
+  ['column', 'Column', 'Very tall, with somebody on top'], ['cross', 'Cross', 'On a hill, or by a road'], ['monument', 'Monument', 'A stone with names on it'], ['carving', 'Cliff carving', 'A mountain with a face'],
+];
+const BIG: Row[] = [
+  ['crane', 'Tower crane', 'Over a building site'], ['water_tower', 'Water tower', 'A tank on legs'], ['chimney', 'Chimney', 'The tallest brick thing around'], ['lighthouse', 'Lighthouse', 'Where the land stops'], ['cooling', 'Cooling tower', 'It makes its own clouds'],
+  ['needle', 'Observation tower', 'The view from the top is the point of it'], ['tower', 'Lattice tower', 'All steel, and you can see through it'], ['mast', 'Mast', 'Thin, tall, and held up by wires'], ['windmill', 'Windmill', 'Sails, on land'],
+  ['falls', 'Waterfall', 'The river goes over the edge'], ['coaster', 'Roller coaster', 'Screaming, then a pause, then screaming'], ['wheel', 'Ferris wheel', 'Slow, round and high'], ['carousel', 'Carousel', 'Horses that go nowhere'], ['drop', 'Drop tower', 'Up slowly, down fast'],
+  ['swings', 'Swing ride', 'Chairs on chains'], ['ship', 'Pirate ship', 'It sails without water'], ['pendulum', 'Pendulum ride', 'A swing for people who dislike breakfast'], ['cups', 'Teacups', 'Spinning crockery'], ['planes', 'Little planes', 'Round and round, for small pilots'], ['bumper', 'Bumper cars', 'Bad driving, on purpose'],
+];
+const PLACE: Row[] = [
+  ['skatepark', 'Skatepark', 'Built for you'], ['court', 'Court', 'Lines on the ground and a net or a hoop'], ['track', 'Running track', 'Red, and round'], ['pool', 'Swimming pool', 'Blue, with lanes'], ['site', 'Building site', 'Fences, sand and cement'], ['gym', 'Outdoor gym', 'Bars to hang from'],
+  ['dogs', 'Dog park', 'A fence, and a lot of opinions'], ['graves', 'Graveyard', 'Quiet, in rows'], ['marina', 'Marina', 'Masts, close together'], ['farm', 'Farmland', 'Crops, in lines'], ['playground', 'Playground', 'Slides and swings'],
+];
+
+const row = (cat: Cat, l: Row[]): Entry[] => l.map(([key, name, clue]) => ({ id: `${cat}:${key}`, cat, key, name, clue }));
+const range = (id: string) => { const r = rangeOf(id); return r.length > 6 ? 'many parts of the world' : r.map((x) => LANDS[x] ?? x).join(', ').replace(/, ([^,]*)$/, ' and $1'); };
+export const ENTRIES: Entry[] = [
+  ...row('animal', ANIMALS.map((id) => { const h = [...new Set(homeOf(id).map((k) => HOME[k]).filter(Boolean))].slice(0, 2); return [id, NAMES[id] ?? cap(id), `${cap(h.join(' or '))}, in ${range(id)}`] as Row; })),
+  ...row('folk', CHARACTERS.map((c) => [c.id, c.name.replace(/^The /, ''), `Try ${c.where.slice(0, 2).map((w) => SPOT[w]).join(' or ')}`] as Row)),
+  ...row('crew', CREWS.map((c) => [c.name, cap(c.name.toLowerCase()).replace(/ \w/g, (m) => m.toUpperCase()), `“${cap(c.motto)}”`] as Row)),
+  ...row('radio', KINDS.map((k) => [k.id, ({ strutter: 'Box on the shoulder', cruiser: 'Rolling tube', holder: 'Box in the air', backpack: 'Speaker stack', carrier: 'Box by the handle' } as Record<string, string>)[k.id] ?? cap(k.id), k.skates ? 'Music, coming past on skates' : 'Follow the music'] as Row)),
+  ...row('scene', SCENE), ...row('boat', BOAT_KINDS.map((k) => [k, ...BOAT[k]] as Row)), ...row('train', TRAIN_SORTS.map((k) => [k, ...(TRAIN[k] ?? [cap(k), 'On the rails'])] as Row)),
+  ...row('plane', (Object.keys(PLANE) as PlaneKind[]).map((k) => [k, ...PLANE[k]] as Row)), ...row('room', ROOM), ...row('art', ART), ...row('big', BIG), ...row('place', PLACE),
+];
+export const ENTRY = new Map(ENTRIES.map((e) => [e.id, e]));
+
+// ---- what's kept -----------------------------------------------------------------------------
+
+const KEY = 'celplanet.guide', MAX = 250;
+/** squares whose middles are this near each other are the same map (m) */
+const SAME = 400;
+export interface GuidePlace { lat: number; lon: number; name: string; ids: string[]; t: number; /** how many there were when the last was found, and when that was */ done?: number; of?: number }
+export interface GuideBook { all: Record<string, { t: number; at: string }>; places: GuidePlace[] }
+export function readGuide(): GuideBook {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+    return {
+      all: s.all && typeof s.all === 'object' ? s.all : {},
+      places: Array.isArray(s.places) ? s.places.filter((p: GuidePlace) => p && isFinite(p.lat) && isFinite(p.lon) && Array.isArray(p.ids)) : [],
+    };
+  } catch { return { all: {}, places: [] }; }
+}
+
+// ---- spotting --------------------------------------------------------------------------------
+
+/** something there is to see, just now: where its middle is, how big it is, how near is near enough */
+export interface Thing { id: string; x: number; y: number; z: number; r: number; near: number; /** its room, which you have to be in */ room?: Room; /** nothing can be in the way */ sky?: boolean }
+export interface GuideSources { city: City; fauna: Fauna | null; crowd: Crowd | null; locals: Locals | null; gangs: Gangs | null; boomboxes: Boomboxes | null; boats: Boats | null; trains: Trains | null; flights: Flights | null }
+const TICK = 0.16, DWELL = 0.45;
+const v = new THREE.Vector3();
+
+export class Guide implements Actor {
+  /** the kinds of thing there are in this square (and whatever else has turned up in it) */
+  readonly here: Entry[];
+  readonly place: GuidePlace;
+  private book = readGuide();
+  private got: Set<string>;
+  private want = new Set<string>();
+  private fixed: Thing[] = [];
+  private t = 0;
+  private seenFor = new Map<string, number>();
+
+  constructor(private src: GuideSources, at: { lat: number; lon: number; name: string },
+    private onSpot: (e: Entry, first: boolean, n: number, of: number, thing: Thing) => void, private onDone: (of: number) => void) {
+    let best: GuidePlace | null = null, bd = SAME;
+    for (const p of this.book.places) { const d = apart(p.lat, p.lon, at.lat, at.lon); if (d < bd) { bd = d; best = p; } }
+    this.place = best ?? { lat: at.lat, lon: at.lon, name: at.name, ids: [], t: Date.now() };
+    if (at.name) this.place.name = at.name;
+    this.place.ids = this.place.ids.filter((id) => ENTRY.has(id));
+    this.got = new Set(this.place.ids);
+    this.fixed = this.standing();
+    const ids = new Set<string>(this.got), { fauna, crowd, locals, gangs, boomboxes, boats, trains, city } = src;
+    for (const t of this.fixed) ids.add(t.id);
+    for (const a of fauna?.animals ?? []) ids.add(`animal:${a.sp.id}`);
+    for (const c of locals?.list ?? []) ids.add(`folk:${c.def.id}`);
+    for (const g of gangs?.gangs ?? []) ids.add(`crew:${g.crew.name}`);
+    for (const b of boomboxes?.list ?? []) ids.add(`radio:${b.kind.id}`);
+    for (const g of crowd?.gatherings ?? []) if (!g.g.room) ids.add(`scene:${g.g.kind}`);
+    for (const b of boats?.list ?? []) ids.add(`boat:${b.st.kind}`);
+    for (const t of trains?.trains ?? []) ids.add(`train:${sortOf(t)}`);
+    // (parked, so sure to be there: the ones that fly over are extra)
+    for (const p of city.field.parked) ids.add(`plane:${p.kind}`);
+    this.here = ENTRIES.filter((e) => ids.has(e.id));
+    for (const e of ENTRIES) if (!this.got.has(e.id)) this.want.add(e.id);
+  }
+
+  get found() { return this.got.size; }
+  get total() { return this.here.length; }
+  has(id: string) { return this.got.has(id); }
+  get all() { return this.book.all; }
+  get places() { return this.book.places; }
+
+  /** what stays put */
+  private standing(): Thing[] {
+    const { city } = this.src, { md, world } = city, out: Thing[] = [], lim = md.half - 4;
+    const add = (id: string, x: number, y: number, z: number, r: number, near: number, more: Partial<Thing> = {}) => { if (ENTRY.has(id) && Math.abs(x) < lim && Math.abs(z) < lim) out.push({ id, x, y, z, r, near, ...more }); };
+    const ART_KEYS = new Set(ART.map((a) => a[0]));
+    for (const w of city.features.works) add(`${ART_KEYS.has(w.what) ? 'art' : 'big'}:${w.what}`, w.x, w.y + w.h * 0.5, w.z, Math.max(w.r, w.h * 0.5), w.r + (ART_KEYS.has(w.what) ? 13 + w.h * 0.6 : 25 + w.h * 1.4));
+    for (const s of city.parks.rides?.sites ?? []) add(`big:${s.kind}`, s.x, world.terrainAt(s.x, s.z) + s.r * 0.6, s.z, s.r, s.r + 28);
+    for (const t of city.parks.tracks) for (let i = 0; i < t.n; i += 12) if (!t.hid[i]) add('big:coaster', t.pos[i].x, t.pos[i].y, t.pos[i].z, 3, 45);
+    for (const f of city.falls.list) if (f.drop > 2.5) add('big:falls', f.x, f.low + f.drop * 0.6, f.z, Math.max(3, f.drop * 0.6, Math.min(25, f.len * 0.4)), 30 + f.drop * 2 + Math.min(60, f.len * 0.5));
+    for (const w of md.venues) if (!w.roof) { 
+      const [x, z] = ringCentroid(w.outer), id = `place:${w.kind}`, put = (a: number, b: number, near: number) => { const y = world.terrainAt(a, b); if (world.groundAt(a, b) < y + 2) add(id, a, y + 1, b, 6, near); };
+      // (indoors, there's nothing to see)
+      put(x, z, 26);
+      // (and round the edge of a big one: the middle of a marina is no place to skate to)
+      let lx = x, lz = z; for (let i = 0; i < w.outer.length; i += 2) { const a = w.outer[i], b = w.outer[i + 1]; if (Math.hypot(a - lx, b - lz) > 24) { lx = a; lz = b; put(a, b, 22); } }
+    }
+    for (const p of md.playgrounds) { const [x, z] = ringCentroid(p.outer); add('place:playground', x, world.terrainAt(x, z) + 1.2, z, 4, 22); }
+    for (const r of world.rooms) add(`room:${r.secret ? 'secret' : r.look}`, (r.minX + r.maxX) / 2, r.y0 + 1, (r.minZ + r.maxZ) / 2, 5, 0, { room: r });
+    return out;
+  }
+
+  /** everything not yet found that's near enough to somebody at (x, y, z) */
+  private *about(x: number, y: number, z: number): Generator<Thing> {
+    const want = this.want, { fauna, crowd, locals, gangs, boomboxes, boats, trains, flights, city } = this.src, in2 = (o: { x: number; z: number }, d: number) => Math.hypot(o.x - x, o.z - z) < d;
+    for (const t of this.fixed) if (want.has(t.id) && (t.room ? in2(t, 200) : in2(t, t.near))) yield t;
+    for (const a of fauna?.animals ?? []) { const id = `animal:${a.sp.id}`; if (want.has(id) && in2(a, 24)) yield { id, x: a.x, y: a.y + 0.3, z: a.z, r: 0.6, near: 24 }; }
+    for (const c of locals?.list ?? []) { const id = `folk:${c.def.id}`; if (c.on && want.has(id) && in2(c, 16)) yield { id, x: c.x, y: c.y + 1.2, z: c.z, r: 1, near: 16 }; }
+    for (const g of gangs?.gangs ?? []) { const id = `crew:${g.crew.name}`; if (want.has(id)) for (const r of g.riders) if (r.visible && in2(r, 20)) yield { id, x: r.x, y: r.y + 1, z: r.z, r: 0.8, near: 20 }; }
+    for (const b of boomboxes?.list ?? []) { const id = `radio:${b.kind.id}`; if (b.on && want.has(id) && in2(b, 16)) yield { id, x: b.x, y: b.y + 1.2, z: b.z, r: 0.8, near: 16 }; }
+    for (const s of crowd?.gatherings ?? []) { const g = s.g, id = `scene:${g.kind}`; if (s.on && !g.room && want.has(id) && in2(g, g.r + 14)) yield { id, x: g.x, y: g.y + 1, z: g.z, r: Math.max(2, g.r), near: g.r + 14 }; }
+    for (const b of boats?.list ?? []) { const id = `boat:${b.st.kind}`, far = 28 + b.st.len * 2; if (want.has(id) && in2(b, far)) yield { id, x: b.x, y: b.y + 1, z: b.z, r: b.st.len * 0.4, near: far }; }
+    for (const t of trains?.trains ?? []) { const id = `train:${sortOf(t)}`; if (want.has(id)) for (const c of t.coaches) if (c.on && in2(c, 80)) yield { id, x: c.x, y: c.y + 2.5, z: c.z, r: 9, near: 80 }; }
+    for (const p of city.field.parked) { const id = `plane:${p.kind}`; if (want.has(id) && in2(p.pose, 90)) yield { id, x: p.pose.x, y: p.pose.y + 3, z: p.pose.z, r: 8, near: 90 }; }
+    for (const p of flights?.planes ?? []) { const id = `plane:${p.st.kind}`; if (want.has(id) && in2(p.pose, 90 + p.st.len * 3)) yield { id, x: p.pose.x, y: p.pose.y + 3, z: p.pose.z, r: p.st.len * 0.4, near: 90 + p.st.len * 3, sky: p.pose.y > y + 25 }; }
+  }
+
+  update(dt: number, s: Session) {
+    this.t -= dt;
+    if (this.t > 0) return;
+    const step = TICK - this.t; this.t = TICK;
+    if (!s.canAct()) return;
+    const P = s.player.pos, cam = s.camera.cam, w = this.src.city.world, inside = w.roomAt(P.x, P.y + 0.3, P.z), now = new Set<string>();
+    for (const t of this.about(P.x, P.y, P.z)) {
+      if (now.has(t.id)) continue;
+      if (t.room ? inside !== t.room : !!inside || !this.looking(cam, t)) continue;
+      now.add(t.id);
+      const k = (this.seenFor.get(t.id) ?? 0) + step;
+      this.seenFor.set(t.id, k);
+      if (k > DWELL) { this.find(t); now.delete(t.id); }
+    }
+    for (const id of this.seenFor.keys()) if (!now.has(id)) this.seenFor.delete(id);
+  }
+
+  /** is it well inside the view, with nothing in the way? */
+  private looking(cam: THREE.PerspectiveCamera, t: Thing) {
+    v.set(t.x, t.y, t.z).project(cam);
+    if (v.z > 1 || v.z < -1) return false;
+    const c = cam.position, dx = t.x - c.x, dy = t.y - c.y, dz = t.z - c.z, L = Math.hypot(dx, dz), slack = Math.min(0.5, t.r / Math.max(1, L));
+    if (Math.abs(v.x) > 0.62 + slack || Math.abs(v.y) > 0.8 + slack) return false;
+    if (t.sky) return true;
+    const w = this.src.city.world, end = Math.max(0, L - t.r - 0.5), n = Math.min(30, Math.ceil(end / 3));
+    for (let i = 1; i < n; i++) { const f = (i / n) * (end / Math.max(0.01, L)); const y = c.y + dy * f; if (w.groundAt(c.x + dx * f, c.z + dz * f, y) > y + 0.5) return false; }
+    return true;
+  }
+
+  /** that's one: into both lists */
+  find(t: Thing) {
+    const e = ENTRY.get(t.id)!, first = !this.book.all[t.id];
+    this.want.delete(t.id); this.got.add(t.id); this.place.ids.push(t.id); this.place.t = Date.now();
+    if (!this.here.includes(e)) { this.here.push(e); this.here.sort((a, b) => ENTRIES.indexOf(a) - ENTRIES.indexOf(b)); }
+    if (first) this.book.all[t.id] = { t: Date.now(), at: this.place.name };
+    const all = this.got.size >= this.here.length, new1 = all && !this.place.done;
+    if (all) { this.place.done ??= Date.now(); this.place.of = this.here.length; }
+    this.save();
+    this.onSpot(e, first, this.got.size, this.here.length, t);
+    if (new1) this.onDone(this.here.length);
+  }
+
+  private save() {
+    // (another tab may have been out too)
+    const o = readGuide();
+    for (const [id, a] of Object.entries(o.all)) if (!this.book.all[id]) this.book.all[id] = a;
+    this.book.places = [this.place, ...o.places.filter((p) => p.lat !== this.place.lat || p.lon !== this.place.lon)].slice(0, MAX);
+    try { localStorage.setItem(KEY, JSON.stringify(this.book)); } catch { /* full, or private */ }
+  }
+}
+const sortOf = (t: { l: { kind: string }; coaches: { kind: string }[] }) => (t.coaches[0]?.kind === 'loco' ? 'goods' : TRAIN[t.l.kind] ? t.l.kind : 'rail');

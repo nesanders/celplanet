@@ -43,6 +43,12 @@ export function faceFor(r: () => number, glow: number, full: number, some: numbe
 }
 export const EYES = [0x3a2414, 0x22e4ff, 0x5a3a1a, 0x2b6b3a, 0x7a2cff];
 
+/** somebody from a crew, for its picture */
+export const crewLook = (c: Crew): Look => ({
+  skin: SKINS[2], hair: HAIRS[0], jacket: c.main, jacketAlt: c.accent, pants: c.dark, skate: c.skate, wheel: c.accent, hairStyle: c.hair[0], headphones: false, goggles: false, number: 7,
+  eyes: EYES[0], brow: 0.1, mouth: 'grin', outfit: c.outfit, build: 1, bulk: 1, aug: 'some', glow: new THREE.Color(c.css).getHex(), seam: 2,
+});
+
 interface Rider {
   model: CharacterModel; shadow: THREE.Mesh;
   anim: AnimInput;

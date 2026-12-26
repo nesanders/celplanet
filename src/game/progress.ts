@@ -19,7 +19,7 @@ interface Saved {
   t: number;
 }
 
-const apart = (aLat: number, aLon: number, bLat: number, bLon: number) => {
+export const apart = (aLat: number, aLon: number, bLat: number, bLon: number) => {
   const dLon = ((bLon - aLon + 540) % 360) - 180;
   return Math.hypot((bLat - aLat) * 110574, dLon * 111320 * Math.cos((aLat * Math.PI) / 180));
 };

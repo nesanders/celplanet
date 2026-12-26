@@ -7,7 +7,7 @@ import type { MapData, Area, AreaKind } from '../geo/mapdata';
 import { pointInRing, ringArea, bounds } from '../geo/geom';
 import type { World } from '../world/collision';
 import type { Actor, Session } from '../game/session';
-import type { Region } from '../geo/region';
+import { REGIONS, type Region, type RegionId } from '../geo/region';
 import { toon } from '../render/toon';
 import { bake, box, sphere as sphereHi, type Part } from './meshes';
 
@@ -259,6 +259,18 @@ const EXTRA: Record<string, string[]> = {
 };
 
 export const ANIMALS = Object.keys(SPECIES);
+/** where an animal likes to be, the likeliest first; and the parts of the world it lives in */
+export const homeOf = (id: string): AreaKind[] => SPECIES[id].habitat;
+export const rangeOf = (id: string) => (Object.keys(REGIONS) as RegionId[]).filter((r) => REGIONS[r].fauna.includes(id) || EXTRA[r]?.includes(id));
+/** one of them, standing still, by itself (for its picture) */
+export function animalModel(id: string) {
+  const sp = SPECIES[id], { body, limb, mounts } = animalShape(sp, 1.8), g = new THREE.Group(), mat = toon(0xffffff, { vertexColors: true, detail: false, volume: true }), m = new THREE.Matrix4();
+  g.add(new THREE.Mesh(body, mat));
+  const limbs = new THREE.InstancedMesh(limb, mat, mounts.length);
+  mounts.forEach((a, i) => limbs.setMatrixAt(i, sp.body === 'bird' ? wingPose(m, a, 1, 0) : m.makeScale(a[3], a[3], a[3]).setPosition(a[0], a[1], a[2])));
+  g.add(limbs);
+  return g;
+}
 /** one animal's shapes at a given roundness */
 export function animalShape(sp: string | Spec, d: number) {
   detail = d;

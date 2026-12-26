@@ -162,6 +162,18 @@ const bars = (t: Track) => t.song.reduce((n, s) => n + s.bars, 0) + t.song.slice
 const NOTES = 5;
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _z = new THREE.Vector3(0, 0, 1);
 
+/** somebody carrying their box */
+export function withBox(kind: Kind, look: Look) {
+  const model = new CharacterModel(look);
+  model.animator.carry = kind.carry;
+  const { group: box, cones } = makeBox(kind);
+  if (kind.carry === 'shoulder') { box.position.set(-0.36, kind.box === 'tube' ? 0.72 : 0.755, 0.02); box.rotation.y = -Math.PI / 2; model.torso.add(box); }
+  else if (kind.carry === 'hand') { box.position.set(-0.03, -0.3, 0); box.rotation.y = -Math.PI / 2; model.handR.add(box); }
+  else if (kind.carry === 'overhead') { box.position.set(0, 1.3, 0.1); model.torso.add(box); }
+  else { box.position.set(0, 0.34, -0.31); box.rotation.y = Math.PI; model.torso.add(box); }
+  return { model, box, cones };
+}
+
 export class Boomboxes implements Actor {
   readonly group = new THREE.Group();
   readonly list: Boomer[] = [];
@@ -235,13 +247,7 @@ export class Boomboxes implements Actor {
       number: Math.floor(this.rnd() * 99), eyes: this.any(EYES), brow: this.rnd() * 0.4 - 0.1, mouth: this.any(['grin', 'smirk'] as const),
       build: 0.95 + this.rnd() * 0.12, onFoot: !kind.skates, dances: ['nod'], ...faceFor(this.faces, GLOWS[Math.floor(this.faces() * GLOWS.length)], 0.1, 0.4), ...kind.look, ...swap as Partial<Look>,
     };
-    const model = new CharacterModel(look);
-    model.animator.carry = kind.carry;
-    const { group: box, cones } = makeBox(kind);
-    if (kind.carry === 'shoulder') { box.position.set(-0.36, kind.box === 'tube' ? 0.72 : 0.755, 0.02); box.rotation.y = -Math.PI / 2; model.torso.add(box); }
-    else if (kind.carry === 'hand') { box.position.set(-0.03, -0.3, 0); box.rotation.y = -Math.PI / 2; model.handR.add(box); }
-    else if (kind.carry === 'overhead') { box.position.set(0, 1.3, 0.1); model.torso.add(box); }
-    else { box.position.set(0, 0.34, -0.31); box.rotation.y = Math.PI; model.torso.add(box); }
+    const { model, box, cones } = withBox(kind, look);
     const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 1.35).rotateX(-Math.PI / 2), blobShadowMaterial(0.5));
     shadow.renderOrder = 1;
     model.root.visible = shadow.visible = false;

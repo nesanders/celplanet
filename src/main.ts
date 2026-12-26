@@ -48,6 +48,9 @@ import { MagPower } from './game/magnet';
 import { LadderPower } from './game/ladder';
 import { PowerTrade, POWERS, POWER_BY_ID, TAG_POINTS } from './game/powers';
 import { Progress } from './game/progress';
+import { Guide, readGuide, ENTRIES, SNAPPED, type Thing } from './game/guide';
+import { GuideView, Stamps, type AlbumPhoto } from './ui/guidebook';
+import { putPic, toJpeg } from './core/pics';
 import { Uncover, BLOCK_POINTS, ALL_POINTS } from './game/uncover';
 import { Stores } from './game/stores';
 import { Sights } from './game/sights';
@@ -471,6 +474,43 @@ function drawPeek(dt: number) {
 
 // "What's this?": look a spot up in the real world (from the paused view or the street map)
 const whatsThis = new WhatsThis(app);
+/** the field guide: this square's part of it, its pages, and the stamp for each new find */
+let guide: Guide | null = null;
+const guideView = new GuideView(app, renderer), stamps = new Stamps(hud.root);
+const album: AlbumPhoto[] = [];
+const openGuide = () => { guideView.open(guide, album); wake(); };
+guideView.onClose = () => { if (mode === 'play') { if (menuPage === 'main') buildMenu('main'); drawMenu(); stillFrame(); wake(); } };
+/** pictures to take on the next frame, each from its own camera, with or without you in it */
+const shots: { cam: THREE.PerspectiveCamera; w: number; h: number; you?: boolean; done: (c: HTMLCanvasElement) => void }[] = [];
+/** (the drawing's gone from the canvas once the frame's over, so it's copied straight off it) */
+function takeShots() {
+  if (!scene || !session) { shots.length = 0; return; }
+  for (const q of shots.splice(0)) {
+    const me = session.player.model.root, was = me.visible, sh = session.player.shadow, wasSh = sh.visible, src = renderer.domElement;
+    if (!q.you) me.visible = sh.visible = false;
+    const asp = q.w / q.h, full = src.width / src.height;
+    // (the picture's cut out of the middle of the frame)
+    q.cam.aspect = full;
+    const v0 = q.cam.fov; if (full < asp) q.cam.fov = (2 * Math.atan((Math.tan((v0 * Math.PI) / 360) * asp) / full) * 180) / Math.PI;
+    q.cam.updateProjectionMatrix(); q.cam.updateMatrixWorld();
+    post.render(scene, q.cam, session.time);
+    const c = document.createElement('canvas'); c.width = q.w; c.height = q.h;
+    const sw = full < asp ? src.width : src.height * asp, shh = full < asp ? src.width / asp : src.height;
+    c.getContext('2d')!.drawImage(src, (src.width - sw) / 2, (src.height - shh) / 2, sw, shh, 0, 0, q.w, q.h);
+    me.visible = was; sh.visible = wasSh; q.cam.fov = v0;
+    q.done(c);
+  }
+}
+/** something new for the guide that hasn't a model to pose: a photo of it, from where you're standing */
+function snapFor(t: Thing) {
+  if (!session || !SNAPPED.has(t.id.split(':')[0] as never)) return;
+  const from = session.camera.cam, cam = from.clone();
+  if (!t.room) {
+    cam.lookAt(t.x, t.y, t.z);
+    cam.fov = Math.min(62, Math.max(14, (2 * Math.atan((t.r * 1.5) / Math.max(1, from.position.distanceTo(cam.position.clone().set(t.x, t.y, t.z)))) * 180) / Math.PI));
+  }
+  shots.push({ cam, w: 240, h: 168, done: (c) => { void toJpeg(c, 0.8).then((b) => { if (b) void putPic(`guide:${t.id}`, b); }); } });
+}
 let viewPick = false;
 const pickHint = h('<div class="wtpick hidden"><span>TAP ANYTHING TO LOOK IT UP</span><button>◂ BACK</button></div>');
 app.appendChild(pickHint);
@@ -1058,6 +1098,8 @@ let secrets: Secrets | null = null;
 let progress: Progress | null = null;
 /** GAME mode: how much of the street map you've uncovered */
 let uncover: Uncover | null = null;
+/** for finding everything in a square */
+const GUIDE_POINTS = 10;
 /** (from the moment play starts to the moment it's torn down; a half-built square has nothing to say) */
 const saveProgress = () => { if (progress && powers && graffiti && session) progress.save({ power: powers.toSave(), cans: graffiti.held, style: session.styleTotal, best: session.bestCombo, map: uncover?.save() }); };
 setInterval(() => { if (mode === 'play') saveProgress(); }, 5000);
@@ -1121,7 +1163,7 @@ function applyTime() {
 }
 
 function teardown() {
-  saveProgress(); progress = null; uncover = null;
+  saveProgress(); progress = null; uncover = null; guide = null; stamps.clear(); shots.length = 0;
   audio?.setRoom(0);
   abort?.abort();
   city?.near.dispose();
@@ -1478,6 +1520,20 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     const gapScorer = new GapScorer(c.kit.lines, c.world, (name, col, n, of) => say(name, col, `gap ${n}/${of}`));
     // (right after the traffic, which starts the list of moving surfaces afresh each frame)
     { const pw = powers; secrets = new Secrets(c.world, md.proj, (r, n, of, pts) => { say('SECRET FOUND', '#ffd23a', `${NAMES[r.secret!]} · ${n}/${of}`, 'win'); pw?.earn(pts); }); }
+    // the field guide
+    {
+      const ss = session, pw = powers;
+      guide = new Guide({ city: c, fauna, crowd, locals, gangs, boomboxes, boats, trains, flights }, here, (e, first, n, of, t) => {
+        stamps.add(e.name.toUpperCase(), `${n}/${of}`, first);
+        ss.sfx('blipHi'); ss.styleTotal += first ? 250 : 100;
+        snapFor(t);
+      }, (of) => {
+        if (pw && !pw.free) pw.earn(GUIDE_POINTS);
+        ss.styleTotal += 5000; ss.sfx('secret');
+        say('FIELD GUIDE COMPLETE', '#ffd400', `all ${of} things to see${here.name ? ` in ${here.name}` : ''}${pw && !pw.free ? ` · +${GUIDE_POINTS} pts` : ''}`, 'win');
+      });
+      session.actors.push(guide);
+    }
     // the street map, uncovered as you go
     uncover = null;
     if (powers && kept && !free) {
@@ -1761,6 +1817,7 @@ function buildMenu(page: 'main' | 'settings' | 'flair' | 'powers') {
     items = [
       { label: 'RESUME', act: () => { autoFull(); setPaused(false); } },
       { label: 'STREET MAP', act: () => showMap(true) },
+      ...(guide ? [{ label: 'FIELD GUIDE', value: () => (guide ? `${guide.found}/${guide.total}` : ''), act: openGuide }] : []),
       { label: "WHAT'S THIS?", act: () => startViewPick() },
       ...(powers ? [{ label: 'POWER-UPS ▸', value: () => powers?.free ? 'FREE SKATE' : `${powers?.points ?? 0} PTS`, act: () => { powerMsg = ''; buildMenu('powers'); sel = 0; drawMenu(); } }] : []),
       { label: 'YOU', head: true },
@@ -1883,6 +1940,7 @@ function setPaused(on: boolean) {
   if (on) showPeek(false);
   if (!on && menuPage === 'flair') { flairView(false); buildMenu('main'); }
   if (!on && mapOpen) showMap(false);
+  if (!on) guideView.close();
   if (mode !== 'play') { paused = false; menu.classList.add('hidden'); app.classList.remove('app-paused'); return; }
   paused = on;
   if (!on) dyn.hold(1);
@@ -2046,11 +2104,17 @@ function frame(now: number) {
   input.poll();
   const f = input.frame;
   menuCd -= dt;
-  const wasMap = mapOpen || maker.isOpen || asking();
+  const wasMap = mapOpen || maker.isOpen || asking() || guideView.isOpen;
   if (asking()) {
     if (f.pressed.pause || f.pressed.back) cancelAsk();
   } else if (maker.isOpen) {
     if (f.pressed.pause) maker.close(true);
+  } else if (guideView.isOpen) {
+    if (f.pressed.pause || f.pressed.back) guideView.close();
+    else {
+      if (Math.abs(f.moveY) > 0.3) guideView.scroll(-f.moveY * 900 * dt);
+      if (Math.abs(f.moveX) > 0.5) { if (menuCd <= 0) { menuCd = 0.28; guideView.turn(Math.sign(f.moveX)); } } else if (Math.abs(f.moveX) < 0.2) menuCd = Math.min(menuCd, 0);
+    }
   } else if (whatsThis.isOpen) {
     if (f.pressed.pause || f.pressed.back) whatsThis.close();
   } else if (mapOpen) {
@@ -2139,7 +2203,7 @@ function frame(now: number) {
   }
   touch.setSpray(!!graffiti && (!!graffiti.near || !!graffiti.rhythm));
   drawKeyHints();
-  hud.update(dt, session);
+  hud.update(dt, session); stamps.update(dt);
   // made it to the waypoint
   const wp = hud.waypoint;
   if (wp && Math.hypot(wp.x - session.player.pos.x, wp.z - session.player.pos.z) < 10) {
@@ -2158,6 +2222,7 @@ function frame(now: number) {
   cullNear(session.player.pos.x, session.player.pos.z, session.time, false, session.camera.cam);
   city?.cull.update(session.camera.cam.position);
   post.keepColour(session.player.pos);
+  if (shots.length) takeShots();
   post.render(scene, session.camera.cam, session.time);
   if (q.has('bot')) {
     const w = window as unknown as Record<string, unknown>;
@@ -2165,4 +2230,4 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { fps, get flights() { return flights; }, get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get trains() { return trains; }, get boats() { return boats; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, get uncover() { return uncover; }, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };
+(window as unknown as Record<string, unknown>).cel = { fps, get flights() { return flights; }, get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get trains() { return trains; }, get boats() { return boats; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, get uncover() { return uncover; }, get guide() { return guide; }, guideView, shots, stamps, readGuide, ENTRIES, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };

@@ -21,7 +21,7 @@ export interface Rides {
   movers: THREE.Object3D[];
   counts: Record<string, number>;
   /** where each ride stands and how wide it is, for queues, stalls and the map */
-  sites: { x: number; z: number; r: number; name?: string }[];
+  sites: { x: number; z: number; r: number; name?: string; kind: string }[];
   update(dt: number, t: number, who: THREE.Vector3 | null, far: number): void;
 }
 interface Live { x: number; z: number; r: number; objs: THREE.Object3D[]; tick(t: number): void; /** moving parts to stand on */ tops?: Surface[] }
@@ -103,7 +103,7 @@ export function buildRides(md: MapData, world: World, roads: RoadIndex, P: Paint
       if (!s) return;
       f(s.base, s.r);
       count(name);
-      sites.push({ x, z, r: Math.max(s.r, 3), name: r.name });
+      sites.push({ x, z, r: Math.max(s.r, 3), name: r.name, kind: r.kind });
     };
     const keep = (objs: THREE.Object3D[], R: number, tick: (t: number) => void, tops?: Surface[]) => { live.push({ x, z, r: R, objs, tick, tops }); tick(0); };
     /** a turning floor of radius R, h above the base, to stand on and be carried round by */

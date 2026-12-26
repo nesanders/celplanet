@@ -18,8 +18,13 @@ import { cylinderBetween } from './shapes';
 // art (statues on plinths you can grind, abstract sculptures, and murals painted on real walls).
 
 export interface Mural { x: number; z: number; nx: number; nz: number; w: number }
+/** something that got built: what it is, where its foot is, how tall and how wide (from the middle) */
+export interface Work { what: string; x: number; y: number; z: number; h: number; r: number; name?: string }
+
 export interface Features {
   group: THREE.Group;
+  /** every structure, statue, monument and mural there is */
+  works: Work[];
   update(dt: number, t: number): void;
   setNight(k: number): void;
   /** what turns (beams, rotors) */
@@ -130,6 +135,7 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
   }
 
   // ---- tall structures ----------------------------------------------------------------------
+  const works: Work[] = [];
   const budget: Record<string, number> = { crane: 12, water_tower: 30, chimney: 20, lighthouse: 6, tower: 10, mast: 12, windmill: 10, antenna: 40 };
   const taken: [number, number][] = [];
   for (const s of md.structures) {
@@ -159,6 +165,7 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
     if (!made) continue;
     budget[s.kind]--;
     taken.push([s.x, s.z]);
+    works.push({ what: s.kind === 'tower' && s.sub === 'cooling' ? 'cooling' : s.kind === 'tower' && (s.sub === 'observation' || s.sub === 'television') ? 'needle' : s.kind, x: s.x, y: base, z: s.z, h: s.height, r: Math.max(2, s.radius || 0), name: s.name });
     count(s.kind === 'tower' && s.sub ? `${s.sub} tower` : s.kind.replace('_', ' '));
   }
 
@@ -460,6 +467,7 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
   const muralTex: THREE.CanvasTexture[] = [];
   let monuments = 0;
   const placed: { x: number; z: number }[] = [];
+  const made = (what: string, p: ArtSpot, h: number, r: number) => { works.push({ what, x: p.x, y: world.terrainAt(p.x, p.z), z: p.z, h, r, name: p.name }); };
   // sculptures on cliffs (see carving), found first so their neighbours join them
   const slope = (x: number, z: number) => Math.hypot(world.terrainAt(x + 20, z) - world.terrainAt(x - 20, z), world.terrainAt(x, z + 20) - world.terrainAt(x, z - 20)) / 40;
   const cliffs = pieces.filter((p) => STATUE.test(p.art) && inside(p.x, p.z, 3) && slope(p.x, p.z) >= 0.75);
@@ -474,18 +482,19 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
       placed.push(p);
       monuments++;
       if (p.art === 'obelisk') obelisk(p); else if (p.art === 'column') victoryColumn(p); else if (p.art === 'cross') cross(p); else stele(p);
+      made(p.art, p, clamp(p.h ?? 9, 3, 180), Math.max(1.5, (p.w ?? 0) / 2));
       continue;
     }
     if (!STATUE.test(p.art) || statues + sculpts >= 70) continue;
     // a sculpture mapped on a cliff is carved into it (Mount Rushmore, Stone Mountain, Crazy Horse)
-    if (carvings < 8 && carving(p)) { carvings++; continue; }
+    if (carvings < 8 && carving(p)) { carvings++; made('carving', p, 18, 12); continue; }
     // a statue mapped with a big footprint is a monument on a tall pedestal (the map's outline is the
     // authority on where it stands, so the road check doesn't apply)
-    if (p.fig?.min && p.fig.min > 0.5) { raisedStatue(p); statues++; continue; }
+    if (p.fig?.min && p.fig.min > 0.5) { raisedStatue(p); statues++; made('statue', p, p.h ?? 8, Math.max(2, (p.w ?? 0) / 2)); continue; }
     const grand = /statue/.test(p.art) && ((p.w ?? 0) >= 6 || (p.h ?? 0) > 7);
     if (!openGround(world, p.x, p.z, 1.6) || (!grand && roads.clearance(p.x, p.z) < 1)) continue;
-    if (grand) { grandStatue(p); statues++; continue; }
-    if (/statue|bust/.test(p.art) || (p.art === 'artwork' && rnd() < 0.5)) { statue(p, /bust/.test(p.art)); statues++; } else { sculpture(p); sculpts++; }
+    if (grand) { grandStatue(p); statues++; made('statue', p, p.h ?? 9, Math.max(2, (p.w ?? 0) / 2)); continue; }
+    if (/statue|bust/.test(p.art) || (p.art === 'artwork' && rnd() < 0.5)) { statue(p, /bust/.test(p.art)); statues++; made(/bust/.test(p.art) ? 'bust' : 'statue', p, /bust/.test(p.art) ? 2 : 3.4, 1.2); } else { sculpture(p); sculpts++; made('sculpture', p, 3.4, 1.8); }
   }
   counts.statues = statues; counts.sculptures = sculpts; counts.carvings = carvings; counts.monuments = monuments;
 
@@ -706,13 +715,14 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
     mesh.position.set(best.mx + best.nx * 0.05, best.tw + 0.4 + h / 2, best.mz + best.nz * 0.05);
     mesh.lookAt(mesh.position.x + best.nx, mesh.position.y, mesh.position.z + best.nz);
     group.add(mesh);
+    works.push({ what: 'mural', x: mesh.position.x + best.nx * 0.5, y: best.tw + 0.4, z: mesh.position.z + best.nz * 0.5, h, r: w / 2, name: p.name });
     murals.push({ x: best.mx, z: best.mz, nx: best.nx, nz: best.nz, w });
     count('murals');
   }
 
   return {
     movers: spinners.map((s) => s.obj),
-    group, murals, cranes, counts,
+    group, works, murals, cranes, counts,
     update(dt) { for (const s of spinners) if (!s.obj.userData.beam || s.obj.visible) s.obj.rotation[s.obj.userData.beam ? 'y' : 'z'] += dt * s.speed; },
     setNight(k) {
       mats.glow.emissiveIntensity = 0.2 + k * 1.6;
