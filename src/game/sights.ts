@@ -103,6 +103,10 @@ export class Sights implements Actor {
       const sub = [landmark && !word ? 'landmark' : word, metres(h)].filter(Boolean).join(' · ');
       this.list.push({ name, sub, x, z, base, top, r, far: Math.min(260, 60 + r * 3 + h * 0.8), landmark, last: -Infinity, rings: parts.map((p) => p.b.outer) });
     }
+    // waterfalls the map has a name for: once each, by the biggest piece of it
+    const falls = new Map<string, City['falls']['list'][number]>();
+    for (const f of this.city.falls.list) { const g = f.name && falls.get(f.name); if (f.name && f.drop > 2.5 && (!g || f.drop * f.len > g.drop * g.len)) falls.set(f.name, f); }
+    for (const [name, f] of falls) this.list.push({ name, sub: `waterfall · ${metres(f.drop)}`, x: f.x, z: f.z, base: f.low, top: f.low + f.drop, r: Math.min(60, Math.max(4, f.len / 2)), far: 260, landmark: f.drop > 8, last: -Infinity });
     // places with a name that aren't buildings: stations, museums and artworks, shops up close
     for (const p of md.pois) {
       if (!p.name || this.list.some((s) => s.name === p.name && Math.hypot(s.x - p.x, s.z - p.z) < 80)) continue;

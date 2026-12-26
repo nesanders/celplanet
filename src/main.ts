@@ -7,12 +7,12 @@ import { Input, LAYOUTS, keysFor } from './core/input';
 import { AudioEngine, samplesNeedWav } from './audio/engine';
 import { EDGE_MARGIN, pastEdge } from './world/sketchring';
 import { HALF, TERRAIN_HALF, TERRAIN_STEP, GAME_TITLE, TUNE, BOOST_LEVELS } from './config';
-import { fetchOsm, MapError, osmSource, type OsmData } from './geo/overpass';
+import { fetchOsm, keepQuick, MapError, osmSource, type OsmData } from './geo/overpass';
 import { MapWait } from './geo/mapwait';
 import { BusyPanel, FullMapWatch } from './ui/mapbusy';
 import type { Say } from './ui/voice';
 import { parseOsm, readOsm } from './geo/mapdata';
-import { fillHouses } from './geo/footprints';
+import { fillHouses, topUpFavorites } from './geo/footprints';
 import { fetchTerrain, type Terrain } from './geo/elevation';
 import { bareEarth } from './geo/bareearth';
 import { prof } from './core/prof';
@@ -804,7 +804,8 @@ async function saveFavorite(lat: number, lon: number): Promise<boolean> {
   try {
     await swReady;
     const osm = await fetchOsm(lat, lon, () => {});
-    if (await fillHouses(osm, lat, lon) || osmSource.get(osm) !== 'fav') await storeFav('osm', lat, lon, JSON.stringify(osm));
+    // (nobody's waiting to play it: the traced buildings get all the time they need)
+    if (await fillHouses(osm, lat, lon, undefined, 30_000) || osmSource.get(osm) !== 'fav') await storeFav('osm', lat, lon, JSON.stringify(osm));
     await fetchTerrain(new Proj(lat, lon), TERRAIN_HALF, TERRAIN_STEP, () => {});
     return await favSaved(lat, lon);
   } catch { return false; }
@@ -816,6 +817,11 @@ function badgeFavs() {
     c.querySelector('i')?.remove();
     if (is) { c.appendChild(h('<i>QUICK</i>')); c.title = 'Saved from the quick map: skate it online to get the full one'; } else c.removeAttribute('title');
   });
+}
+/** on the globe with nothing going on: complete the favourites that were saved without the buildings the map lacks */
+let toppedUp = false;
+function topUp() {
+  setTimeout(() => { if (toppedUp || mode !== 'globe' || !navigator.onLine) return; toppedUp = true; void topUpFavorites(() => mode === 'globe'); }, 8000);
 }
 /** the star, the pencil and the name on the card */
 function starred() {
@@ -1268,6 +1274,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     if (signal.aborted) return;
     // a favourite keeps the map it was played with (not again when that is the saved copy)
     if (!fixture && favorites.has(p.lat, p.lon) && (filled || osmSource.get(osm) !== 'fav')) void storeFav('osm', p.lat, p.lon, JSON.stringify(osm));
+    else if (!fixture && osmSource.get(osm) === 'tiles') void keepQuick(p.lat, p.lon, osm);
     prof.mark('fetch map');
     status('reading the map…', 0.25);
     await new Promise((r) => setTimeout(r, 0));
@@ -1590,6 +1597,7 @@ function backToGlobe() {
   setLink(null);
   setPaused(false);
   mode = 'globe';
+  topUp();
   hud.show(false);
   touch.show(false);
   walkman?.show(false);
@@ -1894,6 +1902,7 @@ async function startBoot() {
   boot.classList.add('gone');
   setTimeout(() => boot.remove(), 600);
   mode = 'globe';
+  topUp();
   gscreen.classList.remove('hidden');
   globe.show(true);
   if (q.get('at')) {

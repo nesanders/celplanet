@@ -5,7 +5,7 @@ import { Proj, wrapLon } from './project';
 import { HALF, MARGIN } from '../config';
 import { fetchVectorOsm } from './vectortiles';
 import { fetchOverture } from './overture';
-import { seekHouses } from './footprints';
+import { fillText, seekHouses } from './footprints';
 import { favorites, readFav, storeFav } from './favorites';
 import { presetAt } from '../ui/places';
 import { ATTRACTIONS } from './parks';
@@ -131,6 +131,9 @@ async function toCache(lat: number, lon: number, text: string): Promise<boolean>
   } catch { return false; /* storage full or private mode */ }
 }
 
+/** a square played on the quick map stays on the device like any other, until the full one takes its place */
+export const keepQuick = (lat: number, lon: number, osm: OsmData) => toCache(lat, lon, JSON.stringify(osm));
+
 /** The menu's presets ship with their maps (public/presets, made by tools/fetch_presets.ts). */
 async function fromPreset(lat: number, lon: number, signal?: AbortSignal): Promise<OsmData | null> {
   const p = presetAt(lat, lon);
@@ -180,8 +183,10 @@ export async function fetchOsm(lat: number, lon: number, status: (msg: string) =
   if (fav) { try { const d = (await fav.json()) as OsmData; if (Array.isArray(d.elements)) favData = d; } catch { /* damaged: fetch it again */ } }
   if (favData && !favData.fromTiles) { status('map data saved on this device'); return from(favData, 'fav'); }
   const cached = await fromCache(lat, lon);
-  if (cached) { status('map data from cache'); return from(cached, 'cache'); }
-  if (favData && !navigator.onLine) { status('map data saved on this device'); return from(favData, 'fav'); }
+  if (cached && !cached.fromTiles) { status('map data from cache'); return from(cached, 'cache'); }
+  const its = favData ? 'fav' : 'cache';
+  favData ??= cached; // (from here on: whichever copy of the quick map is on the device)
+  if (favData && !navigator.onLine) { status('map data saved on this device'); return from(favData, its); }
   const bundled = await fromPreset(lat, lon, signal);
   if (bundled) { status('map data bundled with the game'); return from(bundled, 'preset'); }
 
@@ -190,7 +195,7 @@ export async function fetchOsm(lat: number, lon: number, status: (msg: string) =
 
   const w = wait ?? new MapWait();
   if (source === 'quick') w.takeSimple();
-  // (a favourite saved from the quick map: the full one gets a shorter chance to replace it)
+  // (a square saved from the quick map: the full one gets a shorter chance to replace it)
   if (favData) { w.saved = true; w.deadline = w.start + 15_000; }
   const errors: string[] = [];
   const live = new AbortController();
@@ -218,7 +223,7 @@ export async function fetchOsm(lat: number, lon: number, status: (msg: string) =
       if (w.exhausted && !wait) w.deadline = 0;
       if (w.settle()) {
         tiles();
-        if (simple) { status(favData ? 'map data saved on this device' : 'using the quick map…'); return from(simple, favData ? 'fav' : 'tiles'); }
+        if (simple) { status(favData ? 'map data saved on this device' : 'using the quick map…'); return from(simple, favData ? its : 'tiles'); }
       }
       if (w.exhausted && w.simple === 'failed' && (w.left <= 0 || !navigator.onLine)) break;
       await sleep(100);
@@ -301,9 +306,11 @@ export async function fetchFullMap(lat: number, lon: number, signal: AbortSignal
   for (const url of OVERPASS_SERVERS) {
     if (signal.aborted) return false;
     try {
-      const text = await ask(url, q, signal);
-      const end = text.slice(-600);
-      if (!end.trimEnd().endsWith('}') || /runtime error/i.test(end) || !/"elements":\s*\[\s*\{/.test(text.slice(0, 2000))) continue;
+      const sent = await ask(url, q, signal);
+      const end = sent.slice(-600);
+      if (!end.trimEnd().endsWith('}') || /runtime error/i.test(end) || !/"elements":\s*\[\s*\{/.test(sent.slice(0, 2000))) continue;
+      const text = await fillText(sent, lat, lon, signal);
+      if (signal.aborted) return false;
       if (!(await toCache(lat, lon, text))) unsaved = { key: cacheKey(lat, lon), text };
       if (favorites.has(lat, lon)) await storeFav('osm', lat, lon, text);
       return true;

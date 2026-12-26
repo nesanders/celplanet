@@ -10,6 +10,7 @@ import { HALF, MARGIN } from '../config';
 import { Proj } from './project';
 import { decodeTile } from './vectortiles';
 import { dropTiles, overtureTiles } from './overture';
+import { favorites, favWhole, readFav, storeFav } from './favorites';
 
 /** the most added to a square (the biggest first; Old Delhi lacks some 10,000), and the smallest worth it (m²) */
 const MOST = 12_000, SMALLEST = 22;
@@ -91,11 +92,11 @@ export function seekHouses(lat: number, lon: number, signal?: AbortSignal) {
   return ahead.found;
 }
 
-/** put them on the map. True when it changed. */
-export async function fillHouses(osm: OsmData, lat: number, lon: number, signal?: AbortSignal): Promise<boolean> {
+/** put them on the map. `hold`: how long to wait for them. True when it changed. */
+export async function fillHouses(osm: OsmData, lat: number, lon: number, signal?: AbortSignal, hold = HOLD_UP): Promise<boolean> {
   if (osm.filled === FILLED) return false;
   try {
-    const add = await Promise.race([seekHouses(lat, lon, signal), new Promise<null>((r) => setTimeout(() => r(null), HOLD_UP))]);
+    const add = await Promise.race([seekHouses(lat, lon, signal), new Promise<null>((r) => setTimeout(() => r(null), hold))]);
     if (!add || signal?.aborted) return false;
     // (a saved map filled the old way has some of them already)
     if (osm.filled) osm.elements = osm.elements.filter((e) => e.tags?.traced !== 'yes');
@@ -103,4 +104,29 @@ export async function fillHouses(osm: OsmData, lat: number, lon: number, signal?
     osm.filled = FILLED;
     return true;
   } finally { ahead = null; dropTiles(); }
+}
+
+/** put them on a map still in the form the server sent it (as text: a few megabytes, not worth reading just for this) */
+export async function fillText(text: string, lat: number, lon: number, signal?: AbortSignal): Promise<string> {
+  const add = await find(lat, lon, signal), end = text.lastIndexOf(']'), tail = text.slice(end + 1).trim();
+  if (!add || end < 0 || tail !== '}' || text.slice(end - 1, end) === '[') return text;
+  return `${text.slice(0, end)}${add.map((e) => ',' + JSON.stringify(e)).join('')}],"filled":${FILLED}}`;
+}
+
+/** favourites saved without them (before there were any, or while they weren't to be had) get them now. How many did */
+export async function topUpFavorites(go: () => boolean): Promise<number> {
+  let n = 0;
+  for (const f of favorites.list()) {
+    if (!go() || !navigator.onLine) break;
+    if (await favWhole(f.lat, f.lon, FILLED) !== false) continue;
+    try {
+      const osm = (await (await readFav('osm', f.lat, f.lon))!.json()) as OsmData, add = await find(f.lat, f.lon);
+      if (!add || !go() || !Array.isArray(osm.elements)) continue;
+      if (osm.filled) osm.elements = osm.elements.filter((e) => e.tags?.traced !== 'yes');
+      for (const e of add) osm.elements.push(e);
+      delete osm.filled; osm.filled = FILLED;
+      if (await storeFav('osm', f.lat, f.lon, JSON.stringify(osm))) n++;
+    } catch { /* damaged: fetched afresh when it's played */ }
+  }
+  return n;
 }

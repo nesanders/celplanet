@@ -83,6 +83,14 @@ export async function favSimple(lat: number, lon: number): Promise<boolean> {
   } catch { return false; }
 }
 
+/** does the saved copy have the buildings OpenStreetMap lacks in it (`mark`: footprints.ts)? null when there's no saved copy */
+export async function favWhole(lat: number, lon: number, mark: number): Promise<boolean | null> {
+  try {
+    const r = await (await caches.open(CACHE)).match(url('osm', lat, lon));
+    return r ? (await (await r.blob()).slice(-60).text()).includes(`"filled":${mark}`) : null;
+  } catch { return null; }
+}
+
 async function dropFav(lat: number, lon: number) {
   try {
     const c = await caches.open(CACHE);
