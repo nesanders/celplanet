@@ -562,8 +562,8 @@ an icon. Every wall you've hit shows your current tag.
   Mapped buildings always win (`tidyTraced` in `mapdata.ts`, `src/geo/trim.ts`): a traced one that is the
   same building as a mapped one goes; one that only touches a street, a track or a neighbour is cut back
   along that edge, into two if a street runs through it, and goes if too little is left. None stand in
-  water, out at sea, on sand, on a pitch, in a graveyard or on an archaeological site: from the air, boats,
-  parasols, tombs and ruins look like roofs. Where they're packed wall to wall they become town houses of
+  water, out at sea, on sand, on a pitch, in a graveyard, on an archaeological site or on an airfield: from
+  the air, boats, parasols, tombs, ruins and the paint on a runway look like roofs. Where they're packed wall to wall they become town houses of
   two to four floors with shops below, elsewhere homes; a measured height is used when there is one.
 - **Statues** (`src/world/statues.ts`). What a statue is of, from its name and subject in the map,
   picks a figure: a robed torch-bearer, open arms, a seated Buddha, a veiled saint, a sword-bearer, a
@@ -825,7 +825,8 @@ an icon. Every wall you've hit shows your current tag.
 - **Flyovers**: a table of the world's paved and busy runways (`public/globe/runways.bin`, made by
   `tools/build_airports.py`) says which squares lie under an approach. Planes come over those as high
   as they would really be there. Everywhere has the odd light aircraft, and airliners drawing trails.
-  PLANE on the street map's legend shows the ones in the square.
+  PLANE on the street map's legend shows the ones in the square. **Try**: Maho Beach in the menu,
+  where they come in low over the sand to a runway just across the road.
 - **Going along for the ride** (`src/game/carry.ts`): any surface that moves says where it is, and
   whoever is standing on it is moved and turned with it: boats, car and train roofs, playground
   roundabouts, carousels, teacups, drop towers and the big wheel. Jump and you keep its speed, so
@@ -1472,6 +1473,12 @@ triangles a frame) and memory (a 462 MB heap after garbage collection).
   weren't freed with their materials either (9 GPU textures a square in Paris); a material now
   lists such textures for disposal. Checked by loading, leaving and reloading a square four times
   (GPU textures on the globe stay at 12, geometries at 7) and with two minutes of play (flat).
+  Later the HUD came to hold the last square's paint, and through it the city: `HUD.forget()` drops
+  that and the map (The Loop, back on the globe: 268 to 66 MB).
+- **Ground paint on airfields and farms**: slab joints and crop rows are cut to their outline by hand
+  instead of with a canvas clip (JFK's ground: 803 to 226 ms, the same picture).
+- **Falling in the water** looks for the shore outwards from where you fell, over a map of dry land made
+  at load: 60 ms hitches to under 1.
 - **When the browser takes the graphics away** (`src/core/gpu.ts`): a phone short of graphics memory
   drops the page's WebGL context, and everything but the HUD goes white. The game stops and offers
   to reload the same square; if the graphics went while they were in use (not while the page was in
