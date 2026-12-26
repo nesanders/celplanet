@@ -48,7 +48,7 @@ export class Hoists implements Actor {
     const rnd = mulberry32(seed ^ 0x401f7), want = Math.round(16 * detail);
     for (const c of cranes) if (this.list.length < want) this.atCrane(c);
     const hi = (i: BuildingInfo) => i.top - world.terrainAt(i.cx, i.cz);
-    const ok = (i: BuildingInfo) => !i.pitched && !i.crowned && i.b.minHeight <= 1 && i.b.area >= 150 && !i.b.solid && !i.b.landmark && hi(i) >= 14 && hi(i) <= 175;
+    const ok = (i: BuildingInfo) => !i.lobby && !i.pitched && !i.crowned && i.b.minHeight <= 1 && i.b.area >= 150 && !i.b.solid && !i.b.landmark && hi(i) >= 14 && hi(i) <= 175;
     // each chain of the high route gets one, a long chain two; then the tallest fronts about the square
     for (const g of groups) {
       let n = 0;

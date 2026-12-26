@@ -72,7 +72,8 @@ export class ChaseCamera {
       // look down a little more when high up, so the street below stays in view
       const high = clamp((s.pos.y - world.groundAt(s.pos.x, s.pos.z, s.pos.y)) / 30, 0, 1);
       // on a facade: level with the climber, looking at the wall going by
-      this.pitch = damp(this.pitch, s.state === 'climb' ? 0.08 : 0.2 + high * 0.35, s.state === 'climb' ? 3 : 1.5, dt);
+      // (in a lift: level, at the view)
+      this.pitch = this.lift ? damp(this.pitch, -0.04, 4, dt) : damp(this.pitch, s.state === 'climb' ? 0.08 : 0.2 + high * 0.35, s.state === 'climb' ? 3 : 1.5, dt);
     }
     this.yaw = wrapAngle(this.yaw);
 
@@ -145,6 +146,7 @@ export class ChaseCamera {
     this.pos.set(damp(this.pos.x, px, 18, dt), damp(this.pos.y, py, 10, dt), damp(this.pos.z, pz, 18, dt));
     if (room && world.groundAt(this.pos.x, this.pos.z, this.pos.y - 1.2) > this.pos.y + 0.8) { this.pos.x = px; this.pos.z = pz; } // (no easing through a wall)
     if (room) this.pos.y = Math.min(this.pos.y, world.ceilingAt(this.pos.x, this.pos.z, Math.min(this.look.y, this.pos.y) - 1.2) - 0.2);
+    this.lift?.(this.pos);
     this.cam.position.copy(this.pos);
 
     if (this.shakeT > 0) {
@@ -160,6 +162,11 @@ export class ChaseCamera {
     const fov = (62 + this.fovKick * 5 + this.squeeze * 10) * (1 - 0.12 * this.punchV);
     if (Math.abs(this.cam.fov - fov) > 0.05) { this.cam.fov = this.punchV > 0 ? fov : damp(this.cam.fov, fov, 4, dt); this.cam.updateProjectionMatrix(); }
   }
+
+  /** go up or down with whoever's in a lift, without falling behind */
+  ride(dy: number) { this.pos.y += dy; this.look.y += dy; }
+  /** the lift you're in, if any: it keeps the lens inside with you */
+  lift: ((lens: THREE.Vector3) => void) | null = null;
 
   /** Camera-relative forward/right on the ground plane. */
   basis() {

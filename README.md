@@ -267,6 +267,14 @@ desktop. **ROOMS INSIDE** in the settings turns them off from the next square (`
   the parapet with a kicker out over the street. From the roof a wire goes on to a taller building,
   from roof to roof as far as the high route where it's in reach, and another down to a lower one.
 
+- **A skyscraper's lobby**, with a lift to the roof. Only where there are towers, and never more than
+  four in a square: the tallest one with room for it always has one, and the others are more likely
+  the taller they are. From outside, look for a dark strip of glass up the front with a lit car in
+  it. Follow the glowing line across the floor to the open doors marked ROOF, roll in, and it goes.
+  The car is glass, and most run up just inside the front of the building, so you watch the city drop
+  away. On the roof there are ledges, a ramp off the edge and often a helipad; roll back in
+  to ride down.
+
 And up to four that aren't on the map (one in a village, two in a town): **a hidden skate bowl**, quarter
 pipes round three sides, and **a back-room club** with a dance floor, a bar and music of its own off the
 soundtrack, heard muffled from outside. Look on the quiet side of plain buildings for a lamp over a
@@ -293,6 +301,13 @@ The doorways have lit signs, and the street map marks them (WAY IN). See `src/wo
   anything else is chosen; otherwise a city gets one out of a big plain block. Upper floors are `deck`
   surfaces with a hole in the middle, escalators are ramps with a `belt` on them (`World.belts`), and
   `src/game/glassroof.ts` moves you along the belts and breaks and mends the glass.
+- *Lobbies* (`src/world/lobby.ts`). Chosen last, so no other room moves for them: flat-roofed towers
+  of 60 m and up, at least 40% as high as the tallest that can take one, drawn by lot with the
+  odds going up as the sixth power of the height. The lift goes behind a flat stretch of facade with
+  an open view, else up the inside. `Lifts` runs the cars: the floor and the doors are moving surfaces
+  (`World.dynamic`), the car comes to whichever end you're at, it won't leave with you in the
+  doorway, and body and camera are both kept inside it while the doors are shut. `showLift` draws the
+  shaft only when you're in it or could see into it.
 - *Secret rooms* (`src/world/secret.ts`, `src/game/secrets.ts`). Small unnamed blocks, by preference
   low, a few streets from the middle, with a door well away from any road for cars. What you've found is
   kept by latitude and longitude (`cel.secrets` in localStorage). The club is one more source for

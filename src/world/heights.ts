@@ -45,7 +45,7 @@ export function buildHeights(md: MapData, world: World, infos: BuildingInfo[], f
   group.add(still, hoists.group);
   if (drafts.mesh) group.add(drafts.mesh);
   // a chain counts as reachable when a lift or an updraft serves one of its roofs; so do the roof lines
-  const reach = new Set<BuildingInfo>([...lifted, ...garages, ...ways]), rings = new Set(kit.lines.roofs.map((r) => r.ring));
+  const reach = new Set<BuildingInfo>([...lifted, ...garages, ...ways, ...infos.filter((i) => i.lobby)]), rings = new Set(kit.lines.roofs.map((r) => r.ring));
   for (const g of route.groups) if (g.some((i) => reach.has(i) || drafts.list.some((u) => u.y1 > i.top + 4 && Math.hypot(u.x - i.cx, u.z - i.cz) < 160))) for (const i of g) reach.add(i);
   for (const i of infos) if (rings.has(i.b.outer)) reach.add(i);
   const counts: Record<string, number> = {}, set = (k: string, n: number) => { if (n) counts[k] = n; };

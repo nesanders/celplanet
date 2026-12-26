@@ -10,6 +10,7 @@ import type { Anchor } from '../sim/indoors';
 import { planGarages, buildGarage, type GaragePlan } from './garage';
 import { planMalls, buildMall, type GlassRoof, type Ride } from './mall';
 import { planSecrets, buildSecret, backDoor, type SecretKind, type DanceFloor } from './secret';
+import { planLobbies, buildLobby, liftPolys, showLift, stripMat, paletteOf, type Lift, type LiftPlan } from './lobby';
 import { beatClock } from '../game/anim';
 import type { SpringPad } from './skatekit';
 
@@ -33,15 +34,17 @@ export interface Door {
   /** the floor at the facade, and the top of the opening */
   y: number; top: number;
 }
-export type Look = 'station' | 'gallery' | 'market' | 'warehouse' | 'garage' | 'mall' | 'bowl' | 'club';
+export type Look = 'station' | 'gallery' | 'market' | 'warehouse' | 'garage' | 'mall' | 'bowl' | 'club' | 'lobby';
 export interface RoomPlan {
   b: Building;
-  kind: 'arcade' | 'hall' | 'garage' | 'mall' | 'bowl' | 'club';
+  kind: 'arcade' | 'hall' | 'garage' | 'mall' | 'bowl' | 'club' | 'lobby';
   look: Look;
   name: string;
   doors: Door[];
   /** the ramps and floors of a parking garage (garage.ts); `hall` is its street floor */
   garage?: GaragePlan;
+  /** a lobby's lift to the roof (lobby.ts) */
+  lift?: LiftPlan;
   /** the big room of a hall: a box along `ang`, half sizes hl and hw */
   hall?: { cx: number; cz: number; ang: number; hl: number; hw: number };
   /** the arcade's walk: from the first door along `ang` */
@@ -66,7 +69,7 @@ export interface Board { x: number; y: number; z: number; nx: number; nz: number
 export interface Room {
   minX: number; maxX: number; minZ: number; maxZ: number;
   polys: Pts[];
-  kind: 'arcade' | 'hall' | 'garage' | 'mall' | 'bowl' | 'club'; name: string;
+  kind: 'arcade' | 'hall' | 'garage' | 'mall' | 'bowl' | 'club' | 'lobby'; name: string;
   /** the floors of a garage or a mall, each with its own people */
   floors?: Floor[];
   /** what stands in for the inside when it's too far off to draw */
@@ -317,6 +320,9 @@ export function* planInteriors(md: MapData, world: World, taken: Map<Building, u
   if (left() > 0) yield* addHalls(left(), [90, 60], 240);
   yield;
   if (count('bowl', 'club') < more.secrets) planSecrets(md, world, roads, other, street, tagsIn, taken, out, more.secrets);
+  // --- and last, with the rest settled, lobbies in a few of the tallest towers
+  yield;
+  yield* planLobbies(md, world, other, street, taken, out);
   for (const p of out.values()) settle(p, world);
   return out;
 }
@@ -469,6 +475,7 @@ export function roomPolys(p: RoomPlan): Pts[] {
   }
   // (a hand's breadth into the hall, so no sliver of wall is left between the two)
   for (const d of p.doors) out.push(quad(d.A, d.B, [d.C[0] - d.nx * 0.1, d.C[1] - d.nz * 0.1], [d.D[0] - d.nx * 0.1, d.D[1] - d.nz * 0.1]));
+  if (p.lift) out.push(...liftPolys(p)); // (these two last)
   return out;
 }
 
@@ -506,6 +513,7 @@ export const LOOKS: Record<Look | 'arcade', Palette> = {
   mall: pal({ floorA: '#f8f2ea', floorB: '#ead9e2', edge: '#8a7ac0', dado: '#d8c8e8', wall: '#fbeee4', trim: '#ffffff', ceil: '#f2ecf8', rib: '#8a90b0', glow: '#fff6d0', accent: '#ff5c8a', bench: '#b8764a' }),
   bowl: pal({ floorA: '#e8c08a', floorB: '#deb27a', edge: '#ff5c8a', dado: '#5a6a9a', wall: '#8fa4d8', trim: '#fff6e0', ceil: '#5a5078', rib: '#7a4a38', glow: '#ffe9a0', accent: '#ffc83a', bench: '#a8643a' }),
   club: pal({ floorA: '#2c2248', floorB: '#342853', edge: '#ff3fa4', dado: '#2a1c4a', wall: '#3c2a68', trim: '#e8e0ff', ceil: '#1c1434', rib: '#4a3c78', glow: '#ff8ad0', accent: '#ff3fa4', bench: '#8a4a6a' }),
+  lobby: pal({ floorA: '#e6e9fc', floorB: '#bcc6f0', edge: '#322a72', dado: '#3f4396', wall: '#b4c4f6', trim: '#ffffff', ceil: '#3f4aa0', rib: '#6a78d0', glow: '#dffcff', accent: '#18cdea', bench: '#5a4ac0' }),
   arcade: pal({ floorA: '#f2e7d2', floorB: '#c96f5a', edge: '#5a4a78', dado: '#3a5a68', wall: '#f4dfb8', trim: '#fff6e0', ceil: '#a8e4f6', rib: '#4c6f86', glow: '#ffe7a0', accent: '#ff5c8a', bench: '#a8643a' }),
   station: pal({ floorA: '#efe6d6', floorB: '#cdb9a4', edge: '#7a5a50', dado: '#3f7a6c', wall: '#f3e4c4', trim: '#fff5dc', ceil: '#6fb7ae', rib: '#e8c860', glow: '#fff0b4', accent: '#e8574a', bench: '#9a5a34' }),
   gallery: pal({ floorA: '#d9b98a', floorB: '#cba873', edge: '#6a4a38', dado: '#ece6e0', wall: '#fbf7f0', trim: '#ffffff', ceil: '#e8eef4', rib: '#b8c2d0', glow: '#ffffff', accent: '#5a7ae0', bench: '#3a3a4c' }),
@@ -514,7 +522,7 @@ export const LOOKS: Record<Look | 'arcade', Palette> = {
 };
 
 /** what buildBuildings lends for the shop fronts along an arcade: a stretch of them from P to Q */
-const coloursOf = (p: RoomPlan): Palette => (p.kind !== 'arcade' ? LOOKS[p.look] : p.tint ? { ...LOOKS.arcade, ...Object.fromEntries(Object.entries(ARCADES[p.tint]).map(([k, v]) => [k, hex(v)])) } : LOOKS.arcade);
+const coloursOf = (p: RoomPlan): Palette => (p.kind === 'lobby' ? paletteOf(p) : p.kind !== 'arcade' ? LOOKS[p.look] : p.tint ? { ...LOOKS.arcade, ...Object.fromEntries(Object.entries(ARCADES[p.tint]).map(([k, v]) => [k, hex(v)])) } : LOOKS.arcade);
 
 export interface RoomCtx {
   world: World; top: number;
@@ -574,6 +582,8 @@ export class Kit {
     this.quad([P(-hu, -hv, y0), P(-hu, hv, y0), P(-hu, hv, y1), P(-hu, -hv, y1)], c, 0.6); this.quad([P(hu, -hv, y0), P(hu, hv, y0), P(hu, hv, y1), P(hu, -hv, y1)], c, 0.6);
     this.quad([P(-hu, -hv, y0), P(hu, -hv, y0), P(hu, hv, y0), P(-hu, hv, y0)], c, 0.5);
   }
+  /** everything drawn with another one, as well */
+  take(o: Kit) { pour(this.s, o.s); }
   drum(u: number, v: number, r0: number, r1: number, y0: number, y1: number, c: C3, n = 10, cap = true) {
     for (let i = 0; i < n; i++) {
       const a = (i / n) * 6.2832, b = ((i + 1) / n) * 6.2832, P = (r: number, t: number, y: number) => this.W(u + Math.cos(t) * r, v + Math.sin(t) * r, y);
@@ -603,6 +613,7 @@ export class Interiors {
     if (p.kind === 'garage') return this.garage(p, ctx);
     if (p.kind === 'mall') return this.mall(p, ctx);
     if (p.kind === 'bowl' || p.kind === 'club') return this.hidden(p, ctx);
+    if (p.kind === 'lobby') return this.lobby(p, ctx);
     const { world, top } = ctx, polys = roomPolys(p), all = polys.flat(), bb = bounds(all);
     const ceil = Math.min(p.floor + p.clear, top - 0.9);
     for (const d of p.doors) d.top = Math.min(d.top, ceil - 0.4);
@@ -701,6 +712,32 @@ export class Interiors {
     return g;
   }
 
+  readonly lifts: Lift[] = [];
+  /** what moves by itself (the lifts' cars and all that's in them) */
+  readonly movers: THREE.Object3D[] = [];
+  private lobby(p: RoomPlan, ctx: RoomCtx) {
+    const mine = new Set<Surface>(), own: Own = (s) => { mine.add(s); return ctx.world.add(s); };
+    const { room, near, far, roof, glow, strip, lift, signs, pane, shaft } = buildLobby(p, ctx, own), g = room.group;
+    for (const d of p.doors) portal(near, p, d);
+    g.add(new THREE.Mesh(weld([near.s])!, lit()), signs[0]);
+    // the lift house on the roof and the strip up the front are there for whoever's looking
+    pour(ctx.shell, roof.s);
+    room.far = new THREE.Mesh(weld([far.s])!, lit());
+    this.group.add(new THREE.Mesh(weld([glow.s])!, lit()), signs[1], room.far);
+    if (strip.s.pos.length) this.group.add(new THREE.Mesh(weld([strip.s])!, stripMat()));
+    if (lift.lamp) this.group.add(lift.lamp);
+    lift.shaft.add(new THREE.Mesh(weld([shaft.s])!, lit()));
+    if (pane.s.pos.length) { const m = new THREE.Mesh(weld([pane.s])!, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide })); m.renderOrder = 2; lift.shaft.add(m); }
+    this.group.add(lift.shaft, lift.car, ...lift.leaves); lift.car.traverse((o) => { this.movers.push(o); });
+    const name = doorSigns(p);
+    if (name) this.group.add(name);
+    g.visible = false;
+    this.group.add(g);
+    this.voids.push({ polys: roomPolys(p), top: ctx.top, mine });
+    this.lifts.push(lift); this.rooms.push(room); ctx.world.rooms.push(room);
+    return g;
+  }
+
   /** what moves in the rooms */
   tick(dt: number) {
     for (const d of this.dance) if (d.room.group.visible) {
@@ -723,6 +760,9 @@ export class Interiors {
    */
   propUp(world: World) {
     let n = 0;
+    // (nothing to grind across the front of a lift house; and the lobbies go last in the list, so whatever's counted off along it stays put)
+    for (const l of this.lifts) world.openEdge(l.x, l.y1, l.z, 3.1);
+    for (const list of [this.rooms, world.rooms]) list.sort((a, b) => Number(a.kind === 'lobby') - Number(b.kind === 'lobby'));
     for (const v of this.voids) {
       const bb = bounds(v.polys.flat());
       for (const s of world.surfaces.query(bb.minX, bb.minZ, bb.maxX, bb.maxZ)) {
@@ -749,13 +789,15 @@ export class Interiors {
         const d2 = dx * dx + dz * dz; r.group.visible = d2 < 80 * 80 && (d2 < 81 || eye.y > r.y1 - 3 || r.doors.some((d) => { const x = eye.x - d.x, z = eye.z - d.z; return x * d.nx + z * d.nz > -6 && x * x + z * z < 70 * 70; }));
         r.far!.visible = !r.group.visible; continue;
       }
-      if (r.far) { // (a garage is open all round, so it's what's in it or a dark stand-in for it)
+      if (r.kind === 'garage' && r.far) { // (a garage is open all round, so it's what's in it or a dark stand-in for it)
         r.group.visible = dx * dx + dz * dz < 110 * 110 && eye.y < r.y1 + 90; r.far.visible = !r.group.visible; continue;
       }
       r.group.visible = dx * dx + dz * dz < 75 * 75 && eye.y < r.y1 + 60 && (dx * dx + dz * dz < 81 && eye.y < r.y1 + 1
         // (from the street, the only way to see in is through a doorway: is one of them facing you, or nearly?)
         || r.doors.some((d) => { const x = eye.x - d.x, z = eye.z - d.z, o = x * d.nx + z * d.nz; return o > -6 && x * x + z * z < 80 * 80 && eye.y < d.top + 4 + Math.max(0, o) * 1.2; }));
+      if (r.far) r.far.visible = !r.group.visible;
     }
+    for (const l of this.lifts) showLift(l, eye);
   }
 
   // --- an arcade: shop fronts down both sides, a gallery over them, a glass vault
@@ -1139,8 +1181,8 @@ function stepTexture() {
 function doorSigns(p: RoomPlan): THREE.Mesh | null {
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 96;
   const g = cv.getContext('2d'); if (!g) return null;
-  const bg = p.kind === 'arcade' ? '#4a2a78' : p.look === 'station' ? '#1f5a50' : p.look === 'gallery' ? '#2c3c8a' : p.look === 'market' ? '#a8362a' : p.look === 'garage' ? '#1f4fc0' : p.look === 'mall' ? '#b82a72' : '#3a3440';
-  const text = (p.name && p.name.length <= 30 ? p.name : p.kind === 'arcade' ? 'ARCADE' : p.look === 'station' ? 'STATION' : p.look === 'gallery' ? 'GALLERY' : p.look === 'market' ? 'MARKET HALL' : p.look === 'garage' ? 'PARKING' : p.look === 'mall' ? 'SHOPPING MALL' : 'WAREHOUSE').toUpperCase();
+  const bg = p.kind === 'arcade' ? '#4a2a78' : p.look === 'station' ? '#1f5a50' : p.look === 'gallery' ? '#2c3c8a' : p.look === 'market' ? '#a8362a' : p.look === 'garage' ? '#1f4fc0' : p.look === 'mall' ? '#b82a72' : p.look === 'lobby' ? '#2c2470' : '#3a3440';
+  const text = (p.name && p.name.length <= 30 ? p.name : p.kind === 'arcade' ? 'ARCADE' : p.look === 'station' ? 'STATION' : p.look === 'gallery' ? 'GALLERY' : p.look === 'market' ? 'MARKET HALL' : p.look === 'garage' ? 'PARKING' : p.look === 'mall' ? 'SHOPPING MALL' : p.look === 'lobby' ? 'SKY LOBBY' : 'WAREHOUSE').toUpperCase();
   g.fillStyle = bg; g.fillRect(0, 0, 512, 96); g.strokeStyle = '#ffd84a'; g.lineWidth = 7; g.strokeRect(6, 6, 500, 84);
   g.fillStyle = '#fff6d8'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '700 56px "Bungee", "Arial Black", sans-serif';
   const w = g.measureText(text).width; if (w > 452) g.font = `700 ${Math.floor((56 * 452) / w)}px "Bungee", "Arial Black", sans-serif`;

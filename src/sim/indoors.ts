@@ -232,6 +232,7 @@ export function* planIndoors(rooms: Room[], world: World, seed: number, full: nu
         const off = i * gap + r() * Math.min(1.5, gap * 0.2), pair = r() < 0.3, side = pair ? Math.min(0.38, wide) : (r() - 0.5) * 2 * Math.min(0.35, wide), k = r();
         const kid = pair && r() < 0.35;
         const carry = room.look === 'garage' ? (k < 0.4 ? 'bags' : k < 0.6 ? 'phone' : k < 0.7 ? 'cup' : 'none') : room.kind === 'arcade' || room.look === 'market' || room.look === 'mall' ? (k < 0.5 ? 'bags' : k < 0.62 ? 'cup' : 'none') : room.look === 'station' ? (k < 0.4 ? 'case' : k < 0.55 ? 'phone' : k < 0.65 ? 'cup' : 'none')
+          : room.look === 'lobby' ? (k < 0.4 ? 'case' : k < 0.62 ? 'phone' : k < 0.8 ? 'cup' : 'none')
           : room.look === 'gallery' ? (k < 0.35 ? 'camera' : k < 0.5 ? 'phone' : 'none') : k < 0.55 ? 'parcel' : 'none';
         const look: Look | undefined = room.look === 'warehouse' && room.kind === 'hall' ? 'apron' : undefined;
         g.slots.push({ role: 'passer', x: lp.x[0], y: lp.y[0], z: lp.z[0], yaw: 0, loop: lp, s: off, lat: side, carry, look });

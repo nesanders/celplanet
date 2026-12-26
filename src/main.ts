@@ -266,7 +266,7 @@ hud.extras.tracks = () => trains?.lines ?? [];
 hud.extras.trains = () => trains?.trains.flatMap((t) => { const c = t.coaches[t.coaches.length >> 1]; return c.on ? [c] : []; }) ?? [];
 hud.extras.boats = () => boats?.list ?? [];
 hud.extras.planes = () => flights?.shown() ?? [];
-hud.extras.lifts = () => city?.high.hoists.list ?? [];
+hud.extras.lifts = () => city ? [...city.high.hoists.list, ...city.lifts.list] : [];
 hud.extras.drafts = () => city?.high.drafts.list ?? [];
 hud.extras.lines = () => (city?.kit.lines.lines ?? []).map((l) => ({ path: l.path, col: l.colour, name: l.name }));
 const speedFx = new Overlay();
@@ -375,7 +375,7 @@ function updateLegend() {
   const known = city?.world.rooms.filter((r) => !unseen(r)).length ?? 0;
   set('doors', known ? `${known}` : null);
   set('secrets', secrets?.rooms.length ? `${secrets.found}/${secrets.rooms.length}` : null);
-  set('lifts', hi?.hoists.list.length ? `${hi.hoists.list.length}` : null);
+  { const n = (hi?.hoists.list.length ?? 0) + (city?.lifts.list.length ?? 0); set('lifts', n ? `${n}` : null); }
   set('drafts', hi?.drafts.list.length ? `${hi.drafts.list.length}` : null);
   set('highway', hi?.route.links.length ? `${hi.route.links.length}` : null);
   set('done', gr?.spots.length ? `${gr.done}/${gr.spots.length}` : null);
@@ -1473,7 +1473,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     const gapScorer = new GapScorer(c.kit.lines, c.world, (name, col, n, of) => say(name, col, `gap ${n}/${of}`));
     // (right after the traffic, which starts the list of moving surfaces afresh each frame)
     { const pw = powers; secrets = new Secrets(c.world, md.proj, (r, n, of, pts) => { say('SECRET FOUND', '#ffd23a', `${NAMES[r.secret!]} · ${n}/${of}`, 'win'); pw?.earn(pts); }); }
-    session.actors.push(secrets, traffic, trains, boats, flights, c.high.hoists, crowd, fauna, graffiti, clutter, locals, districts, new GlassRoofs(c.world), ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, boomboxes, sights, gapScorer);
+    session.actors.push(secrets, traffic, trains, boats, flights, c.high.hoists, c.lifts, crowd, fauna, graffiti, clutter, locals, districts, new GlassRoofs(c.world), ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, boomboxes, sights, gapScorer);
     { const cr = crowd, gg = gangs, ss = session; ss.witnesses.push((at, k) => { cr.witness(at, k, ss); gg.witness(at, k); }); }
     scene.add(session.group, traffic.group, trains.group, boats.group, flights.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group, mag.group, ladder.group, gangs.group, boomboxes.group);
     if (stores) scene.add(stores.group);

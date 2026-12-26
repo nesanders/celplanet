@@ -117,7 +117,7 @@ export function mallItems(p: RoomPlan, top: number): number[] {
 /** a building with a room in it and a hole over that: the roof, the slab under it (the sides of the hole are solid), the floor, and the doorways kept clear */
 export function shellOf(p: RoomPlan, { world, top }: RoomCtx, own: Own, polys: Pts[], hole: Pts, ceil: number) {
   const bb = bounds(polys.flat()), box = { minX: bb.minX, maxX: bb.maxX, minZ: bb.minZ, maxZ: bb.maxZ };
-  own(new PolySurface(p.b.outer, polys, top, 'roof'));
+  own(new PolySurface(p.b.outer, [...p.b.holes, ...polys], top, 'roof'));
   { const s = own(new PolySurface(polys[0], [hole], top, 'roof', true, top - ceil)) as PolySurface & { from?: number }; s.from = ceil - 0.1; }
   p.doors.forEach((d, i) => own(new PolySurface(polys[i + 1], [], top, 'roof', true, top - d.top)));
   const inPolys = (x: number, z: number) => polys.some((q) => pointInRing(x, z, q));

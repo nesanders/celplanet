@@ -1,6 +1,7 @@
 import { buildFalls, type Falls } from './falls';
 import { freezeStatic } from '../render/freeze';
 import { Interiors } from './interiors';
+import { Lifts } from './lobby';
 import { pause, steps } from '../core/breathe';
 import { gameFonts } from '../core/fonts';
 import { dropSourceAfterUpload } from '../render/dispose';
@@ -56,6 +57,8 @@ export interface City {
   /** the high route, the lifts and the updrafts */
   high: Heights;
   falls: Falls;
+  /** the lifts from the skyscrapers' lobbies up to their roofs */
+  lifts: Lifts;
   roads: RoadIndex;
   spawn: THREE.Vector3;
   /** sharp ground tiles around the skater */
@@ -252,7 +255,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
     buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, ...features.counts, ...parks.counts, playgrounds: md.playgrounds.length, ...play.counts, ...venues.counts, ...field.counts, ...high.counts, interiors: interiors?.rooms.length ?? 0, signs: signs.count, blades: signs.blades, billboards: boards.count, screens: boards.screens, scaffolds: scaffolds.count, works: street.works, foodTrucks: street.foodTrucks, movers: street.movers, docks: street.docks, banners: banners.count, quays: quays.count, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined, crossings, overRoads,
   };
   // the beacons turn; everything else stays put
-  freezeStatic(group, [...features.movers, ...parks.movers, ...play.movers, ...venues.movers, ...field.movers, ...high.movers]);
+  freezeStatic(group, [...features.movers, ...parks.movers, ...play.movers, ...venues.movers, ...field.movers, ...high.movers, ...(interiors?.movers ?? [])]);
   const cull = new DistanceCull();
   for (const g of [buildings.group, quays.group, bigs, features.group, boards.group, signs.group, props.group, parks.big, play.big, venues.big, field.big, high.still]) cull.add(g, false);
   for (const g of group.children) if (g.name === 'terrain') cull.add(g, false);
@@ -263,7 +266,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   prof.mark('cull setup');
   progress(0.9, 'ready');
   return {
-    md, world, group, el, buildings, props, kit, features, parks, play, venues, field, high, falls, roads, spawn, stats, near: nearGround, extras: [...street.where, ...banners.where], cull,
+    md, world, group, el, buildings, props, kit, features, parks, play, venues, field, high, falls, lifts: new Lifts(world, interiors?.lifts ?? []), roads, spawn, stats, near: nearGround, extras: [...street.where, ...banners.where], cull,
     update(dt, t, who) { props.update(dt, t); kit.update(dt, t); features.update(dt, t); parks.update(dt, t, who ?? null, cull.view); play.update(dt, who ?? null); venues.update(dt, who ?? null); field.update(dt, who ?? null); boards.update(t); high.update(dt); falls.update(dt); if (who) interiors?.update(who); interiors?.tick(dt); },
     setNight(k) { ring?.setNight(k); buildings.setNight(k); props.setNight(k); features.setNight(k); parks.setNight(k); play.setNight(k); venues.setNight(k); field.setNight(k); falls.setNight(k); signs.setNight(k); boards.setNight(k); },
   };
