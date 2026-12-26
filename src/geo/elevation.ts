@@ -56,7 +56,8 @@ export type TileLoader = (z: number, x: number, y: number) => Promise<TileImage>
 export const tileUrl = TILE_URL;
 
 async function loadTile(z: number, x: number, y: number, signal?: AbortSignal): Promise<ImageData> {
-  const res = await fetch(TILE_URL(z, x, y), { signal, mode: 'cors' });
+  // (over the date line the tiles start again from the other side)
+  const N = 2 ** z, res = await fetch(TILE_URL(z, ((x % N) + N) % N, y), { signal, mode: 'cors' });
   if (!res.ok) throw new Error(`elevation tile HTTP ${res.status}`);
   const bmp = await createImageBitmap(await res.blob());
   const c = document.createElement('canvas');

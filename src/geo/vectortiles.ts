@@ -256,7 +256,7 @@ export async function fetchVectorOsm(lat: number, lon: number, halfMetres: numbe
   const tiles: [number, number][] = [];
   for (let ty = Math.floor(t0.y); ty <= Math.floor(t1.y); ty++) for (let tx = Math.floor(t0.x); tx <= Math.floor(t1.x); tx++) tiles.push([tx, ty]);
   const bufs = await Promise.all(tiles.map(async ([tx, ty]) => {
-    const r = await fetch(tmpl.replace('{z}', String(Z)).replace('{x}', String(tx)).replace('{y}', String(ty)), { signal });
+    const r = await fetch(tmpl.replace('{z}', String(Z)).replace('{x}', String(((tx % 2 ** Z) + 2 ** Z) % 2 ** Z)).replace('{y}', String(ty)), { signal });
     if (!r.ok) throw new Error(`vector tile HTTP ${r.status}`);
     return new Uint8Array(await r.arrayBuffer());
   }));

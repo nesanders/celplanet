@@ -93,7 +93,7 @@ async function readTiles(theme: Theme, lat: number, lon: number, half: number, s
     want.push({ x, y, cover: (Math.min(x1, x + 1) - Math.max(x0, x)) * (Math.min(y1, y + 1) - Math.max(y0, y)) });
   }
   const found = await Promise.all(want.map(async (w) => {
-    const id = tileId(z, w.x, w.y);
+    const id = tileId(z, ((w.x % n) + n) % n, w.y); // (over the date line they start again from the other side)
     let dir = root;
     for (let depth = 0; depth < 4; depth++) {
       let e: Entry | undefined;

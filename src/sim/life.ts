@@ -187,8 +187,10 @@ export function planLife(md: MapData, world: World, roads: RoadIndex | undefined
     if (c.kind === 'fishing') return fishing(c);
     const test = c.kind === 'cafe' ? openK : c.kind === 'yard' ? (px: number, pz: number, rr: number) => open(px, pz, rr) && (!roads || roads.clearance(px, pz) > 3.5) : open;
     const spread = c.kind === 'cafe' ? 5 : c.kind === 'yard' ? 3 : 12;
-    let ok = test(x, z, r);
-    for (let k = 0; k < 12 && !ok; k++) { const a = rnd() * Math.PI * 2, d = 1.5 + rnd() * spread; x = c.x + Math.cos(a) * d; z = c.z + Math.sin(a) * d; ok = test(x, z, r); }
+    // (not on top of where the skater starts: a stall there stood in front of the first thing you see)
+    const clear = () => test(x, z, r) && (!near || Math.hypot(x - near.x, z - near.z) > r + 6);
+    let ok = clear();
+    for (let k = 0; k < 12 && !ok; k++) { const a = rnd() * Math.PI * 2, d = 1.5 + rnd() * spread; x = c.x + Math.cos(a) * d; z = c.z + Math.sin(a) * d; ok = clear(); }
     if (!ok) return null;
     return layout(c, x, z, world.groundAt(x, z), r);
   }

@@ -1,5 +1,5 @@
 import type { Actor, Session } from './session';
-import type { Proj } from '../geo/project';
+import { wrapLon, type Proj } from '../geo/project';
 
 // Your route, as a GPS track: where you skated in the square, with real latitude, longitude,
 // height above sea level and the time you were there. It always starts out recording, can be switched off
@@ -67,7 +67,7 @@ export class RouteRecorder implements Actor {
       this.seg = []; this.route.segs.push(this.seg);
       if (this.local.length) this.local.push(NaN, NaN);
     } else this.route.dist += d;
-    this.seg.push([r6(this.proj.lat(p.z)), r6(this.proj.lon(p.x)), Math.round((this.base + p.y) * 10) / 10, Math.round((now - this.route.t0) / 100) / 10]);
+    this.seg.push([r6(this.proj.lat(p.z)), r6(wrapLon(this.proj.lon(p.x))), Math.round((this.base + p.y) * 10) / 10, Math.round((now - this.route.t0) / 100) / 10]);
     this.local.push(p.x, p.z);
     this.lx = p.x; this.lz = p.z; this.lt = now; this.route.t1 = now;
     if (this.points > MAX_PTS) this.thin();
@@ -84,7 +84,7 @@ export class RouteRecorder implements Actor {
     this.local = [];
     for (const sg of this.route.segs) {
       if (this.local.length) this.local.push(NaN, NaN);
-      for (const [la, lo] of sg) this.local.push((lo - this.proj.lon0) * this.proj.mLon, (this.proj.lat0 - la) * this.proj.mLat);
+      for (const [la, lo] of sg) this.local.push(this.proj.x(lo), (this.proj.lat0 - la) * this.proj.mLat);
     }
   }
 

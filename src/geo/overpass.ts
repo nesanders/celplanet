@@ -1,7 +1,7 @@
 // Fetches the raw OpenStreetMap data for one square mile from an Overpass API server, trying
 // several public servers in turn, and keeps a copy in the browser cache so a revisit is instant.
 
-import { Proj } from './project';
+import { Proj, wrapLon } from './project';
 import { HALF, MARGIN } from '../config';
 import { fetchVectorOsm } from './vectortiles';
 import { fetchOverture } from './overture';
@@ -36,10 +36,11 @@ export const OVERPASS_SERVERS = [
 
 export function overpassQuery(lat: number, lon: number) {
   const b = new Proj(lat, lon).bbox(HALF + MARGIN);
-  const bb = `${b.s.toFixed(6)},${b.w.toFixed(6)},${b.n.toFixed(6)},${b.e.toFixed(6)}`;
+  // (a box whose west is past its east is one across the date line)
+  const bb = `${b.s.toFixed(6)},${wrapLon(b.w).toFixed(6)},${b.n.toFixed(6)},${wrapLon(b.e).toFixed(6)}`;
   // district names are points, often outside the square they cover: look further for those
   const w = new Proj(lat, lon).bbox(HALF + 2500);
-  const wide = `${w.s.toFixed(6)},${w.w.toFixed(6)},${w.n.toFixed(6)},${w.e.toFixed(6)}`;
+  const wide = `${w.s.toFixed(6)},${wrapLon(w.w).toFixed(6)},${w.n.toFixed(6)},${wrapLon(w.e).toFixed(6)}`;
   return `[out:json][timeout:90][maxsize:268435456];
 (
   way["building"](${bb});

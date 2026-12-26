@@ -144,8 +144,10 @@ export function planGatherings(md: MapData, world: World, roads: RoadIndex | und
     const kind = pickKind(c.park, !!c.route);
     const r = kind === 'speech' ? 6 : kind === 'protest' ? 5 : kind === 'taichi' ? 6 : 4.2;
     // nudge around the spot until there's room
-    let x = c.x, z = c.z, ok = open(x, z, r);
-    for (let k = 0; k < 10 && !ok; k++) { const a = rnd() * Math.PI * 2, d = 4 + rnd() * 14; x = c.x + Math.cos(a) * d; z = c.z + Math.sin(a) * d; ok = open(x, z, r); }
+    let x = c.x, z = c.z;
+    const clear = () => open(x, z, r) && (!near || Math.hypot(x - near.x, z - near.z) > r + 4);
+    let ok = clear();
+    for (let k = 0; k < 10 && !ok; k++) { const a = rnd() * Math.PI * 2, d = 4 + rnd() * 14; x = c.x + Math.cos(a) * d; z = c.z + Math.sin(a) * d; ok = clear(); }
     if (!ok) continue;
     out.push(layout(kind, x, z, world.groundAt(x, z), r, rnd, c.route));
   }

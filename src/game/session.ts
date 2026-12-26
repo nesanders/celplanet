@@ -75,7 +75,7 @@ export class Session implements SkateCtx {
     this.trails = [0, 1].map(() => new Trail(this.player.booster.color, 20, 0.07));
     this.group.add(...this.trails.map((t) => t.mesh), this.player.booster.rings);
     const sp = city.spawn;
-    this.player.spawn(sp, Math.atan2(-sp.x, -sp.z));
+    this.player.spawn(sp, this.clearView(sp, Math.atan2(-sp.x, -sp.z)));
     this.camera.snapBehind(this.player);
     // a coaster train thundering by: the rush of it, wheels clattering, hands-up riders
     if (city.parks.trains) city.parks.trains.onPass = (at, speed) => this.sfx('train', at, Math.min(1, speed / 18));
@@ -138,6 +138,26 @@ export class Session implements SkateCtx {
    * place if it's still clear at that height, or the nearest that is; failing that, on top of
    * whatever is there now.
    */
+  /** which way to look first: as asked, or the nearest to it with no tree (or wall) between the camera and the skater */
+  private clearView(p: THREE.Vector3, yaw: number) {
+    const w = this.world, trees = w.surfaces.query(p.x - 11, p.z - 11, p.x + 11, p.z + 11).filter((s) => s.name === 'tree').map((s) => [(s.minX + s.maxX) / 2 - p.x, (s.minZ + s.maxZ) / 2 - p.z]);
+    /** how much room there is along the camera's line to the skater, up to 3 m (a crown is a couple of metres across) */
+    const room = (a: number) => {
+      const dx = -Math.sin(a), dz = -Math.cos(a);
+      let r = 3;
+      for (const [x, z] of trees) { const t = Math.max(0, Math.min(6, x * dx + z * dz)); r = Math.min(r, Math.hypot(x - dx * t, z - dz * t)); }
+      for (let d = 1; d <= 6; d++) if (w.groundAt(p.x + dx * d, p.z + dz * d) > p.y + 1.6 + d * 0.3) return 0;
+      return r;
+    };
+    let best = yaw, most = -1;
+    for (let k = 0; k <= 8; k++) for (const s of k ? [1, -1] : [1]) {
+      const a = yaw + (s * k * Math.PI) / 8, r = room(a);
+      if (r > most + 0.2) { most = r; best = a; }
+      if (r >= 3) return best;
+    }
+    return best;
+  }
+
   standNear(p: THREE.Vector3) {
     const w = this.world, n = new THREE.Vector3(), lim = w.half - 3;
     const at = (x: number, z: number, near: boolean) => {

@@ -51,6 +51,8 @@ export function climateAt(lat: number, lon: number): Climate {
     const d = Math.hypot(dLat, dLon * Math.cos((lat * Math.PI) / 180));
     arid = Math.max(arid, a * Math.max(0, 1 - d / 3));
   }
+  // Antarctica: ice, and bare rock and scree where the wind keeps it clear
+  if (lat < -60) return { arid: 1, cold: 1, tropic: 0, snowline: 90, treeline: -2000 };
   const al = Math.abs(lat);
   const cold = Math.min(1, Math.max(0, (al - 55) / 20));
   const tropic = Math.max(0, 1 - al / 22) * (1 - arid);

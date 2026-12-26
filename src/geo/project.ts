@@ -4,6 +4,9 @@
 
 export interface LatLon { lat: number; lon: number }
 
+/** a longitude as the rest of the world writes it: -180 to 180 */
+export const wrapLon = (lon: number) => (lon > 180 ? lon - 360 : lon < -180 ? lon + 360 : lon);
+
 export class Proj {
   readonly mLat: number;
   readonly mLon: number;
@@ -12,8 +15,10 @@ export class Proj {
     this.mLat = 111132.92 - 559.82 * Math.cos(2 * p) + 1.175 * Math.cos(4 * p);
     this.mLon = 111412.84 * Math.cos(p) - 93.5 * Math.cos(3 * p);
   }
-  x(lon: number) { return (lon - this.lon0) * this.mLon; }
+  // (across the date line the other side of the street is 360 degrees away)
+  x(lon: number) { return wrapLon(lon - this.lon0) * this.mLon; }
   z(lat: number) { return -(lat - this.lat0) * this.mLat; }
+  /** (a little past 180 over the date line: see wrapLon) */
   lon(x: number) { return this.lon0 + x / this.mLon; }
   lat(z: number) { return this.lat0 - z / this.mLat; }
   /** lat/lon box covering the square (plus a margin in metres) */
