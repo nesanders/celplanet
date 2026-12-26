@@ -1,4 +1,5 @@
 import type { PowerId, PowerTrade } from './powers';
+import type { Patch } from './uncover';
 
 // What you've earned, kept between visits: tagging points, power-ups traded for, ladders, cans and
 // style. A square mile is cut round wherever you picked, and two picks of the same place are seldom
@@ -12,6 +13,8 @@ interface Saved {
   /** the squares it covers: their centres */
   at: [lat: number, lon: number][];
   power: Pack; cans: number; style: number; best: number;
+  /** how much of the street map has been uncovered: a patch for each square played */
+  map?: Patch[];
   /** when it was last played */
   t: number;
 }
@@ -28,6 +31,7 @@ function tidy(s: Partial<Saved> | null): Saved | null {
   if (!s || !Array.isArray(s.at) || !s.at.length || !p || !Array.isArray(p.owned)) return null;
   return {
     at: s.at.filter((c) => Array.isArray(c) && isFinite(c[0]) && isFinite(c[1])), t: num(s.t), cans: num(s.cans, 3), style: num(s.style), best: num(s.best),
+    map: Array.isArray(s.map) ? s.map.filter((m) => m && isFinite(m.lat) && isFinite(m.lon) && typeof m.b === 'string') : undefined,
     power: {
       points: num(p.points), earned: num(p.earned), owned: p.owned, equipped: Array.isArray(p.equipped) ? p.equipped : [],
       ladders: num(p.ladders), superCharge: num(p.superCharge), magCharge: num(p.magCharge), rocketCharge: num(p.rocketCharge),
@@ -45,6 +49,7 @@ function merge(a: Saved, b: Saved): Saved {
   const [p, q] = [a.power, b.power];
   return {
     at: [...a.at, ...b.at], t: Math.max(a.t, b.t), cans: Math.max(a.cans, b.cans), style: a.style + b.style, best: Math.max(a.best, b.best),
+    map: a.map || b.map ? [...(a.map ?? []), ...(b.map ?? [])] : undefined,
     power: {
       points: p.points + q.points, earned: p.earned + q.earned, owned: both(p.owned, q.owned), equipped: both(p.equipped, q.equipped), ladders: p.ladders + q.ladders,
       superCharge: Math.max(p.superCharge, q.superCharge), magCharge: Math.max(p.magCharge, q.magCharge), rocketCharge: Math.max(p.rocketCharge, q.rocketCharge),
@@ -69,15 +74,17 @@ export class Progress {
   }
   private covers(s: Saved, lat: number, lon: number) { return s.at.some(([a, o]) => apart(a, o, lat, lon) < REACH); }
 
-  save(now: { power: Pack; cans: number; style: number; best: number }) {
+  save(now: { power: Pack; cans: number; style: number; best: number; map?: Patch }) {
     // (the charges creep up by themselves: not worth writing for)
-    const mark = JSON.stringify([{ ...now.power, superCharge: 0, magCharge: 0, rocketCharge: 0 }, now.cans, now.style]);
+    const mark = JSON.stringify([{ ...now.power, superCharge: 0, magCharge: 0, rocketCharge: 0 }, now.cans, now.style, now.map?.b]);
     if (mark === this.last) return;
     this.last = mark;
     try {
       // everyone else's, with this one in place of whatever it grew from
       const rest = read().filter((s) => !s.at.some(([a, o]) => this.at.some(([b, u]) => a === b && o === u)));
-      const all = [{ at: this.at, ...now, t: Date.now() }, ...rest].sort((a, b) => b.t - a.t).slice(0, MAX);
+      // (this square's own patch of the map, and those of the ones that overlap it)
+      const map = now.map ? [now.map, ...(this.had?.map ?? []).filter((m) => m.lat !== now.map!.lat || m.lon !== now.map!.lon)].slice(0, 9) : this.had?.map;
+      const all = [{ at: this.at, ...now, map, t: Date.now() }, ...rest].sort((a, b) => b.t - a.t).slice(0, MAX);
       localStorage.setItem(KEY, JSON.stringify(all));
       // ask the browser not to clear it when it wants the space
       if (!this.asked) { this.asked = true; void navigator.storage?.persist?.(); }

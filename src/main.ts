@@ -48,6 +48,7 @@ import { MagPower } from './game/magnet';
 import { LadderPower } from './game/ladder';
 import { PowerTrade, POWERS, POWER_BY_ID, TAG_POINTS } from './game/powers';
 import { Progress } from './game/progress';
+import { Uncover, BLOCK_POINTS, ALL_POINTS } from './game/uncover';
 import { Stores } from './game/stores';
 import { Sights } from './game/sights';
 import { FpsMeter } from './ui/fpsmeter';
@@ -288,7 +289,7 @@ const bigMap = h(`<div class="bigmap hidden"><div class="bmwrap">
     <div class="bmzoom"><button data-z="in">+</button><button data-z="out">−</button><button data-z="me" title="Centre on me">⌖</button><button data-z="what" title="What's here? Then tap the map">?</button><button data-z="clear" title="Remove the waypoint" hidden>⚑✕</button></div>
 </div>
   <div class="bmlegend">
-    <div class="lgsec lgmarks"><div class="lgtitle">ON THE MAP<span class="lgset"><button data-set="all">ALL</button><button data-set="few">FEWER</button></span></div>
+    <div class="lgsec lgmarks"><div class="lguncov hidden"></div><div class="lgtitle">ON THE MAP<span class="lgset"><button data-set="all">ALL</button><button data-set="few">FEWER</button></span></div>
       <div class="lghint">${mobile ? 'TAP ONE TO SHOW OR HIDE IT' : 'POINT AT ONE TO SEE IT ALONE, CLICK TO SHOW OR HIDE IT'}</div>
       ${legendRow(markIcon((g, s) => drawYou(g, 15 * s, 15 * s, s * 0.95, 0.5, false)), 'YOU')}
       ${legendRow(markIcon((g, s) => drawCan(g, 15 * s, 16 * s, s * 1.3)), 'PAINT CAN', '', 'cans')}
@@ -372,6 +373,7 @@ function updateLegend() {
   const up = gr?.spots.filter((sp) => sp.mult > 1 && !sp.crown && !sp.room) ?? [], hi = city?.high;
   set('high', up.length ? `${up.filter((sp) => !sp.tagged).length} LEFT` : null);
   set('crown', gr?.crown ? (gr.crown.tagged ? 'YOURS' : `${Math.round(gr.crown.c.y - (city?.world.terrainAt(gr.crown.c.x, gr.crown.c.z) ?? 0))} M UP`) : null);
+  { const e = bigMap.querySelector<HTMLElement>('.lguncov')!; e.classList.toggle('hidden', !uncover); if (uncover) { const pc = Math.floor(uncover.share * 100); e.innerHTML = `<div class="lgtitle">UNCOVERED<b>${pc}%</b></div><i style="--k:${pc}%"></i><small>${uncover.done}/${uncover.blocks} BLOCKS · SKATE THERE TO FILL IT IN, OR LOOK FROM UP HIGH</small>`; } }
   const known = city?.world.rooms.filter((r) => !unseen(r)).length ?? 0;
   set('doors', known ? `${known}` : null);
   set('secrets', secrets?.rooms.length ? `${secrets.found}/${secrets.rooms.length}` : null);
@@ -439,6 +441,7 @@ function drawPeek(dt: number) {
   hud.drawBigMap(peekCanvas, session, { cx: 0, cz: 0, zoom: 1 });
   const gr = graffiti, bits: string[] = [];
   if (gr?.spots.length) bits.push(`<b>${gr.spots.length - gr.done}</b> walls left`);
+  if (uncover) bits.push(`<b>${Math.floor(uncover.share * 100)}%</b> uncovered`);
   if (gr) bits.push(`<b>${gr.cans.filter((c) => c.away <= 0).length}</b> cans`);
   const sk = hud.extras.skaters?.().length ?? 0;
   if (sk) bits.push(`<b>${sk}</b> skaters`);
@@ -1053,8 +1056,10 @@ let boomboxes: Boomboxes | null = null;
 let secrets: Secrets | null = null;
 /** points, power-ups, cans and style in this square, as kept between visits */
 let progress: Progress | null = null;
+/** GAME mode: how much of the street map you've uncovered */
+let uncover: Uncover | null = null;
 /** (from the moment play starts to the moment it's torn down; a half-built square has nothing to say) */
-const saveProgress = () => { if (progress && powers && graffiti && session) progress.save({ power: powers.toSave(), cans: graffiti.held, style: session.styleTotal, best: session.bestCombo }); };
+const saveProgress = () => { if (progress && powers && graffiti && session) progress.save({ power: powers.toSave(), cans: graffiti.held, style: session.styleTotal, best: session.bestCombo, map: uncover?.save() }); };
 setInterval(() => { if (mode === 'play') saveProgress(); }, 5000);
 addEventListener('pagehide', () => { route?.save(); saveProgress(); });
 // (an installed app that's swiped away may only ever hear that it was hidden)
@@ -1116,7 +1121,7 @@ function applyTime() {
 }
 
 function teardown() {
-  saveProgress(); progress = null;
+  saveProgress(); progress = null; uncover = null;
   audio?.setRoom(0);
   abort?.abort();
   city?.near.dispose();
@@ -1473,6 +1478,20 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     const gapScorer = new GapScorer(c.kit.lines, c.world, (name, col, n, of) => say(name, col, `gap ${n}/${of}`));
     // (right after the traffic, which starts the list of moving surfaces afresh each frame)
     { const pw = powers; secrets = new Secrets(c.world, md.proj, (r, n, of, pts) => { say('SECRET FOUND', '#ffd23a', `${NAMES[r.secret!]} · ${n}/${of}`, 'win'); pw?.earn(pts); }); }
+    // the street map, uncovered as you go
+    uncover = null;
+    if (powers && kept && !free) {
+      const pw = powers, ss = session;
+      uncover = new Uncover(md, c.world, md.proj, kept.had?.map, (at, n, of) => {
+        const all = n >= of, near = districts.nearest(at.x, at.z);
+        pw.earn(BLOCK_POINTS + (all ? ALL_POINTS : 0)); ss.styleTotal += all ? 5000 : 500;
+        ss.sfx(all ? 'secret' : 'coins');
+        say(all ? 'WHOLE MAP UNCOVERED' : 'BLOCK UNCOVERED', '#7ee0c8', all ? `+${BLOCK_POINTS + ALL_POINTS} pts` : `${near ? `${near} · ` : ''}${n}/${of} · +${BLOCK_POINTS} pts`, all ? 'win' : 'news');
+      });
+      // (a square played before the map had to be uncovered: at least what's round the walls you've painted)
+      if (kept.had && !kept.had.map) for (const sp of graffiti.spots) if (sp.tagged) uncover.see(sp.c.x, sp.c.z, 70);
+      session.actors.push(uncover);
+    }
     session.actors.push(secrets, traffic, trains, boats, flights, c.high.hoists, c.lifts, crowd, fauna, graffiti, clutter, locals, districts, new GlassRoofs(c.world), ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, boomboxes, sights, gapScorer);
     { const cr = crowd, gg = gangs, ss = session; ss.witnesses.push((at, k) => { cr.witness(at, k, ss); gg.witness(at, k); }); }
     scene.add(session.group, traffic.group, trains.group, boats.group, flights.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group, mag.group, ladder.group, gangs.group, boomboxes.group);
@@ -1551,7 +1570,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       (window as unknown as Record<string, unknown>).fp = { hash: h.toString(16), view: view?.target, spawn: c.spawn.toArray().map((v) => +v.toFixed(2)), stats: c.stats, cars: traffic.activeCount, peds: crowd.activeCount, region: region.id, regionSub: region.sub, regionLabel: region.label, animals: fauna.species, walls: graffiti.spots.length, cans: graffiti.cans.length, clutter: clutter.items.length + clutter.fixed.length, signals: traffic.signals.count, gatherings: crowd.gatherings.map((g) => g.g.kind), locals: locals.ids, skaters: gangs.count, ladders: ladder.count, lines: c.kit.lines.lines.map((l) => [l.name, l.gaps.length]), urban: +dens.urban.toFixed(2), get pr() { return renderer.getPixelRatio(); } };
     }
     document.querySelectorAll('.lgpark').forEach((e) => e.classList.toggle('hidden', !md.coasters.length && !md.rides.length && !md.slides.length));
-    const tr = c.world.terrain; hud.setMap(md, (x, z) => c.world.groundAt(x, z), { grid: c.world.sea, n: tr.n, x0: tr.x0, z0: tr.z0, step: tr.step }, c.world.falls);
+    const tr = c.world.terrain; hud.setMap(md, (x, z) => c.world.groundAt(x, z), { grid: c.world.sea, n: tr.n, x0: tr.x0, z0: tr.z0, step: tr.step }, c.world.falls); hud.setFog(uncover);
     setWaypoint(carry?.waypoint ?? null);
     prof.mark('minimap');
     if (q.has('prof')) console.log(prof.report());
@@ -2146,4 +2165,4 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { fps, get flights() { return flights; }, get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get trains() { return trains; }, get boats() { return boats; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };
+(window as unknown as Record<string, unknown>).cel = { fps, get flights() { return flights; }, get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get trains() { return trains; }, get boats() { return boats; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, get uncover() { return uncover; }, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };

@@ -321,6 +321,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .bigmap .lgsec { display: flex; flex-direction: column; gap: 3px; }
 .bigmap .lgsec + .lgsec { border-top: 2px dashed rgba(255,251,224,0.18); padding-top: 9px; }
 .bigmap .lgtitle { font-family: Bungee, sans-serif; font-size: 14px; color: #ffd400; letter-spacing: 2px; margin-bottom: 3px; }
+.bigmap .lguncov { margin-bottom: 8px; }
+.bigmap .lguncov .lgtitle { display: flex; justify-content: space-between; }
+.bigmap .lguncov b { font-weight: normal; color: #7ee0c8; }
+.bigmap .lguncov i { display: block; height: 9px; border: 2px solid #14082b; border-radius: 5px; margin: 2px 0 5px; background: linear-gradient(90deg, #7ee0c8 var(--k), #1b1238 var(--k)); }
+.bigmap .lguncov small { font-size: 9px; color: #b9b0e0; letter-spacing: 0.5px; line-height: 1.35; }
 .bigmap .lgrow { display: flex; align-items: center; gap: 9px; white-space: nowrap; min-height: 30px; }
 /* a kind you can point at or click: lit when it's on the map, dimmed when it isn't */
 .bigmap .lgrow[data-layer] { cursor: pointer; border-radius: 8px; margin: 0 -6px; padding: 0 6px; user-select: none; -webkit-user-select: none; }

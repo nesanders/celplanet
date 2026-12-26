@@ -6,6 +6,7 @@ import type { Session } from '../game/session';
 import { CAN_MAX, type Graffiti, type Ahead } from '../game/graffiti';
 import { MARK, INK, drawPin, drawCan, drawYou, drawSkater, strokeRoute, drawFlag, drawArrow, drawShop, drawLift, drawDraft, drawRadio, drawDoor, drawPlane, drawBoat, drawTrain } from './mapmarks';
 import { unseen } from '../game/secrets';
+import type { Uncover } from '../game/uncover';
 
 /** HELP TIPS setting: 0 always, 1 each kind of tip a few times then quiet, 2 never */
 export const HELP_NAMES = ['ON', 'LESS', 'OFF'];
@@ -91,7 +92,7 @@ export class HUD {
   private shownDone = -1;
   private shownFor: Graffiti | null = null;
   /** the square's been left: keep nothing of it (a wall of paint knows its city, and the city everything else) */
-  forget() { this.graffiti = null; this.shownFor = null; this.md = null; }
+  forget() { this.graffiti = null; this.shownFor = null; this.md = null; this.fog = null; this.fogMap = null; }
   /** the graffiti layer of the current square */
   graffiti: Graffiti | null = null;
   /** what to call the spray button on the current device */
@@ -286,6 +287,49 @@ export class HUD {
 
   get mapHalf() { return this.half; }
 
+  // ---- what hasn't been seen yet (GAME mode: game/uncover.ts)
+  private fog: Uncover | null = null;
+  /** the pencil sketch over the minimap, rubbed out where you've been, and the same as a plain mask for the big map */
+  private fogMap: HTMLCanvasElement | null = null;
+  private fogMask: HTMLCanvasElement | null = null;
+  private fogTmp: HTMLCanvasElement | null = null;
+  /** (after setMap) the map still to be uncovered, or null for all of it from the start */
+  setFog(u: Uncover | null) {
+    this.fog = u; this.fogMap = this.fogMask = this.fogTmp = null;
+    if (!u || !this.mapBase) return;
+    const S = this.mapBase.width, k = S / (this.half * 2), canvas = (n: number) => { const c = document.createElement('canvas'); c.width = c.height = n; return c; };
+    this.fogMap = canvas(S); this.fogMask = canvas(256);
+    this.sketch(this.fogMap.getContext('2d')!, (x, z) => [(x + this.half) * k, (z + this.half) * k], S, 1);
+    const m = this.fogMask.getContext('2d')!; m.fillStyle = '#000'; m.fillRect(0, 0, 256, 256);
+    // (what was seen before, a pixel a cell, softened by the stretching)
+    const c = canvas(u.n), g = c.getContext('2d')!, px = g.createImageData(u.n, u.n);
+    for (let i = 0; i < u.cells.length; i++) px.data[i * 4 + 3] = u.cells[i] ? 255 : 0;
+    g.putImageData(px, 0, 0);
+    for (const o of [this.fogMap, this.fogMask]) { const q = o.getContext('2d')!; q.globalCompositeOperation = 'destination-out'; q.imageSmoothingEnabled = true; q.drawImage(c, 0, 0, o.width, o.width); }
+    u.onSee = (x, z, r) => {
+      for (const o of [this.fogMap!, this.fogMask!]) {
+        const q = o.getContext('2d')!, k = o.width / (this.half * 2), cx = (x + this.half) * k, cy = (z + this.half) * k, R = (r + 8) * k, d = q.createRadialGradient(cx, cy, R * 0.8, cx, cy, R);
+        d.addColorStop(0, 'rgba(0,0,0,1)'); d.addColorStop(1, 'rgba(0,0,0,0)');
+        q.fillStyle = d; q.beginPath(); q.arc(cx, cy, R, 0, 7); q.fill();
+      }
+    };
+  }
+  /** is this bit of the map uncovered? */
+  private known(x: number, z: number) { return !this.fog || this.fog.seen(x, z); }
+  /** the square as somebody might pencil it from memory: the lie of the streets, the water's edge, nothing else */
+  private sketch(g: CanvasRenderingContext2D, P: (x: number, z: number) => [number, number], S: number, f: number) {
+    const md = this.md!, path = (p: number[], shut = false) => { for (let i = 0; i < p.length; i += 2) { const [x, y] = P(p[i], p[i + 1]); if (i) g.lineTo(x, y); else g.moveTo(x, y); } if (shut) g.closePath(); };
+    g.fillStyle = '#1b1238'; g.fillRect(0, 0, S, S);
+    g.lineJoin = g.lineCap = 'round';
+    g.beginPath(); for (const a of md.areas) if (a.kind === 'water') { path(a.outer, true); for (const h of a.holes) path(h, true); }
+    g.fillStyle = 'rgba(47,158,232,0.13)'; g.fill('evenodd');
+    g.strokeStyle = 'rgba(140,190,255,0.28)'; g.lineWidth = 1.2 * f; g.stroke();
+    for (const [car, col, w] of [[false, 'rgba(255,251,224,0.10)', 0.8], [true, 'rgba(255,251,224,0.27)', 1.5]] as const) {
+      g.beginPath(); for (const r of md.roads) if (r.car === car) path(r.pts);
+      g.strokeStyle = col; g.lineWidth = w * f; g.stroke();
+    }
+  }
+
   /**
    * The square, north up, at any zoom (pause menu): streets and their names, tag spots, cans and
    * you. `view` is the centre in world metres and the zoom (1 = the whole square fills the canvas).
@@ -297,6 +341,14 @@ export class HUD {
   solo: MapLayer | null = null;
   /** where you said you're heading (set on the big map), or null */
   waypoint: { x: number; z: number } | null = null;
+
+  /** the shops on the uncovered part of the map, and always the nearest */
+  private shopsKnown(s: Session) {
+    const all = this.extras.shops?.() ?? [];
+    if (!this.fog || !all.length) return all;
+    const p = s.player.pos, d = (o: { x: number; z: number }) => Math.hypot(o.x - p.x, o.z - p.z), next = all.reduce((a, b) => (d(b) < d(a) ? b : a));
+    return all.filter((o) => o === next || this.known(o.x, o.z));
+  }
 
   /** draw a marker at a point of the rotated, scaled minimap, the right way up and at screen size */
   private upright(g: CanvasRenderingContext2D, x: number, y: number, yaw: number, u: number, key: string, draw: (g: CanvasRenderingContext2D) => void) {
@@ -394,9 +446,18 @@ export class HUD {
       g.lineCap = 'round';
       for (const [w, col] of [[(l.kind === 'bridge' ? 9 : 5.5) * ms, INK], [(l.kind === 'bridge' ? 5 : 2.4) * ms, MARK.high]] as [number, string][]) { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); }
     }
-    if (show('drafts')) for (const o of this.extras.drafts?.() ?? []) if (inView(o.x, o.z)) { const [x, y] = P(o.x, o.z); drawDraft(g, x, y, ms * 1.1); }
-    for (const o of this.extras.doors?.() ?? []) if (show(o.secret ? 'secrets' : 'doors') && inView(o.x, o.z)) { const [x, y] = P(o.x, o.z); drawDoor(g, x, y, ms * 1.1); }
-    if (show('lifts')) for (const o of this.extras.lifts?.() ?? []) if (inView(o.x, o.z)) { const [x, y] = P(o.x, o.z); drawLift(g, x, y, ms * 1.1); }
+    // the part nobody's shown you yet: a sketch over it (and over whatever the map would give away there)
+    if (this.fog && this.fogMask) {
+      const c = (this.fogTmp ??= document.createElement('canvas')); if (c.width !== W) c.width = c.height = W;
+      const q = c.getContext('2d')!; q.clearRect(0, 0, W, W);
+      this.sketch(q, P, W, f * 1.3);
+      q.globalCompositeOperation = 'destination-in'; q.imageSmoothingEnabled = true; q.drawImage(this.fogMask, sx0, sy0, this.half * 2 * k, this.half * 2 * k); q.globalCompositeOperation = 'source-over';
+      g.drawImage(c, 0, 0);
+    }
+    const inKnown = (x: number, z: number) => inView(x, z) && this.known(x, z);
+    if (show('drafts')) for (const o of this.extras.drafts?.() ?? []) if (inKnown(o.x, o.z)) { const [x, y] = P(o.x, o.z); drawDraft(g, x, y, ms * 1.1); }
+    for (const o of this.extras.doors?.() ?? []) if (show(o.secret ? 'secrets' : 'doors') && inKnown(o.x, o.z)) { const [x, y] = P(o.x, o.z); drawDoor(g, x, y, ms * 1.1); }
+    if (show('lifts')) for (const o of this.extras.lifts?.() ?? []) if (inKnown(o.x, o.z)) { const [x, y] = P(o.x, o.z); drawLift(g, x, y, ms * 1.1); }
     // your route, if you're recording one
     const rt = show('route') ? this.extras.route?.() : null;
     if (rt && rt.length >= 4) {
@@ -412,17 +473,17 @@ export class HUD {
       const dots = view.zoom < 2.2;
       g.fillStyle = MARK.can; g.strokeStyle = INK; g.lineWidth = 2 * f;
       if (show('cans')) for (const cn of gr.cans) {
-        if (cn.away > 0 || unseen(cn.room) || !inView(cn.pos.x, cn.pos.z)) continue;
+        if (cn.away > 0 || unseen(cn.room) || !inKnown(cn.pos.x, cn.pos.z)) continue;
         const [x, y] = P(cn.pos.x, cn.pos.z);
         if (dots) { g.beginPath(); g.arc(x, y, 4.5 * f, 0, 7); g.fill(); g.stroke(); } else drawCan(g, x, y, ms * 0.9);
       }
-      const spots = gr.spots.filter((sp) => show(wallLayer(sp)) && inView(sp.c.x, sp.c.z) && !unseen(sp.room)).sort((a, b) => (+b.tagged - +a.tagged) || a.c.z - b.c.z);
+      const spots = gr.spots.filter((sp) => show(wallLayer(sp)) && inKnown(sp.c.x, sp.c.z) && !unseen(sp.room)).sort((a, b) => (+b.tagged - +a.tagged) || a.c.z - b.c.z);
       for (const sp of spots) { const [x, y] = P(sp.c.x, sp.c.z); drawPin(g, x, y, ms * (sp.tagged ? 0.85 : sp.kind === 'tag' ? 1 : 1.15) * (sp.crown && !sp.tagged ? 1.35 : 1), sp.kind, sp.tagged, sp.mult); }
     }
     // other skaters
-    if (show('skaters')) for (const o of this.extras.skaters?.() ?? []) { if (!inView(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawSkater(g, x, y, ms, o.col); }
-    if (show('radios')) for (const o of this.extras.radios?.() ?? []) { if (!inView(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawRadio(g, x, y, ms * 1.1, MARK.radio); }
-    if (show('shops')) for (const o of this.extras.shops?.() ?? []) { if (!inView(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawShop(g, x, y, ms * 1.15, o.col, o.glyph); }
+    if (show('skaters')) for (const o of this.extras.skaters?.() ?? []) { if (!inKnown(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawSkater(g, x, y, ms, o.col); }
+    if (show('radios')) for (const o of this.extras.radios?.() ?? []) { if (!inKnown(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawRadio(g, x, y, ms * 1.1, MARK.radio); }
+    if (show('shops')) for (const o of this.shopsKnown(s)) { if (!inView(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawShop(g, x, y, ms * 1.15, o.col, o.glyph); }
     // your waypoint, and a dotted line to it
     const p = s.player, [px, py] = P(p.pos.x, p.pos.z);
     const wp = show('flag') ? this.waypoint : null;
@@ -617,31 +678,32 @@ export class HUD {
           g.beginPath(); g.moveTo((l.a.x - p.pos.x) * k, (l.a.z - p.pos.z) * k); g.lineTo((l.b.x - p.pos.x) * k, (l.b.z - p.pos.z) * k); g.stroke();
         }
       }
+      if (this.fogMap) g.drawImage(this.fogMap, -(p.pos.x + this.half) * k, -(p.pos.z + this.half) * k);
       for (const [key, list, draw] of [['draft', this.extras.drafts?.() ?? [], drawDraft], ['lift', this.extras.lifts?.() ?? [], drawLift], ['door', this.extras.doors?.() ?? [], drawDoor]] as const) for (const o of list) {
-        if (Math.abs(o.x - p.pos.x) > span * 0.6 || Math.abs(o.z - p.pos.z) > span * 0.6) continue;
+        if (Math.abs(o.x - p.pos.x) > span * 0.6 || Math.abs(o.z - p.pos.z) > span * 0.6 || !this.known(o.x, o.z)) continue;
         this.upright(g, (o.x - p.pos.x) * k, (o.z - p.pos.z) * k, s.camera.yaw, 1 / scale, key, (g) => draw(g, 0, 0, 1.35));
       }
       const gr = this.graffiti;
       if (gr) {
         const u = 1 / scale, lim = span * 0.6;
         for (const c of gr.cans) {
-          if (c.away > 0 || unseen(c.room) || Math.abs(c.pos.x - p.pos.x) > lim || Math.abs(c.pos.z - p.pos.z) > lim) continue;
+          if (c.away > 0 || unseen(c.room) || Math.abs(c.pos.x - p.pos.x) > lim || Math.abs(c.pos.z - p.pos.z) > lim || !this.known(c.pos.x, c.pos.z)) continue;
           this.upright(g, (c.pos.x - p.pos.x) * k, (c.pos.z - p.pos.z) * k, s.camera.yaw, u, 'can', (g) => drawCan(g, 0, 0, 1.15));
         }
         for (const sp of gr.spots) {
-          if (sp.tagged || unseen(sp.room) || Math.abs(sp.c.x - p.pos.x) > lim || Math.abs(sp.c.z - p.pos.z) > lim) continue;
+          if (sp.tagged || unseen(sp.room) || Math.abs(sp.c.x - p.pos.x) > lim || Math.abs(sp.c.z - p.pos.z) > lim || !this.known(sp.c.x, sp.c.z)) continue;
           this.upright(g, (sp.c.x - p.pos.x) * k, (sp.c.z - p.pos.z) * k, s.camera.yaw, u, `pin ${sp.kind} ${sp.mult}`, (g) => drawPin(g, 0, 0, sp.kind === 'tag' ? 1.05 : 1.2, sp.kind, false, sp.mult));
         }
       }
       for (const o of this.extras.skaters?.() ?? []) {
-        if (Math.abs(o.x - p.pos.x) > span * 0.6 || Math.abs(o.z - p.pos.z) > span * 0.6) continue;
+        if (Math.abs(o.x - p.pos.x) > span * 0.6 || Math.abs(o.z - p.pos.z) > span * 0.6 || !this.known(o.x, o.z)) continue;
         this.upright(g, (o.x - p.pos.x) * k, (o.z - p.pos.z) * k, s.camera.yaw, 1 / scale, `skater ${o.col}`, (g) => drawSkater(g, 0, 0, 1.1, o.col));
       }
       for (const o of this.extras.radios?.() ?? []) {
-        if (Math.abs(o.x - p.pos.x) > span * 0.6 || Math.abs(o.z - p.pos.z) > span * 0.6) continue;
+        if (Math.abs(o.x - p.pos.x) > span * 0.6 || Math.abs(o.z - p.pos.z) > span * 0.6 || !this.known(o.x, o.z)) continue;
         this.upright(g, (o.x - p.pos.x) * k, (o.z - p.pos.z) * k, s.camera.yaw, 1 / scale, 'radio', (g) => drawRadio(g, 0, 0, 1.35, MARK.radio));
       }
-      for (const o of this.extras.shops?.() ?? []) {
+      for (const o of this.shopsKnown(s)) {
         if (Math.abs(o.x - p.pos.x) > span * 0.6 || Math.abs(o.z - p.pos.z) > span * 0.6) continue;
         this.upright(g, (o.x - p.pos.x) * k, (o.z - p.pos.z) * k, s.camera.yaw, 1 / scale, `shop ${o.col} ${o.glyph}`, (g) => drawShop(g, 0, 0, 1.5, o.col, o.glyph));
       }

@@ -20,6 +20,8 @@ export class Districts implements Actor {
     this.list = near(fine) >= 2 ? fine : near(mid) >= 2 ? mid : md.places.filter((p) => !FINE.test(p.kind) && !MID.test(p.kind));
   }
   get current() { return this.cur; }
+  /** what a place in the square is called */
+  nearest(x: number, z: number) { let b: Place | null = null, d = REACH; for (const p of this.list) { const e = Math.hypot(p.x - x, p.z - z); if (e < d) { d = e; b = p; } } return b?.name ?? ''; }
   update(dt: number, s: Session) {
     if (!this.list.length) return;
     this.t -= dt;
