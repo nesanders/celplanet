@@ -928,7 +928,7 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
     // what stands out from the walls (balconies, bays, turrets, fins, canopies): after every
     // building is placed, so each piece can see whether the next building is in its way
     if (!b.solid && !b.landmark && !b.use && !garage && !raised && !canopy && b.minHeight < 1) {
-      const ctx = { ra: dRoofs[ci], wa: wa === walls[ci][ki] ? dWalls[ci][ki] : wa, world, rnd: mulberry32((cx * 73856093) ^ (cz * 19349663)), b, base, top, bottom, firstFloor: hasShops ? base + STORE.height : base + 3.2, vo, wall: [wr, wg, wb], facade, design: designsOf(kinds[ki])[design] ?? '', region: region.id, pitched: !!pitch };
+      const ctx = { ra: dRoofs[ci], wa: wa === walls[ci][ki] ? dWalls[ci][ki] : wa, world, rnd: mulberry32((cx * 73856093) ^ (cz * 19349663)), b, base, top, bottom, firstFloor: hasShops ? base + STORE.height : base + 3.2, vo, wall: [wr, wg, wb], facade, design: designsOf(kinds[ki])[design] ?? '', region: region.id, pitched: !!pitch, doors: room?.doors.map((d) => ({ x: d.x, z: d.z, w: d.s1 - d.s0, top: d.top })) ?? [] };
       decorQ.push(() => { const k = wallDecor(ctx); if (k) info.sig += '|' + k; });
     }
     // what it's for: a bell tower, a dome and minaret, pumps under a branded canopy…

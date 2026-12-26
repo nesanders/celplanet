@@ -15,6 +15,8 @@ export interface DecorCtx {
   ra: Acc; wa: Acc; world: World; rnd: () => number; b: Building;
   base: number; top: number; bottom: number; firstFloor: number; vo: number; wall: V;
   facade: string; design: string; region: string; pitched: boolean;
+  /** the ways into a room inside it: kept clear, and the sign over each */
+  doors: { x: number; z: number; w: number; top: number }[];
 }
 interface Edge { ax: number; az: number; bx: number; bz: number; len: number; dx: number; dz: number; nx: number; nz: number; i: number }
 
@@ -35,8 +37,19 @@ function edges(ring: number[]): Edge[] {
   return out;
 }
 
+/** the doorways in this wall between s0 and s1 along it: where each starts and ends, and the top of its sign */
+function doorsIn(d: DecorCtx, e: Edge, s0: number, s1: number): [number, number, number][] {
+  const out: [number, number, number][] = [];
+  for (const q of d.doors) {
+    const x = q.x - e.ax, z = q.z - e.az, s = x * e.dx + z * e.dz;
+    if (Math.abs(x * e.nx + z * e.nz) < 1 && s + q.w / 2 > s0 && s - q.w / 2 < s1) out.push([s - q.w / 2 - 0.2, s + q.w / 2 + 0.2, q.top + 1.6]);
+  }
+  return out.sort((a, b) => a[0] - b[0]);
+}
+
 /** open air in front of the wall from t0 to t1 of its length, out to `depth` (no neighbour there) */
 function clear(d: DecorCtx, e: Edge, t0: number, t1: number, depth: number, y: number) {
+  if (d.doors.length && doorsIn(d, e, e.len * t0 - 0.3, e.len * t1 + 0.3).some((q) => y < q[2])) return false;
   for (const t of [t0, (t0 + t1) / 2, t1]) {
     const x = e.ax + e.dx * e.len * t + e.nx * (depth + 0.4), z = e.az + e.dz * e.len * t + e.nz * (depth + 0.4);
     if (d.world.groundAt(x, z) > d.world.terrainAt(x, z) + 0.8) return false;
@@ -123,11 +136,16 @@ function plinth(d: DecorCtx, es: Edge[], h: number, c: V) {
   const out = 0.14;
   for (const e of es) {
     if (e.len < 1.2) continue;
-    const ex = e.dx * out, ez = e.dz * out;
-    const A = [e.ax - ex + e.nx * out, e.az - ez + e.nz * out], B = [e.bx + ex + e.nx * out, e.bz + ez + e.nz * out];
     const y0 = d.bottom, y1 = d.base + h;
-    face(d.ra, [[A[0], y0, A[1]], [B[0], y0, B[1]], [B[0], y1, B[1]], [A[0], y1, A[1]]], [e.nx, 0, e.nz], c);
-    face(d.ra, [[e.ax, y1, e.az], [e.bx, y1, e.bz], [B[0], y1, B[1]], [A[0], y1, A[1]]], [e.nx * 0.3, 1, e.nz * 0.3], mul(c, 1.12));
+    let from = -out;
+    for (const [s0, s1] of [...doorsIn(d, e, 0, e.len), [e.len + out, 0]]) {
+      if (s0 - from > 0.05) {
+        const at = (s: number, o: number) => [e.ax + e.dx * s + e.nx * o, e.az + e.dz * s + e.nz * o], A = at(from, out), B = at(s0, out), P = at(Math.max(0, from), 0), Q = at(Math.min(e.len, s0), 0);
+        face(d.ra, [[A[0], y0, A[1]], [B[0], y0, B[1]], [B[0], y1, B[1]], [A[0], y1, A[1]]], [e.nx, 0, e.nz], c);
+        face(d.ra, [[P[0], y1, P[1]], [Q[0], y1, Q[1]], [B[0], y1, B[1]], [A[0], y1, A[1]]], [e.nx * 0.3, 1, e.nz * 0.3], mul(c, 1.12));
+      }
+      from = Math.max(from, s1);
+    }
   }
 }
 
@@ -137,10 +155,12 @@ function fins(d: DecorCtx, es: Edge[], deep: number, c: V) {
   for (const e of es) {
     if (e.len < 6) continue;
     d.world.addFacade((e.ax + e.bx) / 2, (e.az + e.bz) / 2, e.dx, e.dz, e.nx, e.nz, e.len, deep, d.firstFloor, d.top, 'fins');
+    const ways = doorsIn(d, e, 0, e.len);
     for (let s = 3; s < e.len - 1 && count < 70; s += 3, count++) {
+      const y0 = ways.reduce((y, q) => (s > q[0] && s < q[1] ? Math.max(y, q[2]) : y), d.firstFloor); // (from over the sign, where there's a way in)
       const x = e.ax + e.dx * s, z = e.az + e.dz * s, X = x + e.nx * deep, Z = z + e.nz * deep;
-      face(d.ra, [[x, d.firstFloor, z], [X, d.firstFloor, Z], [X, d.top, Z], [x, d.top, z]], [e.dx, 0, e.dz], c);
-      face(d.ra, [[x, d.firstFloor, z], [X, d.firstFloor, Z], [X, d.top, Z], [x, d.top, z]], [-e.dx, 0, -e.dz], mul(c, 0.82));
+      face(d.ra, [[x, y0, z], [X, y0, Z], [X, d.top, Z], [x, d.top, z]], [e.dx, 0, e.dz], c);
+      face(d.ra, [[x, y0, z], [X, y0, Z], [X, d.top, Z], [x, d.top, z]], [-e.dx, 0, -e.dz], mul(c, 0.82));
     }
   }
 }
