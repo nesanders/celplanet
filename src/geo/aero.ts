@@ -5,7 +5,7 @@
 
 import type { Proj } from './project';
 import type { MapData } from './mapdata';
-import { bounds, clipLine, clipRing, pointInRing, ringArea, ringCentroid, segDist, type Pts } from './geom';
+import { bounds, clipLine, clipRing, pointInRing, RingIndex, ringArea, ringCentroid, segDist, type Pts } from './geom';
 
 export interface Runway {
   /** its two ends, on past the square's edge; and the number painted at each (landing over a towards b, then the other way) */
@@ -202,6 +202,6 @@ export function zone(a: Aero, half: number, cell: number, run: number, taxi: num
   const line = (p: Pts, w: number) => { for (let i = 0; i + 3 < p.length; i += 2) { const s = p.slice(i, i + 4); fill(bounds(s), w, (x, z) => segDist(x, z, s[0], s[1], s[2], s[3])[0] < w); } };
   for (const r of a.runways) if (r.here) line([r.ax, r.az, r.bx, r.bz], r.width / 2 + run);
   for (const t of a.taxiways) line(t.pts, t.width / 2 + taxi);
-  for (const p of a.aprons) fill(bounds(p.outer), 0, (x, z) => pointInRing(x, z, p.outer) && !p.holes.some((h) => pointInRing(x, z, h)));
+  for (const p of a.aprons) { const o = new RingIndex(p.outer), holes = p.holes.map((h) => new RingIndex(h)); fill(bounds(p.outer), 0, (x, z) => o.has(x, z) && !holes.some((h) => h.has(x, z))); }
   return (x, z) => Math.abs(x) < half && Math.abs(z) < half && on[c(z) * n + c(x)] === 1;
 }

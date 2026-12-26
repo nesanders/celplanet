@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { MapData } from '../geo/mapdata';
 import { hasField, onField, zone, type Aero, type Runway, type Stand } from '../geo/aero';
-import { bounds, clipLine, pointInRing, ringArea, segDist, type Pts } from '../geo/geom';
+import { bounds, clipLine, pointInRing, RingIndex, ringArea, segDist, type Pts } from '../geo/geom';
 import { clamp, mulberry32 } from '../core/math';
 import { toon } from '../render/toon';
 import { type Pose, type Surface, type World } from './collision';
@@ -37,10 +37,10 @@ export function* gradeField(world: World, md: MapData): Generator<void, void> {
   const hf = world.terrain, n = hf.n, st = hf.step, dry = (x: number, z: number) => isNaN(world.waterAt(x, z));
   // aprons: each tilted as a whole, the way the ground lies
   for (const p of a.aprons) {
-    const b = bounds(p.outer), cells: number[] = [];
+    const b = bounds(p.outer), ring = new RingIndex(p.outer), cells: number[] = [];
     let sx = 0, sz = 0, sh = 0, m = 0;
     for (let j = Math.max(0, Math.ceil((b.minZ - hf.z0) / st)); j <= Math.min(n - 1, Math.floor((b.maxZ - hf.z0) / st)); j++) for (let i = Math.max(0, Math.ceil((b.minX - hf.x0) / st)); i <= Math.min(n - 1, Math.floor((b.maxX - hf.x0) / st)); i++) {
-      const x = hf.x0 + i * st, z = hf.z0 + j * st, k = j * n + i; if (!isNaN(world.waterY[k]) || !pointInRing(x, z, p.outer)) continue;
+      const x = hf.x0 + i * st, z = hf.z0 + j * st, k = j * n + i; if (!isNaN(world.waterY[k]) || !ring.has(x, z)) continue;
       cells.push(k); sx += x; sz += z; sh += hf.data[k]; m++;
     }
     if (m < 6) continue;
@@ -75,7 +75,7 @@ export function smoothField(md: MapData, rough: Uint8Array, cell: number) {
     const c = (q: number) => clamp(Math.floor((q + half) / cell), 0, n - 1);
     for (let j = c(b.minZ - m); j <= c(b.maxZ + m); j++) for (let i = c(b.minX - m); i <= c(b.maxX + m); i++) if (on((i + 0.5) * cell - half, (j + 0.5) * cell - half)) rough[j * n + i] = v;
   };
-  for (const p of a.aprons) set(bounds(p.outer), 0, (x, z) => pointInRing(x, z, p.outer) && !p.holes.some((h) => pointInRing(x, z, h)), 1);
+  for (const p of a.aprons) { const o = new RingIndex(p.outer), holes = p.holes.map((h) => new RingIndex(h)); set(bounds(p.outer), 0, (x, z) => o.has(x, z) && !holes.some((h) => h.has(x, z)), 1); }
   for (const t of a.taxiways) for (let i = 0; i + 3 < t.pts.length; i += 2) { const q = t.pts.slice(i, i + 4); set(bounds(q), t.width / 2, (x, z) => segDist(x, z, q[0], q[1], q[2], q[3])[0] < t.width / 2, 1); }
   for (const r of a.runways) if (r.here) set(bounds([r.ax, r.az, r.bx, r.bz]), r.width / 2, (x, z) => segDist(x, z, r.ax, r.az, r.bx, r.bz)[0] < r.width / 2 + 3, r.soft ? 0 : 1);
 }
@@ -153,7 +153,8 @@ export function* buildField(md: MapData, world: World, infos: BuildingInfo[], ro
   const c: Ctx = { md, world, roads, P: new Paint(300), D: new Paint(170), G: new Paint(300), W: new Wire(), A: new Wire(), region, ink: (md.venueInk ??= []), pads: [], counts: {}, crew: new Crew(), used: [] }, ink = c.ink;
   const count = (k: string, n = 1) => { c.counts[k] = (c.counts[k] ?? 0) + n; }, ground = (x: number, z: number) => world.terrainAt(x, z), inside = (x: number, z: number, m = 4) => Math.abs(x) < half - m && Math.abs(z) < half - m;
   const here = a.runways.filter((r) => r.here), longest = Math.max(0, ...here.map((r) => Math.hypot(r.bx - r.ax, r.bz - r.az))), paved = here.some((r) => !r.soft), large = here.some((r) => r.large);
-  const onApron = (x: number, z: number) => a.aprons.some((p) => pointInRing(x, z, p.outer) && !p.holes.some((h) => pointInRing(x, z, h)));
+  const slabs = a.aprons.map((p) => ({ b: bounds(p.outer), o: new RingIndex(p.outer), holes: p.holes.map((h) => new RingIndex(h)) }));
+  const onApron = (x: number, z: number) => slabs.some((p) => x >= p.b.minX && x <= p.b.maxX && z >= p.b.minZ && z <= p.b.maxZ && p.o.has(x, z) && !p.holes.some((h) => h.has(x, z)));
 
   // ---- the ground's paint: aprons in slabs, taxiways with their yellow lines, runways on top
   for (const p of a.aprons) {

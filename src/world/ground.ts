@@ -644,13 +644,24 @@ export class GroundArt {
     for (const q of md.venueInk ?? []) {
       if (q.t === 'rows') {
         const r = Math.hypot(q.hu, q.hv); if (!P.sees({ minX: q.x - r, maxX: q.x + r, minZ: q.z - r, maxZ: q.z + r })) continue;
-        g.save(); g.beginPath(); P.ring(q.clip); g.clip();
-        const co = Math.cos(q.ang), si = Math.sin(q.ang);
+        // (each cut to the outline by hand: a canvas clip that shape and size is far slower)
+        const co = Math.cos(q.ang), si = Math.sin(q.ang), C = q.clip, m = C.length, cuts: number[] = [];
         for (let n = Math.floor(q.hv / q.gap), i = -n; i <= n; i++) {
-          const v = i * q.gap, ax = q.x - q.hu * co - v * si, az = q.z - q.hu * si + v * co, bx = q.x + q.hu * co - v * si, bz = q.z + q.hu * si + v * co;
-          if (P.sees({ minX: Math.min(ax, bx), maxX: Math.max(ax, bx), minZ: Math.min(az, bz), maxZ: Math.max(az, bz) }, 1)) P.line([ax, az, bx, bz], q.w, q.col, undefined, 'butt');
+          const v = i * q.gap; cuts.length = 0;
+          let xj = C[m - 2] - q.x, zj = C[m - 1] - q.z, dj = -xj * si + zj * co - v;
+          for (let e = 0; e < m; e += 2) {
+            const xi = C[e] - q.x, zi = C[e + 1] - q.z, d = -xi * si + zi * co - v;
+            if (d > 0 !== dj > 0) { const t = d / (d - dj), x = xi + (xj - xi) * t, z = zi + (zj - zi) * t; cuts.push(x * co + z * si); }
+            xj = xi; zj = zi; dj = d;
+          }
+          cuts.sort((a, b) => a - b);
+          for (let e = 0; e + 1 < cuts.length; e += 2) {
+            const u0 = Math.max(-q.hu, cuts[e]), u1 = Math.min(q.hu, cuts[e + 1]); if (u1 - u0 < 0.05) continue;
+            const ax = q.x + u0 * co - v * si, az = q.z + u0 * si + v * co, bx = q.x + u1 * co - v * si, bz = q.z + u1 * si + v * co;
+            if (P.sees({ minX: Math.min(ax, bx), maxX: Math.max(ax, bx), minZ: Math.min(az, bz), maxZ: Math.max(az, bz) }, 1)) P.line([ax, az, bx, bz], q.w, q.col, undefined, 'butt');
+          }
         }
-        g.restore(); continue;
+        continue;
       }
       if (q.t === 'text') {
         const r = q.h * (0.6 + q.str.length * 0.5); if (!P.sees({ minX: q.x - r, maxX: q.x + r, minZ: q.z - r, maxZ: q.z + r })) continue;
@@ -691,7 +702,8 @@ export class GroundArt {
       if (poi.x < P.x0 - 10 || poi.x > P.x0 + P.span + 10 || poi.z < P.z0 - 10 || poi.z > P.z0 + P.span + 10) continue;
       let best: Road | null = null, bd = 6, ang = 0;
       for (const r of carV) {
-        const p = r.pts;
+        const p = r.pts, rb = bbox(r, p);
+        if (poi.x < rb.minX - 6 || poi.x > rb.maxX + 6 || poi.z < rb.minZ - 6 || poi.z > rb.maxZ + 6) continue;
         for (let i = 0; i < p.length / 2 - 1; i++) {
           const [d] = segDist(poi.x, poi.z, p[i * 2], p[i * 2 + 1], p[i * 2 + 2], p[i * 2 + 3]);
           if (d < bd) { bd = d; best = r; ang = Math.atan2(p[i * 2 + 3] - p[i * 2 + 1], p[i * 2 + 2] - p[i * 2]); }
