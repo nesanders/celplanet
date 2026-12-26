@@ -282,6 +282,26 @@ const fallsLoop = async () => {
   return o;
 };
 
+/** engines, joined end to end: a jet's rush with its whine on top, or the beat of a propeller */
+const engineLoop = (prop: boolean) => async () => {
+  const T = 3, X = 0.5, b = await render(T + X, (c) => {
+    const n = c.createBufferSource(); n.buffer = noiseBuffer(c, T + X, prop ? 41 : 37);
+    const lay = (type: BiquadFilterType, f: number, q: number, g: number) => { const k = c.createBiquadFilter(); k.type = type; k.frequency.value = f; k.Q.value = q; const a = c.createGain(); a.gain.value = g; n.connect(k).connect(a).connect(c.destination); };
+    if (prop) {
+      lay('lowpass', 260, 0.5, 0.8); lay('bandpass', 900, 0.6, 0.12);
+      // (whole numbers of cycles in the loop, so they join up)
+      for (const [f, g] of [[88, 0.34], [176, 0.2], [265, 0.13], [90, 0.2], [354, 0.06]]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; const k = c.createBiquadFilter(); k.type = 'lowpass'; k.frequency.value = 900; const a = c.createGain(); a.gain.value = g; o.connect(k).connect(a).connect(c.destination); o.start(0); }
+    } else {
+      lay('lowpass', 300, 0.4, 1.35); lay('bandpass', 760, 0.5, 0.5); lay('bandpass', 2600, 0.7, 0.16);
+      for (const [f, g] of [[2310, 0.028], [2343, 0.02], [3460, 0.012]]) { const o = c.createOscillator(); o.frequency.value = f; const a = c.createGain(); a.gain.value = g; o.connect(a).connect(c.destination); o.start(0); }
+    }
+    n.start(0);
+  });
+  const o = new AudioBuffer({ length: T * b.sampleRate, sampleRate: b.sampleRate, numberOfChannels: 1 }), d = b.getChannelData(0), e = o.getChannelData(0), n = X * b.sampleRate;
+  for (let k = 0; k < e.length; k++) { const q = k / n; e[k] = q < 1 ? d[k] * Math.sqrt(q) + d[k + e.length] * Math.sqrt(1 - q) : d[k]; }
+  return o;
+};
+
 const grindLoop = () => render(1.0, (c) => {
   const n = c.createBufferSource(); n.buffer = noiseBuffer(c, 1, 19); n.loop = true;
   const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 3200; bp.Q.value = 6;
@@ -629,7 +649,7 @@ export async function buildSampleBank(onProgress?: (p: number) => void): Promise
     ['sfxPop', sfxPop], ['sfxWheels', sfxWheels], ['sfxCatch', sfxCatch], ['sfxFlick', sfxFlick], ['sfxSwat', sfxSwat], ['sfxSqueak', sfxSqueak],
     ['sfxJet', sfxJet], ['sfxRattle', sfxRattle], ['sfxStroke', sfxStroke],
     ['sfxApplause', sfxApplause], ['sfxWhistle', sfxWhistle], ['sfxHorn', sfxHorn], ['sfxScreech', sfxScreech], ['sfxHiss', sfxHiss],
-    ['clank', clank], ['swish', swish], ['grind', grindLoop], ['falls', fallsLoop], ['roll', rollLoop], ['whoosh', whoosh],
+    ['clank', clank], ['swish', swish], ['grind', grindLoop], ['falls', fallsLoop], ['jet', engineLoop(false)], ['prop', engineLoop(true)], ['roll', rollLoop], ['whoosh', whoosh],
     ['clav', clav], ['organ', organ], ['moog', moog], ['talk', talk], ['cowbell', cowbell],
     ['congaHi', () => conga(330, false)], ['congaLo', () => conga(220, false)], ['congaSlap', () => conga(340, true)],
     ['blipHi', () => blip(880)], ['blipLo', () => blip(440)], ['ding', () => blip(1320, 0.3, 'triangle')], ['tick', () => blip(2000, 0.03)],

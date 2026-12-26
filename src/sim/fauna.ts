@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mulberry32 } from '../core/math';
 import { View } from '../render/view';
 import { uploadUsed } from '../render/instdirty';
+import { hasField, zone } from '../geo/aero';
 import type { MapData, Area, AreaKind } from '../geo/mapdata';
 import { pointInRing, ringArea, bounds } from '../geo/geom';
 import type { World } from '../world/collision';
@@ -328,12 +329,14 @@ export class Fauna implements Actor {
       const bb = bounds(a.outer);
       this.habitats.push({ area: a, kind: a.kind, b: { x0: bb.minX, z0: bb.minZ, x1: bb.maxX, z1: bb.maxZ } });
     }
+    const air = hasField(md.aero) ? zone(md.aero, md.half, 8, 120, 50) : () => false;
     // groups: about one per 3000 m² of green or blue (less on squares and in huge woods)
     const plans: { h: Habitat; sp: Spec }[] = [];
     for (const h of this.habitats) {
       const area = Math.abs(ringArea(h.area.outer));
       const fits = species.filter((s) => s.habitat.includes(h.kind) && (h.kind !== 'water' || s.swims)
         && (h.kind !== 'plaza' || s.body === 'bird' || s.id === 'cat' || !s.pasture && s.habitat.includes('plaza'))
+        && !(s.body === 'quad' && air((h.b.x0 + h.b.x1) / 2, (h.b.z0 + h.b.z1) / 2))
         && (!s.pasture || h.kind === 'farmland' || h.kind === 'plaza' || (h.kind === 'grass' && area > 15000) || s.habitat.includes('park') && region.id === 'south_asia'));
       if (!fits.length) continue;
       const tw = fits.reduce((t, f) => t + (f.w ?? 1), 0);
@@ -356,7 +359,7 @@ export class Fauna implements Actor {
       const spread = sp.body === 'bird' ? 2.5 : 3 + n;
       for (let k = 0; k < n && this.animals.length < max; k++) {
         const x = c[0] + (this.rnd() - 0.5) * spread * 2, z = c[1] + (this.rnd() - 0.5) * spread * 2;
-        if (!this.ok(sp, h, x, z)) continue;
+        if (!this.ok(sp, h, x, z) || air(x, z) && sp.body === 'quad') continue;
         const a = new Animal(sp, h, gid, 0.85 + this.rnd() * 0.3);
         a.x = x; a.z = z; a.yaw = this.rnd() * Math.PI * 2; a.t = this.rnd() * 4; a.phase = this.rnd() * 10;
         a.swim = sp.swims === true && isFinite(this.world.waterAt(x, z));

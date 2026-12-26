@@ -1,9 +1,10 @@
 import { esc } from '../core/html';
 import { Voice, type Rank } from './voice';
 import type { MapData } from '../geo/mapdata';
+import { clipLine } from '../geo/geom';
 import type { Session } from '../game/session';
 import { CAN_MAX, type Graffiti, type Ahead } from '../game/graffiti';
-import { MARK, INK, drawPin, drawCan, drawYou, drawSkater, strokeRoute, drawFlag, drawArrow, drawShop, drawLift, drawDraft, drawRadio, drawDoor, drawBoat, drawTrain } from './mapmarks';
+import { MARK, INK, drawPin, drawCan, drawYou, drawSkater, strokeRoute, drawFlag, drawArrow, drawShop, drawLift, drawDraft, drawRadio, drawDoor, drawPlane, drawBoat, drawTrain } from './mapmarks';
 import { unseen } from '../game/secrets';
 
 /** HELP TIPS setting: 0 always, 1 each kind of tip a few times then quiet, 2 never */
@@ -19,7 +20,7 @@ export const SPOT_COLS = { tag: MARK.tag, piece: MARK.piece, roof: MARK.roof };
 /** the kinds of thing on the street map that can be shown or hidden, and whether they are to begin with */
 export const MAP_LAYERS = {
   tag: true, piece: true, roof: true, crown: true, shops: true, flag: true, route: true,
-  cans: false, high: false, done: false, skaters: false, radios: false, doors: false, secrets: false, lifts: false, drafts: false, highway: false, lines: false, trains: false, boats: false,
+  cans: false, high: false, done: false, skaters: false, radios: false, doors: false, secrets: false, lifts: false, drafts: false, highway: false, lines: false, trains: false, boats: false, planes: false,
 };
 /** and the kinds of ground under them */
 export const MAP_GROUND = { major: true, street: true, path: true, building: true, park: true, water: true, plaza: true, coaster: true };
@@ -42,6 +43,8 @@ export interface MapExtras {
   tracks?: () => { x: ArrayLike<number>; z: ArrayLike<number> }[];
   trains?: () => { x: number; z: number }[];
   boats?: () => { x: number; z: number }[];
+  /** planes on the ground or low over the square, and the way each points */
+  planes?: () => { x: number; z: number; yaw: number }[];
   lifts?: () => { x: number; z: number }[];
   drafts?: () => { x: number; z: number }[];
   /** people carrying boom boxes */
@@ -168,6 +171,19 @@ export class HUD {
     if (show('water')) for (const w of md.waterlines) { if (!near(w.pts)) continue; g.lineWidth = Math.max(2, w.width * k); line(w.pts); g.stroke(); }
     // (falls: white across the blue)
     if (show('water') && this.falls.length) { g.strokeStyle = '#ffffff'; for (const f of this.falls) { if (f.drop < 2.5 || !near(f.pts)) continue; g.lineWidth = Math.max(2, 5 * k); line(f.pts); g.stroke(); } g.strokeStyle = MAP_COLS.water; }
+    // airports: aprons, taxiways, then the runways with their centre lines
+    if (show('plaza')) {
+      const a = md.aero;
+      g.fillStyle = MAP_COLS.parking; for (const p of a.aprons) if (near(p.outer)) { poly(p.outer); g.fill(); }
+      g.strokeStyle = '#4b3d80'; for (const t of a.taxiways) if (near(t.pts)) { g.lineWidth = Math.max(1, t.width * k * 0.7); line(t.pts); g.stroke(); }
+      g.lineCap = 'butt';
+      for (const r of a.runways) if (r.here) {
+        const cut = clipLine([r.ax, r.az, r.bx, r.bz], md.half)[0]?.pts; if (!cut || !near(cut)) continue;
+        g.strokeStyle = r.soft ? '#4d7a5c' : '#8d7fc4'; g.lineWidth = Math.max(3, r.width * k); line(cut); g.stroke();
+        if (!r.soft) { g.strokeStyle = '#fffbe0'; g.lineWidth = Math.max(0.8, 1.6 * k); g.setLineDash([Math.max(5, 30 * k), Math.max(4, 20 * k)]); line(cut); g.stroke(); g.setLineDash([]); }
+      }
+      g.lineCap = 'round';
+    }
     for (const r of md.roads) {
       const kind = r.car ? (/motorway|trunk|primary|secondary/.test(r.cls) ? 'major' : 'street') : 'path';
       if (!show(kind) || !near(r.pts)) continue;
@@ -369,6 +385,7 @@ export class HUD {
       for (const o of this.extras.trains?.() ?? []) if (inView(o.x, o.z)) { const [x, y] = P(o.x, o.z); drawTrain(g, x, y, ms * 1.25); }
     }
     if (show('boats')) for (const o of this.extras.boats?.() ?? []) if (inView(o.x, o.z)) { const [x, y] = P(o.x, o.z); drawBoat(g, x, y, ms * 1.1); }
+    if (show('planes')) for (const o of this.extras.planes?.() ?? []) if (inView(o.x, o.z)) { const [x, y] = P(o.x, o.z); drawPlane(g, x, y, ms * 1.05, Math.PI - o.yaw); }
     // the high route's wires and bridges, the lifts and the updrafts
     if (show('highway')) for (const l of this.extras.high?.() ?? []) {
       const [ax, ay] = P(l.a.x, l.a.z), [bx, by] = P(l.b.x, l.b.z);

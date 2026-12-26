@@ -32,6 +32,8 @@ import { DensityMap } from './sim/density';
 import { Traffic } from './sim/traffic';
 import { Trains } from './sim/trains';
 import { Boats } from './sim/boats';
+import { Flights } from './sim/flights';
+import { runwaysNear } from './geo/aero';
 import { Crowd } from './sim/crowd';
 import { crowdSeed, planIndoors } from './sim/indoors';
 import { Locals, CHARACTERS } from './sim/locals';
@@ -71,7 +73,7 @@ import { Overlay } from './render/fx';
 import { CrewPreview } from './ui/crewpreview';
 import { HUD, MAP_COLS, MAP_LAYERS, MAP_GROUND, HELP_NAMES, wallLayer, type MapLayer } from './ui/hud';
 import { BuildViz } from './ui/buildviz';
-import { MARK, markIcon, drawYou, drawCan, drawPin, drawSkater, strokeRoute, drawFlag, drawShop, drawLift, drawDraft, drawRadio, drawDoor, drawBoat, drawTrain } from './ui/mapmarks';
+import { MARK, markIcon, drawYou, drawCan, drawPin, drawSkater, strokeRoute, drawFlag, drawShop, drawLift, drawDraft, drawRadio, drawDoor, drawPlane, drawBoat, drawTrain } from './ui/mapmarks';
 import { Gangs } from './sim/gangs';
 import { GlassRoofs } from './game/glassroof';
 import { Secrets, NAMES, unseen } from './game/secrets';
@@ -151,6 +153,7 @@ if (['live', 'day', 'sunset', 'night'].includes(q.get('time') ?? '')) settings.t
 // ---------------------------------------------------------------------------
 const app = document.getElementById('app')!;
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false, preserveDrawingBuffer: q.has('bot') });
+renderer.localClippingEnabled = true; // (planes rolling out over the square's edge)
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 // (reading each shader's log back makes the first frame wait for the GPU to finish compiling it)
 renderer.debug.checkShaderErrors = import.meta.env.DEV && !q.has('prof');
@@ -262,6 +265,7 @@ hud.extras.doors = () => city?.world.rooms.flatMap((r) => (unseen(r) ? [] : r.do
 hud.extras.tracks = () => trains?.lines ?? [];
 hud.extras.trains = () => trains?.trains.flatMap((t) => { const c = t.coaches[t.coaches.length >> 1]; return c.on ? [c] : []; }) ?? [];
 hud.extras.boats = () => boats?.list ?? [];
+hud.extras.planes = () => flights?.shown() ?? [];
 hud.extras.lifts = () => city?.high.hoists.list ?? [];
 hud.extras.drafts = () => city?.high.drafts.list ?? [];
 hud.extras.lines = () => (city?.kit.lines.lines ?? []).map((l) => ({ path: l.path, col: l.colour, name: l.name }));
@@ -306,6 +310,7 @@ const bigMap = h(`<div class="bigmap hidden"><div class="bmwrap">
       ${legendRow(markIcon((g, s) => { g.lineCap = 'round'; for (const [w, c, d] of [[7, '#14082b', []], [3.6, '#22e4ff', [6, 5]]] as [number, string, number[]][]) { g.strokeStyle = c; g.lineWidth = w * s * 0.8; g.setLineDash(d.map((v) => v * s)); g.beginPath(); g.moveTo(7 * s, 22 * s); g.lineTo(16 * s, 12 * s); g.lineTo(27 * s, 9 * s); g.stroke(); } g.setLineDash([]); g.fillStyle = '#22e4ff'; g.strokeStyle = '#14082b'; g.lineWidth = 2 * s; g.beginPath(); g.arc(7 * s, 22 * s, 4.5 * s, 0, 7); g.fill(); g.stroke(); }), 'SKATE LINE', 'OVER THE ROOFTOPS', 'lines')}
       ${legendRow(markIcon((g, s) => drawTrain(g, 15 * s, 15 * s, s * 1.2)), 'TRAIN', 'AND ITS TRACKS', 'trains')}
       ${legendRow(markIcon((g, s) => drawBoat(g, 15 * s, 15 * s, s * 1.2)), 'BOAT', 'JUMP ABOARD', 'boats')}
+      ${legendRow(markIcon((g, s) => drawPlane(g, 15 * s, 15 * s, s * 1.15, 0.6)), 'PLANE', 'ITS WINGS ARE FAIR GAME', 'planes')}
       ${legendRow(markIcon((g, s) => strokeRoute(g, [[3 * s, 22 * s], [12 * s, 8 * s], [19 * s, 20 * s], [28 * s, 7 * s]], s * 0.7)), 'YOUR ROUTE', '', 'route')}
     </div>
     <div class="lgsec"><div class="lgtitle">STREETS</div><div class="lggrid">
@@ -378,6 +383,7 @@ function updateLegend() {
   set('lines', ln ? `${ln}` : null);
   set('trains', trains?.trains.length ? `${trains.trains.length}` : null);
   set('boats', boats?.list.length ? `${boats.list.length}` : null);
+  { const n = flights?.shown().length ?? 0; set('planes', n ? `${n}` : null); }
   const sk = hud.extras.skaters?.().length ?? 0;
   set('skaters', sk ? `${sk}` : null);
   const bx = hud.extras.radios?.().length ?? 0;
@@ -1027,6 +1033,7 @@ let session: Session | null = null;
 let traffic: Traffic | null = null;
 let trains: Trains | null = null;
 let boats: Boats | null = null;
+let flights: Flights | null = null;
 let crowd: Crowd | null = null;
 let locals: Locals | null = null;
 let fauna: Fauna | null = null;
@@ -1104,6 +1111,7 @@ function applyTime() {
   city.setNight(th.night);
   trains?.setNight(th.night);
   boats?.setNight(th.night);
+  flights?.setNight(th.night);
   post.paperNight = th.night;
 }
 
@@ -1125,8 +1133,8 @@ function teardown() {
   fullMap?.dispose(); fullMap = null;
   busy.stop();
   document.body.classList.remove('has-mag', 'has-ladder', 'has-rocket');
-  audio?.loop('roll', 0); audio?.loop('falls', 0);
-  scene = null; city = null; session = null; traffic = null; trains = null; boats = null; crowd = null; locals = null; fauna = null; clutter = null; graffiti = null; hud.graffiti = null; sky = null;
+  audio?.loop('roll', 0); audio?.loop('falls', 0); audio?.loop('jet', 0); audio?.loop('prop', 0);
+  scene = null; city = null; session = null; traffic = null; trains = null; boats = null; flights = null; crowd = null; locals = null; fauna = null; clutter = null; graffiti = null; hud.graffiti = null; sky = null;
   // (the lights know their scene: holding them kept the whole old square alive on the globe)
   hemi = null; sun = null;
 }
@@ -1257,6 +1265,8 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     terrainP.catch(() => {});
     // and the walls' paint needs only the place: done while the map downloads
     paintAhead(p.lat, p.lon, signal);
+    // (and the runways round about, for whose planes come over)
+    const strips = runwaysNear(p.lat, p.lon);
     status('fetching the streets from OpenStreetMap…', 0.05);
     await swReady;
     let osm: OsmData;
@@ -1283,7 +1293,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     osm.elements.sort((a, b) => (a.type < b.type ? -1 : a.type > b.type ? 1 : a.id - b.id));
     prof.mark('sort');
     await breathe(); if (signal.aborted) return;
-    const md = await steps(readOsm(osm, p.lat, p.lon, HALF));
+    const md = await steps(readOsm(osm, p.lat, p.lon, HALF, await strips));
     prof.mark('parse');
     // ?edge=sketch: past the edge, the rest of the download is drawn as a sketch (off by default: it costs about 5% of a frame)
     const ring = q.get('edge') === 'sketch' ? parseOsm(pastEdge(osm, md.proj, HALF), p.lat, p.lon, HALF + EDGE_MARGIN) : null;
@@ -1291,7 +1301,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     post.thin = !!(md.parks.length || md.coasters.length || md.rides.length || md.slides.length || md.venues.some((v) => v.kind === 'farm'));
     prof.mark('parse past the edge');
     await breathe(); if (signal.aborted) return;
-    const empty = md.buildings.length + md.roads.length < 3;
+    const empty = md.buildings.length + md.roads.length < 3 && !md.aero.runways.some((r) => r.here);
     if (!here.name) here.name = md.label || (empty ? 'The Wilds' : 'Somewhere');
     status('reading the topography…', 0.3);
     // (rooftops taken back out of the topography, where the tiles carry them)
@@ -1341,6 +1351,9 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     // boats, wherever there's water enough
     boats = new Boats(md, c.world, { region: region.id, country: countryAt(p.lat, p.lon), lat: p.lat, lon: p.lon }, seedFor(p.lat, p.lon) ^ 0xb0a7);
     prof.mark('boats');
+    // planes: in and out of the airport if there's one here, over the top on their way to one, or just high up
+    flights = new Flights(md, c.world, c.field, seedFor(p.lat, p.lon) ^ 0xa1f);
+    prof.mark('flights');
     await pause(); if (signal.aborted) return;
     // (whoever's in the rooms: planned a room at a time)
     const indoor = await steps(planIndoors(c.world.rooms, c.world, crowdSeed(seedFor(p.lat, p.lon) ^ 0x9e3779b9), settings.quality ? 1 : 0.6)); if (signal.aborted) return;
@@ -1460,9 +1473,9 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     const gapScorer = new GapScorer(c.kit.lines, c.world, (name, col, n, of) => say(name, col, `gap ${n}/${of}`));
     // (right after the traffic, which starts the list of moving surfaces afresh each frame)
     { const pw = powers; secrets = new Secrets(c.world, md.proj, (r, n, of, pts) => { say('SECRET FOUND', '#ffd23a', `${NAMES[r.secret!]} · ${n}/${of}`, 'win'); pw?.earn(pts); }); }
-    session.actors.push(secrets, traffic, trains, boats, c.high.hoists, crowd, fauna, graffiti, clutter, locals, districts, new GlassRoofs(c.world), ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, boomboxes, sights, gapScorer);
+    session.actors.push(secrets, traffic, trains, boats, flights, c.high.hoists, crowd, fauna, graffiti, clutter, locals, districts, new GlassRoofs(c.world), ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, boomboxes, sights, gapScorer);
     { const cr = crowd, gg = gangs, ss = session; ss.witnesses.push((at, k) => { cr.witness(at, k, ss); gg.witness(at, k); }); }
-    scene.add(session.group, traffic.group, trains.group, boats.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group, mag.group, ladder.group, gangs.group, boomboxes.group);
+    scene.add(session.group, traffic.group, trains.group, boats.group, flights.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group, mag.group, ladder.group, gangs.group, boomboxes.group);
     if (stores) scene.add(stores.group);
     await fontReady(design); await graffiti.setDesign(design);
     prof.mark('tag design');
@@ -2063,6 +2076,7 @@ function frame(now: number) {
     // two half steps when the frame was long, so fast skaters don't tunnel
     const steps = dt > 1 / 40 ? 2 : 1;
     if (city?.falls.list.length) { const [loud, deep] = city.falls.roar(session.player.pos); audio?.loop('falls', loud * 0.55, 1.15 - deep * 0.45, 900 + loud * 9000); }
+    if (flights && audio) for (const [k, g, rate, cut] of flights.hear(session.camera.cam)) audio.loop(k, g, rate, cut);
     // under the lamps of a room at night, whoever's in it is lit up too
     if (city && hemi && city.world.rooms.length) {
       const p = session.player.pos, r = city.world.roomAt(p.x, p.y + 0.3, p.z);
@@ -2132,4 +2146,4 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { fps, get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get trains() { return trains; }, get boats() { return boats; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };
+(window as unknown as Record<string, unknown>).cel = { fps, get flights() { return flights; }, get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get trains() { return trains; }, get boats() { return boats; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };

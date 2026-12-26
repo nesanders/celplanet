@@ -207,7 +207,7 @@ function guessLevels(b: Building, density: number, r: () => number) {
   if (k === 'terrace') return 3;
   if (/^(industrial|warehouse|manufacture|hangar|barn|greenhouse|farm_auxiliary)$/.test(k)) return 2;
   if (/^(church|cathedral|mosque|temple|chapel)$/.test(k)) return 4;
-  if (k === 'school' || k === 'kindergarten') return 3;
+  if (k === 'school' || k === 'kindergarten' || k === 'terminal') return 3;
   // (nobody has mapped it, so it's no landmark tower: a few floors, the small ones fewer)
   if (b.traced) return b.area < 45 ? 1 + Math.round(r() * 1.6) : b.area < 350 ? 2 + Math.round(r() * 2.2) : 1 + Math.round(r() * (1 + density * 3));
   if (b.area < 60) return 1 + Math.round(r() * 1.5 + density * 2);
@@ -702,7 +702,7 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
     // a telescope's enclosure: a white drum under a dome (the map rarely says more than its name)
     const scope = !b.landmark && !b.part && (b.kind === 'observatory' || /telescope|observator|teleskop|telescopio|observatoire/i.test(b.name ?? '')) && b.area < 2500 && !b.roofShape;
     const towerish = b.area < 400 && (b.kind === 'tower' || TOWER_NAME.test(b.name ?? ''));
-    const facade: Facade = b.use === 'park' ? 'park' : b.landmark ? monumentStyle(b, region) : scope ? 'shed' : towerish && height > 12 ? 'stone' : b.use === 'greenhouse' ? 'glass' : /^(garage|garages|shed|industrial|warehouse|manufacture|hangar|barn|carport|service)$/.test(b.kind) ? 'shed'
+    const facade: Facade = b.use === 'park' ? 'park' : b.landmark ? monumentStyle(b, region) : scope ? 'shed' : towerish && height > 12 ? 'stone' : b.use === 'greenhouse' || (b.kind === 'terminal' && b.area > 400) ? 'glass' : /^(garage|garages|shed|industrial|warehouse|manufacture|hangar|barn|carport|service)$/.test(b.kind) ? 'shed'
       : b.use === 'market' && height < 12 ? 'shed'
       : height > 24 && !b.use && b.area > 150 && (/^(commercial|office|retail|hotel|yes)$/.test(b.kind)) ? 'glass'
         : /^(house|detached|semidetached_house|bungalow|terrace|farm|cabin|church|chapel)$/.test(b.kind) || height < 8 ? 'house' : 'flats';

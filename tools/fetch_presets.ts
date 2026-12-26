@@ -23,7 +23,7 @@ const SERVERS = [
   'https://overpass.private.coffee/api/interpreter',
   'https://overpass-api.de/api/interpreter',
 ];
-const KEEP = new Set(('access amenity area barrier bridge building building:colour building:levels building:material building:min_level ' +
+const KEEP = new Set(('access aeroway amenity area barrier bridge building building:colour building:levels building:material building:min_level ' +
   'building:part colour emergency foot height highway historic indoor junction landuse lanes layer leisure level location man_made ' +
   'min_height motor_vehicle name name:en natural office oneway place public_transport railway religion roof:levels service shop ' +
   'sidewalk sport tourism tunnel type water waterway width surface smoothness lit roof:shape roof:colour roof:height crane:type tower:type ' +
@@ -38,7 +38,8 @@ function trimTags(t?: Record<string, string>) {
   if (!t) return undefined;
   const o: Record<string, string> = {};
   let n = 0;
-  for (const k in t) if (KEEP.has(k)) { o[k] = t[k]; n++; }
+  // (a runway's or a stand's number is worth keeping; every road's isn't)
+  for (const k in t) if (KEEP.has(k) || (t.aeroway && /^(ref|iata)$/.test(k))) { o[k] = t[k]; n++; }
   return n ? o : undefined;
 }
 

@@ -1,5 +1,6 @@
 import { carveCliffs, edges, terraces } from './falls';
 import * as THREE from 'three';
+import { hasField, zone } from '../geo/aero';
 import type { MapData, Area, Road } from '../geo/mapdata';
 import type { Terrain } from '../geo/elevation';
 import { pointInRing, bounds, Pts, segDist, RingIndex } from '../geo/geom';
@@ -214,6 +215,8 @@ export function* carveWater(world: World, md: MapData, terrain: Terrain): Genera
     }
   }
   yield;
+  // (airfields are dry, whatever the heights or an old outline say)
+  if (hasField(md.aero)) { const on = zone(md.aero, md.half, 4, 14, 6); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (wet[j * n + i] && on(hf.x0 + i * hf.step, hf.z0 + j * hf.step)) wet[j * n + i] = 0; }
   world.sea = wet.map((w) => (w === 2 ? 1 : 0));
   const urban = new Uint8Array(n * n);
   // connected bodies, each levelled at its lowest dry neighbour
@@ -459,7 +462,7 @@ export class GroundArt {
   private urbanC: Float32Array | null = null;
   constructor(private md: MapData, roadsOnGround: Road[], private opts: PaintOpts) {
     this.car = roadsOnGround.filter((r) => r.car).sort((a, b) => a.width - b.width);
-    this.foot = roadsOnGround.filter((r) => !r.car);
+    this.foot = roadsOnGround.filter((r) => !r.car && !r.airside);
   }
 
   /**
@@ -649,11 +652,16 @@ export class GroundArt {
         }
         g.restore(); continue;
       }
+      if (q.t === 'text') {
+        const r = q.h * (0.6 + q.str.length * 0.5); if (!P.sees({ minX: q.x - r, maxX: q.x + r, minZ: q.z - r, maxZ: q.z + r })) continue;
+        g.save(); g.translate(P.px(q.x), P.pz(q.z)); g.rotate(q.ang + Math.PI / 2); g.scale((q.h * k * 0.72) / 72, (q.h * k) / 72);
+        g.fillStyle = q.col; g.font = '100px "Rubik Mono One", "Arial Black", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillText(q.str, 0, 36); g.restore(); continue;
+      }
       const pts = q.t === 'poly' ? q.outer : q.pts;
       if (!P.sees(bbox(q, pts), 3)) continue;
       if (q.clip) { g.save(); g.beginPath(); P.ring(q.clip); g.clip(); }
       if (q.t === 'poly') P.poly({ outer: q.outer, holes: q.holes ?? [] }, q.fill);
-      else if (q.closed) { g.strokeStyle = q.col; g.lineWidth = Math.max(0.7, q.w * k); g.lineJoin = 'round'; g.beginPath(); P.ring(q.pts); g.stroke(); } else P.line(q.pts, q.w, q.col, q.dash, 'butt');
+      else if (q.closed) { g.strokeStyle = q.col; g.lineWidth = Math.max(0.7, q.w * k); g.lineJoin = 'round'; g.beginPath(); P.ring(q.pts); g.stroke(); } else P.line(q.pts, q.w, q.col, q.dash, q.round ? 'round' : 'butt');
       if (q.clip) g.restore();
     }
     for (const wl of md.waterlines) if (P.sees(bbox(wl, wl.pts), wl.width)) P.line(wl.pts, wl.width, PAINT.water);

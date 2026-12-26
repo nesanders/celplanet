@@ -22,6 +22,7 @@ import { buildHeights, type Heights } from './heights';
 import { buildParks, type Parks } from './parklife';
 import { planPlay, buildPlay, type Play } from './playground';
 import { buildVenues, type Venues } from './venues';
+import { buildField, clearOfField, gradeField, smoothField, type Field } from './airport';
 import { regionAt } from '../geo/region';
 import { buildFeatures, Features } from './mapfeatures';
 import { buildSigns } from './signs';
@@ -30,7 +31,7 @@ import { buildScaffolds } from './scaffold';
 import { buildStreetWorks } from './streetworks';
 import { buildBanners } from './banners';
 import { buildSkateKit, SkateKit } from './skatekit';
-import { buildRoughness } from './surfaces';
+import { buildRoughness, ROUGH_CELL } from './surfaces';
 import { toon } from '../render/toon';
 import { prof } from '../core/prof';
 import { DistanceCull, releaseAfterUpload } from '../render/cull';
@@ -50,6 +51,8 @@ export interface City {
   /** playground equipment */
   play: Play;
   venues: Venues;
+  /** the airport, if there's any of one here, and the runways it's in line with */
+  field: Field;
   /** the high route, the lifts and the updrafts */
   high: Heights;
   falls: Falls;
@@ -97,6 +100,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   const urbanWater = await steps(carveWater(world, md, terrain));
   const crossings = bridgeCrossings(md, world);
   await steps(gradeRoads(world, md));
+  await steps(gradeField(world, md));
   prof.mark('water');
   await pause();
   // shop signs and tags are painted with the game's fonts: make sure they've arrived
@@ -123,6 +127,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   await pause();
   const groundRoads = md.roads.filter((r) => !el.decks.has(r));
   world.rough = buildRoughness(md, groundRoads);
+  smoothField(md, world.rough, ROUGH_CELL);
   // small things (the skate kit, props, scaffolds, street works) and big ones (decks, towers, cranes)
   // merge apart, in squares of a chunk when they're to be culled
   const cell = opts.split ? (md.half * 2) / 8 : 0;
@@ -141,6 +146,8 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   const vseed = Math.abs(Math.round(md.proj.lat0 * 1e4) * 11 ^ Math.round(md.proj.lon0 * 1e4) * 3);
   const venues = await steps(buildVenues(md, world, roads, vseed, regionAt(md.proj.lat0, md.proj.lon0).id));
   prof.mark('venues');
+  const field = await steps(buildField(md, world, buildings.infos, roads, regionAt(md.proj.lat0, md.proj.lon0).id, vseed));
+  prof.mark('airport');
   const gear = planPlay(md, world, roads, Math.abs(Math.round(md.proj.lat0 * 1e4) * 5 ^ Math.round(md.proj.lon0 * 1e4)));
   prof.mark('plan playgrounds');
   const art = new GroundArt(md, groundRoads, { sunDir: opts.sunDir, roofOf: (i) => buildings.infos[i].height, size: opts.texSize, cover });
@@ -167,10 +174,10 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   // ground kept for the rides: no ramp, bench or can goes there (moving things pass through)
   for (const r of md.rides) { const R = rideRoom(r), s = new Oriented(r.x, r.z, 0, world.terrainAt(r.x, r.z), -R, R, -R, R, (u, v) => (u * u + v * v < R * R ? 1 : -Infinity), 'ride ground'); (s as Surface).soft = true; world.add(s); }
   const play = buildPlay(gear, world);
-  group.add(play.group, venues.group);
+  group.add(play.group, venues.group, field.group);
   prof.mark('playgrounds');
   world.asking = 'trees';
-  const props = await steps(buildProps(md, world, roads, groundRoads, B, opts.detail, clearOfRides(md, cover.treeOk)));
+  const props = await steps(buildProps(md, world, roads, groundRoads, B, opts.detail, clearOfField(md, clearOfRides(md, cover.treeOk))));
   world.asking = '';
   group.add(props.group);
   prof.mark('props');
@@ -241,22 +248,22 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   spawn.y = world.groundAt(spawn.x, spawn.z);
   prof.mark('spawn');
   const stats: Record<string, number> = {
-    buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, ...features.counts, ...parks.counts, playgrounds: md.playgrounds.length, ...play.counts, ...venues.counts, ...high.counts, interiors: interiors?.rooms.length ?? 0, signs: signs.count, blades: signs.blades, billboards: boards.count, screens: boards.screens, scaffolds: scaffolds.count, works: street.works, foodTrucks: street.foodTrucks, movers: street.movers, docks: street.docks, banners: banners.count, quays: quays.count, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined, crossings, overRoads,
+    buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, ...features.counts, ...parks.counts, playgrounds: md.playgrounds.length, ...play.counts, ...venues.counts, ...field.counts, ...high.counts, interiors: interiors?.rooms.length ?? 0, signs: signs.count, blades: signs.blades, billboards: boards.count, screens: boards.screens, scaffolds: scaffolds.count, works: street.works, foodTrucks: street.foodTrucks, movers: street.movers, docks: street.docks, banners: banners.count, quays: quays.count, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined, crossings, overRoads,
   };
   // the beacons turn; everything else stays put
-  freezeStatic(group, [...features.movers, ...parks.movers, ...play.movers, ...venues.movers, ...high.movers]);
+  freezeStatic(group, [...features.movers, ...parks.movers, ...play.movers, ...venues.movers, ...field.movers, ...high.movers]);
   const cull = new DistanceCull();
-  for (const g of [buildings.group, quays.group, bigs, features.group, boards.group, signs.group, props.group, parks.big, play.big, venues.big, high.still]) cull.add(g, false);
+  for (const g of [buildings.group, quays.group, bigs, features.group, boards.group, signs.group, props.group, parks.big, play.big, venues.big, field.big, high.still]) cull.add(g, false);
   for (const g of group.children) if (g.name === 'terrain') cull.add(g, false);
-  for (const g of [smalls, kit.group, parks.small, play.small, venues.small]) cull.add(g, true);
+  for (const g of [smalls, kit.group, parks.small, play.small, venues.small, field.small]) cull.add(g, true);
   cull.moved = ground.at;
   stats.culled = cull.count;
   if (opts.lean) stats.released = releaseAfterUpload(group);
   prof.mark('cull setup');
   progress(0.9, 'ready');
   return {
-    md, world, group, el, buildings, props, kit, features, parks, play, venues, high, falls, roads, spawn, stats, near: nearGround, extras: [...street.where, ...banners.where], cull,
-    update(dt, t, who) { props.update(dt, t); kit.update(dt, t); features.update(dt, t); parks.update(dt, t, who ?? null, cull.view); play.update(dt, who ?? null); venues.update(dt, who ?? null); boards.update(t); high.update(dt); falls.update(dt); if (who) interiors?.update(who); interiors?.tick(dt); },
-    setNight(k) { ring?.setNight(k); buildings.setNight(k); props.setNight(k); features.setNight(k); parks.setNight(k); play.setNight(k); venues.setNight(k); falls.setNight(k); signs.setNight(k); boards.setNight(k); },
+    md, world, group, el, buildings, props, kit, features, parks, play, venues, field, high, falls, roads, spawn, stats, near: nearGround, extras: [...street.where, ...banners.where], cull,
+    update(dt, t, who) { props.update(dt, t); kit.update(dt, t); features.update(dt, t); parks.update(dt, t, who ?? null, cull.view); play.update(dt, who ?? null); venues.update(dt, who ?? null); field.update(dt, who ?? null); boards.update(t); high.update(dt); falls.update(dt); if (who) interiors?.update(who); interiors?.tick(dt); },
+    setNight(k) { ring?.setNight(k); buildings.setNight(k); props.setNight(k); features.setNight(k); parks.setNight(k); play.setNight(k); venues.setNight(k); field.setNight(k); falls.setNight(k); signs.setNight(k); boards.setNight(k); },
   };
 }

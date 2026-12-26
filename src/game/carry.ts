@@ -10,7 +10,7 @@ import type { Session } from './session';
 
 /** what getting on each is worth */
 const RIDE: Record<string, [string, number]> = {
-  'car roof': ['CAR SURF', 150], 'train roof': ['TRAIN SURF', 250], boat: ['BOAT HOP', 200], roundabout: ['ROUNDABOUT', 50],
+  'car roof': ['CAR SURF', 150], 'train roof': ['TRAIN SURF', 250], boat: ['BOAT HOP', 200], 'plane wing': ['WING SURF', 300], 'plane roof': ['PLANE RIDER', 300], roundabout: ['ROUNDABOUT', 50],
   carousel: ['CAROUSEL', 100], teacups: ['TEACUPS', 100], 'drop tower': ['DROP TOWER', 300], 'big wheel': ['WHEEL RIDER', 300],
 };
 /** further than this in one frame isn't moving, it's being put somewhere else */

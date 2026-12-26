@@ -47,6 +47,7 @@ export function overpassQuery(lat: number, lon: number) {
   way["highway"](${bb});
   way["railway"~"^(rail|light_rail|subway|tram|narrow_gauge|monorail|platform)$"](${bb});
   way["public_transport"="platform"](${bb});
+  nwr["aeroway"](${bb});
   way["natural"~"^(water|wood|scrub|grassland|beach|sand|heath|wetland|bare_rock|coastline)$"](${bb});
   way["waterway"](${bb});
   node["waterway"="waterfall"](${bb});

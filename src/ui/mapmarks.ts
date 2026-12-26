@@ -5,7 +5,7 @@
 
 export const INK = '#14082b';
 export const MARK = {
-  you: '#ffd400', tag: '#ff2e88', piece: '#ff8a1a', roof: '#1ee3ff', done: '#9b93b8', can: '#5cff6a', route: '#ff2e88', skater: '#fffbe0', flag: '#b06aff', lift: '#5cff6a', draft: '#ff8a2e', high: '#ffc21a', radio: '#ff9ec9', train: '#7ee0c8', boat: '#6fb8ff',
+  you: '#ffd400', tag: '#ff2e88', piece: '#ff8a1a', roof: '#1ee3ff', done: '#9b93b8', can: '#5cff6a', route: '#ff2e88', skater: '#fffbe0', flag: '#b06aff', lift: '#5cff6a', draft: '#ff8a2e', high: '#ffc21a', radio: '#ff9ec9', train: '#7ee0c8', boat: '#6fb8ff', plane: '#ffb35c',
 };
 export type SpotKind = 'tag' | 'piece' | 'roof';
 
@@ -108,6 +108,15 @@ export function drawTrain(g: CanvasRenderingContext2D, x: number, y: number, s: 
   g.fillStyle = MARK.train; g.beginPath(); g.roundRect(x - 7.5 * s, y - 10 * s, 15 * s, 17 * s, 4 * s); g.fill(); g.stroke();
   g.fillStyle = INK; g.beginPath(); g.roundRect(x - 4.8 * s, y - 6.8 * s, 9.6 * s, 6 * s, 1.5 * s); g.fill();
   g.fillStyle = '#fffbe0'; for (const d of [-1, 1]) { g.beginPath(); g.arc(x + d * 3.8 * s, y + 3 * s, 1.5 * s, 0, 7); g.fill(); }
+  g.restore();
+}
+
+/** a plane from above, pointing `yaw` round from up */
+export function drawPlane(g: CanvasRenderingContext2D, x: number, y: number, s: number, yaw: number) {
+  g.save(); g.translate(x, y); g.rotate(yaw); g.scale(s, s);
+  g.lineJoin = 'round'; g.strokeStyle = INK; g.lineWidth = 2.4; g.fillStyle = MARK.plane;
+  g.beginPath(); [[0, -11], [2, -8], [2.2, -3], [11, 3.5], [11, 6], [2, 3.4], [1.6, 8], [4.6, 10.4], [4.6, 12], [0, 11]].forEach(([a, b], i) => (i ? g.lineTo(a, b) : g.moveTo(a, b)));
+  [[-4.6, 12], [-4.6, 10.4], [-1.6, 8], [-2, 3.4], [-11, 6], [-11, 3.5], [-2.2, -3], [-2, -8]].forEach(([a, b]) => g.lineTo(a, b)); g.closePath(); g.stroke(); g.fill();
   g.restore();
 }
 

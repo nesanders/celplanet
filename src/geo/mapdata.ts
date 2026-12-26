@@ -9,6 +9,7 @@ import { gearAt, gearKind, patchAt, settlePlay, type Gear, type Playground } fro
 import type { PlayPaint } from '../world/playground';
 import { settleVenues, venueOf, type Venue } from './venues';
 import type { Ink } from '../world/venues/kit';
+import { isControl, noAero, readAero, readAeroArea, settleAero, markAirside, type Aero, type Listed, type Strip } from './aero';
 import { joinTrack, rideKind, settleParks, trackWay, type CoasterRun, type Park, type Ride, type SlideLine, type TrackWay } from './parks';
 
 export interface Building {
@@ -92,6 +93,8 @@ export interface Road {
   bridge: boolean;
   layer: number;
   car: boolean;
+  /** a lane for an airport's own trucks, painted with the apron (world/airport.ts) */
+  airside?: boolean;
   /** closed to traffic for the session (road works, a moving truck in the way) */
   closed?: boolean;
   foot: boolean;
@@ -214,6 +217,8 @@ export interface MapData {
   playgrounds: Playground[]; playPaint?: PlayPaint;
   /** skateparks, courts, pools, building sites and so on; and what's painted on the ground for them */
   venues: Venue[]; venueInk?: Ink[];
+  /** airports: runways (those in line with the square too), taxiways, stands and the rest */
+  aero: Aero;
   /** a nearby place name for the HUD */
   label: string;
   /** the bus, trolleybus and tram routes through the square: how many of each, and who runs them ('operator|network') */
@@ -417,17 +422,18 @@ function poiKind(t: Record<string, string>): PoiKind | null {
   return null;
 }
 
-export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): MapData {
-  const it = readOsm(osm, lat, lon, half);
+export function parseOsm(osm: OsmData, lat: number, lon: number, half: number, runways: Listed[] = []): MapData {
+  const it = readOsm(osm, lat, lon, half, runways);
   for (;;) { const r = it.next(); if (r.done) return r.value; }
 }
 
 /** a waterfall somebody built: a fountain, or the one in the mall */
 const made = (t: Record<string, string>) => t.amenity === 'fountain' || !!t.artwork_type || t.indoor === 'yes' || !!t.fountain;
 
-/** the same, a step at a time */
-export function* readOsm(osm: OsmData, lat: number, lon: number, half: number): Generator<void, MapData> {
+/** the same, a step at a time; `runways`: the listed ones round about (aero.ts) */
+export function* readOsm(osm: OsmData, lat: number, lon: number, half: number, runways: Listed[] = []): Generator<void, MapData> {
   const proj = new Proj(lat, lon);
+  const strips: Strip[] = [];
   const geomPts = (g: ({ lat: number; lon: number } | null)[] | undefined): Pts => {
     const out: Pts = [];
     for (const p of g ?? []) if (p) out.push(proj.x(p.lon), proj.z(p.lat));
@@ -445,7 +451,7 @@ export function* readOsm(osm: OsmData, lat: number, lon: number, half: number): 
     if (cur.length >= 4) parts.push(cur);
     return parts;
   };
-  const md: MapData = { proj, half, buildings: [], roads: [], areas: [], waterlines: [], railways: [], pois: [], barriers: [], places: [], structures: [], artLines: [], parks: [], coasters: [], slides: [], rides: [], playgrounds: [], venues: [], label: '' };
+  const md: MapData = { proj, half, buildings: [], roads: [], areas: [], waterlines: [], railways: [], pois: [], barriers: [], places: [], structures: [], artLines: [], aero: noAero(), parks: [], coasters: [], slides: [], rides: [], playgrounds: [], venues: [], label: '' };
   const track: TrackWay[] = [], gear: Gear[] = [];
   const closed = (p: Pts) => p.length >= 8 && Math.abs(p[0] - p[p.length - 2]) < 0.01 && Math.abs(p[1] - p[p.length - 1]) < 0.01;
   const placeCounts = new Map<string, number>();
@@ -457,6 +463,15 @@ export function* readOsm(osm: OsmData, lat: number, lon: number, half: number): 
     const h = num(t.height);
     const radius = ring ? Math.min(30, Math.sqrt(Math.abs(ringArea(ring)) / Math.PI)) : 0;
     md.structures.push({ x, z, kind, height: isFinite(h) ? Math.min(h, 850) : STRUCT_H[kind] ?? 30, name: t.name, sub: t['crane:type'] ?? t['tower:type'], outer: ring, radius });
+  };
+  /** a control tower: built as one, unless it's a big building with the tower on its roof */
+  const tower = (t: Record<string, string>, ring?: Pts, at?: [number, number]) => {
+    const is = isControl(t);
+    if (!is && !(t.man_made === 'tower' && !t['tower:type'] && !t.building)) return false;
+    const [x, z] = at ?? ringCentroid(ring!), h = num(t.height) || (num(t['building:levels']) || 0) * 3.6, area = ring ? Math.abs(ringArea(ring)) : 60;
+    if (Math.abs(x) > half - 6 || Math.abs(z) > half - 6 || area > 420) return false;
+    (is ? md.aero.towers : md.aero.maybe).push({ x, z, h: h > 9 ? Math.min(h, 140) : 0, r: Math.min(6, Math.max(2.2, Math.sqrt(area / Math.PI) * 0.75)) });
+    return is;
   };
   /**
    * A shoreline that runs off the map is closed outside the square, and nothing in its pieces says
@@ -499,6 +514,10 @@ export function* readOsm(osm: OsmData, lat: number, lon: number, half: number): 
         return hb.minX >= b.minX - 0.5 && hb.maxX <= b.maxX + 0.5 && hb.minZ >= b.minZ - 0.5 && hb.maxZ <= b.maxZ + 0.5;
       }).map((h) => orient(h, false));
       const ring = orient(co, true);
+      if (t.aeroway && (!t.building || t.building === 'no') && readAeroArea(md.aero, t, ring, ch)) continue;
+      // (a terminal or a hangar is a building whether or not it says so)
+      if (/^(terminal|hangar)$/.test(t.aeroway ?? '') && !t['building:part'] && (!t.building || /^(yes|no|transportation|commercial|public|industrial)$/.test(t.building))) t.building = t.aeroway;
+      if (tower(t, ring)) continue;
       if (t.tourism === 'theme_park' || t.leisure === 'water_park') md.parks.push({ outer: ring, holes: ch, name: t.name, water: t.leisure === 'water_park' && t.tourism !== 'theme_park' || undefined });
       // a ride mapped as an outline (often tagged as a building too): built as the ride
       if (t.leisure === 'playground') md.playgrounds.push({ outer: ring, holes: ch, name: t.name, gear: [] });
@@ -613,6 +632,8 @@ export function* readOsm(osm: OsmData, lat: number, lon: number, half: number): 
     if (e.type === 'node') {
       const k = poiKind(t);
       const x = proj.x(e.lon), z = proj.z(e.lat);
+      if (t.aeroway && readAero(md.aero, strips, t, [x, z], false, [false, false], half)) continue;
+      if (t.man_made === 'tower' && tower(t, undefined, [x, z])) continue;
       if (t.waterway === 'waterfall' || t.natural === 'waterfall') { if (!made(t) && Math.abs(x) < half && Math.abs(z) < half) (md.fallMarks ??= []).push({ pts: [x, z], kind: 'waterfall', name: t.name }); continue; }
       if (t.leisure === 'playground' && Math.abs(x) < half - 14 && Math.abs(z) < half - 14) { md.playgrounds.push({ outer: patchAt(x, z, 9), holes: [], name: t.name, gear: [], guess: true }); continue; }
       if (t.leisure === 'fitness_station' && Math.abs(x) < half - 14 && Math.abs(z) < half - 14) { md.venues.push({ kind: 'gym', outer: patchAt(x, z, 6), holes: [], name: t.name, guess: true }); continue; }
@@ -668,6 +689,10 @@ export function* readOsm(osm: OsmData, lat: number, lon: number, half: number): 
     if (pts.length < 4) continue;
     // (ruins and tombs look like houses from the air)
     if (!t.building && (t.historic === 'archaeological_site' || t.landuse === 'cemetery' || t.amenity === 'grave_yard') && closed(pts)) (md.relics ??= []).push(pts);
+    if (t.aeroway && !t.building) {
+      const g = w.geometry ?? [], rim = half + 34, out = (x: number, z: number) => Math.abs(x) > rim || Math.abs(z) > rim, n = pts.length;
+      if (readAero(md.aero, strips, t, pts, closed(pts), [!g[0] || out(pts[0], pts[1]), !g[g.length - 1] || out(pts[n - 2], pts[n - 1])], half)) continue;
+    }
     if (t.natural === 'coastline') {
       // kept whole (not clipped): which side is sea is read off the nearest stretch of it
       (md.coast ??= []).push(pts);
@@ -771,6 +796,8 @@ export function* readOsm(osm: OsmData, lat: number, lon: number, half: number): 
   assignUses(md, useMarks);
   settleParks(md);
   seatTowers(md);
+  settleAero(md, strips, runways, proj);
+  markAirside(md.aero, md.roads);
   return md;
 }
 
