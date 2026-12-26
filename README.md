@@ -523,7 +523,7 @@ an icon. Every wall you've hit shows your current tag.
   Overpass mirror (one request at a time, with pauses), keeps only the tags the game reads, and
   writes `public/presets/<slug>.json.gz` (about 0.2–0.5 MB each). Picking a preset loads that file
   instead of waiting on a map server; re-run the tool (`npx tsx tools/fetch_presets.ts <slug>…`)
-  to refresh them. The *Refresh preset maps* workflow (`.github/workflows/presets.yml`) does that
+  to refresh them, or with `--traced` to only look again for buildings OpenStreetMap lacks. The *Refresh preset maps* workflow (`.github/workflows/presets.yml`) does that
   for every preset on the 9th of each month: changed maps are committed and the site redeployed;
   a preset that no server will serve keeps its old map and opens a "Preset map refresh failed"
   issue, which the next clean run closes. Mount Everest is flagged as bare land and goes straight to the bare hills.
@@ -532,12 +532,18 @@ an icon. Every wall you've hit shows your current tag.
   `public/presets/<slug>.elev.gz` (decimetre steps, gzipped: 30–110 KB each, 1.9 MB for all 39,
   against 15–20 MB of raw tiles), identical to a live load to within 5 cm. A preset then needs no
   network at all; the monthly workflow bakes any preset that has no grid yet.
-- **Missing houses** (`src/geo/footprints.ts`). In small towns and the countryside people have often
-  drawn the streets but not the houses. When a square has over 350 m of residential street with no
-  building near it, the real ones come from Overture Maps' traced footprints (up to 2,500 a square).
-  Mapped buildings always win: a traced one that overlaps one of them, stands in water or sits in the
-  road is dropped. They're kept with the square, so it asks once. No answer within nine seconds, and
-  the square loads without them.
+- **Missing buildings** (`src/geo/footprints.ts`). OpenStreetMap is drawn by hand, and in many places
+  the streets are there but not everything along them: a few houses in Manhattan, 200 in Burlington,
+  ten thousand in Old Delhi. Every square gets the ones it lacks from Overture Maps' footprints, traced
+  from aerial photos, up to 12,000 of them (the biggest first; the same ones on phones and computers).
+  They're looked up while the map itself downloads, kept with the square, and add at most six seconds
+  to a load when the server doesn't answer. The presets have theirs built in.
+  Mapped buildings always win (`tidyTraced` in `mapdata.ts`, `src/geo/trim.ts`): a traced one that is the
+  same building as a mapped one goes; one that only touches a street, a track or a neighbour is cut back
+  along that edge, into two if a street runs through it, and goes if too little is left. None stand in
+  water, out at sea, on sand, on a pitch, in a graveyard or on an archaeological site: from the air, boats,
+  parasols, tombs and ruins look like roofs. Where they're packed wall to wall they become town houses of
+  two to four floors with shops below, elsewhere homes; a measured height is used when there is one.
 - **Statues** (`src/world/statues.ts`). What a statue is of, from its name and subject in the map,
   picks a figure: a robed torch-bearer, open arms, a seated Buddha, a veiled saint, a sword-bearer, a
   rider, an angel, someone seated, a bust, a sphinx, a lion, bull, horse, elephant, bear or dog, or a
@@ -1432,7 +1438,7 @@ voices); the game's tape is unchanged until a review is approved.
   tried in turn).
 - Buildings OpenStreetMap doesn't have: footprints traced from aerial photos (Microsoft's, Google's and
   others) from the [Overture Maps Foundation](https://docs.overturemaps.org/attribution) (ODbL), read
-  a few kilobytes at a time from its public tile file, and only for squares with bare streets. The quick
+  a few kilobytes at a time from its public tile file. The quick
   map comes from the same files: OpenStreetMap's data, and business names from Meta, Microsoft and others
   (CDLA-Permissive-2.0).
 - Place search and names: [Nominatim](https://nominatim.org/) (one request per search / pin drop).

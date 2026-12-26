@@ -198,7 +198,12 @@ export async function fetchTerrain(proj: Proj, half: number, step: number, statu
       return { hf: new Heightfield(n, -half, -half, step), raw, base: 0, ok: false };
     }
   }
-  if (!baked && favorites.has(proj.lat0, proj.lon0)) { const e = encodeGrid(raw.data, n, half, step); void storeFav('elev', proj.lat0, proj.lon0, e.buffer.slice(e.byteOffset, e.byteOffset + e.byteLength) as ArrayBuffer); }
+  if (!baked) {
+    // (kept to the decimetre, and played that way from the first: a saved square comes back the same to the last rail)
+    const e = encodeGrid(raw.data, n, half, step), buf = e.buffer.slice(e.byteOffset, e.byteOffset + e.byteLength) as ArrayBuffer, same = decodeGrid(buf, n, half, step);
+    if (same) raw.data.set(same);
+    if (favorites.has(proj.lat0, proj.lon0)) void storeFav('elev', proj.lat0, proj.lon0, buf);
+  }
   const { hf, base } = groundFrom(raw, raw.data);
   return { hf, raw, base, ok: true };
 }

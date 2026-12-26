@@ -1246,7 +1246,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       osm = await fetchOsm(p.lat, p.lon, (m) => status(m), signal, carry ? 'auto' : q.get('src') === 'tiles' ? 'tiles' : quickFirst() ? 'quick' : 'auto', wait);
       busy.stop();
     }
-    // streets with no houses mapped along them get the real ones, traced from the air
+    // the buildings the map hasn't got, traced from the air (on their way since the map was asked for)
     const filled = !fixture && await fillHouses(osm, p.lat, p.lon, signal);
     if (signal.aborted) return;
     // a favourite keeps the map it was played with (not again when that is the saved copy)
