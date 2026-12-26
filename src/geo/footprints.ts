@@ -5,12 +5,11 @@
 // nothing standing along them, the missing buildings come from there: real ones, where they stand.
 
 import type { OsmData, OsmElement } from './overpass';
-import { HALF } from '../config';
+import { HALF, MARGIN } from '../config';
 import { Proj } from './project';
-import { decodeTile, tileOf } from './vectortiles';
+import { decodeTile } from './vectortiles';
+import { dropTiles, overtureTiles } from './overture';
 
-const BUCKET = 'https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com';
-const Z = 14;
 /** streets people live on: with no building within REACH of them for this long in all, houses are missing */
 const HOMES = /^(residential|living_street|unclassified|tertiary)$/, REACH = 45, BARE = 350;
 /** the most added to a square, and the smallest worth it (m²) */
@@ -50,82 +49,14 @@ export function bareStreets(osm: OsmData, proj: Proj): number {
   return bare;
 }
 
-// ---- the tile file (PMTiles v3: a header, a directory of directories, then the tiles) -----------
-
-interface Entry { id: number; run: number; len: number; off: number }
-
-async function unpack(b: Uint8Array): Promise<Uint8Array> {
-  if (b[0] !== 0x1f || b[1] !== 0x8b) return b;
-  return new Uint8Array(await new Response(new Blob([b as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
-}
-
-function directory(b: Uint8Array): Entry[] {
-  let p = 0;
-  const v = () => { let r = 0, s = 1, c: number; do { c = b[p++]; r += (c & 127) * s; s *= 128; } while (c & 128); return r; };
-  const n = v(), e: Entry[] = [];
-  let id = 0;
-  for (let i = 0; i < n; i++) e.push({ id: (id += v()), run: 0, len: 0, off: 0 });
-  for (const x of e) x.run = v();
-  for (const x of e) x.len = v();
-  // (an offset of 0: right after the one before)
-  e.forEach((x, i) => { const o = v(); x.off = o === 0 && i ? e[i - 1].off + e[i - 1].len : o - 1; });
-  return e;
-}
-
-/** a tile's place along the Hilbert curve the file is laid out by, after all the coarser levels */
-function tileId(z: number, x: number, y: number) {
-  let id = 0;
-  for (let i = 0; i < z; i++) id += 4 ** i;
-  for (let s = 2 ** (z - 1); s >= 1; s /= 2) {
-    const rx = Math.floor(x / s) % 2, ry = Math.floor(y / s) % 2;
-    id += s * s * ((3 * rx) ^ ry);
-    if (!ry) { if (rx) { x = s - 1 - (x % s); y = s - 1 - (y % s); } [x, y] = [y % s, x % s]; }
-  }
-  return id;
-}
-
-async function tilesAt(want: [number, number][], signal: AbortSignal): Promise<(Uint8Array | null)[]> {
-  // the newest release (they come out monthly, and only the last couple are kept)
-  const list = await (await fetch(`${BUCKET}/?list-type=2&prefix=tiles/&delimiter=/`, { signal })).text();
-  const release = [...list.matchAll(/<Prefix>tiles\/([\d.-]+)\/<\/Prefix>/g)].map((m) => m[1]).sort().pop();
-  if (!release) throw new Error('no release');
-  const url = `${BUCKET}/tiles/${release}/buildings.pmtiles`;
-  const read = async (at: number, len: number) => {
-    const r = await fetch(url, { headers: { range: `bytes=${at}-${at + len - 1}` }, signal });
-    // (a whole 180 GB file is not what we asked for)
-    if (r.status !== 206) { void r.body?.cancel(); throw new Error(`HTTP ${r.status}`); }
-    return new Uint8Array(await r.arrayBuffer());
-  };
-  const head = await read(0, 16384), dv = new DataView(head.buffer), at = (o: number) => Number(dv.getBigUint64(o, true));
-  if (new TextDecoder().decode(head.subarray(0, 7)) !== 'PMTiles' || head[7] !== 3) throw new Error('not a tile file');
-  const root = directory(await unpack(head.subarray(at(8), at(8) + at(16)))), leaves = at(40), data = at(56);
-  const opened = new Map<number, Promise<Entry[]>>();
-  return Promise.all(want.map(async ([x, y]) => {
-    const id = tileId(Z, x, y);
-    let dir = root;
-    for (let depth = 0; depth < 4; depth++) {
-      let e: Entry | undefined;
-      for (const q of dir) { if (q.id > id) break; e = q; }
-      if (!e) return null;
-      if (e.run) return id < e.id + e.run ? unpack(await read(data + e.off, e.len)) : null;
-      const { off, len } = e;
-      let l = opened.get(off);
-      if (!l) opened.set(off, (l = read(leaves + off, len).then(unpack).then(directory)));
-      dir = await l;
-    }
-    return null;
-  }));
-}
-
 /** the traced buildings of a square that OpenStreetMap doesn't have, as map elements */
 async function traced(lat: number, lon: number, signal: AbortSignal): Promise<OsmElement[]> {
-  const b = new Proj(lat, lon).bbox(HALF), t0 = tileOf(b.n, b.w), t1 = tileOf(b.s, b.e), want: [number, number][] = [];
-  for (let y = Math.floor(t0.y); y <= Math.floor(t1.y); y++) for (let x = Math.floor(t0.x); x <= Math.floor(t1.x); x++) want.push([x, y]);
-  const bufs = await tilesAt(want, signal), n = 2 ** Z, m = 40075016 * Math.cos((lat * Math.PI) / 180) / n;
+  // (the same reach as the quick map, so a square loaded from that has these in hand)
+  const b = new Proj(lat, lon).bbox(HALF), tiles = await overtureTiles('buildings', lat, lon, HALF + MARGIN, signal);
   // (a house near a tile's edge is in both tiles: the bigger copy is the whole one)
   const best = new Map<string, { area: number; e: OsmElement }>();
-  bufs.forEach((buf, i) => {
-    if (!buf) return;
+  for (const { z, x: tx, y: ty, buf } of tiles) {
+    const n = 2 ** z, m = 40075016 * Math.cos((lat * Math.PI) / 180) / n;
     for (const l of decodeTile(buf)) {
       if (l.name !== 'building') continue;
       for (const f of l.features) {
@@ -137,7 +68,6 @@ async function traced(lat: number, lon: number, signal: AbortSignal): Promise<Os
         for (let k = 0; k + 1 < ring.length; k++) a += ring[k][0] * ring[k + 1][1] - ring[k + 1][0] * ring[k][1];
         const area = Math.abs(a / 2) * (m / l.extent) ** 2;
         if (area < SMALLEST) continue;
-        const [tx, ty] = want[i];
         const geometry = ring.map(([px, py]) => ({
           lat: (Math.atan(Math.sinh(Math.PI * (1 - (2 * (ty + py / l.extent)) / n))) * 180) / Math.PI,
           lon: ((tx + px / l.extent) / n) * 360 - 180,
@@ -150,7 +80,7 @@ async function traced(lat: number, lon: number, signal: AbortSignal): Promise<Os
         best.set(id, { area, e: { type: 'way', id: 0, geometry, tags } as OsmElement });
       }
     }
-  });
+  }
   const all = [...best.values()].sort((p, q) => q.area - p.area).slice(0, MOST).map((o) => o.e);
   // (ids well away from the map's own; the game goes through things in id order)
   all.forEach((e, i) => { e.id = 9e14 + i; });
@@ -159,6 +89,9 @@ async function traced(lat: number, lon: number, signal: AbortSignal): Promise<Os
 
 /** put them where a map with bare streets lacks them. True when the map changed. */
 export async function fillHouses(osm: OsmData, lat: number, lon: number, signal?: AbortSignal): Promise<boolean> {
+  try { return await fill(osm, lat, lon, signal); } finally { dropTiles(); }
+}
+async function fill(osm: OsmData, lat: number, lon: number, signal?: AbortSignal): Promise<boolean> {
   if (osm.filled || typeof DecompressionStream === 'undefined' || bareStreets(osm, new Proj(lat, lon)) < BARE) return false;
   const key = `https://cache.celplanet.local/traced/${lat.toFixed(5)},${lon.toFixed(5)}.json`;
   let add: OsmElement[] | null = null, cache: Cache | null = null;

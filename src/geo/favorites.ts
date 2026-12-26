@@ -70,7 +70,7 @@ export async function readFav(kind: 'osm' | 'elev', lat: number, lon: number): P
 }
 
 const simple = new Map<string, boolean>();
-/** was this favourite saved from the simpler backup map? (that map ends with a mark saying so: src/geo/vectortiles.ts) */
+/** was this favourite saved from the quick map? (that map ends with a mark saying so: fromTiles) */
 export async function favSimple(lat: number, lon: number): Promise<boolean> {
   const k = url('osm', lat, lon), was = simple.get(k);
   if (was !== undefined) return was;

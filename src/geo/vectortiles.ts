@@ -1,5 +1,5 @@
-// Fallback map source: OpenStreetMap data as pre-built vector tiles (OpenMapTiles schema, served
-// by OpenFreeMap from a CDN). Used when every Overpass server is busy. The tiles carry less than
+// Last-resort map source: OpenStreetMap data as pre-built vector tiles (OpenMapTiles schema, served
+// by OpenFreeMap from a CDN). Used when the live servers and the quick map (overture.ts) both fail. The tiles carry less than
 // a live query (no trees, lamps or crossings, simplified shapes), so they are converted into the
 // same element format Overpass returns and the rest of the game doesn't need to know.
 
@@ -14,7 +14,7 @@ const Z = 14;
 // ---------------------------------------------------------------------------
 
 type Val = string | number | boolean;
-interface Feature { type: number; tags: Record<string, Val>; geom: number[][][] }
+export interface Feature { type: number; tags: Record<string, Val>; geom: number[][][] }
 interface Layer { name: string; extent: number; features: Feature[] }
 
 class Pbf {
@@ -195,7 +195,7 @@ export const tileOf = (lat: number, lon: number) => {
 };
 
 /** Clip a polyline to [0, e] x [0, e] (tile coordinates), returning the pieces inside. */
-function clipLine(pts: number[][], e: number): number[][][] {
+export function clipLine(pts: number[][], e: number): number[][][] {
   const out: number[][][] = [];
   let cur: number[][] = [];
   const inside = (p: number[]) => p[0] >= 0 && p[0] <= e && p[1] >= 0 && p[1] <= e;
@@ -221,7 +221,7 @@ function clipLine(pts: number[][], e: number): number[][][] {
 }
 
 /** Sutherland-Hodgman: a closed ring cut to the square 0..e (returned closed, or empty) */
-function clipSquare(ring: number[][], e: number): number[][] {
+export function clipSquare(ring: number[][], e: number): number[][] {
   let pts = ring.slice(0, -1);
   const edges: [(p: number[]) => boolean, (a: number[], b: number[]) => number[]][] = [];
   const at = (k: 0 | 1, v: number) => (a: number[], b: number[]) => { const t = (v - a[k]) / (b[k] - a[k]); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; };
@@ -238,7 +238,7 @@ function clipSquare(ring: number[][], e: number): number[][] {
   return pts.length >= 3 ? [...pts, pts[0]] : [];
 }
 
-const ringArea = (r: number[][]) => { let a = 0; for (let i = 0; i < r.length - 1; i++) a += r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1]; return a / 2; };
+export const ringArea = (r: number[][]) => { let a = 0; for (let i = 0; i < r.length - 1; i++) a += r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1]; return a / 2; };
 
 export async function fetchVectorOsm(lat: number, lon: number, halfMetres: number, status: (m: string) => void, signal?: AbortSignal): Promise<OsmData> {
   status('loading the map from vector tiles…');

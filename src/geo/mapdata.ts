@@ -740,6 +740,8 @@ export function parseOsm(osm: OsmData, lat: number, lon: number, half: number): 
   dedupeBuildings(md);
   markLandmarks(md, marks);
   md.coasters = joinTrack(track, half);
+  // (the quick map has only some of the pieces: whole circuits, or none, rather than bits of track)
+  if (osm.fromTiles) md.coasters = md.coasters.filter((c) => c.closed);
   md.playgrounds = settlePlay(md.playgrounds, gear);
   md.venues = settleVenues(md.venues);
   assignUses(md, useMarks);

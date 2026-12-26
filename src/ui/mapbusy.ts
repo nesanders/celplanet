@@ -1,5 +1,5 @@
 // Telling the player about the map servers. BusyPanel: on the loading screen, what's being waited for
-// and the choice of skating the simpler map now or waiting. FullMapWatch: once skating on the simple
+// and the choice of skipping to the quick map. FullMapWatch: once skating on the quick
 // map, a word about it, a few quiet tries for the full one, and the offer to swap when it arrives.
 
 import type { MapWait } from '../geo/mapwait';
@@ -33,19 +33,17 @@ export class BusyPanel {
     if (!w || w.done) { this.stop(); return; }
     this.toggle(w.show);
     if (!w.show) return;
-    const off = !navigator.onLine, sec = Math.ceil(w.left / 1000), map = w.saved ? 'SAVED MAP' : 'SIMPLE MAP';
-    set(this.title, off ? "YOU'RE OFFLINE" : w.waiting ? 'STILL TRYING' : w.again ? 'STILL BUSY' : w.refused ? 'THE MAP SERVERS ARE BUSY' : 'THE MAP SERVERS ARE SLOW');
-    set(this.line, w.wantsSimple ? 'Getting the simple map…'
-      : `${w.server ? `Asking server ${w.server} of ${w.of}` : w.waiting ? 'All busy: next try in a few seconds' : `All ${w.of} servers turned us away`} · ${clock(w.elapsed)}${w.waiting ? ` · asking you again in ${clock(w.left)}` : ''}`);
-    set(this.more, w.simple === 'failed' ? "The backup map isn't answering either."
-      : w.simple === 'loading' ? 'A simpler backup map is on its way.'
-      : `${w.saved ? 'The simple map saved on this device is ready' : 'The simple map is ready'}: the same streets and buildings, with less detail (no lamps, mapped trees or rides).`);
-    // (left alone, the simple map starts when the wait is up)
-    const auto = !w.waiting && !w.wantsSimple && w.simple === 'ready';
-    set(this.simple, `SKATE THE ${map}${auto ? ` · ${sec}` : ''}`);
-    this.simple.classList.toggle('hidden', w.simple === 'failed');
-    this.simple.disabled = w.wantsSimple;
-    this.keep.classList.toggle('hidden', w.waiting || w.wantsSimple || (w.simple === 'failed' && !w.exhausted && w.left > 0));
+    const off = !navigator.onLine, busy = w.refused >= w.of, name = w.saved ? 'SAVED MAP' : 'QUICK MAP';
+    set(this.title, off ? "YOU'RE OFFLINE" : w.wantsSimple ? `GETTING THE ${name}` : busy ? 'THE MAP SERVERS ARE BUSY' : 'GETTING THE FULL MAP');
+    set(this.line, w.wantsSimple ? 'Nearly there…'
+      : `${w.server ? `Asking server ${w.server} of ${w.of}` : 'All busy: next try in a few seconds'} · ${clock(w.elapsed)}`);
+    set(this.more, w.simple === 'failed' ? "The quick map isn't answering either. Still trying for the full one."
+      : w.wantsSimple ? 'The full map can still take its place while you skate.'
+      : `${busy ? 'Still trying. ' : ''}In a hurry? ${w.saved ? 'The quick map saved on this device is ready' : 'The quick map takes seconds'}: the same streets and buildings, but some walls, parks, rides and monuments are missing.`);
+    // (left alone, the quick map starts when the wait is up)
+    set(this.simple, `SKIP TO THE ${name}${w.soon ? ` · ${Math.ceil(w.left / 1000)}` : ''}`);
+    this.simple.classList.toggle('hidden', w.simple === 'failed' || w.wantsSimple);
+    this.keep.classList.toggle('hidden', !w.soon);
   }
 }
 
@@ -64,11 +62,11 @@ export class FullMapWatch {
   private ctl = new AbortController();
 
   /**
-   * `auto`: try by itself; `touch`: is a finger what's playing (no keys to name);
+   * `auto`: try by itself; `note`: say so at the start; `touch`: is a finger what's playing (no keys to name);
    * `onChange`: the pause menu's line has changed
    */
-  constructor(private lat: number, private lon: number, private root: HTMLElement, auto: boolean, private touch: () => boolean, private onSwitch: () => void, private onChange: () => void) {
-    this.say('SIMPLE MAP', `The map servers were busy: less detail here. ${auto ? 'Still trying for the full map.' : 'Try again from the pause menu.'}`, 7);
+  constructor(private lat: number, private lon: number, private root: HTMLElement, auto: boolean, note: boolean, private touch: () => boolean, private onSwitch: () => void, private onChange: () => void) {
+    if (note) this.say('QUICK MAP', `Some details are missing here. ${auto ? "The full map is still on its way: you'll be told when it's here." : 'Try for the full map from the pause menu.'}`, 7);
     if (auto) for (const m of TRIES) this.timers.push(window.setTimeout(() => this.due(), m * 60_000));
     addEventListener('keydown', this.key, true);
   }
@@ -84,7 +82,7 @@ export class FullMapWatch {
 
   /** for the pause menu */
   get label() { return this.state === 'ready' ? 'SWITCH TO THE FULL MAP' : 'TRY FOR THE FULL MAP'; }
-  get value() { return this.state === 'ready' ? 'READY' : this.state === 'trying' ? 'TRYING…' : !navigator.onLine ? 'OFFLINE' : this.missed ? 'STILL BUSY' : 'SIMPLE MAP'; }
+  get value() { return this.state === 'ready' ? 'READY' : this.state === 'trying' ? 'TRYING…' : !navigator.onLine ? 'OFFLINE' : this.missed ? 'STILL BUSY' : 'QUICK MAP'; }
   act() { if (this.state === 'ready') this.onSwitch(); else void this.look(true); }
 
   private back = () => { void this.look(false); };

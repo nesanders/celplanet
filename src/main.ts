@@ -89,9 +89,9 @@ prof.onMark = pumpMusic;
 // settings
 // ---------------------------------------------------------------------------
 type TimeOfDay = 'live' | 'day' | 'sunset' | 'night';
-interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; view: number; detailDist: number; lean: boolean; safe: number; keyHints: boolean; fps: boolean; trade: boolean; free: boolean; rooms: boolean; /** street map: what's been switched on or off in its legend */ map: Record<string, boolean> }
+interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; view: number; detailDist: number; lean: boolean; safe: number; keyHints: boolean; fps: boolean; trade: boolean; free: boolean; rooms: boolean; /** always take the quick map (overture.ts) over waiting for the full one */ quick: boolean; /** street map: what's been switched on or off in its legend */ map: Record<string, boolean> }
 const mobile = matchMedia('(pointer: coarse)').matches;
-const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile, safe: 0, keyHints: !mobile, fps: false, trade: true, free: false, rooms: true, map: {} };
+const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile, safe: 0, keyHints: !mobile, fps: false, trade: true, free: false, rooms: true, quick: false, map: {} };
 const settings: Settings = (() => {
   try { return { ...defaults, ...JSON.parse(localStorage.getItem('celplanet-settings') ?? '{}') }; } catch { return { ...defaults }; }
 })();
@@ -791,6 +791,8 @@ renderRoutes();
 // favourites: up to ten squares of your own, kept (map and topography) for offline play
 const favBtn = pickBox.querySelector<HTMLButtonElement>('.gfav.star')!, renBtn = pickBox.querySelector<HTMLButtonElement>('.gren')!, favMsg = pickBox.querySelector<HTMLElement>('.gfavmsg')!;
 /** download a favourite's map and topography into the favourites cache */
+/** straight to the quick map, by the player's own setting (or ?src=quick) */
+const quickFirst = () => settings.quick || q.get('src') === 'quick';
 async function saveFavorite(lat: number, lon: number): Promise<boolean> {
   // the same point a game started there uses, so the saved topography matches its grid exactly
   lat = round5(lat); lon = round5(lon);
@@ -802,12 +804,12 @@ async function saveFavorite(lat: number, lon: number): Promise<boolean> {
     return await favSaved(lat, lon);
   } catch { return false; }
 }
-const savedText = async (lat: number, lon: number) => (await favSimple(round5(lat), round5(lon))) ? '✓ SAVED FOR OFFLINE (SIMPLE MAP)' : '✓ SAVED FOR OFFLINE PLAY';
-/** mark the favourites saved from the simple map */
+const savedText = async (lat: number, lon: number) => (await favSimple(round5(lat), round5(lon))) ? '✓ SAVED FOR OFFLINE (QUICK MAP)' : '✓ SAVED FOR OFFLINE PLAY';
+/** mark the favourites saved from the quick map */
 function badgeFavs() {
   for (const c of presets.querySelectorAll<HTMLElement>('.chip.fav')) void favSimple(+c.dataset.lat!, +c.dataset.lon!).then((is) => {
     c.querySelector('i')?.remove();
-    if (is) { c.appendChild(h('<i>SIMPLE</i>')); c.title = 'Saved from the simpler backup map: skate it online to get the full one'; } else c.removeAttribute('title');
+    if (is) { c.appendChild(h('<i>QUICK</i>')); c.title = 'Saved from the quick map: skate it online to get the full one'; } else c.removeAttribute('title');
   });
 }
 /** the star, the pencil and the name on the card */
@@ -1054,10 +1056,10 @@ let here = { lat: 0, lon: 0, name: '' };
 const loadBox = gscreen.querySelector<HTMLElement>('.gload')!;
 const loadCancel = loadBox.querySelector<HTMLElement>('.cancel')!;
 const loadMsg = loadBox.querySelector<HTMLElement>('.bmsg')!, loadFill = loadBox.querySelector<HTMLElement>('.fill')!, loadErr = loadBox.querySelector<HTMLElement>('.gerr')!;
-/** the map servers are busy: what's happening, and SKATE THE SIMPLE MAP / KEEP WAITING */
+/** waiting for the full map: what is happening, and SKIP TO THE QUICK MAP */
 const busy = new BusyPanel((on) => loadBox.classList.toggle('isbusy', on));
 loadBox.querySelector('.gbusyslot')!.replaceWith(busy.el);
-/** skating on the simple map: the tries for the full one (null on a full map) */
+/** skating on the quick map: the tries for the full one (null on a full map) */
 let fullMap: FullMapWatch | null = null;
 const status = (m: string, p?: number) => { loadMsg.textContent = m.toUpperCase(); if (p !== undefined) loadFill.style.transform = `scaleX(${p})`; };
 
@@ -1182,7 +1184,7 @@ interface Carry {
   power: ReturnType<PowerTrade['pack']> | null; cans: number;
   style: number; best: number; route: RouteRecorder | null; waypoint: { x: number; z: number } | null;
 }
-/** swap the simple map for the full one, just downloaded: the same square again, with you where you were */
+/** swap the quick map for the full one, just downloaded: the same square again, with you where you were */
 function switchToFullMap() {
   if (mode !== 'play' || !session || !city) return;
   const P = session.player, w = city.world;
@@ -1241,7 +1243,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     else {
       const wait = new MapWait();
       busy.watch(wait);
-      osm = await fetchOsm(p.lat, p.lon, (m) => status(m), signal, q.get('src') === 'tiles' && !carry ? 'tiles' : 'auto', wait);
+      osm = await fetchOsm(p.lat, p.lon, (m) => status(m), signal, carry ? 'auto' : q.get('src') === 'tiles' ? 'tiles' : quickFirst() ? 'quick' : 'auto', wait);
       busy.stop();
     }
     // streets with no houses mapped along them get the real ones, traced from the air
@@ -1530,8 +1532,8 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     if (walkman) { const was = walkman.playing; if (!carry) walkman.shuffleFor(region.id); if (!was) walkman.play(); }
     if (carry && !osm.fromTiles) hud.announce('FULL MAP', '#b4ff3a', here.name.split(',')[0]);
     else hud.announce(here.name.split(',')[0].toUpperCase(), '#ffd400', back && `welcome back · ${back}`);
-    // on the simple map: say so, and keep trying for the full one (?src=tiles asked for it: don't)
-    if (osm.fromTiles) fullMap = new FullMapWatch(p.lat, p.lon, hud.root, q.get('src') !== 'tiles', () => input.lastDevice === 'touch', switchToFullMap, () => { if (paused && menuPage === 'main') { buildMenu('main'); drawMenu(); } });
+    // on the quick map: say so, and keep trying for the full one (?src=tiles asked for it: don't)
+    if (osm.fromTiles) fullMap = new FullMapWatch(p.lat, p.lon, hud.root, q.get('src') !== 'tiles' && !quickFirst(), !settings.quick, () => input.lastDevice === 'touch', switchToFullMap, () => { if (paused && menuPage === 'main') { buildMenu('main'); drawMenu(); } });
   } catch (e) {
     if (signal.aborted) return;
     console.error(e);
@@ -1759,6 +1761,7 @@ function buildMenu(page: 'main' | 'settings' | 'flair' | 'powers') {
       { label: 'GAMEPLAY', head: true },
       { label: 'BOOST', value: () => (TUNE.boost === 1 ? 'CLASSIC' : `${TUNE.boost}× LONGER`), change: (d) => { settings.boost = cycle(BOOST_LEVELS.length, settings.boost, d); TUNE.boost = BOOST_LEVELS[settings.boost]; save(); } },
       { label: 'MODE', note: 'GAME: earn power-ups by tagging and trade at the shops; FREE SKATE: all of them from the start (from the next square)', value: () => (settings.free ? 'FREE SKATE' : 'GAME'), change: () => { settings.free = !settings.free; save(); drawModes(); } },
+      { label: 'MAPS', note: 'FULL: wait for all the detail (you can still skip the wait); QUICK: always skip it, for a square in seconds with some walls, parks, rides and monuments missing', value: () => (settings.quick ? 'QUICK' : 'FULL'), change: () => { settings.quick = !settings.quick; save(); } },
       { label: 'ROOMS INSIDE', note: 'arcades, stations, markets, galleries, malls, parking garages and a secret or two to skate into, cut into real buildings (from the next square)', value: () => (settings.rooms ? 'ON' : 'OFF'), change: () => { settings.rooms = !settings.rooms; save(); } },
       { label: 'HELP TIPS', value: () => HELP_NAMES[settings.helpers] ?? 'ON', change: (d) => { settings.helpers = cycle(HELP_NAMES.length, settings.helpers, d); hud.helpers = settings.helpers; save(); } },
       ...(touchy() ? [] : [{ label: 'KEY HINTS', value: () => (settings.keyHints ? 'ON' : 'OFF'), change: () => { settings.keyHints = !settings.keyHints; save(); drawKeyHints(); } }]),

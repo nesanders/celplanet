@@ -1,70 +1,47 @@
-// What the loader is waiting for while the map servers are slow or busy, and what the player has
+// What the loader is waiting for while the map servers are asked for a square, and what the player has
 // decided to do about it. fetchOsm (overpass.ts) fills it in and obeys it; the panel on the loading
 // screen (src/ui/mapbusy.ts) shows it and passes the choices back.
 
-/** how long to wait for a live answer before the simpler map takes over */
-export const PATIENCE = 25_000;
-/** how long KEEP WAITING keeps trying before it asks again */
+/** how long to wait for the full map before the quick one takes over */
+export const PATIENCE = 120_000;
+/** how much longer KEEP WAITING gives it */
 export const KEEP_WAITING = 120_000;
-/** the panel comes up after this long without an answer, or once every server has refused */
-const SHOW_AFTER = 8_000;
-/** every server has refused: at least this long to read the choice before the simple map loads by itself */
-const GRACE = 8_000;
+/** the panel comes up after this long without an answer: a square that loads at once never shows it */
+const SHOW_AFTER = 2_000;
+/** the quick map says it's coming this long before it does */
+export const WARNING = 20_000;
 
 export class MapWait {
   readonly start = performance.now();
-  /** which server is being asked, 1..of (0: between rounds) */
+  /** which server is being asked, 1..of (0: between rounds, or none yet) */
   server = 0;
   of = 0;
-  /** how many have refused so far, and whether the loader has run out of servers to try */
+  /** how many have refused so far, and whether they all have, twice */
   refused = 0;
   exhausted = false;
-  simple: 'loading' | 'ready' | 'failed' = 'loading';
-  /** the simple map is a favourite's own saved copy */
+  /** the quick map: not asked for yet, on its way, here, or not to be had */
+  simple: 'idle' | 'loading' | 'ready' | 'failed' = 'idle';
+  /** the quick map is a favourite's own saved copy */
   saved = false;
-  /** KEEP WAITING was chosen, and its time hasn't run out */
-  waiting = false;
-  /** it has run out at least once: this is a second (third...) asking */
-  again = false;
-  /** SKATE THE SIMPLE MAP was chosen (it may still be downloading) */
+  /** SKIP was chosen (it may still be downloading) */
   wantsSimple = false;
   /** the answer is in: nothing left to decide */
   done = false;
   /** when the current wait ends (performance.now() time) */
   deadline: number;
-  private shown = false;
-  private graced = false;
 
   constructor(patience = PATIENCE) { this.deadline = this.start + patience; }
 
   get elapsed() { return performance.now() - this.start; }
   get left() { return Math.max(0, this.deadline - performance.now()); }
   /** is there anything worth telling the player yet? */
-  get show() {
-    if (this.done) return false;
-    return (this.shown ||= this.elapsed > SHOW_AFTER || (this.of > 0 && this.refused >= this.of));
-  }
+  get show() { return !this.done && this.elapsed > SHOW_AFTER && (this.of > 0 || this.wantsSimple); }
+  /** is the quick map about to start by itself? */
+  get soon() { return !this.wantsSimple && this.simple !== 'failed' && this.left < WARNING; }
 
   takeSimple() { this.wantsSimple = true; }
-  keepWaiting() { this.waiting = true; this.wantsSimple = false; this.deadline = performance.now() + KEEP_WAITING; }
+  keepWaiting() { this.wantsSimple = false; this.deadline = performance.now() + KEEP_WAITING; }
 
-  /** every server has been tried, twice: no use sitting out the full wait */
-  outOfServers() {
-    this.exhausted = true;
-    if (this.waiting || this.graced) return;
-    this.graced = true;
-    this.deadline = Math.min(this.deadline, performance.now() + GRACE);
-  }
-
-  /** time to settle for the simple map? (a KEEP WAITING that has run out asks again first) */
-  settle(): boolean {
-    if (this.wantsSimple) return true;
-    if (this.left > 0) return false;
-    if (!this.waiting) return true;
-    this.waiting = false;
-    this.again = true;
-    this.graced = true;
-    this.deadline = performance.now() + PATIENCE;
-    return false;
-  }
+  /** time to settle for the quick map? */
+  settle(): boolean { return this.wantsSimple || this.left <= 0; }
 }
