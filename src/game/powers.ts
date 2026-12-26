@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Say } from '../ui/voice';
 import type { Actor, Session } from './session';
 import type { MagPower } from './magnet';
 import type { LadderPower } from './ladder';
@@ -80,7 +81,7 @@ export class PowerTrade implements Actor {
   private bars = document.createElement('div');
   private charges: { id: PowerId; box: HTMLElement; fill: HTMLElement; was: string }[] = [];
 
-  constructor(private mag: MagPower, private ladder: LadderPower, hudRoot: HTMLElement, private announce: (text: string, color: string, sub?: string) => void) {
+  constructor(private mag: MagPower, private ladder: LadderPower, hudRoot: HTMLElement, private announce: Say) {
     mag.fireSecs = MAG_BURST;
     mag.onFire = () => { this.magCharge = 0; };
     this.el = hudRoot.querySelector('.style .spend');
@@ -120,7 +121,7 @@ export class PowerTrade implements Actor {
     this.points -= p.cost;
     this.grant(id);
     this.onChange();
-    this.announce(p.name, p.color, 'TRADED IN');
+    this.announce(p.name, p.color, 'yours', 'reply');
     return true;
   }
 
@@ -196,7 +197,7 @@ export class PowerTrade implements Actor {
 
     // ROCKET JUMP
     if (f?.pressed.rocket && this.on('rocket') && ses.canAct() && !ses.lock && !this.hitched) {
-      if (this.rocketCharge < 1) { this.announce('ROCKET RECHARGING', '#ff8a3d', `${Math.ceil((1 - this.rocketCharge) * ROCKET_REFILL)}s`); ses.audio?.fx('blipLo', 0.3, 0.8); }
+      if (this.rocketCharge < 1) { this.announce(`ROCKET IN ${Math.ceil((1 - this.rocketCharge) * ROCKET_REFILL)}s`, '#ff8a3d', '', 'reply'); ses.audio?.fx('blipLo', 0.3, 0.8); }
       else if (P.rocket(ses, ROCKET_K)) {
         this.rocketCharge = 0;
         ses.audio?.fx('sfxJet', 0.7, 0.45);
@@ -204,8 +205,7 @@ export class PowerTrade implements Actor {
         ses.particles.burst(tmp.copy(P.pos).setY(P.pos.y + 0.2), 70, [ORANGE, YELLOW, WHITE], 10, 1.1, 3);
         ses.puffs.ring(P.pos, 18, 5, 0.9, 0.8);
         ses.camera.punch(0.8);
-        this.announce('ROCKET JUMP', '#ff8a3d');
-      } else { this.announce('FEET ON THE GROUND', '#ff8a3d'); ses.audio?.fx('blipLo', 0.3, 0.8); }
+      } else { this.announce('FROM THE GROUND ONLY', '#ff8a3d', '', 'reply'); ses.audio?.fx('blipLo', 0.3, 0.8); }
     }
     // a trail of fire on the way up
     if (P.state === 'air' && P.vel.y > 10 && P.airTricks.includes('ROCKET')) for (let i = 0; i < 3; i++) {

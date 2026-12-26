@@ -105,6 +105,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .loc { position: absolute; left: 18px; top: 14px; transform: rotate(-2deg); }
 .lplace { font-size: clamp(16px, 2.4vw, 26px); color: var(--yel); -webkit-text-stroke: 2px var(--ink); paint-order: stroke fill; text-shadow: 3px 3px 0 var(--ink); max-width: 46vw; }
 .ldist { font-size: 13px; color: #fff; -webkit-text-stroke: 1px var(--ink); paint-order: stroke fill; text-shadow: 2px 2px 0 var(--ink); letter-spacing: 0.04em; }
+.lplace, .ldist { opacity: 0; transition: opacity .6s; }
+.loc.show .lplace, .loc.show .ldist, .app-paused .lplace, .app-paused .ldist { opacity: 1; }
 .lcoord { display: none; font-family: var(--mono); font-size: 11px; color: var(--cya); text-shadow: 1px 1px 0 var(--ink); }
 .style { position: absolute; right: 18px; top: 12px; font-size: clamp(24px, 3.6vw, 40px); color: var(--cream); -webkit-text-stroke: 2px var(--ink); paint-order: stroke fill; text-shadow: 3px 3px 0 var(--mag); transform: skewX(-8deg); line-height: 1.1; }
 .style .score { text-align: right; }
@@ -115,28 +117,34 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .style.live { color: var(--yel); }
 .meters { position: absolute; left: 18px; bottom: 18px; display: flex; flex-direction: column; gap: 6px; }
 .meter { display: flex; align-items: center; gap: 8px; transform: skewX(-14deg); }
-.mlabel { font-size: 13px; width: 60px; text-align: right; text-shadow: 2px 2px 0 var(--ink); }
 .mtrack { width: min(200px, 32vw); height: 14px; border: 3px solid var(--ink); background: rgba(20,8,43,.65); overflow: hidden; }
 .mfill { height: 100%; transform-origin: left; transform: scaleX(0); background: repeating-linear-gradient(90deg, var(--cya) 0 8px, #8ff4ff 8px 10px); }
 .meter.on .mtrack { box-shadow: 0 0 12px var(--cya); }
-.tricks { position: absolute; right: 22px; bottom: calc(clamp(110px, 16vw, 170px) + 34px); display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
-.trick { font-family: var(--tag); font-size: 15px; color: var(--cream); opacity: .8; text-shadow: 1px 1px 0 var(--ink), -1px -1px 0 var(--ink); animation: trickIn .2s ease-out, fadeOut .4s .9s forwards; }
+.tricks { position: absolute; right: 22px; bottom: calc(clamp(110px, 16vw, 170px) + 34px); text-align: right; opacity: 0; transition: opacity .3s; }
+.tricks.show { opacity: 1; }
+.trick { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 2px; font-family: var(--tag); font-size: 15px; color: var(--cream); text-shadow: 1px 1px 0 var(--ink), -1px -1px 0 var(--ink); animation: trickIn .2s ease-out; }
 .trick b { font-family: var(--mono); font-size: 11px; color: var(--yel); }
+.trick b.sum { font-size: 15px; }
+.trick small { font-family: var(--mono); font-size: 11px; opacity: .85; margin-left: 4px; }
+.trick u { text-decoration: none; color: #ff6a50; }
 @keyframes trickIn { from { transform: translateX(40px) skewX(-20deg); opacity: 0 } }
-@keyframes fadeOut { to { opacity: 0; transform: translateY(-10px) } }
-/* a landed combo: a small, quick note up top, not a splash over the middle of the view */
-.combo { position: absolute; left: 50%; top: 12%; transform: translateX(-50%); text-align: center; opacity: 0; pointer-events: none; }
-.combo.show { animation: comboNote 1.1s ease-out forwards; }
-.combo i { display: block; font-style: normal; font-family: var(--tag); font-size: clamp(11px, 1.4vw, 15px); color: var(--cya); text-shadow: 1px 1px 0 var(--ink); }
-.combo b { font-size: clamp(18px, 2.6vw, 28px); color: var(--yel); -webkit-text-stroke: 2px var(--ink); paint-order: stroke fill; text-shadow: 2px 2px 0 var(--mag); }
-@keyframes comboNote { 0% { opacity: 0; transform: translateX(-50%) translateY(6px) } 15% { opacity: .85; transform: translateX(-50%) } 70% { opacity: .85 } 100% { opacity: 0; transform: translateX(-50%) translateY(-10px) } }
-@keyframes comboPop { 0% { opacity: 0; transform: translateX(-50%) scale(1.8) rotate(-6deg) } 12% { opacity: 1; transform: translateX(-50%) scale(1) rotate(-3deg) } 75% { opacity: 1 } 100% { opacity: 0; transform: translateX(-50%) translateY(-20px) rotate(-3deg) } }
-.announce { position: absolute; left: 50%; top: 38%; transform: translateX(-50%); text-align: center; opacity: 0; font-size: clamp(40px, 8vw, 90px); -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; text-shadow: 5px 5px 0 var(--ink); }
-.announce small { display: block; font-family: var(--tag); font-size: .3em; color: var(--cream); -webkit-text-stroke: 0; text-shadow: 2px 2px 0 var(--ink); }
-.announce.show { animation: comboPop 1.4s ease-out forwards; }
-.hint { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); font-family: var(--mono); font-size: 12px; background: rgba(20,8,43,.75); border: 2px solid var(--ink); padding: 6px 12px; opacity: 0; transition: opacity .4s; text-align: center; max-width: 80vw; line-height: 1.6; }
-.hint.show { opacity: 1; }
-.hint b { color: var(--yel); font-weight: normal; }
+/* the one voice (ui/voice.ts): everything said comes up here, one thing at a time */
+.voice { position: absolute; left: 50%; top: 9%; transform: translateX(-50%); width: min(620px, 90vw); display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.vline { max-width: 100%; text-align: center; opacity: 0; transition: opacity .25s; text-shadow: 2px 2px 0 var(--ink); }
+.vline.show { opacity: 1; animation: voiceIn .2s ease-out; }
+@keyframes voiceIn { from { opacity: 0; transform: translateY(8px) skewX(-8deg) } }
+.vline b { display: block; font-weight: normal; line-height: 1.1; -webkit-text-stroke: 2px var(--ink); paint-order: stroke fill; font-size: clamp(17px, 2.2vw, 26px); }
+.vline[data-k='win'] b { font-size: clamp(26px, 4.4vw, 52px); -webkit-text-stroke-width: 3px; text-shadow: 4px 4px 0 var(--ink); }
+.vline[data-k='chat'] b { font-size: clamp(14px, 1.6vw, 19px); }
+.vline small { display: block; font-family: var(--tag); font-size: clamp(12px, 1.4vw, 16px); color: var(--cream); }
+/* what stands there while it's true: the spray prompt, a tip */
+.vline[data-k='prompt'], .vline[data-k='tip'] { font-size: clamp(13px, 1.5vw, 17px); color: var(--cream); padding: 4px 14px; background: rgba(20,8,43,.72); border-radius: 6px; transform: skewX(-8deg); }
+.vline[data-k='prompt'] { font-size: clamp(16px, 2vw, 22px); }
+.vline i { font-style: normal; color: #5cff6a; margin-right: 8px; }
+.vline em { font-style: normal; font-family: var(--mono); font-size: 11px; opacity: .85; margin-left: 10px; }
+.vline em.short { color: #ff6a50; opacity: 1; }
+.vline em.pays { color: var(--yel); opacity: 1; }
+.vline kbd { font-family: var(--mono); font-size: .8em; color: var(--ink); background: var(--yel); text-shadow: none; border: 2px solid var(--ink); border-radius: 5px; padding: 0 7px; margin-right: 8px; }
 .minimap { pointer-events: auto; cursor: zoom-in; touch-action: none; position: absolute; right: 18px; bottom: 18px; width: clamp(110px, 16vw, 170px); height: auto; aspect-ratio: 1; filter: drop-shadow(4px 4px 0 var(--ink)); }
 
 /* ---------------------------------------------------------------- walkman */
@@ -153,9 +161,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .wm-btns { display: flex; gap: 5px; }
 .wm-btns button { flex: 1; font-size: 12px; padding: 2px 0; background: #2a1d5c; color: var(--cream); border: 2px solid var(--ink); border-radius: 4px; }
 .wm-btns button:active { transform: translateY(2px); }
-.wm-flash { position: absolute; left: 200px; bottom: 10px; white-space: nowrap; font-family: var(--tag); font-size: 22px; color: var(--yel); text-shadow: 2px 2px 0 var(--ink); opacity: 0; pointer-events: none; }
-.wm-flash.show { animation: wmFlash 3s ease-out forwards; }
-@keyframes wmFlash { 0% { opacity: 0; transform: translateX(-20px) } 10%, 80% { opacity: 1; transform: none } 100% { opacity: 0 } }
 
 /* ---------------------------------------------------------------- menu */
 .menu { position: absolute; inset: 0; display: flex; align-items: center; justify-content: flex-start; padding-left: 6vw; z-index: 30;
@@ -181,7 +186,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .menu.settings .mhead { margin-top: 6px; }
 /* while paused, the in-game hint, tips and Walkman get out of the menu's way */
 .app-paused .hud *, .app-paused .walkman * { animation-play-state: paused !important; }
-.app-paused .hud .hint, .app-paused .hud .helper, .app-paused .hud .sprayprompt, .app-paused .walkman, .app-paused .touch { opacity: 0 !important; pointer-events: none !important; }
+.app-paused .hud .vline[data-k='tip'], .app-paused .hud .vline[data-k='prompt'], .app-paused .walkman, .app-paused .touch { opacity: 0 !important; pointer-events: none !important; }
 .mitem { font-size: clamp(16px, 2.3vw, 24px); padding: 7px 20px; color: var(--cream); background: rgba(20,8,43,.75); border: 3px solid var(--ink); transform: skewX(-12deg); cursor: pointer;
   display: flex; justify-content: space-between; gap: 30px; min-width: min(420px, 86vw); transition: transform .08s, background .08s; }
 .mitem.sel, .mitem:hover { background: var(--mag); color: var(--yel); transform: skewX(-12deg) translateX(12px); box-shadow: 6px 6px 0 var(--ink); }
@@ -212,12 +217,15 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* the minimap goes top right, out of the way of the stick (anywhere on the left), the score beside it */
 .touch-on .minimap { bottom: auto; left: auto; right: 10px; top: 8px; width: clamp(76px, 10vw, 104px); }
 .touch-on .style, .touch-on .paint { right: calc(clamp(76px, 10vw, 104px) + 22px); }
-.touch-on .tricks { bottom: auto; top: 128px; right: calc(clamp(76px, 10vw, 104px) + 22px); }
+.touch-on .voice { top: 122px; }
+/* on its side: in the gap between the place name and the score */
+@media (max-height: 520px) { .touch-on .voice { top: 42px; width: max(230px, 100vw - 424px); } .touch-on .tricks { max-width: 42vw; } }
+@media (max-height: 520px) and (max-width: 640px) { .touch-on .voice { left: 42%; } }
+.touch-on .tricks { bottom: auto; top: 92px; right: calc(clamp(76px, 10vw, 104px) + 22px); }
 .magslot.ready .mbar { display: none; }
 .magslot.ready .mlabel { animation: magpulse 1s ease-in-out infinite; }
 /* touch screens have the MAG button for this */
 .touch-on .magslot.ready { display: none; }
-.touch-on .hint { max-width: min(50vw, 440px); left: 45%; }
 /* the resting stick: a faint ring shows where your thumb goes */
 .tstick { opacity: .35; transition: opacity .15s; }
 .tstick.on { opacity: 1; }
@@ -227,15 +235,24 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .touch-on .walkman .wm-mini { display: flex; align-items: center; justify-content: center; gap: 3px; width: 44px; height: 26px; padding: 0; opacity: .7;
   background: linear-gradient(160deg, #ffd400, #ffb000); border: 2px solid var(--ink); border-radius: 6px; box-shadow: none; color: var(--ink); font-size: 10px; }
 .touch-on .walkman.open .wm-mini { opacity: 1; }
-/* a long street name goes onto a second line, not under it */
-.touch-on .loc { max-width: calc(50vw - 46px); overflow-wrap: anywhere; }
+/* (one line each, however long) */
+.touch-on .loc { max-width: calc(50vw - 82px); }
+.touch-on .loc > div:not(.fps) { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 2px; margin: -2px; }
+/* held upright: pause and the tape in the corner, the name under them, the score with the middle to itself */
+@media (max-width: 760px) and (min-height: 521px) {
+  .tpause { right: auto; left: 12px; }
+  .touch-on .walkman { left: 52px; transform: none; align-items: flex-start; }
+  .touch-on .loc { top: 44px; left: 12px; max-width: 45vw; }
+  .touch-on .tricks { max-width: calc(100vw - 122px); }
+  .touch-on .style { font-size: 22px; }
+}
+/* (a question about the map takes the trick line's room for as long as it's asked) */
+.touch-on .hud:has(.mapnote) .tricks { visibility: hidden; }
 /* the counter comes up where it sits */
 .touch-on.at-counter .walkman { display: none; }
 .touch-on .walkman .wm-mini .reel { width: 9px; height: 9px; }
 .touch-on .walkman:not(.open) .wm-body { display: none; }
 .touch-on .walkman .wm-body { order: 2; }
-.touch-on .walkman .wm-flash { top: 34px; left: 50%; bottom: auto; margin-left: -60px; }
-.touch-on .helper { top: 44px; }
 /* the HUD sits over the touch layer (its own parts ignore touches except the minimap), so a tap can reach the minimap */
 .touch-on .hud { z-index: 12; }
 
@@ -356,35 +373,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* ---------------------------------------------------------------- paint: cans, walls, spray prompt, beat bar */
 .paint { position: absolute; right: 18px; top: calc(12px + clamp(24px, 3.6vw, 40px) * 1.2 + 22px); display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
-.paint .cans { display: flex; gap: 3px; transform: skewX(-8deg); }
-.paint .cans i { width: 11px; height: 22px; border: 2px solid var(--ink); border-radius: 3px 3px 2px 2px; background: rgba(20,8,43,.45); position: relative; }
-.paint .cans i::before { content: ''; position: absolute; left: 2px; right: 2px; top: -6px; height: 4px; background: var(--ink); border-radius: 2px 2px 0 0; }
+.paint .cans { display: flex; align-items: center; gap: 7px; font-size: 16px; -webkit-text-stroke: 1px var(--ink); paint-order: stroke fill; text-shadow: 2px 2px 0 var(--ink); }
+.paint .cans i { width: 11px; height: 20px; margin-top: 5px; border: 2px solid var(--ink); border-radius: 3px 3px 2px 2px; background: rgba(20,8,43,.45); position: relative; }
+.paint .cans i::before { content: ''; position: absolute; left: 1px; right: 1px; top: -6px; height: 4px; background: var(--ink); border-radius: 2px 2px 0 0; }
 .paint .cans i.on { background: linear-gradient(var(--mag) 0 45%, var(--cream) 45% 62%, var(--mag) 62%); }
-.paint .cans i.on:nth-child(3n+2) { background: linear-gradient(var(--yel) 0 45%, var(--cream) 45% 62%, var(--yel) 62%); }
-.paint .cans i.on:nth-child(3n) { background: linear-gradient(var(--cya) 0 45%, var(--cream) 45% 62%, var(--cya) 62%); }
+.paint .cans.full { color: var(--yel); }
 .paint .cans.pop { animation: canpop .35s ease-out; }
 @keyframes canpop { 40% { transform: skewX(-8deg) scale(1.18) } }
-.paint .walls { font-family: var(--mono); font-size: 12px; letter-spacing: 1px; text-shadow: 2px 2px 0 var(--ink); }
-.paint .walls b { color: var(--yel); font-size: 15px; }
-.sprayprompt { position: absolute; left: 50%; bottom: 26%; transform: translateX(-50%) skewX(-8deg) scale(.9); font-family: var(--block); font-size: clamp(18px, 2.6vw, 28px);
-  color: var(--cream); -webkit-text-stroke: 1.5px var(--ink); paint-order: stroke fill; text-shadow: 3px 3px 0 var(--mag); opacity: 0; transition: opacity .15s, transform .15s; pointer-events: none; white-space: nowrap; }
-.sprayprompt.show { opacity: 1; transform: translateX(-50%) skewX(-8deg) scale(1); }
-.sprayprompt kbd { font-family: var(--mono); font-size: .7em; background: var(--yel); color: var(--ink); -webkit-text-stroke: 0; text-shadow: none; border: 3px solid var(--ink); border-radius: 6px; padding: 0 8px; margin-right: 6px; }
-.sprayprompt small { display: block; text-align: center; font-family: var(--mono); font-size: 11px; -webkit-text-stroke: 0; text-shadow: 2px 2px 0 var(--ink); letter-spacing: 1px; }
-.sprayprompt small.short { color: #ff6a50; }
-.sprayprompt small.pays { color: #ffd400; margin-left: 8px; }
 /* contextual tips as you approach cans and spots */
-.helper { position: absolute; left: 50%; top: 58px; transform: translate(-50%, -8px) skewX(-8deg); opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none;
-  background: rgba(20, 11, 51, 0.82); border: 3px solid var(--ink); border-left: 8px solid #5cff6a; border-radius: 8px; padding: 6px 14px 7px; box-shadow: 4px 4px 0 var(--ink);
-  text-align: center; max-width: min(560px, 86vw); }
-.helper.show { opacity: 1; transform: translate(-50%, 0) skewX(-8deg); }
-.helper.warn { border-left-color: #ff6a50; }
-.helper b { display: flex; align-items: center; justify-content: center; gap: 10px; font-family: var(--block); font-weight: normal; font-size: clamp(14px, 1.9vw, 20px); color: var(--yel); letter-spacing: 1px; }
-.helper b i { font-style: normal; color: #5cff6a; font-size: .9em; }
-.helper.warn b i { color: #ff6a50; }
-.helper b em { font-style: normal; font-family: var(--mono); font-size: 11px; color: var(--cream); opacity: .8; }
-.helper span { display: block; font-family: var(--mono); font-size: clamp(10px, 1.2vw, 12px); color: var(--cream); letter-spacing: .5px; margin-top: 2px; }
-.helper kbd { font-family: var(--mono); background: var(--yel); color: var(--ink); border: 2px solid var(--ink); border-radius: 4px; padding: 0 5px; }
 .beatbar { position: absolute; left: 50%; bottom: 14%; width: min(520px, 86vw); transform: translateX(-50%); opacity: 0; transition: opacity .2s; pointer-events: none; }
 .beatbar.show { opacity: 1; }
 .b-mag { right: 116px; bottom: 108px; width: 56px; height: 56px; background: var(--vio); color: var(--cream); font-size: 12px; display: none; animation: magpulse 1s ease-in-out infinite; }
@@ -514,16 +510,6 @@ body.has-rocket .b-rocket { display: flex; }
 .sighttag small { font-family: var(--mono); font-size: 9px; letter-spacing: .1em; color: var(--cya); text-transform: uppercase; }
 .sighttag.show { display: flex; animation: sightfade 3.2s ease both; }
 @keyframes sightfade { 0% { opacity: 0; margin-top: 6px; } 10%, 82% { opacity: 1; margin-top: 0; } 100% { opacity: 0; } }
-/* arrival cards for landmarks, under the street name */
-.sightcard { position: absolute; left: 18px; top: 118px; display: none; flex-direction: column; gap: 2px; max-width: min(380px, 60vw);
-  background: var(--cream); color: var(--ink); border: 3px solid var(--ink); box-shadow: 4px 4px 0 var(--mag); padding: 6px 12px 7px; transform: skewX(-6deg); }
-.sightcard small { font-family: var(--mono); font-size: 9px; letter-spacing: .2em; color: var(--mag); }
-.sightcard b { font-family: var(--block); font-weight: normal; font-size: 18px; line-height: 1.05; }
-.sightcard span { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; opacity: .75; }
-.sightcard.show { display: flex; animation: cardin 5s ease both; }
-@keyframes cardin { 0% { opacity: 0; translate: -30px 0; } 8%, 88% { opacity: 1; translate: 0 0; } 100% { opacity: 0; translate: -10px 0; } }
-.touch-on .sightcard { left: 50%; top: 64px; translate: -50% 0; animation-name: cardin-t; }
-@keyframes cardin-t { 0% { opacity: 0; } 8%, 88% { opacity: 1; } 100% { opacity: 0; } }
 
 /* hold-to-peek map over the live game */
 .peek { position: absolute; inset: 0; z-index: 30; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: rgba(20,11,51,.35); }
@@ -627,7 +613,7 @@ body.has-rocket .b-rocket { display: flex; }
 @media (max-height: 560px) { .keyhints { display: none !important; } }
 
 /* what SUPER JUMP, MAG and ROCKET have left: slim bars over the boost bar, for the ones you have on */
-.charges { display: flex; gap: 5px; margin-left: 68px; transform: skewX(-14deg); }
+.charges { display: flex; gap: 5px; transform: skewX(-14deg); }
 .charge { display: none; position: relative; flex: 1; max-width: 64px; height: 12px; border: 2px solid var(--ink); background: rgba(20,8,43,.6); overflow: hidden; }
 .charge.show { display: block; }
 .charge i { position: absolute; inset: 0; background: var(--c); opacity: .5; transform-origin: 0 50%; }
@@ -639,9 +625,8 @@ body.has-rocket .b-rocket { display: flex; }
 /* a phone held upright: the bars stop short of TRICK */
 @media (max-width: 480px) {
   .touch-on .meters { left: 14px; }
-  .touch-on .meters .mlabel { display: none; }
   .touch-on .meters .mtrack { width: calc(100vw - 226px); }
-  .touch-on .charges { margin-left: 0; gap: 3px; }
+  .touch-on .charges { gap: 3px; }
   .charge span { font-size: 7px; letter-spacing: 0; }
 }
 
@@ -696,7 +681,7 @@ body.has-rocket .b-rocket { display: flex; }
 .gload.isbusy { bottom: 5%; }
 .gload.isbusy .bmsg { display: none; }
 .gload.isbusy .cancel { margin-top: 0; }
-.mapnote { width: max-content; position: absolute; left: 50%; top: 84px; transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: 10px; max-width: min(620px, 88vw); padding: 7px 14px; background: rgba(20,8,43,.9); border: 2px solid var(--yel); box-shadow: 3px 3px 0 var(--mag); color: var(--cream); font-family: sans-serif; font-size: 13px; line-height: 1.35; pointer-events: none; }
+.mapnote { order: -1; width: max-content; display: flex; align-items: center; gap: 10px; max-width: 100%; box-sizing: border-box; padding: 7px 14px; background: rgba(20,8,43,.9); border: 2px solid var(--yel); box-shadow: 3px 3px 0 var(--mag); color: var(--cream); font-family: sans-serif; font-size: 13px; line-height: 1.35; pointer-events: none; }
 .mapnote b { flex: none; font-family: var(--block); font-weight: 400; font-size: 13px; color: var(--yel); }
 .mapnote.offer { pointer-events: auto; }
 .mapnote.offer > div { display: flex; gap: 8px; }
@@ -710,6 +695,6 @@ body.has-rocket .b-rocket { display: flex; }
   .gbusy { padding: 8px 12px; width: min(620px, 92vw); }
   .gbusy > div { margin-top: 8px; }
   .gload.isbusy .cancel { padding: 4px 10px; }
-  .mapnote { top: 62px; font-size: 12px; }
+  .mapnote { font-size: 12px; }
 }
-@media (max-width: 520px) { .gload.isbusy { bottom: 96px; } .mapnote { flex-direction: column; gap: 4px; text-align: center; top: 120px; } }
+@media (max-width: 520px) { .gload.isbusy { bottom: 96px; } .mapnote { flex-direction: column; gap: 4px; text-align: center; } }

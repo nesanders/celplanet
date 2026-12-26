@@ -1,4 +1,5 @@
 import { esc } from '../core/html';
+import { Voice, type Rank } from './voice';
 import type { MapData } from '../geo/mapdata';
 import type { Session } from '../game/session';
 import { CAN_MAX, type Graffiti, type Ahead } from '../game/graffiti';
@@ -62,15 +63,15 @@ const el = (tag: string, cls: string, parent?: HTMLElement, html = '') => {
 /** In-game overlay: where you are, boost, trick feed, combo, style points and a rotating minimap. */
 export class HUD {
   root: HTMLElement;
+  private loc: HTMLElement;
   private place: HTMLElement;
   private coords: HTMLElement;
   private district: HTMLElement;
   private boostFill: HTMLElement;
   private tricks: HTMLElement;
-  private comboEl: HTMLElement;
   private scoreEl: HTMLElement;
-  private announceEl: HTMLElement;
-  private hintEl: HTMLElement;
+  /** everything there is to say, one thing at a time */
+  voice: Voice;
   private map: HTMLCanvasElement;
   private mapBase: HTMLCanvasElement | null = null;
   /** street names for the big map: [text, x, z, angle] in world metres */
@@ -78,12 +79,14 @@ export class HUD {
   private half = 804;
   private shownScore = 0;
   private hintT = 0;
+  private hintHtml = '';
+  private tipHtml = '';
   private paint: HTMLElement;
   private cansEl: HTMLElement;
-  private wallsEl: HTMLElement;
-  private promptEl: HTMLElement;
   private beatBar: HTMLCanvasElement;
   private shownCans = -1;
+  private shownDone = -1;
+  private shownFor: Graffiti | null = null;
   /** the graffiti layer of the current square */
   graffiti: Graffiti | null = null;
   /** what to call the spray button on the current device */
@@ -91,7 +94,6 @@ export class HUD {
   jumpKey = 'SPACE';
   /** HELP TIPS level (see HELP_NAMES) */
   helpers = 0;
-  private helpEl: HTMLElement;
   private helpKey = '';
   private helpSince = 0;
   private helpGone = 0;
@@ -100,6 +102,7 @@ export class HUD {
   constructor(parent: HTMLElement) {
     this.root = el('div', 'hud hidden', parent);
     const loc = el('div', 'loc', this.root);
+    this.loc = loc;
     this.place = el('div', 'lplace', loc);
     this.coords = el('div', 'lcoord', loc);
     this.district = el('div', 'ldist', loc);
@@ -108,31 +111,25 @@ export class HUD {
     // (what there is to spend goes beside the label: game/powers.ts)
     const under = el('div', 'slabel', style);
     el('span', 'spend', under);
-    el('span', '', under, 'STYLE');
     const meters = el('div', 'meters', this.root);
     const bm = el('div', 'meter boost', meters);
-    el('div', 'mlabel', bm, 'BOOST');
     const bt = el('div', 'mtrack', bm);
     this.boostFill = el('div', 'mfill', bt);
     this.tricks = el('div', 'tricks', this.root);
-    this.comboEl = el('div', 'combo', this.root);
-    this.announceEl = el('div', 'announce', this.root);
-    this.hintEl = el('div', 'hint', this.root);
+    this.voice = new Voice(this.root);
     this.map = el('canvas', 'minimap', this.root) as HTMLCanvasElement;
     this.map.width = this.map.height = 320;
     this.paint = el('div', 'paint', this.root);
     this.cansEl = el('div', 'cans', this.paint);
-    this.wallsEl = el('div', 'walls', this.paint);
-    this.promptEl = el('div', 'sprayprompt', this.root);
-    this.helpEl = el('div', 'helper', this.root);
     this.beatBar = el('canvas', 'beatbar', this.root) as HTMLCanvasElement;
     this.beatBar.width = 640; this.beatBar.height = 150;
   }
 
   show(on: boolean) { this.root.classList.toggle('hidden', !on); }
 
-  /** the neighbourhood you're in, under the street name */
-  setDistrict(name: string) { this.district.textContent = name; }
+  /** the neighbourhood you're in, under the street name; `tell` brings both up for a few seconds (they rest out of sight) */
+  setDistrict(name: string, tell = false) { this.district.textContent = name; if (tell) this.locT = 5; }
+  private locT = 0;
 
   setPlace(name: string, lat: number, lon: number) {
     this.place.textContent = name;
@@ -442,7 +439,7 @@ export class HUD {
     const now = performance.now() / 1000;
     if (a && this.helpers === 1 && a.key !== this.helpKey && (this.helpSeen.get(a.key) ?? 0) >= 3) a = null;
     if (!a || this.helpers >= 2) {
-      if (this.helpKey && now - this.helpGone > 0.6) { this.helpEl.classList.remove('show'); this.helpKey = ''; }
+      if (this.helpKey && now - this.helpGone > 0.6) { this.tipHtml = ''; this.helpKey = ''; }
       return;
     }
     this.helpGone = now;
@@ -451,39 +448,35 @@ export class HUD {
       if (now - this.helpSince > 4) this.helpSeen.set(a.key, (this.helpSeen.get(a.key) ?? 0) + 1);
       this.helpKey = a.key; this.helpSince = now;
     }
-    const k = (t: string) => `<kbd>${t}</kbd>`;
     const arrow = Math.abs(a.dir) < 0.5 ? '▲' : Math.abs(a.dir) > 2.4 ? '▼' : a.dir > 0 ? '◀' : '▶';
-    const cansWord = (n: number) => `${n} CAN${n === 1 ? '' : 'S'}`;
-    const [title, how] =
-      a.need > 0 ? [a.what === 'tag' ? 'TAG SPOT' : 'PIECE SPOT', `you need ${cansWord(a.need)} more: grab cans off rails and roofs`] :
-      a.what === 'tag' ? ['TAG SPOT', `stop by the pink pin and hit ${k(this.sprayKey)} · 1 can`] :
-      a.what === 'roof' ? ['ROOFTOP PIECE', `get on the roof, then ${k(this.sprayKey)} and spray on the beat · 3 cans`] :
-      ['PIECE SPOT', `stop by the yellow pin, ${k(this.sprayKey)} and spray on the beat · 3 cans`];
-    this.helpEl.innerHTML = `<b><i>${arrow}</i>${title}<em>${Math.round(a.dist)} M</em></b><span>${how}</span>`;
-    this.helpEl.classList.toggle('warn', a.need > 0);
-    this.helpEl.classList.add('show');
+    this.tipHtml = `<i>${arrow}</i>${a.what === 'tag' ? 'TAG SPOT' : a.what === 'roof' ? 'PIECE SPOT, ON THE ROOF' : 'PIECE SPOT'}<em>${a.need > 0 ? `${a.need} more can${a.need > 1 ? 's' : ''} first` : `${Math.round(a.dist)} m`}</em>`;
   }
 
   private updatePaint() {
     const gr = this.graffiti;
     this.paint.classList.toggle('hidden', !gr);
-    if (!gr) { this.promptEl.classList.remove('show'); this.beatBar.classList.remove('show'); this.helpEl.classList.remove('show'); return; }
+    if (!gr) { this.tipHtml = ''; this.voice.stand('prompt', ''); this.beatBar.classList.remove('show'); return; }
     this.updateHelper(gr.ahead);
     if (gr.held !== this.shownCans) {
-      this.cansEl.innerHTML = Array.from({ length: CAN_MAX }, (_, i) => `<i class="${i < gr.held ? 'on' : ''}"></i>`).join('');
+      this.cansEl.innerHTML = `<i class="${gr.held ? 'on' : ''}"></i>${gr.held}`;
+      this.cansEl.classList.toggle('full', gr.held >= CAN_MAX);
       if (this.shownCans >= 0 && gr.held > this.shownCans) { this.cansEl.classList.remove('pop'); void this.cansEl.offsetWidth; this.cansEl.classList.add('pop'); }
       this.shownCans = gr.held;
     }
-    // no walls to paint (bare hills): no counter
-    this.wallsEl.style.display = gr.spots.length ? '' : 'none';
-    this.wallsEl.innerHTML = `WALLS <b>${gr.done}</b>/${gr.spots.length}`;
+    // how many walls are yours: said when it changes, on the end of the trick that did it
+    if (gr.done !== this.shownDone || gr !== this.shownFor) {
+      const n = `${gr.done}/${gr.spots.length} walls`;
+      if (gr === this.shownFor) { if (this.feedT > 0) this.feed(`${this.tricks.firstElementChild!.innerHTML} <small>${n}</small>`, 2.4); else this.feed(n, 2); }
+      this.shownDone = gr.done; this.shownFor = gr;
+    }
     // the prompt when a spot is in reach
     const n = gr.near;
     if (n && !gr.rhythm) {
-      const cost = n.kind === 'tag' ? 1 : 3, ok = gr.held >= cost;
-      this.promptEl.innerHTML = `<kbd>${this.sprayKey}</kbd> ${n.kind === 'tag' ? 'TAG IT' : n.kind === 'roof' ? 'ROOFTOP PIECE' : 'PIECE'} <small class="${ok ? '' : 'short'}">${cost} CAN${cost > 1 ? 'S' : ''}${ok ? '' : ' · NEED MORE PAINT'}</small>${n.mult > 1 ? `<small class="pays">${n.crown ? 'CROWN PIECE' : n.room ? 'INDOORS' : 'UP HIGH'} · PAYS ×${n.mult}</small>` : ''}`;
-      this.promptEl.classList.add('show');
-    } else this.promptEl.classList.remove('show');
+      const cost = n.kind === 'tag' ? 1 : 3, cans = `${cost} can${cost > 1 ? 's' : ''}`, what = n.crown ? 'CROWN PIECE' : n.kind === 'tag' ? 'TAG' : 'PIECE';
+      this.voice.stand('prompt', gr.held >= cost
+        ? `<kbd>${this.sprayKey}</kbd>${what}<em>${cans}</em>${n.mult > 1 ? `<em class="pays">pays ×${n.mult}</em>` : ''}`
+        : `${what}<em class="short">needs ${cans}</em>`);
+    } else this.voice.stand('prompt', '');
     // the beat bar while spraying a piece: notes slide in from the right to the line
     const r = gr.rhythm;
     this.beatBar.classList.toggle('show', !!r);
@@ -511,26 +504,24 @@ export class HUD {
     g.strokeStyle = '#ff2e88'; g.lineWidth = 5; g.beginPath(); g.arc(lineX, 80, 31, 0, 7); g.stroke();
   }
 
-  trick(text: string, pts: number) {
-    if (text === 'BAIL!') { this.announce('BAIL!', '#ff4d2e'); return; }
-    const t = el('div', 'trick', this.tricks, `${esc(text)}${pts ? ` <b>+${pts}</b>` : ''}`);
-    setTimeout(() => t.remove(), 1400);
-    while (this.tricks.children.length > 3) this.tricks.firstElementChild!.remove();
-  }
+  /** the trick just landed, on one line under the score: the next one takes its place */
+  trick(text: string, pts: number) { this.feed(text === 'BAIL!' ? '<u>BAIL</u>' : `${esc(text)}${pts ? ` <b>+${pts}</b>` : ''}`, 1.3); }
 
   combo(names: string[], pts: number) {
-    // a single trick is already in the trick feed: only combos get the note up top
+    // a single trick has had its line already: only combos get a second
     if (pts <= 0 || names.length < 2) return;
     const mult = 1 + Math.max(0, names.length - 1) * 0.5;
-    this.comboEl.innerHTML = `<i>${names.length}-HIT COMBO ×${mult.toFixed(1)}</i><b>+${pts}</b>`;
-    this.comboEl.classList.remove('show'); void this.comboEl.offsetWidth; this.comboEl.classList.add('show');
+    this.feed(`${names.length} HITS ×${mult.toFixed(1)} <b class="sum">+${pts}</b>`, 2);
   }
 
-  announce(text: string, color = '#ffd400', sub = '', secs = 1.4) {
-    this.announceEl.style.animationDuration = `${secs}s`;
-    this.announceEl.innerHTML = `<span style="color:${color}">${esc(text)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}`;
-    this.announceEl.classList.remove('show'); void this.announceEl.offsetWidth; this.announceEl.classList.add('show');
+  private feedT = 0;
+  private feed(html: string, secs: number) {
+    this.tricks.innerHTML = `<div class="trick">${html}</div>`;
+    this.tricks.classList.add('show');
+    this.feedT = secs;
   }
+
+  announce(text: string, color = '#ffd400', sub = '', rank: Rank = 'news', secs?: number) { this.voice.say(text, color, sub, rank, secs); }
 
   /** seconds between minimap redraws (0: every frame); phones draw it at 30 Hz */
   mapEvery = 0;
@@ -538,7 +529,8 @@ export class HUD {
   private lastBoost = '';
   private lastScore = NaN;
 
-  hint(text: string, secs = 6) { this.hintEl.innerHTML = text; this.hintEl.classList.add('show'); this.hintT = secs; }
+  /** a word of advice, when nothing else is being said */
+  hint(html: string, secs = 6) { this.hintHtml = html; this.hintT = secs; }
 
   update(dt: number, s: Session) {
     const p = s.player;
@@ -548,10 +540,17 @@ export class HUD {
     const live = s.styleTotal + (p.combo.active ? Math.round(p.combo.points) : 0);
     this.shownScore += (live - this.shownScore) * Math.min(1, dt * 8);
     const sc = Math.round(this.shownScore);
-    if (sc !== this.lastScore) { this.scoreEl.textContent = sc.toLocaleString(); this.lastScore = sc; }
+    if (sc !== this.lastScore) { this.scoreEl.textContent = sc < 1e5 ? sc.toLocaleString() : `${Math.floor(sc / 1000).toLocaleString()}K`; this.lastScore = sc; }
     this.scoreEl.parentElement!.classList.toggle('live', p.combo.active);
-    if (this.hintT > 0) { this.hintT -= dt; if (this.hintT <= 0) this.hintEl.classList.remove('show'); }
+    this.hintT -= dt; this.feedT -= dt;
+    if (this.feedT <= 0) this.tricks.classList.remove('show');
     this.updatePaint();
+    this.voice.stand('tip', this.hintT > 0 ? this.hintHtml : this.tipHtml);
+    this.voice.update(dt, !!this.graffiti?.rhythm);
+    // (the place's name gives way to whatever's being said, and comes back after)
+    const loc = this.locT > 0 && !this.voice.showing;
+    if (loc) this.locT -= dt;
+    this.loc.classList.toggle('show', loc);
     this.mapT -= dt;
     if (this.mapT <= 0) { this.mapT = this.mapEvery; this.drawMinimap(s); }
   }

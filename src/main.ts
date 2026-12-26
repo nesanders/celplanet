@@ -10,6 +10,7 @@ import { HALF, TERRAIN_HALF, TERRAIN_STEP, GAME_TITLE, TUNE, BOOST_LEVELS } from
 import { fetchOsm, MapError, osmSource, type OsmData } from './geo/overpass';
 import { MapWait } from './geo/mapwait';
 import { BusyPanel, FullMapWatch } from './ui/mapbusy';
+import type { Say } from './ui/voice';
 import { parseOsm, readOsm } from './geo/mapdata';
 import { fillHouses } from './geo/footprints';
 import { fetchTerrain, type Terrain } from './geo/elevation';
@@ -213,6 +214,9 @@ gscreen.insertBefore(viz.canvas, gscreen.firstChild);
 const hud = new HUD(app);
 // manga speed lines over the 3D view when you're flying
 hud.helpers = settings.helpers;
+
+/** what the game has to say goes through the HUD's one voice (ui/voice.ts) */
+const say: Say = (text, color, sub, rank) => hud.announce(text, color, sub, rank);
 
 const fps = new FpsMeter(hud.root.querySelector('.loc')!);
 fps.on = settings.fps;
@@ -516,7 +520,7 @@ function pickAt(cx: number, cy: number) {
   // the collision world too: with MEMORY SAVER on the meshes have let go of their vertices
   const w = pickWorld(pickRay.ray, hit ? hit.point.distanceTo(pickRay.ray.origin) : 1500);
   if (w) hit = { point: w };
-  if (!hit) { hud.announce('NOTHING THERE', '#9af3ff'); return; }
+  if (!hit) { hud.announce('NOTHING THERE', '#9af3ff', '', 'reply'); return; }
   pickPin.style.left = `${cx - r.left}px`; pickPin.style.top = `${cy - r.top}px`;
   pickPin.classList.remove('hidden');
   lookUp(hit.point.x, hit.point.z);
@@ -605,7 +609,7 @@ function holdLookUp(x: number, y: number) {
   bigMap.querySelector('.trec')!.addEventListener('click', () => {
     if (!route) return;
     route.setRecording(!route.recording);
-    hud.announce(route.recording ? 'GPS TRACK ON' : 'GPS TRACK PAUSED', '#ff2e88', '', 1.6);
+    hud.announce(route.recording ? 'GPS TRACK ON' : 'GPS TRACK PAUSED', '#ff2e88', '', 'reply');
     mapDirty = true; redrawMap();
   });
   bigMap.querySelector('.tgpx')!.addEventListener('click', () => { if (route && route.points > 1) { route.save(); route.download(); } });
@@ -622,7 +626,7 @@ function openMaker() {
     saveDesign(d);
     void graffiti?.setDesign(d);
     if (paused) { menu.classList.remove('hidden'); drawMenu(); }
-    hud.announce(d.text, d.fill);
+    hud.announce(d.text, d.fill, '', 'reply');
   });
 }
 
@@ -1034,8 +1038,6 @@ let route: RouteRecorder | null = null;
 let gangs: Gangs | null = null;
 let boomboxes: Boomboxes | null = null;
 let secrets: Secrets | null = null;
-/** (what the points buy is said after what they were for) */
-let sayAfter = 0;
 /** points, power-ups, cans and style in this square, as kept between visits */
 let progress: Progress | null = null;
 /** (from the moment play starts to the moment it's torn down; a half-built square has nothing to say) */
@@ -1162,7 +1164,7 @@ onGpuLost(renderer.domElement, (away) => {
   document.body.appendChild(box);
 });
 async function copyLink() {
-  try { await navigator.clipboard.writeText(location.href); hud.announce('LINK COPIED', '#22e4ff'); }
+  try { await navigator.clipboard.writeText(location.href); hud.announce('LINK COPIED', '#22e4ff', '', 'reply'); }
   catch { prompt('Copy this link:', location.href); }
 }
 
@@ -1287,6 +1289,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     status('reading the topography…', 0.3);
     // (rooftops taken back out of the topography, where the tiles carry them)
     const relief = await terrainP;
+    hud.voice.clear();
     const terrain = await steps(bareEarth(relief, md)); if (signal.aborted) return;
     viz.setData(md, terrain);
     prof.mark('terrain');
@@ -1342,7 +1345,6 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     session = new Session(c, crewDef(), innerWidth / innerHeight, audio, {
       trick: (t, pts) => hud.trick(t, pts),
       combo: (names, pts) => hud.combo(names, pts),
-      splash: () => hud.announce('SPLASH!', '#22e4ff'),
     });
     prof.mark('crowd+session');
     await breathe(); if (signal.aborted) return;
@@ -1361,7 +1363,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     { const pieces = graffiti.spots.filter((s) => s.tagged && s.kind !== 'tag').length; let n = 0; while (flair.have.length < pieces && earnFlair(false)) n++; if (n) { saveFlair(flairSeed, flair); session.player.setLook(crewDef().look); } }
     // pieces are sprayed to the Walkman's beat (or a metronome of our own when it's off)
     graffiti.beat = () => (walkman?.playing && walkman.seq ? { beats: walkman.seq.beats, bpm: walkman.track.bpm } : null);
-    graffiti.announce = (t, col, sub) => hud.announce(t, col, sub);
+    graffiti.announce = say;
     hud.graffiti = graffiti;
     prof.mark('graffiti');
     await breathe(); if (signal.aborted) return;
@@ -1370,7 +1372,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     await breathe(); if (signal.aborted) return;
     // one-of-a-kind characters: a few per square, never the same one twice in it
     locals = new Locals(md, c.world, region.id, themeFor(settings.time, p.lon).night, seedFor(p.lat, p.lon), c.spawn, (def, first, total) =>
-      hud.announce(def.name.toUpperCase(), '#b4ff3a', `${def.blurb} · ${first ? 'new local! ' : ''}${total}/${CHARACTERS.length} met`, 3.6), q.get('locals')?.split(',') ?? [],
+      hud.announce(def.name.toUpperCase(), '#b4ff3a', first ? def.blurb : `${total}/${CHARACTERS.length} met`), q.get('locals')?.split(',') ?? [],
       crowd.gatherings.filter((st) => !st.g.room).flatMap((st) => {
         const g = st.g, out = [{ x: g.x, z: g.z, r: g.r + 2 }];
         // a march: every 8 m of its route
@@ -1384,8 +1386,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     await breathe(); if (signal.aborted) return;
     // the neighbourhood you're in: a title card each time you cross into another
     const districts = new Districts(md, (pl, first) => {
-      hud.setDistrict(pl.name);
-      if (!first) hud.announce(pl.name.toUpperCase(), '#22e4ff', pl.kind.replace('_', ' '), 2.6);
+      hud.setDistrict(pl.name, !first);
     });
     hud.setDistrict('');
     // MAG traction: a power-up hidden a few places in the square
@@ -1393,11 +1394,12 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     // (?trade=0 is the old game, with MAG and ladders lying about; GAME / FREE SKATE from the select screen)
     const trade = !q.has('trade') || q.get('trade') !== '0';
     const free = carry ? carry.free : settings.free;
-    mag = new MagPower(c, seedFor(p.lat, p.lon) ^ 0x6a91, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4), !trade);
-    sights = new Sights(c, hud.root);
+    mag = new MagPower(c, seedFor(p.lat, p.lon) ^ 0x6a91, hud.root, say, !trade);
+    mag.meter = !trade;
+    sights = new Sights(c, hud.root, say); sights.hush = () => hud.voice.busy;
     sights.enabled = settings.sights;
-    ladder = new LadderPower(c, dens, seedFor(p.lat, p.lon) ^ 0x1add, hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4), !trade);
-    powers = trade ? new PowerTrade(mag, ladder, hud.root, (t, col, sub) => { const wait = sayAfter - performance.now(), of = session; if (wait > 0) setTimeout(() => { if (session === of) hud.announce(t, col, sub, 2.4); }, wait); else hud.announce(t, col, sub, 2.4); }) : null;
+    ladder = new LadderPower(c, dens, seedFor(p.lat, p.lon) ^ 0x1add, hud.root, say, !trade);
+    powers = trade ? new PowerTrade(mag, ladder, hud.root, say) : null;
     { const pw = powers; graffiti.onTagged = (s) => pw?.earn(TAG_POINTS[s.kind] * s.mult); }
     // what you had here last time
     const kept = powers ? new Progress(p.lat, p.lon) : null;
@@ -1410,12 +1412,12 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
         powers.points = powers.earned = pts;
       }
       if (carry?.power) powers.unpack(carry.power);
-      if (!carry && !free && (powers.points || powers.owned.size)) back = [`${powers.points} PTS`, ...[...powers.owned].map((id) => POWER_BY_ID.get(id)!.name)].slice(0, 4).join(' · ') + (powers.owned.size > 3 ? ` +${powers.owned.size - 3}` : '');
+      if (!carry && !free && powers.points) back = `welcome back · ${powers.points} pts`;
       if (free) powers.unlockAll();
       powers.onChange = saveProgress;
-      kept.onFail = () => hud.announce('CAN’T SAVE', '#ff4d2e', 'this browser is not keeping progress (private browsing?)', 4);
+      kept.onFail = () => hud.announce('CAN’T SAVE', '#ff4d2e', 'this browser is not keeping progress', 'reply', 4);
     }
-    stores = powers && !free ? new Stores(c, powers, seedFor(p.lat, p.lon), hud.root, (t, col, sub) => hud.announce(t, col, sub, 2.4),
+    stores = powers && !free ? new Stores(c, powers, seedFor(p.lat, p.lon), hud.root, say,
       [...graffiti.cans.map((o) => ({ x: o.pos.x, z: o.pos.z })), ...graffiti.spots.map((o) => ({ x: o.stand.x, z: o.stand.z })), ...clutter.items.map((o) => ({ x: o.x, z: o.z }))]) : null;
     // the mouse is free at a counter (to click, and so Esc reaches the game), and taken back after
     if (stores) { let had = false; stores.onCounter = (open) => { app.classList.toggle('at-counter', open); if (open) { had = input.pointerLocked; input.exitPointerLock(); } else if (had && !paused) input.requestPointerLock(); }; }
@@ -1426,12 +1428,12 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     route = carry?.route ?? new RouteRecorder(md.proj, terrain.ok ? terrain.base : 0, here.name, p.lat, p.lon);
     // other skaters: none on bare land, a pair in quiet streets, a few crews downtown
     gangs = new Gangs(md, c.world, c.el, dens, seedFor(p.lat, p.lon) ^ 0x5a7e, c.spawn, settings.quality ? 1 : 0.6,
-      (crew) => hud.announce(crew.name.toUpperCase(), crew.css, crew.motto, 2.4));
+      (crew) => say(crew.name.toUpperCase(), crew.css, '', 'chat'));
     await gangs.populate(breathe); if (signal.aborted) return;
     prof.mark('gangs');
     // and people out with a boom box, each with a tune of their own
     boomboxes = new Boomboxes(c.world, gangs.streets, crowd, audio, region.id, Boomboxes.howMany(dens.urban, gangs.streets.total, settings.quality ? 1 : 0.6), seedFor(p.lat, p.lon) ^ 0xb00b,
-      (b) => hud.announce(`♪ ${b.track.title}`, '#' + b.kind.glow.toString(16).padStart(6, '0'), b.track.artist, 2.4));
+      (b) => say(`♪ ${b.track.title}`, '#' + b.kind.glow.toString(16).padStart(6, '0'), '', 'chat'));
     if (!settings.quality) boomboxes.maxVisible = 2;
     boomboxes.mine = () => (walkman?.playing ? walkman.track.id : null);
     boomboxes.hush = () => !!graffiti?.painting;
@@ -1448,11 +1450,10 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     prof.mark('boom boxes');
     await breathe(); if (signal.aborted) return;
     // named gaps and lines over the roofs (lines.ts builds them with the skate kit)
-    const gapScorer = new GapScorer(c.kit.lines, c.world, (name, col, n, of) => hud.announce(name, col, `${n}/${of} gaps linked`, 2.6));
+    const gapScorer = new GapScorer(c.kit.lines, c.world, (name, col, n, of) => say(name, col, `gap ${n}/${of}`));
     // (right after the traffic, which starts the list of moving surfaces afresh each frame)
-    c.high.hoists.onRide = () => hud.announce('GOING UP', MARK.lift, 'jump off wherever you like', 2.6);
-    { const pw = powers; secrets = new Secrets(c.world, md.proj, (r, n, of, pts) => { hud.announce('SECRET FOUND', '#ffd23a', `${NAMES[r.secret!]} · ${n}/${of}${pw && !pw.free ? ` · +${pts} PTS` : ''}`, 3.4); sayAfter = performance.now() + 3400; pw?.earn(pts); }); }
-    session.actors.push(secrets, traffic, trains, boats, c.high.hoists, crowd, fauna, graffiti, clutter, locals, districts, new GlassRoofs(c.world, (up) => hud.announce(up ? 'OUT THROUGH THE ROOF' : 'THROUGH THE SKYLIGHT', '#a8e2f6', '', 1.8)), ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, boomboxes, sights, gapScorer);
+    { const pw = powers; secrets = new Secrets(c.world, md.proj, (r, n, of, pts) => { say('SECRET FOUND', '#ffd23a', `${NAMES[r.secret!]} · ${n}/${of}`, 'win'); pw?.earn(pts); }); }
+    session.actors.push(secrets, traffic, trains, boats, c.high.hoists, crowd, fauna, graffiti, clutter, locals, districts, new GlassRoofs(c.world), ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, boomboxes, sights, gapScorer);
     { const cr = crowd, gg = gangs, ss = session; ss.witnesses.push((at, k) => { cr.witness(at, k, ss); gg.witness(at, k); }); }
     scene.add(session.group, traffic.group, trains.group, boats.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group, mag.group, ladder.group, gangs.group, boomboxes.group);
     if (stores) scene.add(stores.group);
@@ -1544,10 +1545,10 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     touch.show(input.lastDevice === 'touch');
     walkman?.show(true);
     if (walkman) { const was = walkman.playing; if (!carry) walkman.shuffleFor(region.id); if (!was) walkman.play(); }
-    if (carry && !osm.fromTiles) hud.announce('FULL MAP', '#b4ff3a', here.name.split(',')[0]);
-    else hud.announce(here.name.split(',')[0].toUpperCase(), '#ffd400', back && `welcome back · ${back}`);
+    if (carry && !osm.fromTiles) say('FULL MAP', '#b4ff3a', '', 'chat');
+    else say(here.name.split(',')[0].toUpperCase(), '#ffd400', back, 'win');
     // on the quick map: say so, and keep trying for the full one (?src=tiles asked for it: don't)
-    if (osm.fromTiles) fullMap = new FullMapWatch(p.lat, p.lon, hud.root, q.get('src') !== 'tiles' && !quickFirst(), !settings.quick, () => input.lastDevice === 'touch', switchToFullMap, () => { if (paused && menuPage === 'main') { buildMenu('main'); drawMenu(); } });
+    if (osm.fromTiles) fullMap = new FullMapWatch(p.lat, p.lon, hud.voice.el, q.get('src') !== 'tiles' && !quickFirst(), !settings.quick, () => input.lastDevice === 'touch', switchToFullMap, () => { if (paused && menuPage === 'main') { buildMenu('main'); drawMenu(); } });
   } catch (e) {
     if (signal.aborted) return;
     console.error(e);
@@ -1632,7 +1633,7 @@ function earnFlair(live: boolean) {
     flair.wear = [...flair.wear.filter((id) => FLAIR_BY_ID.get(id)?.slot !== f.slot), f.id];
     saveFlair(flairSeed, flair);
     session?.player.setLook(crewDef().look);
-    hud.announce(`NEW FLAIR: ${f.name}`, '#ffd400', `${flair.have.length}/${FLAIR.length}`, 3);
+    hud.announce(`NEW FLAIR: ${f.name}`, '#ffd400', `${flair.have.length}/${FLAIR.length}`, 'win');
     audio?.fx('blipHi', 0.5, 1.2);
   } else flair.wear = [...flair.wear.filter((id) => FLAIR_BY_ID.get(id)?.slot !== f.slot), f.id];
   return true;
@@ -1882,6 +1883,8 @@ async function startBoot() {
   // the offline copy needs to know whether this browser plays the Opus samples or the WAVs
   saveOffline();
   walkman = new Walkman(app, audio);
+  // (the deck itself shows the title where there's room for one)
+  walkman.onTune = (title) => { if (touchy()) say(`♪ ${title}`, '#ffd400', '', 'chat'); };
   walkman.shuffle();
   walkman.show(false);
   // the select screen's music deck plays the same tape, so the tune carries on into the skate
@@ -2098,7 +2101,7 @@ function frame(now: number) {
   const wp = hud.waypoint;
   if (wp && Math.hypot(wp.x - session.player.pos.x, wp.z - session.player.pos.z) < 10) {
     setWaypoint(null);
-    hud.announce('WAYPOINT', MARK.flag, '', 1.8);
+    hud.announce('WAYPOINT', MARK.flag);
   }
   {
     const pl = session.player, hs = Math.hypot(pl.vel.x, pl.vel.z);

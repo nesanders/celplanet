@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Say } from '../ui/voice';
 import type { Actor, Session } from './session';
 import type { City } from '../world/city';
 import type { WallSeg } from '../world/collision';
@@ -84,7 +85,7 @@ export class Stores implements Actor {
   private el: HTMLElement;
   private mats = new Map<ShopKind, { sign: THREE.MeshBasicMaterial; body: THREE.MeshBasicMaterial; glow: THREE.MeshBasicMaterial }>();
 
-  constructor(private city: City, private powers: PowerTrade, seed: number, hudRoot: HTMLElement, private say: (text: string, color: string, sub?: string) => void,
+  constructor(private city: City, private powers: PowerTrade, seed: number, hudRoot: HTMLElement, private say: Say,
     /** places a van mustn't cover: cans, walls to paint */
     private avoid: { x: number; z: number }[] = []) {
     this.group.name = 'shops';
@@ -364,7 +365,7 @@ export class Stores implements Actor {
     for (const s of this.shops) {
       if (s === this.away) continue;
       if (Math.hypot(P.pos.x - s.x, P.pos.z - s.z) > DOOR_R || Math.abs(P.pos.y - s.y) > 1.4) continue;
-      if (hs > STOP_SPEED) { if (Math.random() < dt * 0.6) this.say(s.name, SHOP_KINDS[s.kind].col, 'SLOW DOWN TO TRADE'); continue; }
+      if (hs > STOP_SPEED) { if (Math.random() < dt * 0.6) this.say(s.name, SHOP_KINDS[s.kind].col, 'slow down to trade'); continue; }
       this.openAt(s, ses);
       break;
     }

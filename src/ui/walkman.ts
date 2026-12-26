@@ -11,7 +11,8 @@ export class Walkman {
   private idx = 0;
   private titleEl: HTMLElement;
   private reels: HTMLElement[];
-  private flash: HTMLElement;
+  /** a tune just started */
+  onTune: (title: string) => void = () => {};
   playing = false;
   private order: number[];
 
@@ -26,12 +27,10 @@ export class Walkman {
         <div class="wm-window"><b class="reel"></b><div class="wm-label"><span></span></div><b class="reel"></b></div>
         <div class="wm-btns"><button data-a="prev" aria-label="previous">⏮</button><button data-a="play" aria-label="play or pause">⏯</button><button data-a="next" aria-label="next">⏭</button></div>
       </div>
-      <button class="wm-mini" aria-label="Walkman"><b class="reel"></b><span>♪</span><b class="reel"></b></button>
-      <div class="wm-flash"></div>`;
+      <button class="wm-mini" aria-label="Walkman"><b class="reel"></b><span>♪</span><b class="reel"></b></button>`;
     parent.appendChild(this.root);
     this.titleEl = this.root.querySelector('.wm-label span')!;
     this.reels = [...this.root.querySelectorAll<HTMLElement>('.reel')];
-    this.flash = this.root.querySelector('.wm-flash')!;
     this.root.querySelectorAll('button').forEach((b) => {
       b.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
@@ -88,8 +87,7 @@ export class Walkman {
     this.playing = true;
     this.root.classList.add('on');
     this.label();
-    this.flash.textContent = `▶ ${this.track.title}`;
-    this.flash.classList.remove('show'); void this.flash.offsetWidth; this.flash.classList.add('show');
+    this.onTune(this.track.title);
     this.onChange?.();
   }
   stop() { this.seq?.stop(); this.playing = false; this.root.classList.remove('on'); this.onChange?.(); }

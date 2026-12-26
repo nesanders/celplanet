@@ -1,4 +1,5 @@
 import type { Room } from '../world/interiors';
+import type { Say } from '../ui/voice';
 import * as THREE from 'three';
 import { mulberry32 } from '../core/math';
 import { bounds, pointInRing, ringCentroid } from '../geo/geom';
@@ -146,7 +147,7 @@ export class Graffiti implements Actor {
   get done() { return this.spots.reduce((n, s) => n + (s.tagged ? 1 : 0), 0); }
   /** beat clock from the Walkman: beats since it started, and the tempo (null when it's off) */
   beat: () => { beats: number; bpm: number } | null = () => null;
-  announce: (text: string, color: string, sub?: string) => void = () => {};
+  announce: Say = () => {};
   /** a piece (wall or roof) just went up: `burner` when every note was fresh */
   onPiece: (s: Spot, burner: boolean) => void = () => {};
   /** a spot of this square just got tagged by you (a tag, or a finished piece) */
@@ -904,7 +905,7 @@ export class Graffiti implements Actor {
       const s = this.near;
       if (!s) { this.hiss(ses, 0.25, 0.15); return; }
       const cost = COST[s.kind];
-      if (this.held < cost) { this.announce('NO PAINT', '#ff4d2e', `${this.held}/${cost}`); return; }
+      if (this.held < cost) { this.announce('NOT ENOUGH PAINT', '#ff4d2e', '', 'reply'); return; }
       this.held -= cost;
       ses.audio?.fx('rattle', 0.6, 1);
       if (s.kind === 'tag') {
@@ -975,7 +976,7 @@ export class Graffiti implements Actor {
         // a mess: it gets buffed
         s.art!.removeFromParent(); s.art = null; s.marker.visible = true; this.showBuff(s, s.framed = true);
         this.held = Math.min(CAN_MAX, this.held + COST[s.kind] - 1);
-        this.announce('BUFFED', '#ff4d2e');
+        this.announce('BUFFED', '#ff4d2e', '', 'reply');
         return;
       }
       s.tagged = true;
@@ -984,7 +985,7 @@ export class Graffiti implements Actor {
       const pts = Math.round((base + fresh * 350 + ok * 180) * (fresh === NOTES ? 1.5 : 1) * s.mult);
       const name = s.crown ? 'CROWN PIECE' : fresh === NOTES ? 'BURNER!' : hits >= 3 ? (s.kind === 'roof' ? 'ROOFTOP PIECE' : 'PIECE') : 'THROW-UP';
       P.addTrick(ses, s.mult > 1 && !s.crown ? `${name} ×${s.mult}` : name, pts);
-      if (s.crown) { this.announce('CROWNED!', '#ffd400', 'the top of the square is yours'); ses.audio?.fx('ahh', 0.8, 1.1); }
+      if (s.crown) { this.announce('CROWNED!', '#ffd400', 'the top of the square is yours', 'win'); ses.audio?.fx('ahh', 0.8, 1.1); }
       ses.camera.punch(0.4);
       ses.puffs.ring(s.c, 14, 3, 0.9, 0.7);
       this.afterTag(ses);
@@ -998,8 +999,8 @@ export class Graffiti implements Actor {
     this.save();
     if (done === total) {
       ses.comboBanked(5000, ['ALL CITY']);
-      this.announce('ALL CITY!', '#ffd400');
+      this.announce('ALL CITY!', '#ffd400', '', 'win');
       ses.audio?.fx('ahh', 0.8, 1);
-    } else if (done % 5 === 0) this.announce(`${done} / ${total}`, '#ff2e88');
+    }
   }
 }

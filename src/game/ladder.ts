@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Say } from '../ui/voice';
 import type { Actor, Session } from './session';
 import type { City } from '../world/city';
 import type { DensityMap } from '../sim/density';
@@ -62,7 +63,7 @@ export class LadderPower implements Actor {
   private cool = 0;
 
   /** `scatter`: ladders lie about the square (off when they're traded for instead) */
-  constructor(private city: City, dens: DensityMap, seed: number, _hudRoot: HTMLElement, private announce: (text: string, color: string, sub?: string) => void, scatter = true) {
+  constructor(private city: City, dens: DensityMap, seed: number, _hudRoot: HTMLElement, private announce: Say, scatter = true) {
     this.rand = mulberry32(seed ^ 0x1add3);
     if (!scatter) this.stock = 0;
     // as many as the place is built up: 0 out in the fields, ~10 downtown
@@ -173,7 +174,7 @@ export class LadderPower implements Actor {
       this.placed.splice(i, 1);
       ses.puffs.ring(tmp.set(l.seg.ax, l.seg.base, l.seg.az), 6, 2, 0.5, 0.5);
       // a traded-for ladder comes back to the pocket; one found lying about turns up somewhere else
-      if (this.stock !== null) { this.stock++; this.announce('LADDER BACK', '#f2b632', `${this.stock} in the pack`); continue; }
+      if (this.stock !== null) { this.stock++; this.announce('LADDER BACK', '#f2b632', `${this.stock} in the pack`, 'chat'); continue; }
       const s = this.freeSpot();
       if (s) this.addPickup(s);
     }
@@ -205,8 +206,8 @@ export class LadderPower implements Actor {
       if (across < bestAcross) { bestAcross = across; best = w; bestG = g; }
     }
     if (!best) {
-      if (tooTall) this.announce('TOO TALL', '#f2b632');
-      else this.announce('NO WALL', '#f2b632');
+      if (tooTall) this.announce('TOO TALL', '#f2b632', '', 'reply');
+      else this.announce('NO WALL', '#f2b632', '', 'reply');
       ses.audio?.fx('blipLo', 0.3, 0.8);
       return;
     }
@@ -226,6 +227,5 @@ export class LadderPower implements Actor {
     ses.audio?.fx('clank', 0.55, 0.9);
     ses.audio?.fx('swish', 0.35, 0.8);
     ses.particles.burst(tmp.set(cx + w.nx * 0.3, bestG + 0.2, cz + w.nz * 0.3), 14, [GOLD, WHITE], 3, 0.5, 5);
-    this.announce('LADDER UP', '#f2b632', '');
   }
 }

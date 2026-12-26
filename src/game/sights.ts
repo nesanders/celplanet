@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Say } from '../ui/voice';
 import type { Actor, Session } from './session';
 import type { City } from '../world/city';
 import { pointInRing } from '../geo/geom';
@@ -15,9 +16,9 @@ import { pointInRing } from '../geo/geom';
 // swinging round, and the arrival cards spaced further apart still.
 
 /** after a tag, this long before the next */
-const TAG_GAP = 6;
+const TAG_GAP = 14;
 /** one card every so often at most */
-const CARD_GAP = 25;
+const CARD_GAP = 45;
 /** the same thing isn't named again for this long */
 const REPEAT = 150;
 const DWELL = 0.5;
@@ -61,19 +62,17 @@ export class Sights implements Actor {
   private lastYaw = 0;
   private turn = 0;
   private tag: HTMLElement;
-  private card: HTMLElement;
+  /** somebody else has the floor: no tags over the view meanwhile */
+  hush: () => boolean = () => false;
 
-  constructor(private city: City, hudRoot: HTMLElement) {
+  constructor(private city: City, hudRoot: HTMLElement, private say: Say) {
     this.build();
     this.tag = document.createElement('div');
     this.tag.className = 'sighttag';
     hudRoot.appendChild(this.tag);
-    this.card = document.createElement('div');
-    this.card.className = 'sightcard';
-    hudRoot.appendChild(this.card);
   }
 
-  dispose() { this.tag.remove(); this.card.remove(); }
+  dispose() { this.tag.remove(); }
 
   private build() {
     const { buildings, md } = this.city;
@@ -131,7 +130,7 @@ export class Sights implements Actor {
     if (this.tick <= 0) {
       this.tick = 0.15;
       this.cards(s);
-      const now = this.time >= this.nextTag && !this.shown && this.turn < 1.2 ? this.look(cam, s) : null;
+      const now = this.time >= this.nextTag && !this.shown && this.turn < 1.2 && !this.hush() ? this.look(cam, s) : null;
       if (now !== this.aim) { this.aim = now; this.aimT = 0; }
     }
     if (this.aim) {
@@ -198,9 +197,10 @@ export class Sights implements Actor {
     this.showT += dt;
     v.set(t.x, Math.min(t.top, cam.position.y + 12) + 0.5, t.z).project(cam);
     const gone = v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1;
-    if (gone || this.showT > SHOW) { this.shown = null; this.tag.classList.remove('show'); return; }
+    if (gone || this.showT > SHOW || this.hush()) { this.shown = null; this.tag.classList.remove('show'); return; }
     this.tag.style.left = `${((v.x + 1) / 2) * 100}%`;
-    this.tag.style.top = `${((1 - v.y) / 2) * 100}%`;
+    // (clear of the row along the top)
+    this.tag.style.top = `max(150px, ${((1 - v.y) / 2) * 100}%)`;
   }
 
   /** a landmark close by introduces itself */
@@ -215,12 +215,7 @@ export class Sights implements Actor {
       t.last = this.time;
       this.nextCard = this.time + CARD_GAP;
       this.nextTag = Math.max(this.nextTag, this.time + 5);
-      this.card.innerHTML = '';
-      const k = document.createElement('small'); k.textContent = 'LANDMARK';
-      const b = document.createElement('b'); b.textContent = t.name;
-      this.card.append(k, b);
-      if (t.sub && t.sub !== 'landmark') { const sm = document.createElement('span'); sm.textContent = t.sub; this.card.appendChild(sm); }
-      this.card.classList.remove('show'); void this.card.offsetWidth; this.card.classList.add('show');
+      this.say(t.name.toUpperCase(), '#fffbe0', t.sub === 'landmark' ? '' : t.sub, 'chat');
       s.audio?.fx('ding', 0.25, 0.75);
       return;
     }

@@ -66,7 +66,7 @@ export class FullMapWatch {
    * `onChange`: the pause menu's line has changed
    */
   constructor(private lat: number, private lon: number, private root: HTMLElement, auto: boolean, note: boolean, private touch: () => boolean, private onSwitch: () => void, private onChange: () => void) {
-    if (note) this.say('QUICK MAP', `Some details are missing here. ${auto ? "The full map is still on its way: you'll be told when it's here." : 'Try for the full map from the pause menu.'}`, 7);
+    if (note) this.say('QUICK MAP', auto ? 'The full map is on its way.' : 'The full map: from the pause menu.', 5);
     if (auto) for (const m of TRIES) this.timers.push(window.setTimeout(() => this.due(), m * 60_000));
     addEventListener('keydown', this.key, true);
   }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Say } from '../ui/voice';
 import type { Actor, Session } from './session';
 import type { City } from '../world/city';
 import { mulberry32 } from '../core/math';
@@ -70,7 +71,7 @@ export class MagPower implements Actor {
   private label: HTMLElement;
 
   /** `scatter`: hide pickups about the square (off when power-ups are traded for instead) */
-  constructor(private city: City, seed: number, hudRoot: HTMLElement, private announce: (text: string, color: string, sub?: string) => void, scatter = true) {
+  constructor(private city: City, seed: number, hudRoot: HTMLElement, private announce: Say, scatter = true) {
     if (scatter) this.place(seed);
     const magnet = toon(0xff3b4a, { bands: 3, rim: 0.5, rimColor: 0xffd0d8 });
     const tips = toon(0xe8eef8, { bands: 3, rim: 0.5, rimColor: 0xffffff });
@@ -228,7 +229,6 @@ export class MagPower implements Actor {
     ses.camera.punch(0.6);
     this.shock.position.copy(P.pos).y += 0.1;
     this.shockT = 0;
-    this.announce('MAG ON', '#5ff6ff');
   }
 
   /** the skater's wheels (their own glowing meshes on the feet), to light up while it runs */
@@ -303,9 +303,11 @@ export class MagPower implements Actor {
     }
   }
 
+  /** a readout of its own (not needed where there's a charge bar for it: powers.ts) */
+  meter = true;
   private updateHud(mag: number) {
     const on = mag > 0;
-    this.el.classList.toggle('show', on || this.held);
+    this.el.classList.toggle('show', this.meter && (on || this.held));
     this.el.classList.toggle('on', on);
     this.el.classList.toggle('ready', this.held && !on);
     this.el.classList.toggle('ending', on && mag < Math.min(4, this.fireSecs * 0.4));
