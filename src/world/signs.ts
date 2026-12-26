@@ -41,7 +41,7 @@ export interface Signs { group: THREE.Group; setNight(k: number): void; count: n
 /** a stable small hash, so a chain's colour is the same everywhere */
 function hash(s: string) { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; }
 
-export function buildSigns(md: MapData, world: World, infos: BuildingInfo[], seed: number, boards: BillboardRect[] = []): Signs {
+export function* buildSigns(md: MapData, world: World, infos: BuildingInfo[], seed: number, boards: BillboardRect[] = []): Generator<void, Signs> {
   const group = new THREE.Group();
   group.name = 'signs';
   const rnd = mulberry32(seed ^ 0x5165);
@@ -170,6 +170,7 @@ export function buildSigns(md: MapData, world: World, infos: BuildingInfo[], see
   };
 
   for (const p of order) {
+    yield;
     if (placed.length >= MAX) break;
     const name = p.name!;
     const H = 0.8;
@@ -211,6 +212,7 @@ export function buildSigns(md: MapData, world: World, infos: BuildingInfo[], see
 
   const mats: THREE.MeshToonMaterial[] = [];
   for (const A of atlases) {
+    yield;
     // keep only the rows used (the last atlas is usually part-full); uploaded as one byte a pixel
     const used = Math.min(ATLAS, (A.row + 1) * ROW);
     let src = A.canvas;

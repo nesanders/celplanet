@@ -108,22 +108,41 @@ export function releaseAfterUpload(root: THREE.Object3D): number {
   return n;
 }
 
+/** a layer of its own for what's being sent to the GPU */
+const SENDING = 30;
+
 /**
- * Draw `root` once, whole, into a 1×1 target: every geometry goes to the GPU now (so meshes set to
- * let go of their arrays do it at once, not when first seen) and every shader is compiled before
- * play starts instead of hitching the first time something comes into view.
+ * Draw all of `root` once into a 1×1 target: every geometry goes to the GPU now (so meshes set to
+ * let go of their arrays do it at once, not when first seen) instead of hitching the first time
+ * something comes into view. A few MB at a time, with `rest` between two lots.
  */
-export function uploadAll(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Camera, root: THREE.Object3D) {
-  const rt = new THREE.WebGLRenderTarget(1, 1);
-  const culled: THREE.Object3D[] = [];
-  root.traverse((o) => { if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); } });
-  const mask = cam.layers.mask;
-  cam.layers.enable(CULLED_LAYER);
-  const was = renderer.getRenderTarget();
-  renderer.setRenderTarget(rt);
-  renderer.render(scene, cam);
-  renderer.setRenderTarget(was);
-  cam.layers.mask = mask;
-  for (const o of culled) o.frustumCulled = true;
+export async function uploadAll(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Camera, root: THREE.Object3D, rest: () => Promise<unknown>, stop: AbortSignal) {
+  const rt = new THREE.WebGLRenderTarget(1, 1), eye = cam.clone();
+  eye.layers.set(SENDING);
+  const lights: THREE.Object3D[] = [], lots: THREE.Mesh[][] = [];
+  scene.traverseVisible((o) => { if ((o as THREE.Light).isLight) lights.push(o); });
+  let size = Infinity;
+  root.traverseVisible((o) => {
+    const g = (o as THREE.Mesh).geometry;
+    if (!g?.isBufferGeometry) return;
+    if (size > 6e6) { lots.push([]); size = 0; }
+    lots[lots.length - 1].push(o as THREE.Mesh);
+    for (const a of [...Object.values(g.attributes), g.index]) size += (a as THREE.BufferAttribute | null)?.array?.byteLength ?? 0;
+  });
+  for (const l of lights) l.layers.enable(SENDING);
+  for (const lot of lots) {
+    const culled = lot.filter((o) => o.frustumCulled);
+    for (const o of lot) o.layers.enable(SENDING);
+    for (const o of culled) o.frustumCulled = false;
+    const was = renderer.getRenderTarget();
+    renderer.setRenderTarget(rt);
+    renderer.render(scene, eye);
+    renderer.setRenderTarget(was);
+    for (const o of culled) o.frustumCulled = true;
+    for (const o of lot) o.layers.disable(SENDING);
+    await rest();
+    if (stop.aborted) break;
+  }
+  for (const l of lights) l.layers.disable(SENDING);
   rt.dispose();
 }

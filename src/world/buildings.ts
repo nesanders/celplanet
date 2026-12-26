@@ -11,7 +11,7 @@ import { nearOrder } from '../render/nearorder';
 import type { Design } from '../render/layers';
 import { BoxGrid } from '../geo/boxgrid';
 import { loadCountries } from '../geo/country';
-import { pause } from '../core/breathe';
+import { pause, steps } from '../core/breathe';
 import { gameFonts } from '../core/fonts';
 import { bigIndex, roomKindFor, STREET_LEVEL } from '../render/bigrooms';
 import { paintRooms } from '../render/roomart';
@@ -369,7 +369,7 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
   // gates through courtyard blocks and bowls in stadiums: cut into the footprints before anything is built
   const courts = carveCourts(md);
   // and rooms to skate into: chosen here, hollowed out as their building goes up
-  const rooms = interiors ? planInteriors(md, world, courts) : null;
+  const rooms = interiors ? await steps(planInteriors(md, world, courts)) : null;
   await pause();
   // neighbourhood density: footprint coverage on a 50 m grid, smoothed
   const G = Math.ceil((half * 2) / 50), cov = new Float32Array(G * G);

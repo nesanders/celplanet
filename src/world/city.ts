@@ -194,7 +194,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   group.add(boards.group);
   prof.mark('billboards');
   await pause();
-  const signs = buildSigns(md, world, buildings.infos, Math.round(md.proj.lon0 * 1e4), boards.rects);
+  const signs = await steps(buildSigns(md, world, buildings.infos, Math.round(md.proj.lon0 * 1e4), boards.rects));
   group.add(signs.group);
   prof.mark('shop signs');
   await pause();

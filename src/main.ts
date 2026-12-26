@@ -1203,6 +1203,20 @@ function switchToFullMap() {
   void startSkate({ lat, lon, name }, false, carry);
 }
 
+/** compile what the scene draws with, and finish it, with the loading screen still drawing */
+async function readyShaders(cam: THREE.PerspectiveCamera, stop: AbortSignal) {
+  // (where the GPU can compile in the background, wait for it here rather than stall the first frame of play)
+  await post.compileAsync(scene!, cam, breathe);
+  // without parallel shader compiling, each program finishes linking the first time it is used: all
+  // in the first frame of play. Finish them here instead, a few per frame of the loading screen
+  let t0 = performance.now();
+  for (const pr of [...renderer.info.programs ?? []]) {
+    if (stop.aborted) return;
+    (pr as unknown as { getUniforms(): unknown }).getUniforms();
+    if (performance.now() - t0 > 25) { await breathe(); t0 = performance.now(); }
+  }
+}
+
 async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
   if (mode === 'loading') return;
   if (setup) showSetup(false);
@@ -1272,7 +1286,8 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     if (!here.name) here.name = md.label || (empty ? 'The Wilds' : 'Somewhere');
     status('reading the topography…', 0.3);
     // (rooftops taken back out of the topography, where the tiles carry them)
-    const terrain = bareEarth(await terrainP, md);
+    const relief = await terrainP;
+    const terrain = await steps(bareEarth(relief, md)); if (signal.aborted) return;
     viz.setData(md, terrain);
     prof.mark('terrain');
     await breathe(); if (signal.aborted) return;
@@ -1306,7 +1321,8 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     await pause(); if (signal.aborted) return;
     // the country's character, leaned toward what this square's own map tags show
     const region = localRegion(md);
-    traffic = new Traffic(md, c.world, c.el, dens, settings.quality ? 90 : 55, seedFor(p.lat, p.lon), region);
+    const net = await steps(Traffic.net(md, c.world, c.el)); if (signal.aborted) return;
+    traffic = new Traffic(md, c.world, c.el, dens, settings.quality ? 90 : 55, seedFor(p.lat, p.lon), region, net);
     // trains, where the map has tracks for them; cars give way to them, and they brake for cars
     trains = new Trains(md, c.world, c.kit.tracks, traffic.left, c.spawn, settings.quality ? 8 : 4, seedFor(p.lat, p.lon) ^ 0x7ac);
     { const tr = traffic, tn = trains; tn.cars = () => tr.cars; tr.trains = () => tn.spots; }
@@ -1339,7 +1355,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     fauna = new Fauna(md, c.world, region, settings.quality ? 260 : 130, seedFor(p.lat, p.lon) ^ 0x51ed27, settings.quality);
     prof.mark('fauna');
     await breathe(); if (signal.aborted) return;
-    graffiti = new Graffiti(c, design, { lat: p.lat, lon: p.lon, name: here.name, seed: seedFor(p.lat, p.lon) }, dens.richness);
+    graffiti = await steps(new Graffiti(c, design, { lat: p.lat, lon: p.lon, name: here.name, seed: seedFor(p.lat, p.lon) }, dens.richness).build()); if (signal.aborted) return;
     // pieces earn flair; any painted before flair existed earn theirs now
     graffiti.onPiece = () => earnFlair(true);
     { const pieces = graffiti.spots.filter((s) => s.tagged && s.kind !== 'tag').length; let n = 0; while (flair.have.length < pieces && earnFlair(false)) n++; if (n) { saveFlair(flairSeed, flair); session.player.setLook(crewDef().look); } }
@@ -1446,7 +1462,12 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     applyCull();
     if (!settings.quality) { lightFiltering(renderer, c.group); c.venues.crops.most = 900; }
     // MEMORY SAVER: everything to the GPU now, so the city's vertex arrays are let go at once
-    if (settings.lean) { uploadAll(renderer, scene, session.camera.cam, c.group); prof.mark('upload city'); }
+    // (its shaders first: each is finished the first time it's drawn with, a few per frame here)
+    if (settings.lean) {
+      await readyShaders(session.camera.cam, signal); if (signal.aborted) return;
+      await uploadAll(renderer, scene, session.camera.cam, c.group, pause, signal); if (signal.aborted) return;
+      prof.mark('upload city');
+    }
     // (rebuilt on the full map: back to where you were, with what you had)
     if (carry) {
       session.player.spawn(session.standNear(carry.pos), carry.facing);
@@ -1468,21 +1489,8 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     cullNear(session.player.pos.x, session.player.pos.z, 0, true, session.camera.cam);
     prof.mark('near ground');
     await breathe(); if (signal.aborted) return;
-    // (where the GPU can compile in the background, wait for it here with the loading screen still
-    // drawing, rather than stall the first frame of play)
-    await post.compileAsync(scene, session.camera.cam, breathe);
-    if (signal.aborted) return;
-    prof.mark('compile shaders');
-    // without parallel shader compiling, each program finishes linking the first time it is used: all
-    // in the first frame of play. Finish them here instead, a few per frame of the loading screen
-    {
-      let t0 = performance.now();
-      for (const pr of renderer.info.programs ?? []) {
-        (pr as unknown as { getUniforms(): unknown }).getUniforms();
-        if (performance.now() - t0 > 25) { await breathe(); if (signal.aborted) return; t0 = performance.now(); }
-      }
-    }
-    prof.mark('link shaders');
+    await readyShaders(session.camera.cam, signal); if (signal.aborted) return;
+    prof.mark('ready shaders');
     // and the textures, a few per frame, so their upload doesn't freeze the first frame of play
     {
       const seen = new Set<THREE.Texture>();

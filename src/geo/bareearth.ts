@@ -85,15 +85,16 @@ function sunken(t: Terrain, md: MapData): number {
 }
 
 /** the terrain with what isn't land taken out of it, and land that's under sea level told from the sea bed */
-export function bareEarth(t: Terrain, md: MapData): Terrain {
+export function* bareEarth(t: Terrain, md: MapData): Generator<void, Terrain> {
   const lift = t.ok ? sunken(t, md) : 0;
-  if (!lift) return settle(t, md);
+  if (!lift) return yield* settle(t, md);
   const raw = new Heightfield(t.raw.n, t.raw.x0, t.raw.z0, t.raw.step, t.raw.data.map((h) => h + lift)), g = groundFrom(raw, raw.data);
-  const r = settle({ ...t, raw, hf: g.hf, base: g.base }, md);
+  yield;
+  const r = yield* settle({ ...t, raw, hf: g.hf, base: g.base }, md);
   return { ...r, base: r.base - lift };
 }
 
-function settle(t: Terrain, md: MapData): Terrain {
+function* settle(t: Terrain, md: MapData): Generator<void, Terrain> {
   if (!t.ok) return t;
   const raw = t.raw, n = raw.n, st = raw.step, x0 = raw.x0, z0 = raw.z0, N = n * n;
   // the main roads, every 40 m along them (on the ground: not bridges, not raised)
@@ -132,10 +133,12 @@ function settle(t: Terrain, md: MapData): Terrain {
   // grassy hill a block across with the motorway running over it. Anything narrower than about
   // 120 m that rises more than 8 m above the ground around it goes (fully by 12 m); a real hill is
   // broader than that, or gentler.
+  yield;
   const opSp = opening(raw0, n, Math.max(1, Math.round(SPIKE_R / st)));
   // ...and only where it stands up like a building, falling away steeply all round: a hilltop's sides
   // slope (San Francisco's summits are as narrow, but rise gently) and a ledge on a hillside (the
   // quarried face of Telegraph Hill) drops on one side only; a rooftop drops all round in a few metres
+  yield;
   const flag = new Uint8Array(N);
   for (let k = 0; k < N; k++) if (raw0[k] - opSp[k] > SPIKE_H) flag[k] = 1;
   // (steep down from the blob's edge to the ground outside it, within two cells)
@@ -203,6 +206,7 @@ function settle(t: Terrain, md: MapData): Terrain {
     const fx = Math.max(0, Math.min(n - 1.001, (x - x0) / st)), fz = Math.max(0, Math.min(n - 1.001, (z - z0) / st)), i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
     return (g[j * n + i] * (1 - tx) + g[j * n + i + 1] * tx) * (1 - tz) + (g[(j + 1) * n + i] * (1 - tx) + g[(j + 1) * n + i + 1] * tx) * tz;
   };
+  yield;
   const bends: number[] = [];
   for (const r of md.roads) {
     if (r.bridge || r.layer !== 0 || !r.car) continue;
@@ -215,13 +219,17 @@ function settle(t: Terrain, md: MapData): Terrain {
   const bend90 = bends.length > 200 ? bends[Math.floor(bends.length * 0.9)] : 0;
   const mix = Math.max(0, Math.min(1, (bend90 - 0.28) / 0.12));
   if (mix <= 0) return despiked();
+  yield;
   const opened = opening(raw0, n, Math.round(OPEN_R / st));
+  yield;
   const flat = smooth(opened, n, Math.round(SMOOTH_R / st)), land = new Float32Array(N);
   for (let k = 0; k < N; k++) land[k] = raw0[k] + (flat[k] - raw0[k]) * mix;
+  yield;
   const g0 = grade(smooth(land, n, Math.round(12 / st)));
   if (g0.n < 60 || g0.p50 < 0.07) {
     console.info(`elevation: the tiles carry rooftops (streets bend ${bend90.toFixed(2)} m in 10): ${Math.round(mix * 100)}% taken out, main roads climb ${(g0.p50 * 100).toFixed(1)}%`);
     for (let k = 0; k < N; k++) if (raw.data[k] < -2) land[k] = Math.min(land[k], raw.data[k]);
+    yield;
     const { hf, base } = groundFrom(raw, land, 3);
     return { ...t, hf, base, dsm: bend90 };
   }
@@ -229,11 +237,13 @@ function settle(t: Terrain, md: MapData): Terrain {
   // hundred metres across stays a hillside)
   let g = land, r = 0, p = g0.p50;
   for (const R of [90, 150, 220, 320]) {
+    yield;
     r = R; g = smooth(land, n, Math.round(R / st));
     if ((p = grade(g).p50) < 0.05) break;
   }
   console.info(`elevation: main roads here would climb ${(g0.p50 * 100).toFixed(0)}% (the tiles carry the towers): smoothed over ${r} m, now ${(p * 100).toFixed(1)}%`);
   for (let k = 0; k < N; k++) if (raw.data[k] < -2) g[k] = Math.min(g[k], raw.data[k]);
+  yield;
   const { hf, base } = groundFrom(raw, g, 1);
   return { ...t, hf, base, dsm: g0.p50 };
 }

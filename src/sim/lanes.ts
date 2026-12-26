@@ -167,7 +167,7 @@ function isRound(r: Road) {
   return len < 420 && Math.abs(t) > 2.4 && (d < 1 || Math.abs(t) / len > 0.02);
 }
 
-export function buildNet<C>(md: MapData, world: World, el: Elevation, left: boolean): Net<C> {
+export function* buildNet<C>(md: MapData, world: World, el: Elevation, left: boolean): Generator<void, Net<C>> {
   const edge = world.half - 3;
   const onEdge = (x: number, z: number) => Math.abs(x) > edge || Math.abs(z) > edge;
 
@@ -224,6 +224,7 @@ export function buildNet<C>(md: MapData, world: World, el: Elevation, left: bool
     w.x.splice(i + 1, 0, w.x[i] + (w.x[i + 1] - w.x[i]) * t); w.z.splice(i + 1, 0, w.z[i] + (w.z[i + 1] - w.z[i]) * t); w.y.splice(i + 1, 0, w.y[i] + (w.y[i + 1] - w.y[i]) * t); w.nodes.splice(i + 1, 0, q.node);
   }
 
+  yield;
   // ---- 2. cut into edges at shared nodes; put back together where nothing really changes
   let edges: Edge[] = [];
   for (const w of ways) {
@@ -260,6 +261,7 @@ export function buildNet<C>(md: MapData, world: World, el: Elevation, left: bool
   }
   edges = edges.filter((e) => !e.dead);
 
+  yield;
   // ---- 3. junctions a few metres apart are one junction
   const deg = (n: number) => at.get(n)?.length ?? 0;
   const parent = new Map<number, number>(), box = new Map<number, [number, number, number, number]>();
@@ -371,6 +373,7 @@ export function buildNet<C>(md: MapData, world: World, el: Elevation, left: bool
     return { x: X, z: Z, y: Y };
   };
   for (const e of edges) {
+    yield;
     const [A, B] = armOf.get(e)!, full = lineLen(e.x, e.z), c = cutLine(e.x, e.z, e.y, A.trim, full - B.trim);
     if (c.x.length < 2) continue;
     const lw = (e.half * 2) / (e.one ? e.per : e.per * 2), both: Lane<C>[][] = [];
@@ -455,6 +458,7 @@ export function buildNet<C>(md: MapData, world: World, el: Elevation, left: bool
   const junctions: Junction<C>[] = [];
   let turns = 0;
   for (const [c, arms] of clusters) {
+    yield;
     const b = box.get(c)!, j: Junction<C> = { id: junctions.length + 1, x: (b[0] + b[2]) / 2, z: (b[1] + b[3]) / 2, nodes: [], into: [], users: [], arms: arms.length };
     junctions.push(j);
     const byNode = new Map<number, Arm[]>();

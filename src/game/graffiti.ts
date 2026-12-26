@@ -154,15 +154,15 @@ export class Graffiti implements Actor {
 
   private texTag: THREE.CanvasTexture;
   private texPiece: THREE.CanvasTexture;
-  private canMesh: THREE.InstancedMesh;
-  private canNear: NearInstances;
+  private canMesh!: THREE.InstancedMesh;
+  private canNear!: NearInstances;
   private piece: { spot: Spot; first: number; judged: number[]; bpm: number; clock: 'music' | 'own'; t0: number; ticks: number } | null = null;
   /** busy with a piece */
   get painting() { return !!this.piece; }
   private quick: { spot: Spot; t: number } | null = null;
   private sprayT = 0;
   private time = 0;
-  private storeKey: string;
+  private storeKey = '';
   /** the spots as they were before the extra tags (for saves made then) */
   private legacy: Spot[] = [];
 
@@ -172,8 +172,15 @@ export class Graffiti implements Actor {
     this.texTag = new THREE.CanvasTexture(drawTag(design, 'tag', 512, 256, 3));
     this.texPiece = new THREE.CanvasTexture(drawTag(design, 'piece', 1024, 512, 3));
     for (const t of [this.texTag, this.texPiece]) { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; }
-    this.pickSpots();
+  }
+
+  /** find the walls and put the cans out, a building at a time (before anything else is asked of it) */
+  *build(): Generator<void, this> {
+    const { place } = this;
+    yield* this.pickSpots();
+    yield;
     this.placeCans();
+    yield;
     // (v2: the numbering of the walls changed when dense squares got more of them)
     this.storeKey = `celplanet.walls2.${(place.seed >>> 0).toString(16)}`;
     this.load();
@@ -187,11 +194,12 @@ export class Graffiti implements Actor {
     this.group.add(this.canMesh);
     this.canNear = nearOnly(this.canMesh, 160);
     this.poseCans();
+    return this;
   }
 
   // ---- the spots -------------------------------------------------------------
 
-  private pickSpots() {
+  private *pickSpots(): Generator<void, void> {
     const { world, roads, buildings } = this.city;
     const r = mulberry32(this.place.seed ^ 0x7a6);
     type Cand = { kind: SpotKind; score: number; extra?: boolean; make: () => Omit<Spot, 'id' | 'tagged' | 'mult' | 'art' | 'reveal' | 'framed' | 'marker'> };
@@ -220,6 +228,7 @@ export class Graffiti implements Actor {
     };
     const solid = (x: number, z: number) => { const t = world.terrainAt(x, z); return world.groundAt(x, z, t + 1) - t > 0.5; };
     for (const info of buildings.infos) {
+      yield;
       const b = info.b;
       if (info.facade === 'glass' || MONUMENT.has(info.facade) || b.minHeight > 1) continue;
       const height = info.top - info.base;
@@ -328,7 +337,7 @@ export class Graffiti implements Actor {
       extras++;
       add(s);
     }
-    this.highSpots(chosen, add, roofPlace);
+    yield* this.highSpots(chosen, add, roofPlace);
     this.clearDoors(chosen);
     // stable ids: by position, so the same square gives the same numbering
     chosen.sort((a, b) => home(a).x - home(b).x || home(a).z - home(b).z);
@@ -399,7 +408,7 @@ export class Graffiti implements Actor {
    * there by. They pay double, and triple from 35 m. The highest roof there's a way up to gets the
    * crown piece. (They have dice of their own, so the walls below stay where they were.)
    */
-  private highSpots(chosen: Spot[], add: (s: Omit<Spot, 'id' | 'tagged' | 'mult' | 'art' | 'reveal' | 'framed' | 'marker'>) => unknown, roofPlace: (i: BuildingInfo, most: number) => { cx: number; cz: number; ux: number; uz: number; w: number } | null) {
+  private *highSpots(chosen: Spot[], add: (s: Omit<Spot, 'id' | 'tagged' | 'mult' | 'art' | 'reveal' | 'framed' | 'marker'>) => unknown, roofPlace: (i: BuildingInfo, most: number) => { cx: number; cz: number; ux: number; uz: number; w: number } | null) {
     const { world, buildings, high } = this.city, r = mulberry32(this.place.seed ^ 0x3b1e), UP = new THREE.Vector3(0, 1, 0);
     const over = (i: BuildingInfo) => i.top - world.terrainAt(i.cx, i.cz);
     const byAir = (x: number, z: number, y: number) => high.drafts.list.some((u) => u.y1 > y + 4 && Math.hypot(u.x - x, u.z - z) < 150);
@@ -412,6 +421,7 @@ export class Graffiti implements Actor {
       return p && { kind: 'roof' as const, w: p.w, h: p.w / 2, c: new THREE.Vector3(p.cx, i.top + 0.03, p.cz), n: UP.clone(), u: new THREE.Vector3(p.ux, 0, p.uz), stand: new THREE.Vector3(p.cx, i.top, p.cz) };
     };
     for (const info of buildings.infos) {
+      yield;
       const up = over(info);
       if (up < HIGH) continue;
       if (!info.pitched && !info.crowned && info.b.area >= 150 && (up < 175 || high.reach.has(info)) && !info.b.holes.length) {

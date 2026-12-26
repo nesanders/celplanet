@@ -12,7 +12,7 @@ import type { DensityMap } from './density';
 import { vehicleMaterials, vehicleTypes, VehicleType } from './meshes';
 import { Signals } from './signals';
 import type { TrainSpot } from './trains';
-import { buildNet, crossings, shapeTurn, SPEED, type Junction, type Lane as NetLane, type Path as NetPath, type Turn as NetTurn } from './lanes';
+import { type Net, buildNet, crossings, shapeTurn, SPEED, type Junction, type Lane as NetLane, type Path as NetPath, type Turn as NetTurn } from './lanes';
 
 // Cars on the streets laid out in lanes.ts. Each knows the next few stretches of its way, and drives
 // by what it can see along them: the car in front (however many corners off), the bend coming up,
@@ -136,11 +136,15 @@ export class Traffic implements Actor {
   /** what had to be done to the map's streets (for tests) */
   net: { turns: number; mended: number; moved: number; doubled: number; holes: [number, number][] };
 
-  constructor(private md: MapData, private world: World, el: Elevation, private dens: DensityMap, public max = 90, seed = 1, region: Region = regionAt(md.proj.lat0, md.proj.lon0)) {
+  static leftIn(md: MapData) { return drivesOnLeft({ lat: md.proj.lat0, lon: md.proj.lon0 }); }
+  /** the streets as lanes to drive on, for the constructor (made a street at a time) */
+  static net(md: MapData, world: World, el: Elevation) { return buildNet<Car>(md, world, el, Traffic.leftIn(md)); }
+
+  constructor(private md: MapData, private world: World, _el: Elevation, private dens: DensityMap, public max = 90, seed = 1, region: Region = regionAt(md.proj.lat0, md.proj.lon0), built: Net<Car>) {
     this.rnd = mulberry32(seed);
-    this.left = drivesOnLeft({ lat: md.proj.lat0, lon: md.proj.lon0 });
+    this.left = Traffic.leftIn(md);
     this.group.name = 'traffic';
-    const { lanes, junctions, ...net } = buildNet<Car>(md, world, el, this.left);
+    const { lanes, junctions, ...net } = built;
     this.lanes = lanes; this.junctions = junctions; this.net = net;
     this.buildSignals(seed);
     const types = vehicleTypes();

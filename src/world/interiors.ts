@@ -175,7 +175,7 @@ function roomsFor(built: number) {
 }
 
 /** choose the buildings and cut the plans; `taken` are buildings already cut for something else */
-export function planInteriors(md: MapData, world: World, taken: Map<Building, unknown>): Map<Building, RoomPlan> {
+export function* planInteriors(md: MapData, world: World, taken: Map<Building, unknown>): Generator<void, Map<Building, RoomPlan>> {
   const out = new Map<Building, RoomPlan>();
   const boxes = md.buildings.map((b) => bounds(b.outer)), grid = new BoxGrid(boxes), roads = new RoadIndex(md.roads);
   const other = (x: number, z: number, self: Building, below: number) => {
@@ -242,13 +242,14 @@ export function planInteriors(md: MapData, world: World, taken: Map<Building, un
   const built = builtUp(md), want = roomsFor(built), count = (...kinds: RoomPlan['kind'][]) => [...out.values()].filter((p) => kinds.includes(p.kind)).length;
 
   // --- malls, where the map has them
+  yield;
   planMalls(md, world, other, street, tagsIn, taken, out, built, built > 4 ? 2 : 1, true);
 
   // --- halls: the biggest box that fits, with ways out on two sides or more
   const halls = usable.filter((b) => b.area >= 900 && !out.has(b)).map((b) => { const [look, w] = hallLook(b, tagsIn.get(b) ?? []); return { b, look, sure: w > 10, s: w + Math.min(b.area, 4000) / 200 - away(b) / 40 + sure(b) }; }).sort((a, c) => c.s - a.s);
   const tried = new Map<Building, RoomPlan | null>(), looks: Partial<Record<Look, number>> = {};
   // (spread over the square if they'll go, and only then closer together)
-  const addHalls = (n: number, gaps: number[], most = 80) => { let made = 0; for (const gap of gaps) while (made < n) {
+  const addHalls = function* (n: number, gaps: number[], most = 80) { let made = 0; for (const gap of gaps) while (made < n) {
     // (each one of a kind makes the next of it less wanted: a square's rooms shouldn't all be stations)
     let best: (typeof halls)[number] | null = null, bs = -Infinity;
     for (let i = 0; i < Math.min(most, halls.length); i++) {
@@ -259,6 +260,7 @@ export function planInteriors(md: MapData, world: World, taken: Map<Building, un
     }
     if (!best) break;
     let p = tried.get(best.b);
+    if (p === undefined) yield;
     if (p === undefined) tried.set(best.b, (p = planHall(best.b, best.look, world, other, street)));
     if (!p) continue;
     // where the map doesn't say what a building's for, whatever there's least of so far
@@ -267,7 +269,7 @@ export function planInteriors(md: MapData, world: World, taken: Map<Building, un
     looks[p.look] = (looks[p.look] ?? 0) + 1;
     out.set(h.b, p); made++;
   } };
-  addHalls(want.halls, [210, 110]);
+  yield* addHalls(want.halls, [210, 110]);
 
   // --- arcades: straight through from one street to another
   const arcs = usable.filter((b) => b.area <= 20000 && !out.has(b)).map((b) => {
@@ -276,7 +278,7 @@ export function planInteriors(md: MapData, world: World, taken: Map<Building, un
   }).sort((a, c) => c.s - a.s);
   const cut = new Map<Building, { s: number; p: RoomPlan } | null>();
   let tints = 0;
-  const addArcades = (n: number, gaps: number[], most = 110) => { for (let made = 0; made < n; made++) {
+  const addArcades = function* (n: number, gaps: number[], most = 110) { for (let made = 0; made < n; made++) {
     let best: { s: number; p: RoomPlan } | null = null;
     for (const gap of gaps) {
       for (let i = 0; i < Math.min(most, arcs.length); i++) {
@@ -284,6 +286,7 @@ export function planInteriors(md: MapData, world: World, taken: Map<Building, un
         if (best && a.s + 22 < best.s) break;
         if (out.has(a.b) || !far(a.b, gap)) continue;
         let p = cut.get(a.b);
+        if (p === undefined) yield;
         if (p === undefined) cut.set(a.b, (p = planArcade(a.b, world, other, street)));
         if (p && (!best || a.s + p.s > best.s)) best = { s: a.s + p.s, p: p.p };
       }
@@ -293,20 +296,26 @@ export function planInteriors(md: MapData, world: World, taken: Map<Building, un
     best.p.tint = tints++ % ARCADES.length;
     out.set(best.p.b, best.p);
   } };
-  addArcades(want.arcades, [190, 110]);
+  yield* addArcades(want.arcades, [190, 110]);
+  yield;
   planGarages(md, world, other, street, tagsIn, taken, out, built, 0);
+  yield;
   if (!count('mall')) planMalls(md, world, other, street, tagsIn, taken, out, built, 1, false);
+  yield;
   planSecrets(md, world, roads, other, street, tagsIn, taken, out, built > 1.6 ? 2 : 1);
 
   // --- and the second go, round those: half halls and half arcades, or whichever will still go
   gather();
   for (const m of [tried, cut] as Map<Building, unknown>[]) for (const [b, p] of m) if (p) m.delete(b); // (looked at again, more fussily)
   const { more } = want, left = () => more.through - count('hall', 'arcade');
+  yield;
   if (count('mall') < more.malls) planMalls(md, world, other, street, tagsIn, taken, out, built, more.malls, false);
+  yield;
   if (count('garage') < more.garages) planGarages(md, world, other, street, tagsIn, taken, out, built, more.garages);
-  if (left() > 0) addHalls(Math.ceil(left() / 2), [150, 90], 240);
-  if (left() > 0) addArcades(left(), [150, 90, 60], 240);
-  if (left() > 0) addHalls(left(), [90, 60], 240);
+  if (left() > 0) yield* addHalls(Math.ceil(left() / 2), [150, 90], 240);
+  if (left() > 0) yield* addArcades(left(), [150, 90, 60], 240);
+  if (left() > 0) yield* addHalls(left(), [90, 60], 240);
+  yield;
   if (count('bowl', 'club') < more.secrets) planSecrets(md, world, roads, other, street, tagsIn, taken, out, more.secrets);
   for (const p of out.values()) settle(p, world);
   return out;
