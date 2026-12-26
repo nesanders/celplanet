@@ -3,8 +3,10 @@ import * as THREE from 'three';
 import { clamp } from '../core/math';
 import { pointInRing, Pts, bounds } from '../geo/geom';
 import type { Heightfield } from '../geo/elevation';
-import type { Pit } from './pits';
+import type { Hole, Pit } from './pits';
 import type { Room } from './interiors';
+
+export interface Sink extends Hole { y(x: number, z: number): number }
 export type { Room } from './interiors';
 
 // The city is a height field, as in Tokyo Sky Riot: the ground at (x, z) is the highest surface
@@ -384,6 +386,13 @@ export class World {
   readonly pits: Pit[] = [];
   private pitGrid: Grid<Pit> | null = null;
   addPit(p: Pit) { this.pits.push(p); (this.pitGrid ??= new Grid<Pit>(-this.half - 1, this.half * 2 + 2, 24)).add(p, p.minX - 1, p.minZ - 1, p.maxX + 1, p.maxZ + 1); return p; }
+  /**
+   * Where the ground is kept down under the floor of a room: its samples are 4 m apart, so one out in
+   * the street can hold it up a good way inside. `y` is as high as it may come at a point.
+   */
+  readonly sinks: Sink[] = [];
+  private sinkGrid: Grid<Sink> | null = null;
+  addSink(s: Sink) { this.sinks.push(s); (this.sinkGrid ??= new Grid<Sink>(-this.half - 1, this.half * 2 + 2, 24)).add(s, s.minX, s.minZ, s.maxX, s.maxZ); }
   /** the pit a point is in, or within `m` of the lip of */
   pitAt(x: number, z: number, m = 0): Pit | null {
     if (this.pitGrid) for (const p of this.pitGrid.at(x, z)) if (p.aim(x, z, m)) return p;
@@ -397,7 +406,8 @@ export class World {
     return !!p && v.x * p.climb.x + v.z * p.climb.y < 0;
   }
   terrainAt(x: number, z: number) {
-    const y = this.terrain.at(x, z);
+    let y = this.terrain.at(x, z);
+    if (this.sinkGrid) for (const s of this.sinkGrid.at(x, z)) if (x > s.minX && x < s.maxX && z > s.minZ && z < s.maxZ && pointInRing(x, z, s.outer)) y = Math.min(y, s.y(x, z));
     if (this.pitGrid) for (const p of this.pitGrid.at(x, z)) { const d = p.depth(x, z); if (d > 0) return y - d; }
     return y;
   }

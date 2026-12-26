@@ -325,7 +325,9 @@ The doorways have lit signs, and the street map marks them (WAY IN). See `src/wo
   market, a mall, a covered way mapped through it) only makes it likelier, so squares where nothing
   is labelled still get them. How many goes by the floors stacked over each square metre of ground
   (`roomsFor`), in two goes: a few of everything, then more round those by density. Adding to the
-  second never moves what the first chose, nor a secret room someone has found. The device never comes into it. They're spread out, and each one of a kind makes another of it less wanted. Nothing is cut where a doorway would open onto a wall, water, a steep
+  second never moves what the first chose, nor a secret room someone has found. The ten newer kinds are
+  added after everything else (`addMore`), half as many again as there were. Where the street's ground
+  would come up through a floor, `World.sinks` stops it at the room's edge. The device never comes into it. They're spread out, and each one of a kind makes another of it less wanted. Nothing is cut where a doorway would open onto a wall, water, a steep
   bank or nowhere near a street. A square with no big buildings gets no rooms.
 - *Garages* (`src/world/garage.ts`). Buildings the map calls parking come first; a city square without
   one makes a garage of a plain unnamed block. Not one with a tower, footbridge or railway over or

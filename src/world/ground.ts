@@ -985,7 +985,7 @@ export function* terrainMeshes(world: World, tex: THREE.Texture, near?: NearGrou
       nor.setXYZ(k, gx / l, 1 / l, gz / l);
     }
     geo.computeBoundingSphere();
-    if (world.pits.length) cutPits(geo, world.pits, loose);
+    if (world.pits.length || world.sinks.length) cutPits(geo, [...world.pits, ...world.sinks], loose);
     const ix = geo.index!.array, small = (a: number[]) => new THREE.BufferAttribute(new Uint16Array(a), 1);
     const far = new THREE.BufferGeometry();
     for (const k of ['position', 'uv', 'normal']) far.setAttribute(k, geo.getAttribute(k));

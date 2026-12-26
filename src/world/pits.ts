@@ -7,6 +7,9 @@ import type { Surface } from './collision';
 // round it, whatever the slope. The terrain's mesh is cut away over it (cutPits) and its own floor
 // and sides are drawn in the gap (Pit.mesh).
 
+/** an outline the ground isn't drawn in */
+export interface Hole { outer: Pts; minX: number; maxX: number; minZ: number; maxZ: number }
+
 export class Pit implements Surface {
   minX: number; maxX: number; minZ: number; maxZ: number;
   /** a round-sided pit launches you off its lip like a quarter pipe */
@@ -145,7 +148,7 @@ function clipConvex(poly: Pts, tri: Pts): Pts {
  * Cut the pits out of an indexed grid of ground: triangles that touch one are taken from its index
  * and what's left of each is returned as loose triangles (position, normal, uv).
  */
-export function cutPits(geo: THREE.BufferGeometry, pits: Pit[], out: { pos: number[]; nor: number[]; uv: number[] }) {
+export function cutPits(geo: THREE.BufferGeometry, pits: Hole[], out: { pos: number[]; nor: number[]; uv: number[] }) {
   geo.computeBoundingBox();
   const B = geo.boundingBox!, near = pits.filter((p) => p.maxX > B.min.x && p.minX < B.max.x && p.maxZ > B.min.z && p.minZ < B.max.z);
   if (!near.length) return;

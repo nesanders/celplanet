@@ -502,6 +502,13 @@ function settle(p: RoomPlan, world: World) {
   }
   for (const d of p.doors) { const y = Math.max(world.terrainAt(d.A[0], d.A[1]), world.terrainAt(d.B[0], d.B[1]), world.terrainAt(d.x, d.z)) + 0.03; d.top += y - d.y; d.y = y; }
   if (p.kind === 'arcade') p.floor = Math.max(p.doors[0].y, p.doors[1].y);
+  // (samples outside the building are the street's, and stay put: where one of those still holds the
+  // ground up through the floor, the ground stops at the room's edge instead)
+  for (const outer of polys) {
+    const b = bounds(outer); let up = false;
+    for (let x = b.minX; x <= b.maxX && !up; x += 0.8) for (let z = b.minZ; z <= b.maxZ && !up; z += 0.8) up = pointInRing(x, z, outer) && hf.at(x, z) > under(x, z) + 0.09;
+    if (up) world.addSink({ outer, ...b, y: under });
+  }
   if (p.look === 'baths') { const pit = digPool(p); if (pit) p.pool = world.addPit(pit); }
 }
 
