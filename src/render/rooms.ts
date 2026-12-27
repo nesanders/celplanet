@@ -351,7 +351,7 @@ if (uRoomsOn > 0.5) {
       // and the staff behind its counter, or a kit's furniture with someone about before or behind
       // it. (The loop's bound is a uniform, so a compiler can't copy the figure out five times)
       // (nothing's left of the furniture in a window a dozen pixels wide)
-      int its = afar > 0.99 ? 0 : big || cnr ? uRoomIter : isScene || tf < 1e8 ? 3 : 2;
+      int its = afar > 0.99 ? 0 : big ? uRoomIter : cnr ? min(uRoomIter, 4) : isScene || tf < 1e8 ? 3 : 2;
       for (int it = 0; it < its; it++) {
         float lay = -1.0, who = 0.0, full = 1.0, tc = 1e9, share = 1.0;
         vec2 q = vec2(0.0); float hh = 0.0, step1 = 0.0;

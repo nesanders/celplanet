@@ -30,8 +30,9 @@ Needs a WebGL2 browser and network access to the map services below.
 
 1. Click / tap to start (unlocks audio).
 2. **Pick a square mile**: drag to spin the globe, scroll or pinch to zoom, click to drop a pin — or
-   use the search box (results take over the side panel until you pick one or close them) or a preset (grouped **by type** — downtown, landmarks, waterfronts, skate
-   spots, wild places — or **by region**; the toggle remembers your choice). Slide the OpenStreetMap detail map to put the yellow square
+   use the search box (results take over the side panel until you pick one or close them) or a preset (grouped **by type** — city centers,
+   famous squares, landmarks, waterfronts, skate spots, parks and wild places — or **by region**; the toggle
+   remembers your choice. Each is listed once, with its city under its name; one you star moves up to the favorites). Slide the OpenStreetMap detail map to put the yellow square
    exactly where you want it. Choose a skater and a time of day (*local time* uses the real
    solar time at that spot), then **SKATE IT!**
 3. Building a city takes a few seconds (fetching map data and terrain, then generating).
@@ -949,7 +950,11 @@ an icon. Every wall you've hit shows your current tag.
   to a few dozen pixels its room loses its ink and glare and the glass takes over, so a far tower
   stays calm. Rooms come in many sizes: a floor splits into rooms one, two, three or (in
   offices, open-plan with desks all along) six bays wide, and now and then a home is a loft two
-  storeys high with a gallery and stairs. Some buildings' lower floors open into big rooms
+  storeys high with a gallery and stairs. The room at a building's corner is one box placed by the corner
+  itself (`world/cornerrooms.ts`), and both walls (and whatever cuts the corner off) look into it, so it's
+  the same room with the same people as you go round, and through it you see out of the other wall's windows;
+  a narrow building's end is one room with windows on three sides, a bay window or a turret has one room
+  behind it, and a corner shop has its one front on both streets. Some buildings' lower floors open into big rooms
   instead, about forty kinds of them (`render/bigrooms.ts`): lobbies, hotel lobbies, banking halls,
   post offices, coworking floors, school cafeterias, gyms and classrooms, kindergartens, bistros,
   trattorias, noodle bars, cafés, pubs, diners, nightclubs, libraries, bookshops, supermarkets,

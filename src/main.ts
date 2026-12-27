@@ -990,16 +990,18 @@ function renderPresets() {
     presets.appendChild(g);
     badgeFavs();
   }
+  // (a starred one is up there among the favorites, and not here as well)
+  const rest = PLACES.filter((p) => !favorites.has(p.lat, p.lon));
   const groups: [string, Place[]][] = groupBy === 'type'
-    ? PLACE_TYPES.map((t) => [t.label, PLACES.filter((p) => p.types.includes(t.id))])
-    : REGION_LABELS.map(([id, label]) => [label, PLACES.filter((p) => regionOf(p).id === id)]);
+    ? PLACE_TYPES.map((t) => [t.label, rest.filter((p) => p.type === t.id)])
+    : REGION_LABELS.map(([id, label]) => [label, rest.filter((p) => regionOf(p).id === id)]);
   for (const [label, list] of groups) {
     if (!list.length) continue;
     const g = h(`<div class="gp-group"><div class="gp-h"></div><div class="gp-chips"></div></div>`);
     g.querySelector('.gp-h')!.textContent = label;
     for (const p of list) {
-      const c = h('<div class="chip"></div>');
-      c.textContent = p.name; c.title = p.sub;
+      const c = h('<div class="chip place"><span></span><small></small></div>');
+      c.firstChild!.textContent = p.name; c.lastChild!.textContent = p.sub.split(',')[0]; c.title = `${p.name}, ${p.sub}`;
       c.addEventListener('click', () => pickPlace(p));
       g.querySelector('.gp-chips')!.appendChild(c);
     }

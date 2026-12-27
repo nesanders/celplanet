@@ -66,6 +66,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .gp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { font-family: var(--block); font-size: 12px; padding: 5px 10px; background: rgba(20,8,43,.75); border: 2px solid var(--ink); transform: skewX(-10deg); cursor: pointer; color: var(--cream); }
 .chip:hover, .chip.sel { background: var(--mag); color: var(--yel); }
+/* a preset: what it is, and the city (or the country, where the name says the city) under it */
+.chip.place { padding: 4px 10px 5px; line-height: 1.15; }
+.chip.place small { display: block; margin-top: 2px; font: 9px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--cya); white-space: nowrap; }
+.chip.place:hover small { color: var(--cream); }
 .chip.rand { background: var(--yel); color: var(--ink); }
 .ghelp:empty { display: none; }
 .ghelp { font-family: var(--mono); font-size: 10px; letter-spacing: 1px; opacity: .75; text-shadow: 1px 1px 0 var(--ink); line-height: 1.6; }
