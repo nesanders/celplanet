@@ -1255,6 +1255,20 @@ until you ask.
   the skater tops out at 70% of full speed, for control; boost is where the speed is.
 - **Sound** can be switched off completely in Settings (the music, effects and the audio engine's
   wake-up all stop), separately from the music and effects volumes.
+- **Sync devices** (`src/cloud/`): optional, and only offered as the last row of Settings. Signing in with
+  Google (Firebase) keeps your progress the same on every device you do it on: points and power-ups, tags,
+  the uncovered map, the field guide, flair, secrets, favorites and their names, routes and your tag design
+  (`keep.ts` lists what). Settings, downloaded maps and pictures stay on each device. The save in the browser is
+  still the one the game uses; the cloud has one document per player, and `merge.ts` puts the two together:
+  what changed here since the last sync is added to what's there, so points earned on two devices add up,
+  nothing is counted twice, and a star taken away goes everywhere (`node tools/test_merge.ts` tries it at
+  random). What comes from the cloud is only taken in on the globe, before a square is loaded; while you
+  skate, a sync just sends (on pausing, and when the game is put away). None of Firebase is downloaded until
+  you open that page or have signed in. `src/cloud/config.ts` names the Firebase project (null: the row isn't
+  there at all) and `firebase/firestore.rules` are its access rules: each player's save is theirs alone.
+  `public/privacy.html` says what's kept; DELETE CLOUD SAVE removes the save and the account.
+- **http and https** (`src/cloud/carry.ts`): a browser keeps a separate store for each, so opening the http
+  address hands what's saved there over to the https one and sends you to it. `?stay=1` stays put.
 - **Favourites**: the card for any square you pick has a star; up to ten squares beyond the presets
   can be starred. A favourite's map data and terrain are saved on the device (Cache API) when you
   star it, or the first time you skate it, so it plays offline in the installed app. A saved copy
@@ -1638,6 +1652,7 @@ voices); the game's tape is unchanged until a review is approved.
 ## Layout
 
 ```
+src/cloud/    optional sign-in: what's kept, the two-device merge, Firebase, carrying http saves to https
 src/geo/      Overpass fetch + cache + bundled presets, OSM parsing, projection, elevation, geometry helpers
 src/world/    collision world, ground painter, buildings, courtyard gates and stadium bowls, amusement parks, bridges, props, skate kit, city builder
 src/sim/      density estimate, traffic, crowds, vehicle and people meshes

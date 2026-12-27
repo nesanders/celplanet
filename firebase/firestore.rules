@@ -1,0 +1,15 @@
+rules_version = '2';
+// Each player's save is theirs alone: nobody else can read it, write it or list them.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /saves/{uid} {
+      function mine() { return request.auth != null && request.auth.uid == uid; }
+      allow get, delete: if mine();
+      allow create, update: if mine()
+        && request.resource.data.keys().hasOnly(['v', 'z', 't'])
+        && request.resource.data.v is int
+        && request.resource.data.z is bytes && request.resource.data.z.size() <= 1000000
+        && request.resource.data.t == request.time;
+    }
+  }
+}

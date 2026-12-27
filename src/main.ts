@@ -1,3 +1,4 @@
+import './cloud/carry';
 import '@fontsource/bungee';
 import '@fontsource/permanent-marker';
 import '@fontsource/rubik-mono-one';
@@ -76,7 +77,8 @@ import { GPU, onGpuLost } from './core/gpu';
 import { paintAhead } from './world/buildings';
 import { GlobeView, DetailMap, type Pick } from './ui/globe';
 import { askName, asking, cancelAsk } from './ui/askname';
-import { favSimple, favorites, favSaved, storeFav, MAX_FAVS } from './geo/favorites';
+import { dropFav, favSimple, favorites, favSaved, storeFav, MAX_FAVS } from './geo/favorites';
+import { makeCloud } from './cloud/sync';
 import { PLACES, PLACE_TYPES, REGION_LABELS, presetAt, type Place } from './ui/places';
 import { startView } from './game/startview';
 import { Overlay } from './render/fx';
@@ -922,6 +924,21 @@ function starred() {
   renBtn.hidden = !on;
   pname.classList.toggle('mine', on);
 }
+// your progress on your other devices, for whoever's signed in (Settings ▸ SYNC DEVICES)
+/** the square on its way in has read what was kept: from here it's in memory, and written from there */
+let keptRead = false;
+const cloud = makeCloud({
+  canTake: () => mode === 'globe' || mode === 'boot' || (mode === 'loading' && !keptRead),
+  took: (gone) => {
+    for (const f of gone) void dropFav(f.lat, f.lon);
+    design = loadDesign();
+    renderPresets(); renderWalls(); renderRoutes(); syncFav();
+  },
+  changed: () => { if (menuPage === 'cloud' && (paused || setup)) { buildMenu('cloud'); drawMenu(); } },
+});
+const ago = (t: number) => { const m = Math.floor((Date.now() - t) / 60_000); return m < 1 ? 'JUST NOW' : m < 60 ? `${m} MIN AGO` : m < 1440 ? `${Math.floor(m / 60)} H AGO` : `${Math.floor(m / 1440)} DAYS AGO`; };
+/** DELETE CLOUD SAVE has been pressed once */
+let sure = false;
 function syncFav() {
   const p = globe.pick;
   starred();
@@ -1367,6 +1384,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
   viz.begin();
   globe.select(p.lat, p.lon, here.name, true);
   globe.zoomTo(1.25);
+  keptRead = false;
   abort = new AbortController();
   const signal = abort.signal;
   try {
@@ -1460,6 +1478,9 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     { const tr = traffic, tn = trains; tn.cars = () => tr.cars; tr.trains = () => tn.spots; }
     prof.mark('traffic');
     await pause(); if (signal.aborted) return;
+    // (what's kept is read from here on: let a sync that's under way land first, but not for long)
+    await cloud.settled(2500); if (signal.aborted) return;
+    keptRead = true; cloud.playing(true);
     // boats, wherever there's water enough
     boats = new Boats(md, c.world, { region: region.id, country: countryAt(p.lat, p.lon), lat: p.lat, lon: p.lon }, seedFor(p.lat, p.lon) ^ 0xb0a7);
     prof.mark('boats');
@@ -1801,6 +1822,7 @@ function backToGlobe() {
   setLink(null);
   setPaused(false);
   mode = 'globe';
+  cloud.playing(false); cloud.nudge(10);
   topUp();
   hud.show(false);
   touch.show(false);
@@ -1821,10 +1843,10 @@ function backToGlobe() {
 // ---------------------------------------------------------------------------
 // pause menu
 // ---------------------------------------------------------------------------
-interface Item { label: string; value?: () => string; act?: () => void; change?: (d: number) => void; head?: boolean; note?: string }
+interface Item { label: string; value?: () => string; act?: () => void; change?: (d: number) => void; head?: boolean; note?: string; /** the size of a setting, not of a way on */ small?: boolean }
 let items: Item[] = [];
 let sel = 0;
-let menuPage: 'main' | 'settings' | 'flair' | 'powers' = 'main';
+let menuPage: 'main' | 'settings' | 'flair' | 'powers' | 'cloud' = 'main';
 /** the settings page is up over the select screen */
 let setup = false;
 
@@ -1894,7 +1916,7 @@ function drawMenu() {
   if (!selectable(sel)) stepSel(1);
   items.forEach((it, i) => {
     if (it.head) { list.appendChild(h(`<div class="mhead">${it.label}</div>`)); return; }
-    const d = h(`<div class="mitem${i === sel ? ' sel' : ''}${it.change ? ' opt' : ''}"><span>${it.label}${it.note ? `<small>${it.note}</small>` : ''}</span>${it.value ? `<span class="mv">${it.change ? '<b class="marr" data-d="-1">◀</b>' : ''}${it.value()}${it.change ? '<b class="marr" data-d="1">▶</b>' : ''}</span>` : ''}</div>`);
+    const d = h(`<div class="mitem${i === sel ? ' sel' : ''}${it.change || it.small ? ' opt' : ''}"><span>${it.label}${it.note ? `<small>${it.note}</small>` : ''}</span>${it.value ? `<span class="mv">${it.change ? '<b class="marr" data-d="-1">◀</b>' : ''}${it.value()}${it.change ? '<b class="marr" data-d="1">▶</b>' : ''}</span>` : ''}</div>`);
     d.addEventListener('click', (e) => {
       sel = i;
       if (it.act) it.act();
@@ -1904,12 +1926,12 @@ function drawMenu() {
     });
     list.appendChild(d);
   });
-  menu.querySelector<HTMLElement>('.mtitle')!.textContent = menuPage === 'settings' ? 'SETTINGS' : menuPage === 'flair' ? 'FLAIR' : menuPage === 'powers' ? 'POWER-UPS' : 'PAUSED';
+  menu.querySelector<HTMLElement>('.mtitle')!.textContent = menuPage === 'settings' ? 'SETTINGS' : menuPage === 'flair' ? 'FLAIR' : menuPage === 'powers' ? 'POWER-UPS' : menuPage === 'cloud' ? 'SYNC DEVICES' : 'PAUSED';
   menu.classList.toggle('settings', menuPage !== 'main');
   menu.classList.toggle('flairpage', menuPage === 'flair');
   menu.querySelector<HTMLElement>('.msub')!.textContent = setup ? 'before you skate' : here.name;
   const s = session;
-  menu.querySelector<HTMLElement>('.mfoot')!.innerHTML = menuPage === 'settings'
+  menu.querySelector<HTMLElement>('.mfoot')!.innerHTML = menuPage === 'settings' || menuPage === 'cloud'
     ? ''
     : `${s ? `STYLE <b>${s.styleTotal.toLocaleString()}</b> · BEST COMBO <b>${s.bestCombo.toLocaleString()}</b>${graffiti ? ` · WALLS <b>${graffiti.done}/${graffiti.spots.length}</b>` : ''}${powers ? ` · PTS EARNED <b>${powers.earned}</b>` : ''}` : ''}`;
 }
@@ -1935,7 +1957,7 @@ function stillFrame() {
 function cycle(n: number, i: number, d: number) { return (i + d + n) % n; }
 /** a word on the power-ups page after a trade that didn't go through */
 let powerMsg = '';
-function buildMenu(page: 'main' | 'settings' | 'flair' | 'powers') {
+function buildMenu(page: typeof menuPage) {
   menuPage = page;
   const vol = (k: 'music' | 'sfx') => (d: number) => { settings[k] = Math.max(0, Math.min(10, settings[k] + d)); save(); applyVolumes(); };
   const bar = (v: number) => '█'.repeat(v) + '░'.repeat(10 - v);
@@ -1995,6 +2017,20 @@ function buildMenu(page: 'main' | 'settings' | 'flair' | 'powers') {
       { label: 'TAKE IT ALL OFF', act: () => { flair.wear = []; saveFlair(flairSeed, flair); session?.player.setLook(crewDef().look); drawMenu(); stillFrame(); } },
       { label: '◂ BACK', act: () => menuBack() },
     ];
+  } else if (page === 'cloud') {
+    const on = cloud.signedIn, word = cloud.word || (cloud.state === 'busy' ? 'SYNCING…' : '');
+    items = [
+      { label: on ? esc(cloud.email) : 'OPTIONAL · THE GAME PLAYS THE SAME WITHOUT', head: true },
+      ...(on ? [
+        { label: 'SYNC NOW', note: esc(word), value: () => (cloud.state === 'busy' ? '…' : cloud.at ? ago(cloud.at) : ''), act: () => { void cloud.sync(); } },
+        { label: 'SIGN OUT', note: 'your progress stays on this device', act: () => { void cloud.signOut(); } },
+        { label: sure ? 'SURE? PRESS AGAIN TO DELETE' : 'DELETE CLOUD SAVE', note: 'the save online and your account here; your progress stays on this device', act: () => { if (sure) { sure = false; void cloud.remove(); } else { sure = true; buildMenu('cloud'); } } },
+      ] : [
+        { label: 'SIGN IN WITH GOOGLE', note: esc(word || 'the same points, power-ups, tags, map, field guide, flair, favorites and routes on every device you sign in on'), act: () => { void cloud.signIn(); } },
+      ]),
+      { label: 'PRIVACY ↗', small: true, note: 'what’s kept: your save, and the email, name and picture Google signs you in with. No other player can see them', act: () => { window.open('privacy.html', '_blank', 'noopener'); } },
+      { label: '◂ BACK', act: () => menuBack() },
+    ];
   } else {
     items = [
       { label: 'GAMEPLAY', head: true },
@@ -2029,6 +2065,9 @@ function buildMenu(page: 'main' | 'settings' | 'flair' | 'powers') {
       { label: 'VOICES', note: 'passers-by, shopkeepers and the rest, chattering in a language of their own', value: () => (settings.voices ? 'ON' : 'OFF'), change: () => { settings.voices = !settings.voices; save(); applyVolumes(); } },
       { label: 'TUNE', value: () => walkman?.track.title ?? '—', change: (d) => { if (d < 0) walkman?.prev(); else walkman?.next(); if (paused) { walkman?.seq?.hold(true); audio?.suspend(); } } },
       { label: ' ', head: true },
+      ...(cloud.available ? [{ label: 'SYNC DEVICES ▸', small: true, value: () => (cloud.signedIn || cloud.wanted ? (cloud.state === 'error' ? 'WAITING' : cloud.state === 'off' ? 'OFF' : 'ON') : 'OFF'), act: () => {
+        sure = false; void cloud.load().catch(() => {}); buildMenu('cloud'); sel = 0; drawMenu();
+      } }] : []),
       { label: '◂ BACK', act: () => menuBack() },
     ];
     // before a square is loaded it's the graphics that matter: those first
@@ -2056,6 +2095,7 @@ function menuKeys(f: typeof input.frame) {
 }
 /** back out of a sub-page, or resume from the main page */
 function menuBack() {
+  if (menuPage === 'cloud') { buildMenu('settings'); sel = items.findIndex((it) => it.label.startsWith('SYNC DEVICES')); drawMenu(); menu.querySelector('.mitem.sel')?.scrollIntoView({ block: 'nearest' }); return; }
   if (setup) { showSetup(false); return; }
   if (menuPage === 'settings' || menuPage === 'flair' || menuPage === 'powers') {
     const was = menuPage;
@@ -2073,7 +2113,7 @@ function setPaused(on: boolean) {
   paused = on;
   if (!on) dyn.hold(1);
   if (session) session.paused = on;
-  if (on) route?.save();
+  if (on) { route?.save(); saveProgress(); cloud.nudge(60); }
   menu.classList.toggle('hidden', !on);
   app.classList.toggle('app-paused', on);
   if (on) {
@@ -2363,4 +2403,7 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { fps, get sunlight() { return sunlight; }, get babble() { return babble; }, get chatter() { return chatter; }, get flights() { return flights; }, get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get trains() { return trains; }, get boats() { return boats; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, get uncover() { return uncover; }, get guide() { return guide; }, get photos() { return photos; }, readPhotos, guideView, shots, stamps, readGuide, ENTRIES, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };
+// (once the page has settled; and when it's put away, or taken out again)
+setTimeout(() => void cloud.start(), 1200);
+document.addEventListener('visibilitychange', () => cloud.nudge(document.hidden ? 45 : 120));
+(window as unknown as Record<string, unknown>).cel = { fps, cloud, get sunlight() { return sunlight; }, get babble() { return babble; }, get chatter() { return chatter; }, get flights() { return flights; }, get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get trains() { return trains; }, get boats() { return boats; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, get uncover() { return uncover; }, get guide() { return guide; }, get photos() { return photos; }, readPhotos, guideView, shots, stamps, readGuide, ENTRIES, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };

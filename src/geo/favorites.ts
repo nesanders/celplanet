@@ -11,10 +11,11 @@ const CACHE = 'celplanet-favs-v1';
 /** a pick within this many degrees (about 3 m) of a favourite is that favourite */
 const NEAR = 3e-5;
 
+// (there can be more than ten, when two devices' have come together: they all stay, but no more can be starred)
 const read = (): Fav[] => {
   try {
     const l = JSON.parse(localStorage.getItem(KEY) ?? '[]');
-    return Array.isArray(l) ? l.filter((f) => f && isFinite(f.lat) && isFinite(f.lon)).slice(0, MAX_FAVS) : [];
+    return Array.isArray(l) ? l.filter((f) => f && isFinite(f.lat) && isFinite(f.lon)).slice(0, 40) : [];
   } catch { return []; }
 };
 
@@ -91,7 +92,8 @@ export async function favWhole(lat: number, lon: number, mark: number): Promise<
   } catch { return null; }
 }
 
-async function dropFav(lat: number, lon: number) {
+/** forget a square's saved map */
+export async function dropFav(lat: number, lon: number) {
   try {
     const c = await caches.open(CACHE);
     simple.delete(url('osm', lat, lon));
