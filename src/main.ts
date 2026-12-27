@@ -18,6 +18,7 @@ import { fillHouses, topUpFavorites } from './geo/footprints';
 import { fetchTerrain, type Terrain } from './geo/elevation';
 import { bareEarth } from './geo/bareearth';
 import { prof } from './core/prof';
+import { settle } from './render/settle';
 import { musicLoading, pumpMusic } from './audio/sequencer';
 import { Proj } from './geo/project';
 import { buildCity, type City } from './world/city';
@@ -61,7 +62,7 @@ import { FpsMeter } from './ui/fpsmeter';
 import { cullNear, clearNear } from './render/nearinst';
 import { picture } from './render/nearorder';
 import { nearestFirst } from './render/view';
-import { lightFiltering, uploadAll } from './render/cull';
+import { lightFiltering, uploadAll, sendRest } from './render/cull';
 import { Sunlight, sunFor } from './render/sunlight';
 import { CastShadows, cast } from './render/castshadow';
 import { placeVisible } from './render/freeze';
@@ -173,7 +174,7 @@ const basePR = () => Math.min(devicePixelRatio || 1, settings.quality ? 1.5 : 1)
 // whose software GL would sink it to the floor, unless ?dynres=1)
 const dynOn = !q.has('bot') || q.get('dynres') === '1';
 const dynLimits = (): [number, number, number] => [Math.max(0.5, basePR() * 0.6), Math.max(basePR(), Math.min(devicePixelRatio || 1, 1.5)), basePR()];
-const dyn = new DynRes(...dynLimits());
+const dyn = new DynRes(...dynLimits(), matchMedia('(pointer: coarse)').matches ? 60 : 1000);
 const resetPR = () => { dyn.reset(...dynLimits()); renderer.setPixelRatio(dyn.pr); picture(innerHeight * dynLimits()[1]); };
 renderer.setPixelRatio(basePR());
 renderer.setSize(innerWidth, innerHeight);
@@ -1569,10 +1570,11 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     // drivers look out for all of them (not indoors, or up on something: the traffic checks the height)
     {
       const gg = gangs, bb = boomboxes, cr = crowd;
-      traffic.folk = function* () {
-        for (const g of gg.gangs) for (const r of g.riders) yield { x: r.x, y: r.y, z: r.z, yaw: r.yaw, v: g.v };
-        for (const b of bb.list) if (b.on) yield b;
-        for (const p of cr.peds) if (p.active) yield { x: p.x, y: p.y, z: p.z, yaw: p.yaw, v: p.speed * (1 - p.still) };
+      traffic.folk = (x, z, r, out) => {
+        const near = (q: { x: number; z: number }) => Math.abs(q.x - x) < r && Math.abs(q.z - z) < r;
+        for (const g of gg.gangs) for (const q of g.riders) if (near(q)) out.push({ x: q.x, y: q.y, z: q.z, yaw: q.yaw, v: g.v });
+        for (const b of bb.list) if (b.on && near(b)) out.push(b);
+        for (const p of cr.peds) if (p.active && near(p)) out.push({ x: p.x, y: p.y, z: p.z, yaw: p.yaw, v: p.speed * (1 - p.still) });
       };
     }
     await boomboxes.populate(c.spawn, breathe); if (signal.aborted) return;
@@ -1657,6 +1659,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     prof.mark('tag design');
     applyTime();
     applyCull();
+    settle(scene);
     if (!settings.quality) { lightFiltering(renderer, c.group); c.venues.crops.most = 900; }
     // MEMORY SAVER: everything to the GPU now, so the city's vertex arrays are let go at once
     // (its shaders first: each is finished the first time it's drawn with, a few per frame here)
@@ -1718,6 +1721,8 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       prof.mark('sunlight');
     }
     await breathe(); if (signal.aborted) return;
+    await sendRest(renderer, scene, session.camera.cam, c.group, breathe, signal); if (signal.aborted) return;
+    prof.mark('send the rest');
     post.warm(scene, session.camera.cam);
     // (some graphics drivers only finish a shader when it's first drawn with: wait that out here too)
     await drawn(renderer, signal); if (signal.aborted) return;
@@ -2185,8 +2190,13 @@ function park() {
 }
 
 const globeDrawn = { at: -1e9, cam: new THREE.Vector3(), w: 0, h: 0 };
+/** how long the last frame kept this thread, ms */
+let worked = 0;
 function frame(now: number) {
-  const raw = (now - last) / 1000, dt = Math.min(0.1, raw);
+  // (holding an even rate the screen's a multiple of: not this refresh)
+  const pacing = dynOn && mode === 'play' && !!session && !paused;
+  if (pacing && !lostGpu && dyn.early(now, now - last)) { requestAnimationFrame(frame); return; }
+  const raw = (now - last) / 1000, dt = Math.min(0.1, pacing ? dyn.even(raw) : raw), began = performance.now();
   last = now;
   ROOMS.uRoomTime.value = (now / 1000) % 3600;
   if (lostGpu) return;
@@ -2274,8 +2284,9 @@ function frame(now: number) {
     else beatClock.beats += dt * 112 / 60;
     // (or whoever's boom box is drowning it out)
     if (boomboxes?.playing && boomboxes.near > 0.6) beatClock.beats = boomboxes.beats;
-    // two half steps when the frame was long, so fast skaters don't tunnel
-    const steps = dt > 1 / 40 ? 2 : 1;
+    // when the frame was long the skater goes in two half steps, so fast ones don't tunnel; the rest of the
+    // world only when it was very long (doing it all twice makes the next one long too)
+    const steps = dt > 1 / 20 ? 2 : 1;
     if (city?.falls.list.length) { const [loud, deep] = city.falls.roar(session.player.pos); audio?.loop('falls', loud * 0.55, 1.15 - deep * 0.45, 900 + loud * 9000); }
     if (flights && audio) for (const [k, g, rate, cut] of flights.hear(session.camera.cam)) audio.loop(k, g, rate, cut);
     // under the lamps of a room at night, whoever's in it is lit up too
@@ -2287,7 +2298,7 @@ function frame(now: number) {
       if (lampLight > 0.002) { hemi.intensity = skyLight + Math.max(0, 2.3 - skyLight) * lampLight; hemi.color.copy(skyCol).lerp(r?.kind === 'club' ? CLUB_LAMP : LAMP, lampLight * 0.85); hemi.groundColor.copy(skyGround).lerp(LAMP_FLOOR, lampLight * 0.85); }
     }
     for (let i = 0; i < steps; i++) {
-      session.update(dt / steps, f);
+      session.update(dt / steps, f, dt / steps > 1 / 40 ? 2 : 1);
       if (i === 0) input.consumeEdges();
     }
   }
@@ -2335,7 +2346,7 @@ function frame(now: number) {
     speedFx.update(dt);
   }
   if (sky) sky.position.copy(session.camera.cam.position);
-  if (dynOn && dyn.update(raw)) renderer.setPixelRatio(dyn.pr);
+  if (dynOn && dyn.update(raw, worked)) renderer.setPixelRatio(dyn.pr);
   city?.near.update(renderer, session.player.pos.x, session.player.pos.z);
   cullNear(session.player.pos.x, session.player.pos.z, session.time, false, session.camera.cam);
   city?.cull.update(session.camera.cam.position);
@@ -2343,6 +2354,7 @@ function frame(now: number) {
   post.keepColour(session.player.pos);
   if (shots.length) takeShots();
   post.render(scene, session.camera.cam, session.time);
+  worked = performance.now() - began;
   if (q.has('bot')) {
     const w = window as unknown as Record<string, unknown>;
     w.botState = { t: session.time, state: session.player.state, pos: session.player.pos.toArray().map((v) => +v.toFixed(1)), cars: traffic?.activeCount, peds: crowd?.activeCount, style: session.styleTotal };

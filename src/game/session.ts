@@ -369,7 +369,8 @@ export class Session implements SkateCtx {
   }
 
   /** feed one frame of input (null = nobody at the controls) */
-  update(dt: number, f: Frame | null) {
+  /** `halves`: how many steps the skater takes it in */
+  update(dt: number, f: Frame | null, halves = 1) {
     if (this.paused) return;
     dt = Math.min(dt, 1 / 20);
     if (this.hitstop > 0) { this.hitstop -= dt; dt *= 0.06; } else dt *= this.timeScale;
@@ -388,9 +389,12 @@ export class Session implements SkateCtx {
     } else { it.moveX = it.moveZ = 0; it.jump = it.jumpPressed = it.boost = it.trickPressed = it.trick = false; }
 
     this.world.focus(p.pos.x, p.pos.z, 26);
-    if (this.respawnT <= 0) this.trap.update(dt, this); // before the skater's own jump takes the press
-    if (this.respawnT > 0) p.pos.y = Math.max(p.pos.y - 1.5 * dt, Math.min(p.pos.y, this.world.floodAt(p.pos.x, p.pos.z) - 1.1 || p.pos.y));
-    else p.update(dt, this);
+    for (let i = 0, h = dt / halves; i < halves; i++) {
+      if (this.respawnT <= 0) this.trap.update(h, this); // before the skater's own jump takes the press
+      if (this.respawnT > 0) p.pos.y = Math.max(p.pos.y - 1.5 * h, Math.min(p.pos.y, this.world.floodAt(p.pos.x, p.pos.z) - 1.1 || p.pos.y));
+      else p.update(h, this);
+      it.jumpPressed = it.trickPressed = false;
+    }
     this.wheels(dt);
 
     // spring pads

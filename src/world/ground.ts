@@ -771,6 +771,9 @@ export function paintGround(md: MapData, roadsOnGround: Road[], opts: PaintOpts)
   return new GroundArt(md, roadsOnGround, opts).paintAll();
 }
 
+/** the last few of the near ground's smaller copies, made all nine tiles at once */
+const SMALLEST = 3;
+
 /**
  * Sharp ground near the skater: a 3 x 3 ring of tiles (about 10 cm a pixel) painted from the same
  * map as the far texture, kept in one toroidal atlas (tile (i, j) lives in slot (i mod 3, j mod 3)),
@@ -789,11 +792,20 @@ export class NearGround {
   };
   private tileCanvas = document.createElement('canvas');
   private src: THREE.CanvasTexture;
+  /** a piece of the tile on its way to the GPU, and the tile at half size, a quarter... */
+  private strip = document.createElement('canvas');
+  private halves: HTMLCanvasElement[] = [];
+  /** how many times a tile halves evenly; and all nine at that size */
+  private even: number;
+  private small = document.createElement('canvas');
   private job: { si: number; sj: number; ti: number; tj: number; it: Generator<void>; P: GroundPainter } | null = null;
   private ready = false;
   constructor(private art: GroundArt, quality: boolean) {
     this.T = 120;
+    // (a whole number of dots to a paving slab, or its joints beat against them)
     this.S = quality ? 1200 : 600;
+    this.even = quality ? 4 : 3;
+    this.small.width = this.small.height = (this.S >> this.even) * 3;
     const W = this.S * 3;
     this.atlas = new THREE.DataTexture(null, W, W, THREE.RGBAFormat);
     // (starts blank: the GPU only sets the space aside, there's nothing to send)
@@ -807,7 +819,7 @@ export class NearGround {
     this.atlas.needsUpdate = true;
     this.uniforms.uNear.value = this.atlas;
     this.uniforms.uNearT.value = this.T;
-    this.src = new THREE.CanvasTexture(this.tileCanvas);
+    this.src = new THREE.CanvasTexture(this.strip);
   }
 
   /** call each frame with the skater's position: paints at most one step of one tile */
@@ -815,6 +827,11 @@ export class NearGround {
     const T = this.T;
     if (!this.ready) {
       renderer.initTexture(this.atlas);
+      // (from here on each tile brings its own smaller copies)
+      this.atlas.generateMipmaps = false;
+      const gl = renderer.getContext();
+      renderer.state.bindTexture(gl.TEXTURE_2D, (renderer.properties.get(this.atlas) as { __webglTexture: WebGLTexture }).__webglTexture);
+      gl.texParameteri(gl.TEXTURE_2D, (gl as WebGL2RenderingContext).TEXTURE_MAX_LEVEL, this.even + SMALLEST);
       this.ready = true;
     }
     const ci = Math.floor(x / T), cj = Math.floor(z / T);
@@ -834,19 +851,48 @@ export class NearGround {
       // the slot is about to be overwritten: stop the shader using it
       this.uniforms.uNearTiles.value[sj * 3 + si].set(1e5, 1e5);
       const P = new GroundPainter(ti * T, tj * T, T, this.S, this.tileCanvas);
-      this.job = { si, sj, ti, tj, it: this.art.paint(P), P };
+      this.job = { si, sj, ti, tj, it: this.make(renderer, P, si, sj), P };
     }
     const job = this.job;
     if (!job.it.next().done) return;
-    // painted: copy it into its slot (and rebuild the atlas mipmaps)
-    renderer.copyTextureToTexture(this.src, this.atlas, null, new THREE.Vector2(job.si * this.S, job.sj * this.S));
     this.uniforms.uNearTiles.value[job.sj * 3 + job.si].set(job.ti, job.tj);
     this.job = null;
   }
 
+  /** paint a tile, then send it to its slot a strip at a time, and its smaller copies after it: all at
+   *  once it's five megabytes, and the whole atlas's copies to do again, in one frame */
+  private *make(renderer: THREE.WebGLRenderer, P: GroundPainter, si: number, sj: number): Generator<void> {
+    yield* this.art.paint(P);
+    yield;
+    const { S, strip } = this, budget = S * S / (S > 600 ? 8 : 4), at = new THREE.Vector2();
+    let from = this.tileCanvas, sent = 0;
+    for (let l = 0; l <= this.even; l++) {
+      const s = S >> l, rows = Math.min(s, budget / s);
+      if (l) {
+        const c = (this.halves[l] ??= document.createElement('canvas')); if (c.width !== s || c.height !== s) c.width = c.height = s;
+        c.getContext('2d')!.drawImage(from, 0, 0, s, s); from = c;
+      }
+      for (let y = 0; y < s; y += rows) {
+        if (sent && sent + s * rows > budget) { sent = 0; yield; }
+        if (strip.width !== s || strip.height !== rows) { strip.width = s; strip.height = rows; }
+        strip.getContext('2d')!.drawImage(from, 0, y, s, rows, 0, 0, s, rows);
+        renderer.copyTextureToTexture(this.src, this.atlas, null, at.set(si * s, sj * s + y), 0, l);
+        sent += s * rows;
+      }
+    }
+    // (75 dots across, a tile doesn't halve evenly again: the rest are of the whole atlas, and tiny)
+    const s = S >> this.even, all = this.small;
+    all.getContext('2d')!.drawImage(from, si * s, sj * s);
+    for (let l = 1; l <= SMALLEST; l++) {
+      strip.width = strip.height = all.width >> l;
+      const g = strip.getContext('2d')!; g.imageSmoothingQuality = 'high'; g.drawImage(all, 0, 0, strip.width, strip.width);
+      renderer.copyTextureToTexture(this.src, this.atlas, null, at.set(0, 0), 0, this.even + l);
+    }
+  }
+
   /** paint the whole window now (loading) */
   fill(renderer: THREE.WebGLRenderer, x: number, z: number) {
-    for (let i = 0; i < 9 * 8; i++) {
+    for (let i = 0; i < 9 * 60; i++) {
       this.update(renderer, x, z);
       if (!this.job && this.missing(x, z) === 0) break;
     }
@@ -854,9 +900,7 @@ export class NearGround {
   /** fill, giving the loading screen a frame every ~25 ms */
   async fillAsync(renderer: THREE.WebGLRenderer, x: number, z: number, breathe: () => Promise<unknown>) {
     let t0 = performance.now();
-    for (let i = 0; i < 9 * 8; i++) {
-      // the atlas's mipmaps are rebuilt once, with the last tile, not after each of the nine
-      if (this.ready) this.atlas.generateMipmaps = this.missing(x, z) <= 1;
+    for (let i = 0; i < 9 * 60; i++) {
       this.update(renderer, x, z);
       if (!this.job && this.missing(x, z) === 0) break;
       if (performance.now() - t0 > 25) { await breathe(); t0 = performance.now(); }
@@ -872,7 +916,7 @@ export class NearGround {
     return n;
   }
 
-  dispose() { this.atlas.dispose(); this.src.dispose(); this.tileCanvas.width = this.tileCanvas.height = 1; }
+  dispose() { this.atlas.dispose(); this.src.dispose(); for (const c of [this.tileCanvas, this.strip, this.small, ...this.halves]) if (c) c.width = c.height = 1; }
 }
 
 /** Patch the terrain material to show the near tiles where they're valid (before the ground detail). */
@@ -997,6 +1041,7 @@ export function* terrainMeshes(world: World, tex: THREE.Texture, near?: NearGrou
     const m = new THREE.Mesh(geo, mat);
     m.userData.disposables = [geo, far];
     both.push({ m, near: geo, far });
+    m.userData.spare = [far];
     grp.add(m);
     yield;
   }

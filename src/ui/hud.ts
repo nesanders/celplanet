@@ -365,6 +365,29 @@ export class HUD {
     }
     g.save(); g.translate(x, y); g.rotate(Math.PI - yaw); g.scale(u, u); g.drawImage(c, -STAMP, -STAMP); g.restore();
   }
+  /** What's near enough for the minimap of the things that stay put: looked through the whole square for
+   *  twice a second, not at every frame. (`on`: still there? tagged, picked up...) */
+  private near(s: Session) {
+    const n = this.nearby, x = s.player.pos.x, z = s.player.pos.z;
+    if (n.of === s && s.time >= n.t && s.time < n.t + 0.5 && Math.abs(x - n.x) < 20 && Math.abs(z - n.z) < 20) return n;
+    n.of = s; n.t = s.time; n.x = x; n.z = z;
+    // (as far as the minimap shows, and as far as you'd get before the next look)
+    const R = 360 * 0.6 + 24, by = (px: number, pz: number) => Math.abs(px - x) < R && Math.abs(pz - z) < R, stays = () => true;
+    n.lines = (this.extras.lines?.() ?? []).filter((l) => { for (let i = 0; i < l.path.length; i += 2) if (Math.abs(l.path[i] - x) < 260 && Math.abs(l.path[i + 1] - z) < 260) return true; return false; });
+    n.high = (this.extras.high?.() ?? []).filter((l) => Math.abs(l.a.x - x) < 260 && Math.abs(l.a.z - z) < 260);
+    n.marks.length = 0;
+    const put = (key: string, list: { x: number; z: number }[], draw: (g: CanvasRenderingContext2D, x: number, y: number, k: number) => void) => {
+      for (const o of list) if (by(o.x, o.z)) n.marks.push({ key, x: o.x, z: o.z, on: stays, draw: (g) => draw(g, 0, 0, 1.35) });
+    };
+    put('draft', this.extras.drafts?.() ?? [], drawDraft); put('lift', this.extras.lifts?.() ?? [], drawLift); put('door', this.extras.doors?.() ?? [], drawDoor);
+    for (const c of this.graffiti?.cans ?? []) if (by(c.pos.x, c.pos.z)) n.marks.push({ key: 'can', x: c.pos.x, z: c.pos.z, on: () => c.away <= 0 && !unseen(c.room), draw: (g) => drawCan(g, 0, 0, 1.15) });
+    for (const q of this.graffiti?.spots ?? []) if (!q.tagged && by(q.c.x, q.c.z)) n.marks.push({ key: `pin ${q.kind} ${q.mult}`, x: q.c.x, z: q.c.z, on: () => !q.tagged && !unseen(q.room), draw: (g) => drawPin(g, 0, 0, q.kind === 'tag' ? 1.05 : 1.2, q.kind, false, q.mult) });
+    return n;
+  }
+  private radar: { x: number; z: number; d: number; col: string }[] = [];
+  private radarAt = -1;
+  private nearby = { of: null as Session | null, t: 0, x: 0, z: 0, lines: [] as ReturnType<NonNullable<MapExtras['lines']>>, high: [] as ReturnType<NonNullable<MapExtras['high']>>, marks: [] as { key: string; x: number; z: number; on: () => boolean; draw: (g: CanvasRenderingContext2D) => void }[] };
+
   private stamps = (() => {
     const m = new Map<string, HTMLCanvasElement>();
     // (the lettering on them may still be on its way)
@@ -662,11 +685,9 @@ export class HUD {
       g.drawImage(this.mapBase, -(p.pos.x + this.half) * k, -(p.pos.z + this.half) * k);
       // skate lines nearby: dashed in their colours, under the markers
       g.lineJoin = g.lineCap = 'round';
-      for (const ln of this.extras.lines?.() ?? []) {
+      const near = this.near(s);
+      for (const ln of near.lines) {
         const q = ln.path;
-        let near = false;
-        for (let i = 0; i < q.length && !near; i += 2) near = Math.abs(q[i] - p.pos.x) < 260 && Math.abs(q[i + 1] - p.pos.z) < 260;
-        if (!near) continue;
         for (const [w, col, dash] of [[6, INK, []], [3, ln.col, [8, 6]]] as [number, string, number[]][]) {
           g.strokeStyle = col; g.lineWidth = w / scale; g.setLineDash(dash.map((d) => d / scale));
           g.beginPath();
@@ -677,29 +698,17 @@ export class HUD {
         g.fillStyle = ln.col; g.strokeStyle = INK; g.lineWidth = 2 / scale;
         g.beginPath(); g.arc((q[0] - p.pos.x) * k, (q[1] - p.pos.z) * k, 5 / scale, 0, 7); g.fill(); g.stroke();
       }
-      for (const l of this.extras.high?.() ?? []) {
-        if (Math.abs(l.a.x - p.pos.x) > 260 || Math.abs(l.a.z - p.pos.z) > 260) continue;
+      for (const l of near.high) {
         for (const [w, col] of [[l.kind === 'bridge' ? 9 : 6, INK], [l.kind === 'bridge' ? 5 : 2.6, MARK.high]] as [number, string][]) {
           g.strokeStyle = col; g.lineWidth = w / scale;
           g.beginPath(); g.moveTo((l.a.x - p.pos.x) * k, (l.a.z - p.pos.z) * k); g.lineTo((l.b.x - p.pos.x) * k, (l.b.z - p.pos.z) * k); g.stroke();
         }
       }
       if (this.fogMap) g.drawImage(this.fogMap, -(p.pos.x + this.half) * k, -(p.pos.z + this.half) * k);
-      for (const [key, list, draw] of [['draft', this.extras.drafts?.() ?? [], drawDraft], ['lift', this.extras.lifts?.() ?? [], drawLift], ['door', this.extras.doors?.() ?? [], drawDoor]] as const) for (const o of list) {
-        if (Math.abs(o.x - p.pos.x) > span * 0.6 || Math.abs(o.z - p.pos.z) > span * 0.6 || !this.known(o.x, o.z)) continue;
-        this.upright(g, (o.x - p.pos.x) * k, (o.z - p.pos.z) * k, s.camera.yaw, 1 / scale, key, (g) => draw(g, 0, 0, 1.35));
-      }
-      const gr = this.graffiti;
-      if (gr) {
-        const u = 1 / scale, lim = span * 0.6;
-        for (const c of gr.cans) {
-          if (c.away > 0 || unseen(c.room) || Math.abs(c.pos.x - p.pos.x) > lim || Math.abs(c.pos.z - p.pos.z) > lim || !this.known(c.pos.x, c.pos.z)) continue;
-          this.upright(g, (c.pos.x - p.pos.x) * k, (c.pos.z - p.pos.z) * k, s.camera.yaw, u, 'can', (g) => drawCan(g, 0, 0, 1.15));
-        }
-        for (const sp of gr.spots) {
-          if (sp.tagged || unseen(sp.room) || Math.abs(sp.c.x - p.pos.x) > lim || Math.abs(sp.c.z - p.pos.z) > lim || !this.known(sp.c.x, sp.c.z)) continue;
-          this.upright(g, (sp.c.x - p.pos.x) * k, (sp.c.z - p.pos.z) * k, s.camera.yaw, u, `pin ${sp.kind} ${sp.mult}`, (g) => drawPin(g, 0, 0, sp.kind === 'tag' ? 1.05 : 1.2, sp.kind, false, sp.mult));
-        }
+      const u = 1 / scale, lim = span * 0.6;
+      for (const o of near.marks) {
+        if (Math.abs(o.x - p.pos.x) > lim || Math.abs(o.z - p.pos.z) > lim || !o.on() || !this.known(o.x, o.z)) continue;
+        this.upright(g, (o.x - p.pos.x) * k, (o.z - p.pos.z) * k, s.camera.yaw, u, o.key, o.draw);
       }
       for (const o of this.extras.skaters?.() ?? []) {
         if (Math.abs(o.x - p.pos.x) > span * 0.6 || Math.abs(o.z - p.pos.z) > span * 0.6 || !this.known(o.x, o.z)) continue;
@@ -740,10 +749,14 @@ export class HUD {
     const gr2 = this.graffiti;
     if (gr2 && this.extras.radar?.() && this.mapBase) {
       const span = 360, rot = -(Math.PI - s.camera.yaw), R = W / 2 - 14, px = W / span;
-      const far: { x: number; z: number; d: number; col: string }[] = [];
-      for (const sp of gr2.spots) if (!sp.tagged && !unseen(sp.room)) far.push({ x: sp.c.x, z: sp.c.z, d: Math.hypot(sp.c.x - p.pos.x, sp.c.z - p.pos.z), col: MARK[sp.kind] });
-      for (const c of gr2.cans) if (c.away <= 0 && !unseen(c.room)) far.push({ x: c.pos.x, z: c.pos.z, d: Math.hypot(c.pos.x - p.pos.x, c.pos.z - p.pos.z), col: MARK.can });
-      const out = far.filter((o) => o.d * px > R - 6).sort((a, b) => a.d - b.d).slice(0, 8);
+      if (s.time < this.radarAt || s.time > this.radarAt + 0.25) {
+        this.radarAt = s.time;
+        const far: { x: number; z: number; d: number; col: string }[] = [];
+        for (const sp of gr2.spots) if (!sp.tagged && !unseen(sp.room)) far.push({ x: sp.c.x, z: sp.c.z, d: Math.hypot(sp.c.x - p.pos.x, sp.c.z - p.pos.z), col: MARK[sp.kind] });
+        for (const c of gr2.cans) if (c.away <= 0 && !unseen(c.room)) far.push({ x: c.pos.x, z: c.pos.z, d: Math.hypot(c.pos.x - p.pos.x, c.pos.z - p.pos.z), col: MARK.can });
+        this.radar = far.filter((o) => o.d * px > R - 6).sort((a, b) => a.d - b.d).slice(0, 8);
+      }
+      const out = this.radar;
       const pulse = 0.85 + 0.15 * Math.sin(performance.now() / 220);
       for (const o of out) {
         const dx = o.x - p.pos.x, dz = o.z - p.pos.z;

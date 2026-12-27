@@ -127,7 +127,7 @@ export class Traffic implements Actor {
   /** lanes about the player that see traffic, and how much */
   private near: Lane[] = []; private nearW: number[] = []; private nearTot = 0;
   /** who else is about on the ground (they have cars stop for them) */
-  folk: (() => Iterable<Folk>) | null = null;
+  folk: ((x: number, z: number, r: number, out: Folk[]) => void) | null = null;
   private about: Folk[] = [];
   /** the trains near the player, and the track just ahead of them */
   trains: (() => readonly TrainSpot[]) | null = null;
@@ -525,7 +525,7 @@ export class Traffic implements Actor {
       for (const c of this.cars) if (c.active && Math.hypot(c.x - px, c.z - pz) > this.radius * 0.8 && active > this.target) { this.remove(c); active--; }
     }
     // people within reach of a car near enough to be seen stopping for them
-    if (this.folk && this.frame % 5 === 0) { this.about.length = 0; for (const f of this.folk()) if (Math.abs(f.x - px) < 90 && Math.abs(f.z - pz) < 90) this.about.push(f); }
+    if (this.folk && this.frame % 5 === 0) { this.about.length = 0; this.folk(px, pz, 90, this.about); }
 
     const rails = this.trains?.() ?? [];
 

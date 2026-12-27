@@ -43,7 +43,8 @@ class NearOrder {
   /** how far the camera is from the mesh, on the map; and what that is as a depth, for the draw order */
   look(x: number, z: number, near: number, far: number) {
     const b = this.box;
-    this.dist = Math.hypot(Math.max(b.min.x - x, 0, x - b.max.x), Math.max(b.min.z - z, 0, z - b.max.z));
+    const dx = Math.max(b.min.x - x, 0, x - b.max.x), dz = Math.max(b.min.z - z, 0, z - b.max.z);
+    this.dist = Math.sqrt(dx * dx + dz * dz);
     this.mesh.userData.nearZ = (far + near) / (far - near) - (2 * far * near) / ((far - near) * Math.max(this.dist, near));
   }
 
@@ -57,9 +58,11 @@ class NearOrder {
     const over = slack(this.dist);
     // (the nearest and furthest as D rounds them, or the nearest could come out in ring -1 and be lost)
     for (let t = 0; t < n; t++) {
-      D[t] = Math.hypot(cx[t] - x, cz[t] - z);
-      if (size && D[t] - over > size[t] * SCALE) { D[t] = -1; seen--; continue; }
-      if (D[t] < lo) lo = D[t]; if (D[t] > hi) hi = D[t];
+      // (not Math.hypot: that makes garbage, and this is done a million times a second)
+      const dx = cx[t] - x, dz = cz[t] - z, d = Math.fround(Math.sqrt(dx * dx + dz * dz));
+      if (size !== null && d - over > size[t] * SCALE) { D[t] = -1; seen--; continue; }
+      D[t] = d;
+      if (d < lo) lo = d; if (d > hi) hi = d;
     }
     const k = 255.99 / Math.max(hi - lo, 1e-3);
     COUNT.fill(0);
@@ -105,7 +108,7 @@ export function sortNear(cam: THREE.PerspectiveCamera, force: boolean) {
   let left = PER_FRAME;
   for (const o of ALL) {
     o.look(x, z, cam.near, cam.far);
-    const moved = Math.hypot(x - o.sx, z - o.sz);
+    const mx = x - o.sx, mz = z - o.sz, moved = Math.sqrt(mx * mx + mz * mz);
     if (!force && (left <= 0 || (moved <= slack(o.dist) && o.scale > SCALE * 0.99))) continue;
     if (force && moved < 1 && o.scale > SCALE * 0.99) continue;
     o.sort(x, z);

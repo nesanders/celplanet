@@ -108,6 +108,8 @@ export function releaseAfterUpload(root: THREE.Object3D): number {
   return n;
 }
 
+/** the calls that put triangles on the picture */
+const DRAWS = ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'drawRangeElements'];
 /** a layer of its own for what's being sent to the GPU */
 const SENDING = 30;
 
@@ -144,5 +146,59 @@ export async function uploadAll(renderer: THREE.WebGLRenderer, scene: THREE.Scen
     if (stop.aborted) break;
   }
   for (const l of lights) l.layers.disable(SENDING);
+  rt.dispose();
+}
+
+/**
+ * Whatever hasn't been to the GPU yet (street life nobody's seen, the other detail of the ground)
+ * goes now, shown or not, without drawing any of it: a street that came into view with its first few
+ * people was a megabyte and a half to send in that frame. `root`: the city, where what's hidden waits.
+ */
+export async function sendRest(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Camera, root: THREE.Object3D, rest: () => Promise<unknown>, stop: AbortSignal) {
+  const rt = new THREE.WebGLRenderTarget(1, 1), eye = cam.clone();
+  eye.layers.set(SENDING);
+  const lights: THREE.Object3D[] = [], all: THREE.Mesh[] = [], gl = renderer.getContext() as unknown as Record<string, unknown>;
+  const find = (o: THREE.Object3D, city: boolean) => {
+    // (rooms and the like, hidden till you're near: those would be a lot of memory, and come a few at a time)
+    if (city && !o.visible) return;
+    if ((o as THREE.Light).isLight) lights.push(o);
+    // (on no layer at all: a part that's drawn as some bigger mesh's)
+    else if ((o as THREE.Mesh).geometry?.isBufferGeometry && (o as THREE.Mesh).material && o.layers.mask) all.push(o as THREE.Mesh);
+    for (const c of o.children) find(c, city || o === root);
+  };
+  find(scene, false);
+  const send = (lot: [THREE.Mesh, THREE.BufferGeometry][]) => {
+    const hidden = new Set<THREE.Object3D>(), was = renderer.getRenderTarget();
+    const back = lot.map(([o, g]) => {
+      for (let q: THREE.Object3D | null = o; q; q = q.parent) if (!q.visible) { hidden.add(q); q.visible = true; }
+      const b = { o, g, geo: o.geometry, culled: o.frustumCulled, mask: o.layers.mask, before: o.onBeforeRender, after: o.onAfterRender };
+      o.geometry = g; o.frustumCulled = false; o.layers.set(SENDING);
+      o.onBeforeRender = o.onAfterRender = () => {};
+      return b;
+    });
+    for (const l of lights) l.layers.enable(SENDING);
+    renderer.setRenderTarget(rt);
+    // (everything but the drawing: even of no triangles, that has the driver get ready for a target like this one)
+    for (const k of DRAWS) gl[k] = () => {};
+    try { renderer.render(scene, eye); } finally { for (const k of DRAWS) delete gl[k]; }
+    renderer.setRenderTarget(was);
+    for (const l of lights) l.layers.disable(SENDING);
+    for (const b of back) { b.o.geometry = b.geo; b.o.frustumCulled = b.culled; b.o.layers.mask = b.mask; b.o.onBeforeRender = b.before; b.o.onAfterRender = b.after; }
+    for (const q of hidden) q.visible = false;
+  };
+  // what they have on, and then what they change into (a mesh is in a lot once)
+  const spare = all.flatMap((o) => ((o.userData.spare as THREE.BufferGeometry[] | undefined) ?? []).map((g) => [o, g] as [THREE.Mesh, THREE.BufferGeometry]));
+  let t0 = performance.now();
+  for (const list of [all.map((o) => [o, o.geometry] as [THREE.Mesh, THREE.BufferGeometry]), spare]) {
+    for (let i = 0; i < list.length; ) {
+      const lot: typeof list = [];
+      for (let size = 0; i < list.length && size < 4e6 && lot.length < 200; i++) {
+        const [o, g] = list[i]; lot.push(list[i]);
+        for (const a of [...Object.values(g.attributes), g.index, (o as THREE.InstancedMesh).instanceMatrix]) size += (a as THREE.BufferAttribute | null | undefined)?.array?.byteLength ?? 0;
+      }
+      send(lot);
+      if (performance.now() - t0 > 25) { await rest(); t0 = performance.now(); if (stop.aborted) { rt.dispose(); return; } }
+    }
+  }
   rt.dispose();
 }
