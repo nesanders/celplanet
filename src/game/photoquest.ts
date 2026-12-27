@@ -11,6 +11,8 @@ import { mulberry32 } from '../core/math';
 import { pointInRing } from '../geo/geom';
 import { SKINS, HAIRS, EYES, faceFor } from '../sim/gangs';
 import { esc } from '../core/html';
+import type { Mood, Speaker, VoiceName } from '../audio/babble';
+import { voiced } from '../sim/chatter';
 import { drawCamera } from '../ui/mapmarks';
 
 // Photo hunts. Here and there somebody with a camera stands about: skate up to them, hit TRICK, and
@@ -23,7 +25,7 @@ interface Subject { id: string; what: string; name: string; x: number; y: number
 /** where a photo's taken from */
 interface View { eye: THREE.Vector3; at: THREE.Vector3; fov: number; d: number }
 interface Quest { s: Subject; v: View; pic: HTMLCanvasElement; hint: string; asked: boolean }
-interface Giver { model: CharacterModel; shadow: THREE.Mesh; icon: THREE.Sprite; x: number; y: number; z: number; yaw: number; on: boolean; rest: number; near: boolean; anim: AnimInput }
+interface Giver { model: CharacterModel; shadow: THREE.Mesh; icon: THREE.Sprite; x: number; y: number; z: number; yaw: number; on: boolean; rest: number; near: boolean; anim: AnimInput; voice: VoiceName; who: number }
 
 export interface PhotoDone { key: string; name: string; at: string }
 export interface PhotoHooks {
@@ -35,6 +37,8 @@ export interface PhotoHooks {
   prompt(html: string): void;
   key(): string;
   onCard(open: boolean): void;
+  /** whoever's giving it out has something to say */
+  speak?(by: Speaker, mood: Mood): void;
   /** found: your own shot of it */
   found(name: string, shot: HTMLCanvasElement, hinted: boolean): void;
 }
@@ -211,7 +215,7 @@ export class PhotoQuests implements Actor {
     model.root.visible = shadow.visible = icon.visible = false;
     this.group.add(model.root, shadow, icon);
     return {
-      model, shadow, icon, x: 0, y: 0, z: 0, yaw: 0, on: false, rest: 0, near: false,
+      model, shadow, icon, x: 0, y: 0, z: 0, yaw: 0, on: false, rest: 0, near: false, ...voiced(Math.floor(look.build! * 1e6), 'elder'),
       anim: { state: 'skate', speed: 0, push: 0, boost: false, brake: false, lean: 0, velY: 0, grounded: true, shootCharge: -1, hasBall: false, spinning: false, vert: false, grab: 'mute', grindStyle: 'frontside', grindSide: 1, dunkName: '', dunkU: 1, hangT: 0, lookYaw: 0, spin: 0, flip: 0 } as AnimInput,
     };
   }
@@ -254,7 +258,7 @@ export class PhotoQuests implements Actor {
       // turn to whoever's coming, and wave them over
       const want = d < 14 ? Math.atan2(p.x - g.x, p.z - g.z) : g.yaw, cur = g.model.root.rotation.y;
       g.model.root.rotation.y = cur + Math.atan2(Math.sin(want - cur), Math.cos(want - cur)) * Math.min(1, dt * 4);
-      if (d < 12 && !g.near) { g.near = true; if (!this.quest) g.model.animator.trigger('wave', 1); } else if (d > 25) g.near = false;
+      if (d < 12 && !g.near) { g.near = true; if (!this.quest) { g.model.animator.trigger('wave', 1); this.hooks.speak?.(g, 'hey'); } } else if (d > 25) g.near = false;
       g.model.update(dt, g.anim);
       if (!this.quest && d < REACH && Math.abs(p.y - g.y) < 1.6) by = g;
     }
@@ -274,6 +278,7 @@ export class PhotoQuests implements Actor {
     if (!got) { g.on = false; g.rest = 60; g.model.root.visible = g.shadow.visible = g.icon.visible = false; return; }
     this.from = g; this.line = LINES[Math.floor(this.rnd() * LINES.length)];
     ses.audio?.fx('sfxPop', 0.3, 1.4);
+    this.hooks.speak?.(g, 'tell');
     this.begin(got[0], got[1], got[2], false);
     this.show();
   }

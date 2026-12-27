@@ -206,6 +206,14 @@ export class AudioEngine {
     return this.ctx.decodeAudioData(await (await fetch(base + m.file)).arrayBuffer());
   }
 
+  /** a sample that isn't one of the tunes' (babble.ts), and its list of what's where: paths under samples/ */
+  sample(m: { file: string; opus?: string }) { return this.decodeSample(`${import.meta.env.BASE_URL}samples/`, m); }
+  async sampleJson<T>(file: string): Promise<T> {
+    const r = await fetch(`${import.meta.env.BASE_URL}samples/${file}`);
+    if (!r.ok) throw new Error(`${file}: ${r.status}`);
+    return r.json() as Promise<T>;
+  }
+
   /** sound switched off in settings: the audio clock stops (no output, no audio thread work) and stays stopped */
   muted = false;
   setMuted(m: boolean) {

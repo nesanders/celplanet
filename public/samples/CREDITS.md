@@ -166,3 +166,10 @@ Credit is not required but is given with thanks.
 - "Weird Girl Vocal FX - "IIIHHH!"" by WatermelonDreams — https://freesound.org/s/794486/
 - "yuhhh" by harrisonlace — https://freesound.org/s/730085/
 - "Woop.wav" by BaDoink — https://freesound.org/s/563387/
+
+The townsfolk's voices (`voices/`, cut up and reshaped by `tools/build_voices.py`):
+
+- "Expressive Gibberish" by dergraph — https://freesound.org/s/832122/
+- "Female Gibberish" by cloyen — https://freesound.org/s/800349/
+- "great goblin giving speech.wav" by Fenodyrie — https://freesound.org/s/565930/
+- "Wise Man Noises.mp3" by Volvion — https://freesound.org/s/609794/

@@ -9,6 +9,8 @@ import { openGround } from '../world/props';
 import { toon } from '../render/toon';
 import { PolySurface } from '../world/collision';
 import { esc } from '../core/html';
+import type { Mood, Speaker, VoiceName } from '../audio/babble';
+import { voiced } from '../sim/chatter';
 import { POWER_BY_ID, POWERS, type PowerId, type PowerTrade } from './powers';
 
 // The square's power-up shops (power-up trade-ins, see powers.ts). Real shops off the map sell what
@@ -49,6 +51,8 @@ export interface Shop {
   kind: ShopKind; name: string; sells: PowerId[];
   /** the door (where you stand), the way it faces */
   x: number; y: number; z: number; yaw: number;
+  /** the shopkeeper's voice */
+  voice: VoiceName; who: number;
   obj: THREE.Group; ring: THREE.Mesh; beam: THREE.Mesh;
 }
 
@@ -135,7 +139,7 @@ export class Stores implements Actor {
     const taken: Shop[] = [];
     const clearOf = (x: number, z: number, gap: number) => taken.every((s) => Math.hypot(s.x - x, s.z - z) > gap);
     const add = (kind: ShopKind, name: string, sells: PowerId[], x: number, y: number, z: number, yaw: number) => {
-      const s: Shop = { kind, name, sells, x, y, z, yaw, obj: null!, ring: null!, beam: null! };
+      const s: Shop = { kind, name, sells, x, y, z, yaw, obj: null!, ring: null!, beam: null!, ...voiced(Math.round(x * 31 + z * 17)) };
       taken.push(s);
       return s;
     };
@@ -388,6 +392,7 @@ export class Stores implements Actor {
     this.draw();
     this.el.classList.remove('hidden');
     this.onCounter(true);
+    this.onSpeak?.(s, 'hey');
   }
 
   close() {
@@ -398,6 +403,8 @@ export class Stores implements Actor {
     this.onCounter(false);
   }
   private ses: Session | null = null;
+  /** the shopkeeper has something to say */
+  onSpeak: ((by: Speaker, mood: Mood) => void) | null = null;
 
   private counter(dt: number, ses: Session) {
     const P = ses.player, f = ses.frame, s = this.open!;
@@ -422,9 +429,9 @@ export class Stores implements Actor {
     const s = this.open;
     if (!s) return;
     const id = s.sells[this.sel], p = POWER_BY_ID.get(id)!;
-    if (this.powers.owned.has(id)) { ses?.audio?.fx('blipLo', 0.25, 0.9); this.flash = 'YOU HAVE IT · PAUSE MENU TO SWITCH OFF'; }
-    else if (this.powers.buy(id)) { ses?.audio?.fx('ding', 0.5, 1.5); ses?.audio?.fx('rattle', 0.4, 1.2); this.flash = `${p.name} · TRADED IN`; }
-    else { ses?.audio?.fx('blipLo', 0.3, 0.8); this.flash = `${p.cost - this.powers.points} MORE PTS: GO TAG SOME WALLS`; }
+    if (this.powers.owned.has(id)) { ses?.audio?.fx('blipLo', 0.25, 0.9); this.flash = 'YOU HAVE IT · PAUSE MENU TO SWITCH OFF'; this.onSpeak?.(s, 'hmm'); }
+    else if (this.powers.buy(id)) { ses?.audio?.fx('ding', 0.5, 1.5); ses?.audio?.fx('rattle', 0.4, 1.2); this.flash = `${p.name} · TRADED IN`; this.onSpeak?.(s, 'thanks'); }
+    else { ses?.audio?.fx('blipLo', 0.3, 0.8); this.flash = `${p.cost - this.powers.points} MORE PTS: GO TAG SOME WALLS`; this.onSpeak?.(s, 'grumble'); }
     this.flashT = 2.2;
     this.draw();
   }

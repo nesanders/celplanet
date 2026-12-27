@@ -448,7 +448,7 @@ RESUME, STREET MAP, FIELD GUIDE, PHOTO HUNT (when you're on one), WHAT'S THIS? a
 (TAG MAKER, FLAIR) and **THIS SQUARE** (BACK TO START, FAVORITE, RENAME FAVORITE for one you've starred, COPY LINK, NEW SQUARE MILE); then
 SETTINGS, in four sections: GAMEPLAY (mode, boost, help tips, key hints, name tags), CONTROLS
 (layout, camera, invert Y, fullscreen), GRAPHICS (quality, view and detail distance, memory saver,
-light graphics, time of day) and AUDIO (sound, music, effects, and TUNE, which steps through the tape either way).
+light graphics, time of day) and AUDIO (sound, music, effects, voices, and TUNE, which steps through the tape either way).
 The same settings open from the select screen, graphics first: ⚙ beside the search box, or ⚙ SETTINGS
 on the card of the place you've picked.
 The footer shows style, best combo, walls and points earned. BACK from a page lands on the row that
@@ -459,6 +459,27 @@ opened it.
 Everything the game has to say goes through one slot (`src/ui/voice.ts`): street names, sights, points,
 pickups, warnings. One message shows at a time, the more important ones go first, and stale ones are
 dropped, so on a phone nothing is written over anything else.
+
+### What people say
+
+The townsfolk talk, in a language nobody's ever heard. Six voices (`src/audio/babble.ts`): a quick,
+high, excitable **boffin** given to tripping over a word and swooping up and down the scale, a low
+**mumble**, a friendly **chatty** one, a bright little **sprout** (every child, and a few grown-ups), an old
+rasping **gravel**, and **wired**, dead level and in tune, for some of the ones with augments. Each is a
+bag of 26 to 34 single syllables cut from CC0 recordings of people talking nonsense
+(`tools/build_voices.py`: split at the dips in loudness, evened out in pitch and level, then given a
+bigger or smaller head with a formant shift; 310 KB for all six, fetched after the game has started). A
+line strings a few together with a tune over the top that says what sort of line it is: a hello, a
+story, a question going up at the end, a grumble going down, a giggle. Everybody keeps the same
+voice, pitch, pace and accent, and has a pet phrase of their own.
+
+Who talks when is `src/sim/chatter.ts`: pairs at tables, in queues and over chessboards take turns;
+a speaker on a soapbox goes on at length; one marcher calls and the others answer; stallholders and clerks
+try to sell you something; the trade-in counter says hello, thanks you or grumbles; whoever has a
+photo for you calls you over; crews say hey as they wave; the ones you nearly run over yelp,
+and may have a word to say about it once they're up. You hear one conversation at a time, from about 11 m, only
+in the room (or street) you're in, with gaps that get longer the more you've heard. Heads nod along to the syllables.
+Settings › Audio › VOICES turns it off.
 
 ### Name tags, landmark cards and the peek map
 
@@ -613,7 +634,7 @@ an icon. Every wall you've hit shows your current tag.
   stands on top of it (the Statue of Liberty's fort and pedestal).
 - **Offline, as an installed app.** Installed to a home screen or desktop (or `?offline=1` in a
   tab), the game asks its service worker (`public/sw.js`) to save everything it needs: code, fonts,
-  globe, music samples and every preset's map and topography, about 22 MB, listed with content
+  globe, music samples and every preset's map and topography, about 28 MB, listed with content
   hashes in `precache.json` at build time (`vite.config.ts`). Later launches fetch only what
   changed; the page itself loads network-first so updates arrive whenever it's online. The globe
   menu shows the progress, then "plays offline". Elevation tiles of other squares you play are kept
@@ -1584,7 +1605,7 @@ src/geo/      Overpass fetch + cache + bundled presets, OSM parsing, projection,
 src/world/    collision world, ground painter, buildings, courtyard gates and stadium bowls, amusement parks, bridges, props, skate kit, city builder
 src/sim/      density estimate, traffic, crowds, vehicle and people meshes
 src/game/     skater, chase camera, crew, play session
-src/audio/    synth engine, sequencer, Walkman tape
+src/audio/    synth engine, sequencer, Walkman tape, the townsfolk's voices
 src/ui/       globe picker + detail map, HUD + minimap, Walkman deck, touch controls
 src/render/   toon materials, post-processing, sky, effects (from the original engine)
 tools/        fetch_presets.ts: bundles the menu presets' map data into public/presets

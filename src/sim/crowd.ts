@@ -8,6 +8,8 @@ import type { Elevation } from '../world/bridges';
 import type { World } from '../world/collision';
 import type { Actor, Session } from '../game/session';
 import type { DensityMap } from './density';
+import type { VoiceName } from '../audio/babble';
+import { voiced } from './chatter';
 import { augmentParts, personMaterial, personParts, RIG, bake, box } from './meshes';
 import { GLOWS, glowMaterial } from '../game/face';
 import { planGatherings, type Gathering, type Role, type Slot, type GatherKind, type PropKind } from './gatherings';
@@ -36,8 +38,10 @@ const DRAW_DIST = 120;
 const COARSE = 30, COARSE_IN = 15;
 type Body = Record<'head' | 'torso' | 'upperArm' | 'forearm' | 'hand' | 'thigh' | 'shin' | 'shoe', THREE.InstancedMesh>;
 
-class Ped {
+export class Ped {
   active = false;
+  /** how they sound (chatter.ts), and how wide their mouth is just now */
+  voice: VoiceName = 'chatty'; who = 0; talk = 0;
   walk!: Walk; s = 0; dir: 1 | -1 = 1; off = 0;
   speed = 1.3;
   state: PedState = 'walk';
@@ -244,6 +248,10 @@ export class Crowd implements Actor {
       }
       this.gatherings.push(st);
     }
+    // and a voice each
+    this.peds.forEach((p, i) => {
+      Object.assign(p, voiced((seed ^ Math.imul(i + 1, 0x9e3779b1)) >>> 8, p.scale < 0.78 ? 'kid' : p.role === 'speaker' ? 'orator' : p.arch === 'elder' || p.role === 'player' || p.role === 'kibitz' ? 'elder' : p.aug >= 0 ? 'wired' : 'any'));
+    });
     // their props: placards, a soapbox, drums
     const WHITE = 0xffffff;
     const board = bake([
@@ -1036,6 +1044,9 @@ export class Crowd implements Actor {
     if (n >= 3) ses.sfx('clap', at, Math.min(1, 0.45 + n * 0.05 + k * 0.3));
   }
 
+  /** somebody's had to jump for it (or duck, with nowhere to go) */
+  onStartle: ((p: Ped, down: boolean) => void) | null = null;
+
   update(dt: number, ses: Session) {
     const P = ses.player, px = P.pos.x, pz = P.pos.z;
     const cam = ses.camera.basis();
@@ -1078,7 +1089,7 @@ export class Crowd implements Actor {
         if (d < 1.0 && ps2 > 4) threat = true;
         if (threat && (p.role === 'clerk' || p.role === 'leaner')) {
           // nowhere to jump: down behind the counter (or the railing)
-          if (p.duck <= 0 && dives++ < 2 && this.rnd() < 0.5) ses.sfx('yelp', v.set(p.x, p.y + 1.5, p.z), 0.8);
+          if (p.duck <= 0 && dives++ < 2 && this.rnd() < 0.5) { ses.sfx('yelp', v.set(p.x, p.y + 1.5, p.z), 0.8); this.onStartle?.(p, false); }
           p.duck = 0.9 + this.rnd() * 0.5;
         } else if (threat) {
           const sp = Math.sqrt(ps2) || 1;
@@ -1093,7 +1104,7 @@ export class Crowd implements Actor {
           p.vx = dx * k + (pvx / sp) * 1.2; p.vz = dz * k + (pvz / sp) * 1.2; p.vy = 3.6 + this.rnd() * 1.2;
           p.yaw = Math.atan2(p.vx, p.vz);
           p.state = 'dive'; p.t = 0; p.still = 0;
-          if (dives++ < 2 && this.rnd() < 0.6) ses.sfx('yelp', v.set(p.x, p.y + 1.5, p.z), 0.8);
+          if (dives++ < 2 && this.rnd() < 0.6) { ses.sfx('yelp', v.set(p.x, p.y + 1.5, p.z), 0.8); this.onStartle?.(p, true); }
           continue;
         }
       }
@@ -1303,6 +1314,7 @@ export class Crowd implements Actor {
       if (kind === 0) hx = 0.45 * idle;
       if (p.state === 'dive' || p.state === 'down') hx = -0.4;
       if (rp) { hx += rp.hx; if (!isNaN(rp.hy)) hy = rp.hy; }
+      if (p.talk > 0) { hx -= p.talk * 0.2; hy += Math.sin(T * 5 + p.act) * p.talk * 0.12; } // chin up on every syllable
       if (!rp && p.state !== 'dive' && p.state !== 'down') {
         if (p.arch === 'phone') hx += 0.45 * g;                                    // eyes on the screen
         if (p.arch === 'party') hx += Math.sin(ph * 2) * 0.12 * g;                 // nodding along to something

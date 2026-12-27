@@ -5,6 +5,8 @@ import './style.css';
 import * as THREE from 'three';
 import { Input, LAYOUTS, keysFor } from './core/input';
 import { AudioEngine, samplesNeedWav } from './audio/engine';
+import { Babble } from './audio/babble';
+import { Chatter } from './sim/chatter';
 import { EDGE_MARGIN, pastEdge } from './world/sketchring';
 import { HALF, TERRAIN_HALF, TERRAIN_STEP, GAME_TITLE, TUNE, BOOST_LEVELS } from './config';
 import { fetchOsm, keepQuick, MapError, osmSource, type OsmData } from './geo/overpass';
@@ -98,9 +100,9 @@ prof.onMark = pumpMusic;
 // settings
 // ---------------------------------------------------------------------------
 type TimeOfDay = 'live' | 'day' | 'sunset' | 'night';
-interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; view: number; detailDist: number; lean: boolean; safe: number; keyHints: boolean; fps: boolean; trade: boolean; free: boolean; rooms: boolean; /** always take the quick map (overture.ts) over waiting for the full one */ quick: boolean; /** street map: what's been switched on or off in its legend */ map: Record<string, boolean> }
+interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; view: number; detailDist: number; lean: boolean; safe: number; keyHints: boolean; fps: boolean; trade: boolean; free: boolean; rooms: boolean; /** the townsfolk talk (audio/babble.ts) */ voices: boolean; /** always take the quick map (overture.ts) over waiting for the full one */ quick: boolean; /** street map: what's been switched on or off in its legend */ map: Record<string, boolean> }
 const mobile = matchMedia('(pointer: coarse)').matches;
-const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile, safe: 0, keyHints: !mobile, fps: false, trade: true, free: false, rooms: true, quick: false, map: {} };
+const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile, safe: 0, keyHints: !mobile, fps: false, trade: true, free: false, rooms: true, voices: true, quick: false, map: {} };
 const settings: Settings = (() => {
   try { return { ...defaults, ...JSON.parse(localStorage.getItem('celplanet-settings') ?? '{}') }; } catch { return { ...defaults }; }
 })();
@@ -711,6 +713,7 @@ function openMaker() {
 }
 
 let audio: AudioEngine | null = null;
+let babble: Babble | null = null;
 let walkman: Walkman | null = null;
 let deck: MenuDeck | null = null;
 
@@ -1127,6 +1130,7 @@ let sights: Sights | null = null;
 let route: RouteRecorder | null = null;
 let gangs: Gangs | null = null;
 let boomboxes: Boomboxes | null = null;
+let chatter: Chatter | null = null;
 let secrets: Secrets | null = null;
 /** points, power-ups, cans and style in this square, as kept between visits */
 let progress: Progress | null = null;
@@ -1212,6 +1216,7 @@ function teardown() {
   showPeek(false);
   route?.save(); route = null; gangs = null;
   boomboxes?.dispose(); boomboxes = null; secrets = null;
+  chatter?.dispose(); chatter = null;
   fullMap?.dispose(); fullMap = null;
   busy.stop();
   document.body.classList.remove('has-mag', 'has-ladder', 'has-rocket');
@@ -1576,6 +1581,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
         take: shotFrom,
         area: (x, z) => districts.nearest(x, z),
         prompt: (html) => { hud.ask = html; },
+        speak: (by, mood) => { chatter?.say(by, mood, 20); },
         key: () => (input.lastDevice === 'touch' ? 'TRICK' : input.lastDevice === 'gamepad' ? 'X' : keysFor(input.layout, 'trick')[0] ?? 'Q'),
         onCard: (open) => { app.classList.toggle('at-counter', open); if (open) { had = input.pointerLocked; input.exitPointerLock(); } else if (had && !paused) input.requestPointerLock(); },
         found: (name, shot, hinted) => {
@@ -1612,7 +1618,17 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       session.actors.push(uncover);
     }
     session.actors.push(secrets, traffic, trains, boats, flights, c.high.hoists, c.lifts, crowd, fauna, graffiti, clutter, locals, districts, new GlassRoofs(c.world), ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, boomboxes, sights, gapScorer);
-    { const cr = crowd, gg = gangs, ss = session; ss.witnesses.push((at, k) => { cr.witness(at, k, ss); gg.witness(at, k); }); }
+    if (babble) {
+      const ch = chatter = new Chatter(babble, crowd);
+      ch.hush = () => !!graffiti?.painting;
+      gangs.onWave = (r) => ch.hey(r);
+      if (stores) stores.onSpeak = (by, mood) => { ch.say(by, mood); };
+      session.actors.push(ch);
+      session.witnesses.push((at) => ch.witness(at));
+      // (nobody waits for these: people just start talking once they're here)
+      if (settings.voices && settings.sound) void babble.load();
+    }
+    { const cr = crowd, gg = gangs, ss = session; ss.witnesses.unshift((at, k) => { cr.witness(at, k, ss); gg.witness(at, k); }); }
     scene.add(session.group, traffic.group, trains.group, boats.group, flights.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group, mag.group, ladder.group, gangs.group, boomboxes.group, photos.group);
     if (stores) scene.add(stores.group);
     await fontReady(design); await graffiti.setDesign(design);
@@ -1963,6 +1979,7 @@ function buildMenu(page: 'main' | 'settings' | 'flair' | 'powers') {
       { label: 'SOUND', value: () => (settings.sound ? 'ON' : 'OFF'), change: () => { settings.sound = !settings.sound; save(); applyVolumes(); } },
       { label: 'MUSIC', value: () => bar(settings.music), change: vol('music') },
       { label: 'SFX', value: () => bar(settings.sfx), change: vol('sfx') },
+      { label: 'VOICES', note: 'passers-by, shopkeepers and the rest, chattering in a language of their own', value: () => (settings.voices ? 'ON' : 'OFF'), change: () => { settings.voices = !settings.voices; save(); applyVolumes(); } },
       { label: 'TUNE', value: () => walkman?.track.title ?? '—', change: (d) => { if (d < 0) walkman?.prev(); else walkman?.next(); if (paused) { walkman?.seq?.hold(true); audio?.suspend(); } } },
       { label: ' ', head: true },
       { label: '◂ BACK', act: () => menuBack() },
@@ -2027,7 +2044,7 @@ function setPaused(on: boolean) {
     wake();
   }
 }
-function applyVolumes() { audio?.setMuted(!settings.sound); audio?.setMusicVolume(settings.music / 10); audio?.setSfxVolume(settings.sfx / 10); }
+function applyVolumes() { audio?.setMuted(!settings.sound); audio?.setMusicVolume(settings.music / 10); audio?.setSfxVolume(settings.sfx / 10); if (babble) { babble.on = settings.voices; if (!settings.voices) babble.quiet(); else if (settings.sound && session) void babble.load(); } }
 
 // ---------------------------------------------------------------------------
 // boot: unlock audio on the first gesture, render the sample bank, then the globe
@@ -2037,7 +2054,7 @@ async function startBoot() {
   if (booted) return;
   booted = true;
   try {
-    audio = new AudioEngine();
+    audio = new AudioEngine(); babble = new Babble(audio);
     applyVolumes();
     audio.resume();
     await audio.init((p) => { (boot.querySelector('.fill') as HTMLElement).style.transform = `scaleX(${p})`; });
@@ -2291,4 +2308,4 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { fps, get flights() { return flights; }, get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get trains() { return trains; }, get boats() { return boats; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, get uncover() { return uncover; }, get guide() { return guide; }, get photos() { return photos; }, readPhotos, guideView, shots, stamps, readGuide, ENTRIES, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };
+(window as unknown as Record<string, unknown>).cel = { fps, get babble() { return babble; }, get chatter() { return chatter; }, get flights() { return flights; }, get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get trains() { return trains; }, get boats() { return boats; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, get uncover() { return uncover; }, get guide() { return guide; }, get photos() { return photos; }, readPhotos, guideView, shots, stamps, readGuide, ENTRIES, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };

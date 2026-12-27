@@ -9,6 +9,8 @@ import { Streets, type Seg } from './streets';
 import { CharacterModel, type Look, type Outfit } from '../game/character';
 import type { AnimInput } from '../game/anim';
 import { blobShadowMaterial } from '../render/fx';
+import type { Speaker, VoiceName } from '../audio/babble';
+import { voiced } from './chatter';
 
 // Other skaters: crews that cruise the streets in a loose line, the leader picking the way at each
 // junction and the rest riding in its wake. How many depends on the place: nobody out on the bare
@@ -60,6 +62,7 @@ interface Rider {
   hop: number; gy: number; pushT: number; pushPh: number;
   waveCd: number; near: boolean;
   visible: boolean;
+  voice: VoiceName; who: number;
 }
 
 interface Gang {
@@ -80,6 +83,9 @@ export class Gangs implements Actor {
   private rnd: () => number;
   /** how many riders are drawn at once (the nearest), and how far they can be */
   maxVisible = 8; viewDist = 110;
+
+  /** one of them's waved to you */
+  onWave: ((r: Speaker) => void) | null = null;
 
   constructor(md: MapData, private world: World, el: Elevation, dens: DensityMap, seed: number, spawn: { x: number; z: number }, quality = 1,
     private onMeet?: (c: Crew) => void) {
@@ -143,7 +149,7 @@ export class Gangs implements Actor {
       this.group.add(model.root, shadow);
       g.riders.push({
         model, shadow, back: i === 0 ? 0 : i * 3.4 + this.rnd() * 1.2, side: i === 0 ? 0 : (i % 2 ? 1 : -1) * (0.7 + this.rnd() * 0.5),
-        x: 0, y: 0, z: 0, yaw: 0, dodge: 0, gy: 0, hop: -1, pushT: 0, pushPh: this.rnd() * 6, waveCd: 0, near: false, visible: false,
+        x: 0, y: 0, z: 0, yaw: 0, dodge: 0, gy: 0, hop: -1, pushT: 0, pushPh: this.rnd() * 6, waveCd: 0, near: false, visible: false, ...voiced(Math.floor(seg.len * 977) ^ (this.gangs.length * 7919 + i)),
         anim: {
           state: 'skate', speed: 0, push: 0, boost: false, brake: false, lean: 0, velY: 0, grounded: true, shootCharge: -1, hasBall: false,
           spinning: false, vert: false, grab: 'mute', grindStyle: 'frontside', grindSide: 1, dunkName: '', dunkU: 1, hangT: 0, lookYaw: 0, spin: 0, flip: 0,
@@ -254,6 +260,7 @@ export class Gangs implements Actor {
           _v.set(pp.x - r.x, 0, pp.z - r.z);
           const right = -(_v.x * Math.cos(r.yaw) - _v.z * Math.sin(r.yaw)) > 0;
           r.model.animator.trigger('wave', right ? 1 : -1);
+          this.onWave?.(r);
           if (pl.anim.state === 'skate' && s.time - this.lastWave > 2.5) {
             this.lastWave = s.time;
             const pr = -((r.x - pp.x) * Math.cos(pl.facing) - (r.z - pp.z) * Math.sin(pl.facing)) > 0;
