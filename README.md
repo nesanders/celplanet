@@ -1508,8 +1508,14 @@ Square, software GL):
   Below ~48 fps the pixel ratio drops (aiming at 18 ms, at most 20% a step, down to 60% of the
   base); after a few seconds of full frame rate it creeps back up, to 1.5 where the screen is dense
   enough to show it. If a drop doesn't speed things up (the CPU is the limit) the pixels go back and
-  it waits, twice as long each time, before trying again. Off in headless test runs unless
-  `?dynres=1`.
+  it waits, twice as long each time, before trying again. A size that turned out too much is
+  remembered (30 s, then twice as long each time), so it doesn't climb into the same wall over and
+  over. Off in headless test runs unless `?dynres=1`.
+- **Even pacing** (also `dynres.ts`, on any screen): a device that's well short of the screen's rate
+  and can't get there with fewer pixels draws on every second (third...) refresh instead, because 42
+  frames a second on a 60 Hz screen come out uneven and look worse than a steady 30. It tries the
+  faster rate again now and then. Touch devices stop at 60 on faster screens, to stay cool. The time
+  step is snapped to the screen's refresh, as browsers' clocks waver by a millisecond or so.
 - **Lighter post pipeline**: 8-bit targets (the scene stored as sRGB, so darks don't band) instead
   of half float, and no FXAA pass; a phone's dense screen hides the jaggies. Dropping FXAA alone
   took the software frame from 182 to 138 ms; the 8-bit targets halve each pass's memory traffic on
@@ -1522,6 +1528,15 @@ Square, software GL):
   when they change. People are drawn out to 90 m rather than 120.
 - **Canvas memory**: the painted ground and the shop-sign masks free their source canvases once
   they're on the GPU (16 MB each at 2048 px); mobile Safari caps what all canvases may hold.
+
+- **No sudden work.** The sharp ground tiles are painted, and sent with their mip levels, a strip a
+  frame (a tile used to be one 5.6 MB upload on HIGH and a rebuild of the whole atlas's mips). What
+  hasn't been seen yet goes to the GPU while loading (`sendRest` in `src/render/cull.ts`), not in the
+  frame it comes into view. When a frame is long only the skater is stepped twice, not the world.
+- **Less garbage** (a collection is a hitch): the minimap keeps a short list of what's near, sorts
+  return whole numbers, and `src/render/settle.ts` gives instanced and skinned meshes their own copy
+  of a shared material, so three.js needn't look its shader up again at every draw. About half as
+  much is allocated per frame.
 
 Together the software-GL frame went from about 182 to 164 ms and the script time per frame from
 6.9 to 5.9 ms; on a real phone most of the gain is in fill rate, which software GL doesn't model.

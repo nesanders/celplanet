@@ -798,6 +798,7 @@ export class NearGround {
   /** how many times a tile halves evenly; and all nine at that size */
   private even: number;
   private small = document.createElement('canvas');
+  private dot = document.createElement('canvas');
   private job: { si: number; sj: number; ti: number; tj: number; it: Generator<void>; P: GroundPainter } | null = null;
   private ready = false;
   constructor(private art: GroundArt, quality: boolean) {
@@ -820,6 +821,7 @@ export class NearGround {
     this.uniforms.uNear.value = this.atlas;
     this.uniforms.uNearT.value = this.T;
     this.src = new THREE.CanvasTexture(this.strip);
+    this.dot.width = this.dot.height = 1;
   }
 
   /** call each frame with the skater's position: paints at most one step of one tile */
@@ -862,8 +864,11 @@ export class NearGround {
   /** paint a tile, then send it to its slot a strip at a time, and its smaller copies after it: all at
    *  once it's five megabytes, and the whole atlas's copies to do again, in one frame */
   private *make(renderer: THREE.WebGLRenderer, P: GroundPainter, si: number, sj: number): Generator<void> {
-    yield* this.art.paint(P);
-    yield;
+    // (the browser puts drawing off till the canvas is looked at, and would then do the whole tile at once:
+    // so have a look, at one dot, after every step)
+    const dot = this.dot.getContext('2d')!;
+    for (const _ of this.art.paint(P)) { dot.drawImage(this.tileCanvas, 0, 0, 1, 1, 0, 0, 1, 1); yield; }
+    dot.drawImage(this.tileCanvas, 0, 0, 1, 1, 0, 0, 1, 1); yield;
     const { S, strip } = this, budget = S * S / (S > 600 ? 8 : 4), at = new THREE.Vector2();
     let from = this.tileCanvas, sent = 0;
     for (let l = 0; l <= this.even; l++) {
