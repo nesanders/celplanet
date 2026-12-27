@@ -508,7 +508,7 @@ function takeShots() {
 function takeShot(cam: THREE.PerspectiveCamera, w: number, h: number) {
   if (!scene || !session) return null;
   const me = session.player.model.root, was = me.visible, sh = session.player.shadow, wasSh = sh.visible, src = renderer.domElement, asp = w / h, full = src.width / src.height, v0 = cam.fov;
-  me.visible = sh.visible = false;
+  me.visible = sh.visible = false; sunlight?.own(false);
   cam.aspect = full;
   if (full < asp) cam.fov = (2 * Math.atan((Math.tan((v0 * Math.PI) / 360) * asp) / full) * 180) / Math.PI;
   cam.updateProjectionMatrix(); cam.updateMatrixWorld();
@@ -516,7 +516,7 @@ function takeShot(cam: THREE.PerspectiveCamera, w: number, h: number) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const sw = full < asp ? src.width : src.height * asp, sl = full < asp ? src.width / asp : src.height;
   c.getContext('2d')!.drawImage(src, (src.width - sw) / 2, (src.height - sl) / 2, sw, sl, 0, 0, w, h);
-  me.visible = was; sh.visible = wasSh; cam.fov = v0;
+  me.visible = was; sh.visible = wasSh; sunlight?.own(was); cam.fov = v0;
   return c;
 }
 /** the same from somewhere else altogether: what's near there is brought out for it, and what's near you put back */
@@ -1204,7 +1204,7 @@ function applyTime() {
   // (with real shadows the sun can be as strong as it likes: there's somewhere for the dark to go)
   if (sunlight) {
     hemi!.intensity = skyLight = th.name === 'night' ? 0.95 : th.name === 'sunset' ? 1.05 : 1.15;
-    sun!.intensity = th.name === 'night' ? 0.85 : th.name === 'sunset' ? 2.4 : 2.45;
+    sun!.intensity = th.name === 'night' ? 0.85 : th.name === 'sunset' ? 2.35 : 2.3;
   }
   sunFull = sun!.intensity;
   const from = th.sky.sunDir.clone();
@@ -1906,6 +1906,14 @@ function drawMenu() {
     ? ''
     : `${s ? `STYLE <b>${s.styleTotal.toLocaleString()}</b> · BEST COMBO <b>${s.bestCombo.toLocaleString()}</b>${graffiti ? ` · WALLS <b>${graffiti.done}/${graffiti.spots.length}</b>` : ''}${powers ? ` · PTS EARNED <b>${powers.earned}</b>` : ''}` : ''}`;
 }
+/** the sun's shadows, for where everyone is now */
+function lightUp() {
+  if (!sunlight || !sun || !session) return;
+  const P = session.player;
+  sunlight.update(P.pos, 1 - lampLight, P.model.root); P.sunK = 1 - lampLight;
+  sun.intensity = sunFull + (Math.min(1.8, sunFull) - sunFull) * lampLight;
+  casting?.update(lampLight < 0.9);
+}
 /** while parked, draw a single frame so a settings change (time of day, quality, resize) shows */
 function stillFrame() {
   if (!paused || !scene || !session) return;
@@ -1913,6 +1921,8 @@ function stillFrame() {
   city?.cull.update(session.camera.cam.position);
   cullNear(session.player.pos.x, session.player.pos.z, session.time, true, session.camera.cam);
   post.keepColour(session.player.pos);
+  while (sunlight && !sunlight.step(50));
+  lightUp();
   post.render(scene, session.camera.cam, session.time);
 }
 function cycle(n: number, i: number, d: number) { return (i + d + n) % n; }
@@ -2329,7 +2339,7 @@ function frame(now: number) {
   city?.near.update(renderer, session.player.pos.x, session.player.pos.z);
   cullNear(session.player.pos.x, session.player.pos.z, session.time, false, session.camera.cam);
   city?.cull.update(session.camera.cam.position);
-  if (sunlight) { sunlight.update(session.player.pos, 1 - lampLight, session.player.model.root); session.player.sunK = 1 - lampLight; sun!.intensity = sunFull + (Math.min(1.8, sunFull) - sunFull) * lampLight; casting?.update(lampLight < 0.9); }
+  lightUp();
   post.keepColour(session.player.pos);
   if (shots.length) takeShots();
   post.render(scene, session.camera.cam, session.time);

@@ -806,12 +806,22 @@ an icon. Every wall you've hit shows your current tag.
   so they're rebuilt from shared coordinates. Towers mapped from an upper floor
   (`building:min_level`) sit on the podium under them, or on the ground if none is mapped, and the
   slivers left where the square's edge cuts a building are dropped. The ground is
-  a painted texture with roads, lane markings, zebra crossings, parking stalls and cel cast shadows.
+  a painted texture with roads, lane markings, zebra crossings and parking stalls (and, with LIGHT
+  GRAPHICS, the buildings' shadows).
   Collision is a height field over a spatial grid, as in the original engine, extended with decks,
   arbitrary-angle walls and moving car roofs.
   Raised streets and paths take their height at each point of the map, and get more points wherever
   the ground comes up through them in between (`overGround`), so a street climbing to a bridge is
   never lost under a rise; where the ground steps up like a wall they ramp up to it.
+- **Sunlight** (`src/render/sunlight.ts`, `castshadow.ts`): buildings, trees, railings and lamps throw
+  hard-edged shadows on streets, walls and people, by sun and by moon. The city isn't drawn again from
+  the sun every frame: the whole square is done once as it loads, a sharp picture of the 190 m round
+  the skater (120 m on LOW) is redone every dozen metres, over several frames and swapped in when it's
+  finished, and only the skater's own silhouette is made each frame. Every cel-shaded surface looks
+  itself up in one of them. Cars, trains and everyone on foot are plain solids pressed flat along the
+  sun's rays, two draw calls in all. Indoors it fades out for the room's own lamps. LIGHT GRAPHICS goes
+  without, and paints the shadows on the ground instead. The air glows a little toward the sun
+  (`post.ts`), using the depth the ink lines already read.
 - **Lines** (`src/world/lines.ts`, scored by `src/game/gaps.ts`): roof-to-roof runs with lift rails,
   aimed pads, wires and rails back down, built before the rest of the kit so they get first pick of space.
 - **Skate kit** (`src/world/skatekit.ts`): procedurally placed on top of the real layout — handrails

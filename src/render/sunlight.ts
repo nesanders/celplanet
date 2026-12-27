@@ -128,6 +128,7 @@ function standIn(m: THREE.Mesh, mat: THREE.Material | THREE.Material[]): THREE.M
 }
 const casts = (m: THREE.Material) => (m as THREE.MeshToonMaterial).isMeshToonMaterial && !m.transparent && m.visible;
 
+const _v = new THREE.Vector3();
 interface Crowd { mesh: THREE.InstancedMesh; all: Float32Array; total: number }
 
 export interface SunOptions { far: number; near: number; /** half the width of the sharp one, metres */ reach: number; me: number; /** smooth its edges */ soft: boolean }
@@ -193,6 +194,8 @@ export class Sunlight {
 
   /** where the sun is (towards it), and how strong its shadows are */
   sun(dir: THREE.Vector3) {
+    // (nothing to redo when only the view distance changed)
+    if (SUN.uSunF.value.w && this.dir.distanceTo(_v.copy(dir).normalize()) < 1e-4) return;
     this.dir.copy(dir).normalize();
     this.lean.set(this.dir.x / this.dir.y, this.dir.z / this.dir.y);
     SUN.uSunD.value.set(this.lean.x, this.lean.y, this.top, 1 / (this.top - this.low));
@@ -316,6 +319,8 @@ export class Sunlight {
     this.draw(L, this.me!, true);
     M.set(x, z, 1 / (2 * r), 1);
   }
+  /** the skater's own shadow, there or not (they step out of photos) */
+  own(on: boolean) { SUN.uSunM.value.w = on && this.list.length ? 1 : 0; }
 
   /** leaving the square (its geometry is its own to throw away) */
   clear() {
