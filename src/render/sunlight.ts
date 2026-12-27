@@ -96,7 +96,10 @@ export const sunFor = (r: THREE.WebGLRenderer) => { main = r; };
   Object.defineProperty(THREE.MeshToonMaterial.prototype, 'onBeforeCompile', {
     configurable: true,
     get(this: THREE.MeshToonMaterial): Patch {
-      const f = own.get(this), g: Patch = (s, r) => { f?.call(this, s, r); Object.assign(s.uniforms, r === main ? SUN : OFF); };
+      // (a stand-in made from another material, see settle.ts, has that one's)
+      let f: Patch | undefined;
+      for (let m: object | null = this; m && !f; m = Object.getPrototypeOf(m)) f = own.get(m);
+      const g: Patch = (s, r) => { f?.call(this, s, r); Object.assign(s.uniforms, r === main ? SUN : OFF); };
       // (three.js tells programs apart by this text)
       g.toString = () => (f ? f.toString() : 'sun');
       return g;
