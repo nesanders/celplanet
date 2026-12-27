@@ -34,6 +34,89 @@ export const CHANNELS: Record<string, { gain: number; pan: number; delay: number
 /** Pin a filter to stereo so mono and stereo sources feeding it don't make it re-configure (and glitch). */
 function stereo<T extends AudioNode>(n: T): T { n.channelCount = 2; n.channelCountMode = 'explicit'; return n; }
 
+/** one sound into `dest` at `t` */
+export function playOn(c: BaseAudioContext, buf: AudioBuffer | undefined, dest: AudioNode, t: number, o: PlayOpts): AudioBufferSourceNode | undefined {
+  if (!buf) return;
+  const src = c.createBufferSource();
+  src.buffer = buf;
+  src.playbackRate.value = o.rate ?? 1;
+  const g = c.createGain();
+  g.gain.value = o.gain ?? 1;
+  let tail: AudioNode = g;
+  if (o.pan !== undefined && o.pan !== 0) {
+    const p = c.createStereoPanner(); p.pan.value = o.pan; g.connect(p); tail = p;
+  }
+  src.connect(g);
+  tail.connect(dest);
+  src.start(t, o.offset ?? 0);
+  if (o.dur !== undefined) {
+    g.gain.setValueAtTime(o.gain ?? 1, t + o.dur);
+    g.gain.setTargetAtTime(0, t + o.dur, o.release ?? 0.03);
+    src.stop(t + o.dur + (o.release ?? 0.03) * 8);
+  }
+  return src;
+}
+
+/** a reverb in short slices, one after another, as loud as the browser would make the whole (its `normalize`) */
+function slices(ir: AudioBuffer, n: number): AudioBuffer[] {
+  const { sampleRate: sr, length: len, numberOfChannels: ch } = ir; let p = 0;
+  for (let c = 0; c < ch; c++) for (const x of ir.getChannelData(c)) p += x * x;
+  const k = (0.00125 / Math.max(0.000125, Math.sqrt(p / (ch * len)))) * (44100 / sr), out: AudioBuffer[] = [], m = Math.ceil(len / n);
+  for (let i = 0; i < len; i += m) {
+    const b = new AudioBuffer({ numberOfChannels: ch, length: Math.min(m, len - i), sampleRate: sr });
+    for (let c = 0; c < ch; c++) { const d = b.getChannelData(c), s = ir.getChannelData(c); for (let j = 0; j < d.length; j++) d[j] = s[i + j] * k; }
+    out.push(b);
+  }
+  return out;
+}
+
+/** the music's mixer: a channel each for drums, bass and so on, with their sends to one echo and one reverb */
+function musicBus(c: BaseAudioContext, out: AudioNode, ir: AudioBuffer, bits?: AudioBuffer[], later?: (() => void)[]) {
+  const delayIn = c.createGain(), delay = c.createDelay(1.5); delay.delayTime.value = 0.33;
+  const fb = c.createGain(); fb.gain.value = 0.32;
+  const dlp = stereo(c.createBiquadFilter()); dlp.type = 'lowpass'; dlp.frequency.value = 3500;
+  delayIn.connect(delay).connect(dlp).connect(fb).connect(delay);
+  dlp.connect(out);
+  const verbIn = c.createGain();
+  if (bits && later) {
+    // getting a reverb ready holds up whoever asks for it, so it's done a slice at a time
+    let at = 0;
+    for (const b of bits) {
+      const t = at; at += b.duration;
+      later.push(() => {
+        const v = c.createConvolver(), d = c.createDelay(4); v.normalize = false; v.buffer = b; d.delayTime.value = t;
+        verbIn.connect(d).connect(v).connect(out);
+      });
+    }
+  } else { const verb = c.createConvolver(); verb.buffer = ir; verbIn.connect(verb).connect(out); }
+  const channels: Record<string, Channel> = {};
+  for (const [name, d] of Object.entries(CHANNELS)) {
+    const gain = c.createGain(); gain.gain.value = d.gain;
+    const pan = c.createStereoPanner(); pan.pan.value = d.pan;
+    const ds = c.createGain(); ds.gain.value = d.delay;
+    const vs = c.createGain(); vs.gain.value = d.verb;
+    gain.connect(pan).connect(out);
+    pan.connect(ds).connect(delayIn);
+    pan.connect(vs).connect(verbIn);
+    channels[name] = { gain, pan, delay: ds, verb: vs };
+  }
+  return { channels, delay };
+}
+
+/** Move a setting toward `v`, but only when it's gone somewhere: each move keeps the audio thread at it. */
+class Glide {
+  private at = NaN;
+  constructor(private p: AudioParam, private tau: number, private least: number, coarse = false) {
+    // (worked out 375 times a second instead of 48,000; a filter's are the dear ones)
+    if (coarse) try { p.automationRate = 'k-rate'; } catch { /* as it was */ }
+  }
+  to(v: number, t: number) {
+    if (Math.abs(v - this.at) < this.least * (v === 0 ? 1e-3 : 1)) return;
+    this.at = v; this.p.setTargetAtTime(v, t, this.tau);
+  }
+}
+export { Glide };
+
 /** whether this browser's Web Audio decodes Ogg Opus (unknown until the first sample tries) */
 let opusOk: boolean | undefined;
 /** for the offline copy: which of the two sample formats this browser will load */
@@ -55,15 +138,16 @@ export class AudioEngine {
   /** tap on the master bus (jukebox visualiser) */
   analyser: AnalyserNode;
   channels: Record<string, Channel> = {};
-  private delayIn: GainNode;
-  private verbIn: GainNode;
-  private loops = new Map<string, { src: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode }>();
+  private ir: AudioBuffer;
+  private irBits: AudioBuffer[] | null = null;
+  private loops = new Map<string, { src: AudioBufferSourceNode; out: GainNode; gain: Glide; rate: Glide; cut: Glide }>();
   musicVolume = 0.8;
   sfxVolume = 0.9;
 
   constructor() {
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    this.ctx = new AC({ latencyHint: 'interactive' });
+    // on a phone a little more is mixed ahead, so a busy moment isn't heard (a twentieth of a second: too short to notice)
+    this.ctx = new AC({ latencyHint: matchMedia('(pointer: coarse)').matches ? 0.05 : 'interactive' });
     const c = this.ctx;
     const comp = c.createDynamicsCompressor();
     comp.threshold.value = -14; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.18; comp.knee.value = 8;
@@ -98,35 +182,23 @@ export class AudioEngine {
     sfxComp.threshold.value = -20; sfxComp.ratio.value = 3; sfxComp.attack.value = 0.003; sfxComp.release.value = 0.12; sfxComp.knee.value = 10;
     this.sfx.connect(sfxHp).connect(sfxLp).connect(sfxComp).connect(this.master);
 
-    // send effects
-    this.delayIn = c.createGain();
-    const delay = c.createDelay(1.5); delay.delayTime.value = 0.33;
-    const fb = c.createGain(); fb.gain.value = 0.32;
-    const dlp = stereo(c.createBiquadFilter()); dlp.type = 'lowpass'; dlp.frequency.value = 3500;
-    this.delayIn.connect(delay).connect(dlp).connect(fb).connect(delay);
-    dlp.connect(this.music);
-    this.delayNode = delay;
-    this.verbIn = c.createGain();
-    const verb = c.createConvolver();
-    verb.buffer = this.impulse(1.8);
-    this.verbIn.connect(verb).connect(this.music);
-
-    for (const [name, d] of Object.entries(CHANNELS)) {
-      const gain = c.createGain(); gain.gain.value = d.gain;
-      const pan = c.createStereoPanner(); pan.pan.value = d.pan;
-      const ds = c.createGain(); ds.gain.value = d.delay;
-      const vs = c.createGain(); vs.gain.value = d.verb;
-      gain.connect(pan).connect(this.music);
-      pan.connect(ds).connect(this.delayIn);
-      pan.connect(vs).connect(this.verbIn);
-      this.channels[name] = { gain, pan, delay: ds, verb: vs };
-    }
+    this.ir = this.impulse(1.8);
+    const bus = musicBus(c, this.music, this.ir);
+    this.channels = bus.channels; this.delayNode = bus.delay;
   }
   delayNode: DelayNode;
 
   setTempo(bpm: number) {
     this.delayNode.delayTime.setTargetAtTime((60 / bpm) * 0.75, this.ctx.currentTime, 0.05);
   }
+
+  /** the same mixer somewhere else, for music mixed ahead of time (bounce.ts) */
+  bus(c: BaseAudioContext, out: AudioNode, bpm: number, later: (() => void)[]) {
+    const b = musicBus(c, out, this.ir, (this.irBits ??= slices(this.ir, 7)), later); b.delay.delayTime.value = (60 / bpm) * 0.75;
+    return b.channels;
+  }
+  /** where that's played */
+  get out(): AudioNode { return this.music; }
 
   private echo: { sfx: GainNode; street: GainNode } | null = null;
   private echoNow = 0;
@@ -135,7 +207,7 @@ export class AudioEngine {
    * music on your headphones doesn't. The echo's only built the first time you go in somewhere.
    */
   setRoom(k: number) {
-    if (Math.abs(k - this.echoNow) < 0.02) return;
+    if (Math.abs(k - this.echoNow) < 0.02 && (k > 0 || this.echoNow === 0)) return;
     if (!this.echo) {
       const c = this.ctx, verb = c.createConvolver(), hp = stereo(c.createBiquadFilter()), lp = stereo(c.createBiquadFilter()), pre = c.createDelay(0.1);
       hp.type = 'highpass'; hp.frequency.value = 220; lp.type = 'lowpass'; lp.frequency.value = 4200; pre.delayTime.value = 0.022;
@@ -150,7 +222,11 @@ export class AudioEngine {
     }
     this.echoNow = k;
     const t = this.ctx.currentTime;
-    this.echo.sfx.gain.setTargetAtTime(1.3 * k, t, 0.12); this.echo.street.gain.setTargetAtTime(0.7 * k, t, 0.15);
+    for (const [g, v] of [[this.echo.sfx.gain, 1.3 * k], [this.echo.street.gain, 0.7 * k]] as const) {
+      g.cancelScheduledValues(t); g.setTargetAtTime(v, t, 0.13);
+      // (all the way off outdoors: an echo of nothing still has to be worked out)
+      if (k === 0) g.setValueAtTime(0, t + 1.2);
+    }
   }
 
   private impulse(seconds: number): AudioBuffer {
@@ -167,6 +243,7 @@ export class AudioEngine {
   async init(onProgress?: (p: number) => void) {
     this.bank = await buildSampleBank((p) => onProgress?.(p * 0.5));
     await this.loadRecorded((p) => onProgress?.(0.5 + p * 0.5));
+    this.irBits ??= slices(this.ir, 7);
     this.ready = true;
   }
 
@@ -228,27 +305,8 @@ export class AudioEngine {
   play(name: string, when: number, o: PlayOpts = {}, mixer: Record<string, { gain: GainNode }> = this.channels) {
     const buf = this.bank[name];
     if (!buf) return;
-    const c = this.ctx;
-    const src = c.createBufferSource();
-    src.buffer = buf;
-    src.playbackRate.value = o.rate ?? 1;
-    const g = c.createGain();
-    g.gain.value = o.gain ?? 1;
-    let tail: AudioNode = g;
-    if (o.pan !== undefined && o.pan !== 0) {
-      const p = c.createStereoPanner(); p.pan.value = o.pan; g.connect(p); tail = p;
-    }
     const dest = o.channel === 'sfx' || !o.channel ? this.sfx : mixer[o.channel]?.gain ?? this.music;
-    src.connect(g);
-    tail.connect(dest);
-    const t = Math.max(when, c.currentTime);
-    src.start(t, o.offset ?? 0);
-    if (o.dur !== undefined) {
-      g.gain.setValueAtTime(o.gain ?? 1, t + o.dur);
-      g.gain.setTargetAtTime(0, t + o.dur, o.release ?? 0.03);
-      src.stop(t + o.dur + (o.release ?? 0.03) * 8);
-    }
-    return src;
+    return playOn(this.ctx, buf, dest, Math.max(when, this.ctx.currentTime), o);
   }
 
   /** Fire-and-forget sound effect now. */
@@ -261,6 +319,11 @@ export class AudioEngine {
   loop(name: string, gain: number, rate = 1, cutoff = 20000) {
     if (!this.ready) return;
     let l = this.loops.get(name);
+    const t = this.ctx.currentTime;
+    if (gain > 0) this.heard.set(name, t);
+    else if (!l) return;
+    // (quiet for a while: put it away)
+    else if (t - (this.heard.get(name) ?? 0) > 4) { l.src.stop(); l.src.disconnect(); l.out.disconnect(); this.loops.delete(name); return; }
     if (!l) {
       const c = this.ctx;
       const src = c.createBufferSource();
@@ -270,14 +333,12 @@ export class AudioEngine {
       const f = stereo(c.createBiquadFilter()); f.type = 'lowpass'; f.frequency.value = cutoff;
       src.connect(f).connect(g).connect(this.sfx);
       src.start();
-      l = { src, gain: g, filter: f };
+      l = { src, out: g, gain: new Glide(g.gain, 0.05, 0.004), rate: new Glide(src.playbackRate, 0.05, 0.008), cut: new Glide(f.frequency, 0.05, 40, true) };
       this.loops.set(name, l);
     }
-    const t = this.ctx.currentTime;
-    l.gain.gain.setTargetAtTime(gain, t, 0.05);
-    l.src.playbackRate.setTargetAtTime(rate, t, 0.05);
-    l.filter.frequency.setTargetAtTime(cutoff, t, 0.05);
+    l.gain.to(gain, t); l.rate.to(rate, t); l.cut.to(cutoff, t);
   }
+  private heard = new Map<string, number>();
 
   /** Dip the music by `depth` (0..1) and let it recover over `dur` seconds. */
   duck(depth: number, dur = 0.3) {
@@ -289,7 +350,8 @@ export class AudioEngine {
   }
 
   /** turn your own tape down by `k` (0..1) for as long as it's asked for */
-  standBack(k: number) { this.besideNode.gain.setTargetAtTime(1 - k, this.ctx.currentTime, 0.12); }
+  standBack(k: number) { (this.beside ??= new Glide(this.besideNode.gain, 0.12, 0.01)).to(1 - k, this.ctx.currentTime); }
+  private beside: Glide | null = null;
 
   setMusicVolume(v: number) { this.musicVolume = v; for (const g of [this.music, this.street]) g.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05); }
   setSfxVolume(v: number) { this.sfxVolume = v; this.sfx.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05); }

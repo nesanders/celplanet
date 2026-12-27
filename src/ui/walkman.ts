@@ -18,6 +18,7 @@ export class Walkman {
 
   constructor(parent: HTMLElement, private audio: AudioEngine | null, public tracks: Track[] = TAPE) {
     this.seq = audio ? new Sequencer(audio) : (null as unknown as Sequencer);
+    if (audio) this.seq.ahead = true;
     this.order = tracks.map((_, i) => i);
     this.root = document.createElement('div');
     this.root.className = 'walkman';

@@ -1191,6 +1191,13 @@ an icon. Every wall you've hit shows your current tag.
   favourite tunes (`REGION_TRACKS`) three times as readily, so they tend to come up early; the queue is
   re-dealt for the new region when you skate somewhere else (the tune playing carries on), and the
   tape reshuffles when it runs out rather than repeating the same order.
+  The tape is mixed ahead of time so a slow frame can't be heard (`src/audio/bounce.ts`): the sequencer
+  hands the next ten seconds or so of notes to an `OfflineAudioContext` with the same mixer, echo and
+  reverb, and plays the finished stretch as one sound. Only the first bars of a tune are played note by
+  note; if a stretch isn't ready in time those go on (half a second is queued) and the next gets a longer
+  start. The reverb is loaded in slices so setting up never holds a frame for more than a few ms. Boom
+  boxes work the same way. On phones the output buffer is 50 ms instead of the browser's smallest, and
+  loops and the indoor echo stop being computed when they're silent.
   The select screen has its own music deck in the bottom corner (`src/ui/menudeck.ts`), playing the
   same tape while you pick a place, so the tune carries straight on into the skate: play / pause,
   skip (or T / RB), a level meter, and a track list by side to cue any tune or reshuffle. Switching it

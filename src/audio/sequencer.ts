@@ -1,7 +1,12 @@
-import { SAMPLE_ROOT, type AudioEngine } from './engine';
+import { SAMPLE_ROOT, type AudioEngine, type PlayOpts } from './engine';
+import { Stretch, type Note } from './bounce';
 
 /** what a sequencer plays through: the engine itself, or another deck's mixer on top of it */
-export type Deck = Pick<AudioEngine, 'ctx' | 'bank' | 'play' | 'setTempo'>;
+export type Deck = Pick<AudioEngine, 'ctx' | 'bank' | 'play' | 'setTempo'> & {
+  /** its mixer, set up somewhere else, and where in this one its mix goes: needed to mix ahead of time */
+  bus?(c: BaseAudioContext, out: AudioNode, bpm: number, later: (() => void)[]): Record<string, { gain: GainNode }>;
+  readonly out?: AudioNode;
+};
 
 // A tiny step sequencer / tracker. Songs are written by hand in a compact grid notation
 // (see tracks.ts) — composed, not generated.
@@ -118,8 +123,15 @@ const live = new Set<Sequencer>();
  */
 export function pumpMusic() { for (const s of live) s.pump(); }
 
+/** seconds of music in a stretch mixed ahead (at least; whole bars), and how long the first has to get ready */
+const STRETCH = 10, LEAD = 2;
+
+interface Pos { section: number; bar: number }
+/** a stretch of the song mixed ahead: which steps of it, counted from the start, and where the song is when it's over */
+interface Ahead { from: number; to: number; then: Pos; mix: Stretch; src: AudioBufferSourceNode | null; gain: GainNode | null }
+
 /** how far ahead notes are queued normally, and while a map loads (its steps block for seconds) */
-export const LOOKAHEAD = 0.14, LOOKAHEAD_LOADING = 4;
+export const LOOKAHEAD = 0.5, LOOKAHEAD_LOADING = 4;
 let loading = false;
 /** while a map loads, queue seconds of music ahead so the build's long steps don't starve it */
 export function musicLoading(on: boolean) { loading = on; if (on) pumpMusic(); }
@@ -164,6 +176,58 @@ export class Sequencer {
     this.tick();
   }
 
+  /** mix the song ahead of time, a stretch after another (bounce.ts), instead of playing it note by note */
+  ahead = false;
+  private stretches: Ahead[] = [];
+  private lead = LEAD;
+  private wentAt = 0;
+  /** how much was played which way (tests) */
+  readonly count = { live: 0, mixed: 0, late: 0, skipped: 0 };
+
+  private nextBar(p: Pos): Pos {
+    const t = this.track!;
+    if (p.bar + 1 < t.song[p.section].bars) return { section: p.section, bar: p.bar + 1 };
+    return { section: p.section + 1 < t.song.length ? p.section + 1 : t.loopTo, bar: 0 };
+  }
+  /** get the next stretch ready, and set it going the moment it is */
+  private mixAhead() {
+    const { eng } = this, now = eng.ctx.currentTime, sd = this.stepDur, L = this.stretches;
+    if (!this.ahead || !eng.bus || !eng.out || !this.mix) return;
+    while (L.length && this.nextTime + (L[0].to - this.abs) * sd < now - 4) L.shift();
+    const last = L[L.length - 1];
+    if (last && !last.src) {
+      if (last.mix.failed) { L.pop(); this.ahead = false; return; }
+      if (!last.mix.buf) {
+        // a tenth of the time there's been since the last go (a step, at least): when frames are long, goes are few
+        const t = performance.now(), until = t + Math.min(40, (t - this.wentAt) * 0.1); this.wentAt = t;
+        do last.mix.step(); while (!last.mix.placed && performance.now() < until);
+        return;
+      }
+      const at = this.nextTime + (last.from - this.abs) * sd;
+      // too late (its first notes have been queued already): carry on live, and give the next one longer
+      if (this.abs > last.from || at < now + 0.03) { L.pop(); this.count.late++; this.lead = Math.min(16, this.lead * 2); return; }
+      const c = eng.ctx; last.src = c.createBufferSource(); last.src.buffer = last.mix.buf; last.gain = c.createGain();
+      last.src.connect(last.gain).connect(eng.out); last.src.start(at); last.mix.buf = null;
+      return;
+    }
+    // two ahead of what's playing is plenty
+    if (last && last.from > this.abs) return;
+    let p: Pos, from: number;
+    if (last && last.to >= this.abs) { p = last.then; from = last.to; } else {
+      p = this.nextBar({ section: this.section, bar: this.bar }); from = this.abs + 16 - this.step;
+      while (this.nextTime + (from - this.abs) * sd < now + this.lead) { p = this.nextBar(p); from += 16; }
+    }
+    const notes: Note[] = []; let to = from, k = 0;
+    while (k < STRETCH) {
+      for (let s = 0; s < 16; s++) this.notes(p.section, p.bar, s, k + s * sd, (name, at, o) => notes.push({ name, at, o }));
+      k += 16 * sd; to += 16; p = this.nextBar(p);
+    }
+    const bpm = this.track!.bpm;
+    L.push({ from, to, then: p, mix: new Stretch(eng, eng.ctx.sampleRate, notes, k, (c, out, later) => eng.bus!(c, out, bpm, later)), src: null, gain: null });
+  }
+  /** (off while a map loads: its long steps are better spent on the map, and seconds of notes are queued) */
+  private get mix() { return !loading || this.stretches.length > 0; }
+
   /** queue up to the lookahead now (see pumpMusic) */
   pump() { if (this.playing && this.timer !== null) this.tick(); }
 
@@ -183,6 +247,8 @@ export class Sequencer {
     const now = this.eng.ctx.currentTime;
     for (const q of this.queued) if (q.t > now) { try { q.src.stop(); } catch { /* already stopped */ } }
     this.queued = [];
+    for (const s of this.stretches) if (s.src && s.gain) { s.gain.gain.setTargetAtTime(0, now, 0.05); try { s.src.stop(now + 0.4); } catch { /* it's over */ } }
+    this.stretches = [];
   }
 
   /** Continuous beat position (quarter notes since start) for syncing animation to the music. */
@@ -226,21 +292,22 @@ export class Sequencer {
   }
 
   private tick() {
-    const t = this.track!;
     const ctx = this.eng.ctx;
     const ahead = ctx.currentTime + (loading ? Math.max(this.lookahead, LOOKAHEAD_LOADING) : this.lookahead);
     // forget the notes that have started
     if (this.queued.length > 256) this.queued = this.queued.filter((q) => q.t > ctx.currentTime);
     // background tabs throttle timers to ~1 s: skip what was missed instead of firing it all at once
     if (this.nextTime < ctx.currentTime - 0.05) {
-      while (this.nextTime < ctx.currentTime + 0.02) this.advance();
+      while (this.nextTime < ctx.currentTime + 0.02) { if (!this.mixed()) this.count.skipped++; this.advance(); }
     }
     while (this.nextTime < ahead) {
-      this.schedule(this.nextTime);
+      if (this.mixed()) this.count.mixed++; else { this.count.live++; this.schedule(this.nextTime); }
       this.advance();
     }
-    void t;
+    this.mixAhead();
   }
+  /** is the coming step in a stretch that's already set going? */
+  private mixed() { for (const s of this.stretches) if (s.src && this.abs >= s.from && this.abs < s.to) return true; return false; }
 
   private advance() {
     const t = this.track!;
@@ -264,10 +331,13 @@ export class Sequencer {
     if (src) this.queued.push({ src, t: a[1] });
   }
 
-  private schedule(time: number) {
+  private schedule(time: number) { this.notes(this.section, this.bar, this.step, time, (n, at, o) => this.q(n, at, o)); }
+
+  /** the notes of one step of the song, if it falls at `time` */
+  private notes(section: number, bar: number, step: number, time: number, q: (name: string, at: number, o: PlayOpts) => void) {
     const t = this.track!;
-    const sec = t.song[this.section];
-    const pos = this.bar * 16 + this.step;
+    const sec = t.song[section];
+    const pos = bar * 16 + step;
     for (const name of sec.play) {
       const c = this.compiled.get(name);
       if (!c) continue;
@@ -276,7 +346,7 @@ export class Sequencer {
       const evs = c.events[local];
       if (!evs.length) continue;
       const swing = (c.def.swing ?? t.swing) * this.stepDur;
-      const when = time + (this.step % 2 === 1 ? swing : 0);
+      const when = time + (step % 2 === 1 ? swing : 0);
       const keyShift = sec.transpose ? Math.pow(2, sec.transpose / 12) : 1;
       for (const e0 of evs) {
         const e = (e0.pitched || (c.def.tonal && e0.slice === undefined)) && keyShift !== 1 ? { ...e0, rate: e0.rate * keyShift } : e0;
@@ -290,9 +360,9 @@ export class Sequencer {
           const off = (e.slice % n) * sliceDur;
           if (e.stutter > 1) {
             const sub = this.stepDur / e.stutter * (e.stutter > 2 ? 2 : 1);
-            for (let k = 0; k < e.stutter; k++) this.q(e.sample, when + k * sub, { rate, gain: g, channel: c.def.ch, offset: off, dur: sub * 0.92, release: 0.006, pan: c.def.pan });
+            for (let k = 0; k < e.stutter; k++) q(e.sample, when + k * sub, { rate, gain: g, channel: c.def.ch, offset: off, dur: sub * 0.92, release: 0.006, pan: c.def.pan });
           } else {
-            this.q(e.sample, when, { rate, gain: g, channel: c.def.ch, offset: off, dur: Math.min(e.len * this.stepDur, (buf.duration - off) / rate) * 0.98, release: 0.006, pan: c.def.pan });
+            q(e.sample, when, { rate, gain: g, channel: c.def.ch, offset: off, dur: Math.min(e.len * this.stepDur, (buf.duration - off) / rate) * 0.98, release: 0.006, pan: c.def.pan });
           }
           continue;
         }
@@ -303,10 +373,10 @@ export class Sequencer {
         if (e.stutter > 1) {
           const sub = this.stepDur / e.stutter * (e.stutter > 2 ? 2 : 1);
           for (let k = 0; k < e.stutter; k++) {
-            this.q(e.sample, when + k * sub, { rate: e.rate, gain: g * (k === 0 ? 1 : 0.8), channel: c.def.ch, dur: Math.min(sub * 0.95, clip ?? 99), offset: e.from, release: rel, pan: c.def.pan });
+            q(e.sample, when + k * sub, { rate: e.rate, gain: g * (k === 0 ? 1 : 0.8), channel: c.def.ch, dur: Math.min(sub * 0.95, clip ?? 99), offset: e.from, release: rel, pan: c.def.pan });
           }
         } else {
-          this.q(e.sample, when, { rate: e.rate, gain: g, channel: c.def.ch, dur, offset: e.from, release: rel, pan: c.def.pan });
+          q(e.sample, when, { rate: e.rate, gain: g, channel: c.def.ch, dur, offset: e.from, release: rel, pan: c.def.pan });
         }
       }
     }

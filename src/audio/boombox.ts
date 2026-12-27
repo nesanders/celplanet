@@ -1,4 +1,4 @@
-import { CHANNELS, type AudioEngine } from './engine';
+import { CHANNELS, Glide, type AudioEngine } from './engine';
 import { Sequencer, type Track } from './sequencer';
 
 // Someone else's music: a second tape deck, heard out of a boom box in the street. The same tunes as
@@ -10,7 +10,7 @@ const LEFT = 0.12;
 
 export class BoomDeck {
   readonly seq: Sequencer;
-  private level: GainNode; private pan: StereoPannerNode; private tone: BiquadFilterNode;
+  private level: Glide; private pan: Glide; private tone: Glide;
   private nodes: AudioNode[];
   /** the bar the tape was joined at, in beats */
   private from = 0;
@@ -24,18 +24,20 @@ export class BoomDeck {
     const grit = c.createWaveShaper(), curve = new Float32Array(512);
     for (let i = 0; i < 512; i++) curve[i] = Math.tanh(((i / 511) * 2 - 1) * 2) / Math.tanh(2);
     grit.curve = curve;
-    this.tone = c.createBiquadFilter(); this.tone.type = 'lowpass'; this.tone.frequency.value = 5000; this.tone.Q.value = 0.6;
-    this.level = c.createGain(); this.level.gain.value = 0;
-    this.pan = c.createStereoPanner();
-    mono.connect(hp).connect(honk).connect(grit).connect(this.tone).connect(this.level).connect(this.pan).connect(eng.street);
-    const mixer: Record<string, { gain: GainNode }> = {};
-    for (const [name, d] of Object.entries(CHANNELS)) {
-      const gain = c.createGain(); gain.gain.value = d.gain * 0.7;
-      gain.connect(mono);
-      mixer[name] = { gain };
-    }
-    this.nodes = [mono, hp, honk, grit, this.tone, this.level, this.pan, ...Object.values(mixer).map((m) => m.gain)];
-    this.seq = new Sequencer({ ctx: c, get bank() { return eng.bank; }, setTempo() { /* the echo keeps to the Walkman's */ }, play: (n, w, o) => eng.play(n, w, o, mixer) });
+    const tone = c.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 5000; tone.Q.value = 0.6;
+    const level = c.createGain(); level.gain.value = 0;
+    const pan = c.createStereoPanner();
+    this.tone = new Glide(tone.frequency, 0.1, 40, true); this.level = new Glide(level.gain, 0.08, 0.004); this.pan = new Glide(pan.pan, 0.08, 0.01);
+    mono.connect(hp).connect(honk).connect(grit).connect(tone).connect(level).connect(pan).connect(eng.street);
+    const bus = (k: BaseAudioContext, out: AudioNode) => {
+      const mixer: Record<string, { gain: GainNode }> = {};
+      for (const [name, d] of Object.entries(CHANNELS)) { const gain = k.createGain(); gain.gain.value = d.gain * 0.7; gain.connect(out); mixer[name] = { gain }; }
+      return mixer;
+    };
+    const mixer = bus(c, mono);
+    this.nodes = [mono, hp, honk, grit, tone, level, pan, ...Object.values(mixer).map((m) => m.gain)];
+    this.seq = new Sequencer({ ctx: c, get bank() { return eng.bank; }, setTempo() { /* the echo keeps to the Walkman's */ }, play: (n, w, o) => eng.play(n, w, o, mixer), bus, out: mono });
+    this.seq.ahead = true;
   }
 
   /** the audio clock is going (it stops when paused, or with the sound off) */
@@ -57,10 +59,10 @@ export class BoomDeck {
   /** how near it is (0 out of earshot .. 1 beside you) and which side it's on (-1 left .. 1 right) */
   mix(near: number, side: number) {
     const t = this.eng.ctx.currentTime;
-    this.level.gain.setTargetAtTime(near * near * 0.95, t, 0.08);
-    this.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, side)) * 0.75, t, 0.08);
+    this.level.to(near * near * 0.95, t);
+    this.pan.to(Math.max(-1, Math.min(1, side)) * 0.75, t);
     // muffled by distance
-    this.tone.frequency.setTargetAtTime(1100 + 4600 * near, t, 0.1);
+    this.tone.to(1100 + 4600 * near, t);
     this.eng.standBack(near * (1 - LEFT));
   }
 

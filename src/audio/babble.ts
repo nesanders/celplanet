@@ -173,7 +173,7 @@ export class Babble {
 
   private mouth(): Mouth {
     const c = this.eng.ctx, level = c.createGain(), far = c.createBiquadFilter(), pan = c.createStereoPanner();
-    level.gain.value = 0; far.type = 'lowpass'; far.frequency.value = 7000; far.Q.value = 0.4;
+    level.gain.value = 0; try { far.frequency.automationRate = 'k-rate'; } catch { /* as it was */ } far.type = 'lowpass'; far.frequency.value = 7000; far.Q.value = 0.4;
     level.connect(far).connect(pan).connect(this.eng.sfx);
     return { level, far, pan, by: null, notes: [], t0: 0, end: 0, srcs: [], reach: 16 };
   }
