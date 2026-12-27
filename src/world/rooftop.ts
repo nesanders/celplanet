@@ -1,6 +1,7 @@
 import type { Building } from '../geo/mapdata';
 import { World, Oriented } from './collision';
 import { pointInRing } from '../geo/geom';
+import { cornerRooms, wallPanel, type Side } from './cornerrooms';
 import { face, obox, shaft, type Acc } from './civic';
 
 // What stands on a flat roof, and what shape the top of a building takes: setback tiers and a
@@ -29,7 +30,13 @@ function texBox(d: RoofCtx, cx: number, cz: number, ang: number, hu: number, hv:
   const co = Math.cos(ang), si = Math.sin(ang);
   const W = (u: number, v: number) => [cx + u * co - v * si, cz + u * si + v * co];
   const sides: [number, number, number, number, V][] = [[hu, -hv, hu, hv, [co, 0, si]], [-hu, hv, -hu, -hv, [-co, 0, -si]], [hu, hv, -hu, hv, [-si, 0, co]], [-hu, -hv, hu, -hv, [si, 0, -co]]];
-  for (const [u0, v0, u1, v1, n] of sides) {
+  // (round it left to right, for the rooms at its corners)
+  const S: Side[] = [0, 3, 1, 2].map((e) => {
+    const [u0, v0, u1, v1, n] = sides[e], [x1, z1] = W(u0, v0), [x0, z0] = W(u1, v1), len = Math.hypot(x1 - x0, z1 - z0);
+    return { x0, z0, x1, z1, u0: x0 * n[2] - z0 * n[0], u1: x1 * n[2] - z1 * n[0], e, free0: len, free1: len };
+  });
+  const corners = Math.min(hu, hv) > 1.5 ? cornerRooms(S, { bay: 3, least: 1.5, size: 4, end: 6.5 }) : null;
+  for (const [i, [u0, v0, u1, v1, n]] of sides.entries()) {
     const [ax, az] = W(u0, v0), [bx, bz] = W(u1, v1);
     // u runs left to right seen from outside: along (nz, -nx)
     const ua = (ax * n[2] - az * n[0]) / 12, ub = (bx * n[2] - bz * n[0]) / 12;
@@ -38,7 +45,7 @@ function texBox(d: RoofCtx, cx: number, cz: number, ang: number, hu: number, hv:
     // wind to face n
     const ex = bx - ax, ez = bz - az, g = -ez * n[0] * (y1 - y0) + ex * n[2] * (y1 - y0);
     const ord = g >= 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
-    for (const k of ord) { const q = P[k]; wa.pos.push(q[0], q[1], q[2]); wa.nor.push(n[0], 0, n[2]); wa.uv.push(q[3], q[4]); wa.col.push(col[0], col[1], col[2]); }
+    wallPanel(wa, P, ord, n[0], n[2], col, Math.hypot(ex, ez), null, corners?.get(i), ua * 12, -1, 12, 12);
   }
   const T = (u: number, v: number) => { const [x, z] = W(u, v); return [x, y1, z]; };
   face(d.ra, [T(-hu, -hv), T(hu, -hv), T(hu, hv), T(-hu, hv)], [0, 1, 0], cap);

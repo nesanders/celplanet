@@ -1,3 +1,4 @@
+import { wallPanel, type CornerRoom, type Glazing } from './cornerrooms';
 import type { Building } from '../geo/mapdata';
 import { World, Oriented } from './collision';
 import { pointInRing } from '../geo/geom';
@@ -61,12 +62,14 @@ function clear(d: DecorCtx, e: Edge, t0: number, t1: number, depth: number, y: n
 }
 
 /** a wall quad carrying the facade texture: P0 -> P1 along the ground, facing n, u from ua to ub */
-function texQuad(d: DecorCtx, x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, n: V, ua: number, ub: number, col: V) {
+function texQuad(d: DecorCtx, x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, n: V, ua: number, ub: number, col: V, look?: Glazing) {
   const va = d.vo + (y0 - d.base) / 12.8, vb = d.vo + (y1 - d.base) / 12.8;
   const P = [[x0, y0, z0, ua, va], [x1, y0, z1, ub, va], [x1, y1, z1, ub, vb], [x0, y1, z0, ua, vb]];
   const g = -(z1 - z0) * n[0] + (x1 - x0) * n[2];
   const ord = g >= 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
-  for (const k of ord) { const q = P[k]; d.wa.pos.push(q[0], q[1], q[2]); d.wa.nor.push(n[0], 0, n[2]); d.wa.uv.push(q[3], q[4]); d.wa.col.push(col[0], col[1], col[2]); }
+  const len = Math.hypot(x1 - x0, z1 - z0);
+  // (its numbers go all the way up: `room` below)
+  wallPanel(d.wa, P, ord, n[0], n[2], col, len, null, look && [{ ...look, u0: 0, u1: len }], 0, 1, 655.35, 12);
 }
 
 // ---- the pieces ----------------------------------------------------------------------------
@@ -103,10 +106,13 @@ function bay(d: DecorCtx, e: Edge, t: number, w: number, deep: number, y0: numbe
   // (u runs left to right seen from outside: along -edge for outward = right of the edge)
   const right = (e.nz * e.dx - e.nx * e.dz) > 0 ? 1 : -1;
   const L = right > 0 ? [mx - hx, mz - hz] : [mx + hx, mz + hz], R = right > 0 ? [mx + hx, mz + hz] : [mx - hx, mz - hz];
-  texQuad(d, L[0] + ox, L[1] + oz, R[0] + ox, R[1] + oz, y0, y1, [e.nx, 0, e.nz], ua, ub, d.wall);
   const cw = deep / 12;
-  texQuad(d, L[0], L[1], L[0] + ox, L[1] + oz, y0, y1, [-e.dx * right, 0, -e.dz * right], ua - cw, ua, mul(d.wall, 0.92));
-  texQuad(d, R[0] + ox, R[1] + oz, R[0], R[1], y0, y1, [e.dx * right, 0, e.dz * right], ub, ub + cw, mul(d.wall, 0.92));
+  // (one room behind all three sides, as wide as the window)
+  const w2 = Math.hypot(R[0] - L[0], R[1] - L[1]), room: CornerRoom = { h1: Math.atan2(-e.nz, -e.nx), h2: Math.atan2(R[1] - L[1], R[0] - L[0]), w: deep + 3.4, d: w2, ua: NaN, ub: ua * 12 + 12 * (Math.floor(Math.abs(mx * 1.7 + mz * 3.1)) % 48), uc: NaN };
+  const look = (a0: number, b0: number, a1: number, b1: number): Glazing => ({ u0: 0, u1: 0, shift: 0, a0, b0, a1, b1, room });
+  texQuad(d, L[0], L[1], L[0] + ox, L[1] + oz, y0, y1, [-e.dx * right, 0, -e.dz * right], ua - cw, ua, d.wall, look(deep, 0, 0, 0));
+  texQuad(d, R[0] + ox, R[1] + oz, R[0], R[1], y0, y1, [e.dx * right, 0, e.dz * right], ub, ub + cw, d.wall, look(0, w2, deep, w2));
+  texQuad(d, L[0] + ox, L[1] + oz, R[0] + ox, R[1] + oz, y0, y1, [e.nx, 0, e.nz], ua, ub, d.wall, look(0, 0, 0, w2));
   const cap = d.pitched ? SLATE : mul(d.wall, 0.9);
   const P = [L, R, [R[0] + ox, R[1] + oz], [L[0] + ox, L[1] + oz]];
   face(d.ra, P.map((p) => [p[0], y1, p[1]]), [0, 1, 0], cap);
@@ -118,12 +124,14 @@ function bay(d: DecorCtx, e: Edge, t: number, w: number, deep: number, y0: numbe
 function turret(d: DecorCtx, x: number, z: number, r: number, y0: number, y1: number) {
   d.world.addFacade(x, z - r, 1, 0, 0, 1, r * 2, r * 2, y0 - 0.8, y1 + r * 1.8, 'turret');
   const n = 10;
+  // (one room, whichever side it's looked into from)
+  const side = r * 2 + 1, room: CornerRoom = { h1: 0, h2: Math.PI / 2, w: side, d: side, ua: NaN, ub: 600 + Math.abs(x * 1.7 + z * 3.1) % 50, uc: NaN };
   for (let k = 0; k < n; k++) {
     const a0 = (k / n) * Math.PI * 2, a1 = ((k + 1) / n) * Math.PI * 2, am = (a0 + a1) / 2;
     const P0 = [x + Math.cos(a0) * r, z + Math.sin(a0) * r], P1 = [x + Math.cos(a1) * r, z + Math.sin(a1) * r];
     // u runs with the arc; each facet a slice of the facade
     const ua = (-a0 * r) / 12, ub = (-a1 * r) / 12;
-    texQuad(d, P0[0], P0[1], P1[0], P1[1], y0, y1, [Math.cos(am), 0, Math.sin(am)], ua, ub, d.wall);
+    texQuad(d, P0[0], P0[1], P1[0], P1[1], y0, y1, [Math.cos(am), 0, Math.sin(am)], ua, ub, d.wall, { u0: 0, u1: 0, shift: 0, a0: P0[0] - x + side / 2, b0: P0[1] - z + side / 2, a1: P1[0] - x + side / 2, b1: P1[1] - z + side / 2, room });
   }
   if (y0 > d.base + 0.6) shaft(d.ra, x, z, r * 0.6, r, y0 - 0.8, y0, n, mul(d.wall, 0.85), false);
   if (d.rnd() < 0.6) shaft(d.ra, x, z, r * 1.08, 0, y1, y1 + r * 1.8, n, SLATE);

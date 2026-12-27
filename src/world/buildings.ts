@@ -23,6 +23,7 @@ import { garageHole, garageItems, garageWall } from './garage';
 import { mallHole, mallItems } from './mall';
 import { secretHole, secretItems } from './secret';
 import { lobbyHole, lobbyItems } from './lobby';
+import { cornerRooms, wallPanel, type Side } from './cornerrooms';
 import { carveCourts, buildCourt, insetRing } from './courtyards';
 import { segDist, minRect } from '../geo/geom';
 import { rooftop, shikhara } from './rooftop';
@@ -832,6 +833,14 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
     for (const ring of [b.outer, ...b.holes]) {
       const n = ring.length / 2;
       const R = insetRing(ring, ring === b.outer ? wallInset : -wallInset);
+      const corners = b.solid || canopy || garage || decks || arena || ring !== b.outer ? null : ringCorners(ring, room?.doors, shopOff, hasShops, facade === 'house', kIdx > 0, (x, z) => {
+        // (a neighbour about as tall built against that wall: a terrace, or this building's other parts)
+        for (const j of bGrid.at(x, z)) {
+          const o = md.buildings[j], q = bbs[j];
+          if (o !== b && x > q.minX && x < q.maxX && z > q.minZ && z < q.maxZ && o.kind !== 'roof' && o.minHeight < 3 && !(o.height < height * 0.7) && pointInRing(x, z, o.outer)) return true;
+        }
+        return false;
+      });
       let u = 0;
       for (let e = 0; e < n; e++) {
         const f = (e + 1) % n;
@@ -865,8 +874,7 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
         if (garage) { /* (its own outside: see garage.ts) */ }
         else if (decks) parkingDecks(roofs[ci], ix, iz, jx, jz, nx, nz, Math.max(base, bottom + 1.5), top);
         else if (arena) { if (!onStand) arenaWall(roofs[ci], ix, iz, jx, jz, nx, nz, len, bottom, base, top, [wr, wg, wb]); }
-        else if (doors?.length) holed(wa, P, tri, nx, nz, wc, len, doors);
-        else if (!onStand) for (const t of tri) { const q = P[t]; wa.pos.push(q[0], q[1], q[2]); wa.nor.push(nx, 0, nz); wa.uv.push(q[3], q[4]); wa.col.push(wc[0], wc[1], wc[2]); }
+        else if (!onStand) wallPanel(wa, P, tri, nx, nz, wc, len, doors, corners?.walls.get(e), fu * u, fu, 12, 12);
         if (shop) {
           // a random starting bay per building, so neighbours don't repeat the same shops
           const s0 = (fu * (u + shopOff)) / STORE.bayW / STORE.bays, s1 = (fu * (u + shopOff + len)) / STORE.bayW / STORE.bays;
@@ -874,8 +882,7 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
           const lo2 = Math.max(bottom, base), w0 = (lo2 - base) / STORE.height;
           const Q = [[ix, lo2, iz, s0, shopV(w0)], [jx, lo2, jz, s1, shopV(w0)], [jx, shopTop, jz, s1, shopV(1)], [ix, shopTop, iz, s0, shopV(1)]];
           const sa = stores[ci];
-          if (doors?.length) holed(sa, Q, tri, nx, nz, sc, len, doors);
-          else for (const t of tri) { const q = Q[t]; sa.pos.push(q[0], q[1], q[2]); sa.nor.push(nx, 0, nz); sa.uv.push(q[3], q[4]); sa.col.push(sc[0], sc[1], sc[2]); }
+          wallPanel(sa, Q, tri, nx, nz, sc, len, doors, corners?.shops?.get(e), fu * (u + shopOff), fu, STORE.bayW, STORE.bayW * STORE.bays);
           if (bottom < base - 0.01) {
             const K = [[ix, bottom, iz, s0, shopV(0)], [jx, bottom, jz, s1, shopV(0)], [jx, base, jz, s1, shopV(0)], [ix, base, iz, s0, shopV(0)]];
             for (const t of tri) { const q = K[t]; sa.pos.push(q[0], q[1], q[2]); sa.nor.push(nx, 0, nz); sa.uv.push(q[3], q[4]); sa.col.push(sc[0], sc[1], sc[2]); }
@@ -1189,18 +1196,32 @@ function postBox(a: Acc, x: number, z: number, y0: number, y1: number, r: number
   }
 }
 
-/** a wall panel (P: its corners with u and v, bottom left first) with doorways cut out of it, each from s0 to s1 along and up to `top` */
-function holed(a: Acc, P: number[][], tri: number[], nx: number, nz: number, c: number[], len: number, doors: { s0: number; s1: number; top: number }[]) {
-  const y0 = P[0][1], y1 = P[2][1];
-  const put = (s0: number, s1: number, lo: number, hi: number) => {
-    if (s1 - s0 < 0.005 || hi - lo < 0.005) return;
-    const at = (s: number, y: number) => { const f = s / len, g = (y - y0) / (y1 - y0); return [P[0][0] + (P[1][0] - P[0][0]) * f, y, P[0][2] + (P[1][2] - P[0][2]) * f, P[0][3] + (P[1][3] - P[0][3]) * f, P[0][4] + (P[3][4] - P[0][4]) * g]; };
-    const Q = [at(s0, lo), at(s1, lo), at(s1, hi), at(s0, hi)];
-    for (const t of tri) { const q = Q[t]; a.pos.push(q[0], q[1], q[2]); a.nor.push(nx, 0, nz); a.uv.push(q[3], q[4]); a.col.push(c[0], c[1], c[2]); }
+/** a ring's corners, for its walls and for the shop fronts along their foot */
+function ringCorners(ring: number[], doors: { edge: number; s0: number; s1: number }[] | undefined, shopOff: number, shops: boolean, house: boolean, big: boolean, shut?: (x: number, z: number) => boolean) {
+  const n = ring.length / 2, S: Side[] = [];
+  // which way round it goes: walls are read left to right from outside
+  let area = 0, u = 0;
+  for (let i = 0, j = n - 1; i < n; j = i++) area += ring[j * 2] * ring[i * 2 + 1] - ring[i * 2] * ring[j * 2 + 1];
+  const fu = area < 0 ? 1 : -1;
+  for (let e = 0; e < n; e++) {
+    const f = (e + 1) % n, ax = ring[e * 2], az = ring[e * 2 + 1], bx = ring[f * 2], bz = ring[f * 2 + 1], len = Math.hypot(bx - ax, bz - az);
+    if (len < 0.01) continue;
+    const D = doors?.filter((d) => d.edge === e) ?? [], a = D.length ? Math.min(...D.map((d) => d.s0)) - 0.3 : len, b = D.length ? len - Math.max(...D.map((d) => d.s1)) - 0.3 : len;
+    S.push(fu > 0 ? { x0: ax, z0: az, x1: bx, z1: bz, u0: u, u1: u + len, e, free0: Math.max(0, a), free1: Math.max(0, b) } : { x0: bx, z0: bz, x1: ax, z1: az, u0: -(u + len), u1: -u, e, free0: Math.max(0, b), free1: Math.max(0, a) });
+    u += len;
+  }
+  if (fu < 0) S.reverse();
+  if (shut) for (const s of S) {
+    const len = s.u1 - s.u0, dx = (s.x1 - s.x0) / len, dz = (s.z1 - s.z0) / len, near = (d: number) => shut(s.x0 + dx * d - dz * 0.5, s.z0 + dz * d + dx * 0.5), d = Math.min(1.2, len / 2);
+    s.shut0 = near(d); s.shut1 = near(len - d);
+  }
+  // (some corners' rooms are bigger than others')
+  const big1 = seedOf(ring[0], ring[1]) % 10;
+  return {
+    // (a house hasn't a window in every bay: its corners' rooms go on to the next)
+    walls: cornerRooms(S, { bay: 3, least: house ? 3 : big1 < 6 ? 1.5 : 3.2, size: big ? 7 : house ? 3.6 : 3.8 + big1 * 0.16, end: house ? 9 : 6.5 }),
+    shops: shops ? cornerRooms(S.map((s) => ({ ...s, u0: s.u0 + fu * shopOff, u1: s.u1 + fu * shopOff })), { bay: STORE.bayW, least: 2.6, size: 6, end: 9.5, oneFront: true }) : null,
   };
-  let s = 0;
-  for (const d of doors) { put(s, d.s0, y0, y1); put(d.s0, d.s1, Math.max(y0, d.top), y1); s = d.s1; }
-  put(s, len, y0, y1);
 }
 
 /** the edge of a ring nearest a point, as the segment's end points (for segDist) */
