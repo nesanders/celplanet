@@ -16,7 +16,7 @@ import { paintCover, COVER_COLS, type LandCover } from './landcover';
 
 export const PAINT = {
   grass: '#8fd16a', grassDark: '#6dbb55', park: '#7fd35f', wood: '#3f9a52', sand: '#f2dc9a', paving: '#d9d0c2', pavingDark: '#c6bcae',
-  asphalt: '#454a63', asphaltLight: '#565b78', sidewalk: '#ece3d2', curb: '#fffaf0', marking: '#fffbe8', yellow: '#ffd34d',
+  asphalt: '#5b607c', asphaltLight: '#656a86', sidewalk: '#ece3d2', curb: '#fffaf0', marking: '#fffbe8', yellow: '#ffd34d',
   parking: '#5a5f7a', plaza: '#efe3cc', pitch: '#5fc45a', school: '#ead7a8', industrial: '#b9b3b8', railway: '#9a8f88',
   water: '#2b7fd6', farmland: '#c9d97a', footway: '#f4e6c8', cycle: '#e0897a', steps: '#f7f0e0', shadow: 'rgba(40,20,90,0.30)',
 };
@@ -442,7 +442,7 @@ function pattern(draw: (g: CanvasRenderingContext2D, s: number) => void, s: numb
   return g0.createPattern(c, 'repeat')!;
 }
 
-export interface PaintOpts { sunDir: THREE.Vector3; roofOf: (i: number) => number; size: number; cover?: LandCover }
+export interface PaintOpts { /** paint the buildings' shadows on the ground (there's no real sunlight, sunlight.ts) */ cast?: boolean; sunDir: THREE.Vector3; roofOf: (i: number) => number; size: number; cover?: LandCover }
 
 const boxCache = new WeakMap<object, { minX: number; maxX: number; minZ: number; maxZ: number }>();
 /** downtown cells: 25 m, paved where buildings cover this share of the ground round them */
@@ -723,6 +723,7 @@ export class GroundArt {
     yield;
 
     // cel cast shadows from the buildings, swept away from the sun
+    if (opts.cast !== false) {
     const sd = opts.sunDir;
     const sl = Math.max(0.25, sd.y);
     const ox = (-sd.x / sl), oz = (-sd.z / sl);
@@ -757,6 +758,7 @@ export class GroundArt {
     g.drawImage(sh, 0, 0);
     g.globalAlpha = 1;
     sh.width = sh.height = 1;
+    }
     // a dark contact line hugging each footprint
     g.strokeStyle = 'rgba(30,15,70,0.45)';
     g.lineWidth = Math.max(1, 0.5 * k);

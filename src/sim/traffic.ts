@@ -1,3 +1,4 @@
+import { cast } from '../render/castshadow';
 import { uploadUsed } from '../render/instdirty';
 import * as THREE from 'three';
 import { View } from '../render/view';
@@ -739,6 +740,7 @@ export class Traffic implements Actor {
   private view = new View();
   private draw(ses: Session) {
     for (const m of this.meshes) m.used = 0;
+    cast.begin('cars');
     let lit = 0;
     const flash = this.now % 0.8 < 0.45;
     const view = this.view.look(ses.camera.cam);
@@ -755,6 +757,7 @@ export class Traffic implements Actor {
       m.paint.setMatrixAt(i, tmpM);
       m.fixed.setMatrixAt(i, tmpM);
       m.paint.setColorAt(i, c.colour);
+      cast.car('cars', tmpM, c.type.len, c.type.wid, c.type.roof, c.type.cab[0], c.type.cab[1]);
       if (Math.abs(c.x - eye.x) > 95 || Math.abs(c.z - eye.z) > 95) continue;
       const [tx, ty] = c.type.tail, z = c.type.len / 2 + 0.03;
       const lamp = (x: number, zz: number, col: THREE.Color) => { this.lamps.setMatrixAt(lit, tmpM2.makeTranslation(x, ty, zz).premultiply(tmpM)); this.lamps.setColorAt(lit++, col); };

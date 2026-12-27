@@ -163,7 +163,7 @@ export function toon(color: THREE.ColorRepresentation, opts: ToonOpts = {}): THR
         .replace('#include <common>', `#include <common>
           uniform float uRim; uniform vec3 uRimColor;
           ${detail || volume ? 'varying vec3 vWPos; varying vec3 vWNrm;' : ''}
-          ${detail ? 'uniform sampler2D uNoise; uniform float uDetail; uniform float uAO;' : ''}`)
+          ${detail ? 'uniform sampler2D uNoise; uniform float uDetail;' : ''}`)
         .replace('#include <color_fragment>', `#include <color_fragment>
           ${detail ? `{
             // world-space speckle at two scales, projected along the surface's dominant axis
@@ -173,10 +173,7 @@ export function toon(color: THREE.ColorRepresentation, opts: ToonOpts = {}): THR
             float n2 = texture2D(uNoise, duv * 0.028 + 0.37).r;
             float det = mix(1.0 - uDetail, 1.0 + uDetail * 0.4, smoothstep(0.2, 0.8, n1))
                       * mix(1.0 - uDetail * 0.9, 1.0 + uDetail * 0.3, smoothstep(0.25, 0.75, n2));
-            // contact shading: walls and ramps darken toward their foot near court level
-            float vert = 1.0 - smoothstep(0.45, 0.8, an.y);
-            float ao = vWPos.y > -0.4 ? mix(uAO, 1.0, smoothstep(0.0, 1.5, vWPos.y)) : 1.0;
-            diffuseColor.rgb *= det * mix(1.0, ao, vert);
+            diffuseColor.rgb *= det;
           }` : ''}
           ${volume ? `{
             float down = 1.0 - smoothstep(-0.75, 0.15, normalize(vWNrm).y);

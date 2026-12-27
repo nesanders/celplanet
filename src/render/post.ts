@@ -117,13 +117,13 @@ export class Post {
         tDiffuse: { value: null }, tDepth: { value: null }, tBloom: { value: null },
         uTexel: { value: new THREE.Vector2() }, uInk: { value: 1 }, uNear: { value: 0.1 }, uFar: { value: 1500 },
         uBloom: { value: 0.6 }, uEdges: { value: 1 }, uFilter: { value: 0 }, uUseBloom: { value: 1 }, uHype: { value: 0 }, uTime: { value: 0 }, uDebug: { value: 0 },
-        uPaper: { value: 0 }, uPaperNight: { value: 0 }, uKeep: { value: new THREE.Vector3() }, uUnproject: { value: new THREE.Matrix4() }, uThin: { value: 0 },
+        uPaper: { value: 0 }, uPaperNight: { value: 0 }, uKeep: { value: new THREE.Vector3() }, uUnproject: { value: new THREE.Matrix4() }, uSunV: { value: new THREE.Vector3(0, 0, 1) }, uLens: { value: new THREE.Vector2(1, 1) }, uHaze: { value: new THREE.Vector4(1, 1, 1, 0) }, uThin: { value: 0 },
       },
       vertexShader: FS_VERT,
       fragmentShader: /* glsl */ `
         uniform sampler2D tDiffuse, tDepth, tBloom;
         uniform vec2 uTexel; uniform float uInk; uniform float uNear, uFar, uBloom, uEdges, uUseBloom, uHype, uTime, uDebug, uFilter;
-        uniform float uPaper, uPaperNight, uThin; uniform vec3 uKeep; uniform mat4 uUnproject;
+        uniform float uPaper, uPaperNight, uThin; uniform vec3 uSunV; uniform vec2 uLens; uniform vec4 uHaze; uniform vec3 uKeep; uniform mat4 uUnproject;
         varying vec2 vUv;
         float lin(float d) { float z = d * 2.0 - 1.0; return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear)); }
         float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -177,6 +177,10 @@ export class Post {
             }
             e *= smoothstep(1.9, 3.0, d0); // no lines on geometry dissolving right in front of the lens
             col = mix(col, vec3(0.078, 0.031, 0.169), clamp(e, 0.0, 0.92));
+            // the air between here and there glows where you look toward the sun
+            float toSun = max(dot(normalize(vec3((vUv * 2.0 - 1.0) * uLens, -1.0)), uSunV), 0.0);
+            toSun *= toSun;
+            col += uHaze.rgb * (uHaze.a * toSun * toSun * (1.0 - exp(-max(d0 - 12.0, 0.0) / 420.0))) * (1.0 - 0.6 * min(col, 1.0));
             if (uDebug > 0.5) { gl_FragColor = vec4(vec3(e, fract(d0 * 0.05), lap * 10.0), 1.0); return; }
           }
           // --- bloom
@@ -255,6 +259,9 @@ export class Post {
 
   /** where the skater is, who keeps their colours */
   keepColour(p: THREE.Vector3) { (this.compMat.uniforms.uKeep.value as THREE.Vector3).copy(p).y += 0.9; }
+  private sunDir = new THREE.Vector3(0, 0, 1);
+  /** where the sun is, and how much the air glows that way */
+  sun(dir: THREE.Vector3, colour: number, k: number) { this.sunDir.copy(dir).normalize(); const c = new THREE.Color(colour); this.compMat.uniforms.uHaze.value.set(c.r, c.g, c.b, k); }
   set paperNight(n: number) { this.compMat.uniforms.uPaperNight.value = n; }
 
   setSize() {
@@ -346,6 +353,8 @@ export class Post {
     u.uHype.value = this.hype;
     u.uFilter.value = this.filter;
     u.uTime.value = t;
+    (u.uSunV.value as THREE.Vector3).copy(this.sunDir).transformDirection(camera.matrixWorldInverse);
+    { const f = Math.tan((camera.fov * Math.PI) / 360) / camera.zoom; u.uLens.value.set(f * camera.aspect, f); }
     u.uPaper.value = this.paperEdge; u.uThin.value = this.thin ? 1 : 0;
     if (this.paperEdge) (u.uUnproject.value as THREE.Matrix4).copy(camera.matrixWorld).multiply(camera.projectionMatrixInverse);
     this.quad.material = this.compMat;

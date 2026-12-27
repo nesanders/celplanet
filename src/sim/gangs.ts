@@ -1,3 +1,4 @@
+import { cast } from '../render/castshadow';
 import * as THREE from 'three';
 import { mulberry32, wrapAngle, dampAngle } from '../core/math';
 import type { MapData } from '../geo/mapdata';
@@ -144,7 +145,7 @@ export class Gangs implements Actor {
       };
       const model = new CharacterModel(look);
       const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.3).rotateX(-Math.PI / 2), blobShadowMaterial(0.5));
-      shadow.renderOrder = 1;
+      shadow.renderOrder = 1; cast.follow(shadow);
       model.root.visible = shadow.visible = false;
       this.group.add(model.root, shadow);
       g.riders.push({

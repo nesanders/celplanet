@@ -62,6 +62,8 @@ import { cullNear, clearNear } from './render/nearinst';
 import { picture } from './render/nearorder';
 import { nearestFirst } from './render/view';
 import { lightFiltering, uploadAll } from './render/cull';
+import { Sunlight, sunFor } from './render/sunlight';
+import { CastShadows, cast } from './render/castshadow';
 import { placeVisible } from './render/freeze';
 import { fontReady, loadDesign, saveDesign, type TagDesign } from './game/tagdesign';
 import { TagMaker } from './ui/tagmaker';
@@ -165,6 +167,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 // (reading each shader's log back makes the first frame wait for the GPU to finish compiling it)
 renderer.debug.checkShaderErrors = import.meta.env.DEV && !q.has('prof');
 renderer.setOpaqueSort(nearestFirst);
+sunFor(renderer);
 const basePR = () => Math.min(devicePixelRatio || 1, settings.quality ? 1.5 : 1);
 // the ratio actually used: adapts to the frame rate while skating (not in headless test runs,
 // whose software GL would sink it to the floor, unless ?dynres=1)
@@ -1149,6 +1152,12 @@ let sky: THREE.Mesh | null = null;
 /** how bright the sky's fill is out of doors, and how far into a lit room you are (0..1) */
 let skyLight = 1.6, lampLight = 0;
 const skyCol = new THREE.Color(), skyGround = new THREE.Color(), LAMP = new THREE.Color(0xfff0dc), CLUB_LAMP = new THREE.Color(0xc99cff), LAMP_FLOOR = new THREE.Color(0xa890a0);
+/** shadows from the sun (not with LIGHT GRAPHICS: those are painted on the ground) */
+let sunlight: Sunlight | null = null, casting: CastShadows | null = null;
+/** the sun's strength out of doors */
+let sunFull = 1.8;
+/** how high the sun stands for them, degrees: a little higher than it looks, so there's some sun in the streets */
+const SUN_UP: Record<string, number> = { day: 46, sunset: 27, night: 44 };
 let hemi: THREE.HemisphereLight | null = null, sun: THREE.DirectionalLight | null = null;
 let abort: AbortController | null = null;
 let lostGpu = false;
@@ -1192,7 +1201,18 @@ function applyTime() {
   hemi!.intensity = skyLight = th.name === 'night' ? 0.9 : th.name === 'sunset' ? 1.3 : 1.6;
   sun!.color.set(th.name === 'night' ? 0x9fb4ff : th.name === 'sunset' ? 0xffc890 : 0xfff4e2);
   sun!.intensity = th.name === 'night' ? 0.55 : th.name === 'sunset' ? 1.5 : 1.8;
-  sun!.position.copy(DAYSKY.sunDir).multiplyScalar(100);
+  // (with real shadows the sun can be as strong as it likes: there's somewhere for the dark to go)
+  if (sunlight) {
+    hemi!.intensity = skyLight = th.name === 'night' ? 0.95 : th.name === 'sunset' ? 1.05 : 1.15;
+    sun!.intensity = th.name === 'night' ? 0.85 : th.name === 'sunset' ? 2.4 : 2.45;
+  }
+  sunFull = sun!.intensity;
+  const from = th.sky.sunDir.clone();
+  if (sunlight) from.y = Math.hypot(from.x, from.z) * Math.tan(((SUN_UP[th.name] ?? 40) * Math.PI) / 180); else from.copy(DAYSKY.sunDir);
+  sun!.position.copy(from.normalize()).multiplyScalar(100);
+  sunlight?.sun(from);
+  cast.sun(from, th.name === 'night' ? 0.32 : 0.46, th.name === 'night' ? 0x060420 : 0x160c40);
+  post.sun(from, th.name === 'night' ? 0x6a78e0 : th.name === 'sunset' ? 0xffb060 : 0xfff0c4, th.name === 'night' ? 0.12 : th.name === 'sunset' ? 0.5 : 0.3);
   city.setNight(th.night);
   trains?.setNight(th.night);
   boats?.setNight(th.night);
@@ -1224,6 +1244,8 @@ function teardown() {
   scene = null; city = null; session = null; traffic = null; trains = null; boats = null; flights = null; crowd = null; locals = null; fauna = null; clutter = null; graffiti = null; hud.forget(); sky = null;
   // (the lights know their scene: holding them kept the whole old square alive on the globe)
   hemi = null; sun = null;
+  sunlight?.dispose(); sunlight = null;
+  casting?.dispose(); casting = null; cast.clear();
 }
 
 // ---------------------------------------------------------------------------
@@ -1405,7 +1427,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     }
     // which country (and so which regional character): the grid is a chunk of its own, fetched once
     await loadCountries();
-    const c = await buildCity(md, terrain, { detail: settings.quality ? 1 : 0.6, texSize: settings.quality ? 4096 : GPU.safe ? 1024 : 2048, sunDir: DAYSKY.sunDir, split: detailDist() < Infinity, lean: settings.lean, ring, interiors: settings.rooms }, (pp, m) => { status(m, 0.35 + pp * 0.55); viz.activate(pp < 0.1 ? 'water' : pp < 0.4 ? 'buildings' : pp < 0.65 ? 'streets' : pp < 0.75 ? 'trees' : 'skate'); });
+    const c = await buildCity(md, terrain, { detail: settings.quality ? 1 : 0.6, texSize: settings.quality ? 4096 : GPU.safe ? 1024 : 2048, sunDir: DAYSKY.sunDir, sunlit: !GPU.safe, split: detailDist() < Infinity, lean: settings.lean, ring, interiors: settings.rooms }, (pp, m) => { status(m, 0.35 + pp * 0.55); viz.activate(pp < 0.1 ? 'water' : pp < 0.4 ? 'buildings' : pp < 0.65 ? 'streets' : pp < 0.75 ? 'trees' : 'skate'); });
     viz.setSkate(c.world.allRails.filter((r) => r.name !== 'roof edge' && r.name !== 'train track'), c.kit.spots);
     if (!q.has('bot')) await viz.finish();
     if (signal.aborted) return;
@@ -1687,6 +1709,14 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       }
     }
     prof.mark('upload textures');
+    if (!GPU.safe) {
+      sunlight = new Sunlight(renderer, settings.quality ? { far: 3072, near: 2048, reach: 95, me: 512, soft: true } : { far: 2048, near: 1024, reach: 60, me: 256, soft: false });
+      sunlight.city([c.group], c.world.half, new Set(c.group.children.filter((o) => ['terrain', 'edge', 'interiors'].includes(o.name))));
+      casting = new CastShadows(); scene.add(casting.group);
+      applyTime();
+      while (!sunlight.step(20)) { await breathe(); if (signal.aborted) return; }
+      prof.mark('sunlight');
+    }
     await breathe(); if (signal.aborted) return;
     post.warm(scene, session.camera.cam);
     // (some graphics drivers only finish a shader when it's first drawn with: wait that out here too)
@@ -2299,6 +2329,7 @@ function frame(now: number) {
   city?.near.update(renderer, session.player.pos.x, session.player.pos.z);
   cullNear(session.player.pos.x, session.player.pos.z, session.time, false, session.camera.cam);
   city?.cull.update(session.camera.cam.position);
+  if (sunlight) { sunlight.update(session.player.pos, 1 - lampLight, session.player.model.root); session.player.sunK = 1 - lampLight; sun!.intensity = sunFull + (Math.min(1.8, sunFull) - sunFull) * lampLight; casting?.update(lampLight < 0.9); }
   post.keepColour(session.player.pos);
   if (shots.length) takeShots();
   post.render(scene, session.camera.cam, session.time);
@@ -2308,4 +2339,4 @@ function frame(now: number) {
   }
 }
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).cel = { fps, get babble() { return babble; }, get chatter() { return chatter; }, get flights() { return flights; }, get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get trains() { return trains; }, get boats() { return boats; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, get uncover() { return uncover; }, get guide() { return guide; }, get photos() { return photos; }, readPhotos, guideView, shots, stamps, readGuide, ENTRIES, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };
+(window as unknown as Record<string, unknown>).cel = { fps, get sunlight() { return sunlight; }, get babble() { return babble; }, get chatter() { return chatter; }, get flights() { return flights; }, get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get trains() { return trains; }, get boats() { return boats; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, get uncover() { return uncover; }, get guide() { return guide; }, get photos() { return photos; }, readPhotos, guideView, shots, stamps, readGuide, ENTRIES, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };

@@ -1,3 +1,4 @@
+import { cast } from '../render/castshadow';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { roundBox as rb } from '../render/rbox';
@@ -249,7 +250,7 @@ export class Boomboxes implements Actor {
     };
     const { model, box, cones } = withBox(kind, look);
     const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 1.35).rotateX(-Math.PI / 2), blobShadowMaterial(0.5));
-    shadow.renderOrder = 1;
+    shadow.renderOrder = 1; cast.follow(shadow);
     model.root.visible = shadow.visible = false;
     this.group.add(model.root, shadow);
     return {

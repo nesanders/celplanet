@@ -54,6 +54,8 @@ export class Skater {
   intent: Intent = emptyIntent();
   model: CharacterModel;
   shadow: THREE.Mesh;
+  /** how much of a real shadow they throw (sunlight.ts): the disc under them is then only there in the air, to land by */
+  sunK = 0;
 
   boost = 0.6;
   airTime = 0;
@@ -1419,9 +1421,9 @@ export class Skater {
     const sy = isNaN(wy) ? g : Math.max(g, wy);
     this.shadow.position.set(this.pos.x, sy + 0.03, this.pos.z);
     const hgt = Math.max(0, this.pos.y - sy);
-    const sc = clamp(1 - hgt * 0.12, 0.35, 1);
-    this.shadow.scale.setScalar(sc);
-    (this.shadow.material as THREE.MeshBasicMaterial).opacity = 0.6 * sc;
+    const sc = clamp(1 - hgt * 0.12, 0.35, 1), up = 1 - this.sunK * (1 - clamp(hgt * 0.7, 0, 0.8));
+    this.shadow.scale.setScalar(sc * (0.5 + 0.5 * up));
+    (this.shadow.material as THREE.MeshBasicMaterial).opacity = 0.6 * sc * (0.45 + 0.55 * up);
     const gn = ctx.world.normalAt(this.pos.x, this.pos.z, tmp, this.pos.y + 0.2);
     this.shadow.quaternion.setFromUnitVectors(UP, gn);
   }

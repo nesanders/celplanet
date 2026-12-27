@@ -1,3 +1,4 @@
+import { cast } from '../render/castshadow';
 import * as THREE from 'three';
 import { mulberry32 } from '../core/math';
 import type { MapData } from '../geo/mapdata';
@@ -210,7 +211,7 @@ export class Local {
     this.x = spot.x; this.y = spot.y; this.z = spot.z; this.yaw = spot.yaw;
     this.base.position.set(spot.x, spot.y, spot.z);
     this.base.rotation.y = spot.yaw;
-    this.g.add(this.base, this.rig.root);
+    this.g.add(this.base, this.rig.root); cast.follow(this.rig.root);
     if (spot.route) this.s = lineLength(spot.route) * 0.5;
     this.t = rnd() * 30;
     def.build?.(this);

@@ -1,3 +1,4 @@
+import { cast } from '../render/castshadow';
 import * as THREE from 'three';
 import { uploadUsed } from '../render/instdirty';
 import { toon } from '../render/toon';
@@ -588,11 +589,13 @@ export class Trains implements Actor {
   private draw(ses: Session) {
     const view = this.view.look(ses.camera.cam);
     for (const e of this.stocks.values()) e.used = 0;
+    cast.begin('trains');
     for (const t of this.trains) for (const c of t.coaches) {
       if (!c.on || !view.sees(c.x, c.y + 2, c.z, c.st.len / 2 + 1.5)) continue;
       const e = this.stocks.get(c.kind)!, i = e.used++;
       _q.setFromAxisAngle(UP, c.yaw); if (c.pitch) _q.multiply(_q2.setFromAxisAngle(XAX, -c.pitch));
       _m.compose(_p.set(c.x, c.y, c.z), _q, _1);
+      cast.car('trains', _m, c.st.len, c.st.wid, c.st.roof, -c.st.len / 2, c.st.len / 2);
       e.body.setMatrixAt(i, _m); e.body.setColorAt(i, c.colour); e.glass?.setMatrixAt(i, _m);
     }
     for (const e of this.stocks.values()) for (const m of [e.body, e.glass]) if (m) { m.count = e.used; m.visible = e.used > 0; uploadUsed(m); }

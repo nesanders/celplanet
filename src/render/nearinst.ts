@@ -37,7 +37,7 @@ export class NearInstances {
   readonly slot: Int32Array;
   readonly total: number;
 
-  constructor(readonly mesh: THREE.InstancedMesh, public radius: number) {
+  constructor(readonly mesh: THREE.InstancedMesh, public radius: number, readonly from = 0) {
     this.total = mesh.count;
     this.m = (mesh.instanceMatrix.array as Float32Array).slice(0, this.total * 16);
     this.c = mesh.instanceColor ? (mesh.instanceColor.array as Float32Array).slice(0, this.total * 3) : null;
@@ -64,12 +64,12 @@ export class NearInstances {
 
   cull(x: number, z: number, w: Wedge | null) {
     this.cx = x; this.cz = z;
-    const { m, c, slot, mesh } = this, r2 = this.radius * this.radius;
+    const { m, c, slot, mesh } = this, r2 = this.radius * this.radius, r0 = this.from * this.from;
     const dm = mesh.instanceMatrix.array as Float32Array, dc = mesh.instanceColor?.array as Float32Array | undefined;
     let n = 0;
     for (let i = 0; i < this.total; i++) {
       const dx = m[i * 16 + 12] - x, dz = m[i * 16 + 14] - z;
-      if (dx * dx + dz * dz > r2) { slot[i] = -1; continue; }
+      if (dx * dx + dz * dz > r2 || dx * dx + dz * dz < r0) { slot[i] = -1; continue; }
       if (w) {
         const ex = m[i * 16 + 12] - w.x, ez = m[i * 16 + 14] - w.z, along = ex * w.fx + ez * w.fz;
         if (along < 0 || along * along < w.cos * w.cos * (ex * ex + ez * ez)) { slot[i] = -1; continue; }
@@ -84,9 +84,12 @@ export class NearInstances {
   }
 }
 
-/** draw only the instances within `radius` of the player (call once the mesh is filled in) */
-export function nearOnly(mesh: THREE.InstancedMesh, radius: number) {
-  return new NearInstances(mesh, radius);
+/** every mesh that's drawn that way, with its full set */
+export const nearSets = () => [...ALL];
+
+/** draw only the instances within `radius` of the player (call once the mesh is filled in), and not those nearer than `from` */
+export function nearOnly(mesh: THREE.InstancedMesh, radius: number, from = 0) {
+  return new NearInstances(mesh, radius, from);
 }
 
 let lx = Infinity, lz = Infinity, lt = -Infinity, ex = 0, ez = 0, lf: { yaw: number; half: number } | null = null;

@@ -1,3 +1,4 @@
+import { cast } from '../render/castshadow';
 import { uploadUsed } from '../render/instdirty';
 import * as THREE from 'three';
 import { View } from '../render/view';
@@ -1244,6 +1245,7 @@ export class Crowd implements Actor {
 
   private draw(ses: Session) {
     let nNear = 0, nFar = 0, nb = 0;
+    cast.begin('crowd');
     // nobody outside the picture or too far off to make out gets drawn (they still walk about)
     const cp = ses.camera.cam.position, view = this.view.look(ses.camera.cam);
     const nearHair = this.hairMesh.map(() => 0), farHair = nearHair.slice(), nAug = this.augMesh.map(() => 0);
@@ -1285,6 +1287,7 @@ export class Crowd implements Actor {
       if (rp && rp.roll) { q2.setFromAxisAngle(ZA, rp.roll); q.multiply(q2); }
       // a little unsteady on their feet
       if (p.tipsy && p.state !== 'dive' && p.state !== 'down') { q2.setFromAxisAngle(ZA, Math.sin(T * 1.3 + p.act * 7) * 0.09 + Math.sin(T * 0.47 + p.phase) * 0.05); q.multiply(q2); }
+      cast.body('crowd', p.x, p.y, p.z, q, p.scale);
       const lift = Math.sin(Math.min(1, p.pitch / 1.5) * Math.PI / 2) * 0.16 + (rp ? rp.lift : 0);
       // a fallen or diving body pivots about the hips; walking keeps feet on the ground
       const crouch = p.state === 'getup' ? 0.18 * Math.max(0, p.t / 0.7) : 0;

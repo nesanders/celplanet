@@ -149,6 +149,54 @@ export interface Props { group: THREE.Group; update(dt: number, t: number): void
   /** would leaves hide b from a? (they're not solid, but you can't see through them) */
   leaves(a: THREE.Vector3, b: THREE.Vector3): boolean }
 
+/** a round head of leaves, `n` fine: clumps piled on one another, dark underneath, that shade as one mass */
+function canopy(n: number): THREE.BufferGeometry {
+  const pos: number[] = [], nor: number[] = [], col: number[] = [];
+  const mid = new THREE.Vector3(0, 3.45, 0), p = new THREE.Vector3(), v = new THREE.Vector3(), o = new THREE.Vector3();
+  const lobes = [[0, 3.75, 0, 1.45], [0.95, 3.2, 0.3, 1.02], [-0.8, 3.3, -0.55, 1.08], [-0.25, 3.05, 0.95, 0.98], [0.35, 3.1, -0.95, 0.9], [0.15, 4.65, 0.1, 0.98]];
+  for (const [x, y, z, s] of lobes) {
+    // (three.js counts detail in splits of each edge: 0 is the plain icosahedron)
+    const g = new THREE.IcosahedronGeometry(1, n - 1), P = g.getAttribute('position');
+    o.set(x, y, z);
+    for (let i = 0; i < P.count; i++) {
+      v.fromBufferAttribute(P, i).normalize();
+      // clumps of leaves: the same bump wherever faces meet
+      const b = 1 + (n > 1 ? 0.075 * Math.sin(v.x * 7.3 + x * 9) * Math.sin(v.y * 6.1 + 1.7) * Math.sin(v.z * 6.7 + z * 5) + 0.03 * Math.sin(v.x * 13 + v.y * 11 + v.z * 17) : 0);
+      p.copy(v).multiplyScalar(s * b); p.y *= 0.9; p.add(o);
+      pos.push(p.x, p.y, p.z);
+      // light rolls over the lobe, and over the whole head
+      const f = v.clone().multiplyScalar(0.62).add(p.clone().sub(mid).normalize().multiplyScalar(0.55)).normalize();
+      nor.push(f.x, f.y, f.z);
+      const t = Math.max(0, Math.min(1, (p.y - 2.3) / 2.7)), k = 0.62 + 0.45 * t;
+      col.push(k * (0.94 + 0.08 * t), k, k * (1.06 - 0.16 * t));
+    }
+  }
+  return leafy(pos, nor, col);
+}
+/** a conifer: skirts of boughs, each dark where it tucks in under the next */
+function conifer(sides: number, ragged: boolean): THREE.BufferGeometry {
+  const pos: number[] = [], nor: number[] = [], col: number[] = [];
+  const tiers = ragged ? [[1.72, 1.2, 2.75], [1.45, 2.15, 3.55], [1.15, 3.1, 4.35], [0.84, 4.0, 5.15], [0.52, 4.85, 6.0]] : [[1.7, 1.3, 3.3], [1.25, 2.8, 4.6], [0.8, 4.2, 6.0]];
+  tiers.forEach(([r, y0, y1], t) => {
+    const m = ragged ? sides * 2 : sides, at = (i: number) => { const a = ((i % m) / m) * Math.PI * 2 + t * 0.7, out = ragged && i % 2 ? 0.74 : 1; return [Math.cos(a) * r * out, y0 + (out < 1 ? 0.22 : 0), Math.sin(a) * r * out, Math.cos(a), Math.sin(a)]; };
+    for (let i = 0; i < m; i++) {
+      const a = at(i), b = at(i + 1), e = r / (y1 - y0), l = Math.hypot(1, e);
+      pos.push(b[0], b[1], b[2], a[0], a[1], a[2], 0, y1, 0);
+      nor.push(b[3] / l, e / l, b[4] / l, a[3] / l, e / l, a[4] / l, (a[3] + b[3]) / 2 / l, e / l, (a[4] + b[4]) / 2 / l);
+      for (const k of [1.08, 1.08, 0.6]) col.push(k * 0.98, k, k);
+      // and the underneath
+      pos.push(a[0], a[1], a[2], b[0], b[1], b[2], 0, y0 + 0.35, 0);
+      for (let k = 0; k < 3; k++) { nor.push(0, -1, 0); col.push(0.5, 0.52, 0.6); }
+    }
+  });
+  return leafy(pos, nor, col);
+}
+function leafy(pos: number[], nor: number[], col: number[]) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return g;
+}
+
 /** the map's barrier=* values that stand up as something (anything else fence-like is a fence) */
 const BARRIER_AS: Record<string, string> = {
   wall: 'wall', city_wall: 'wall', retaining_wall: 'retaining_wall', hedge: 'hedge', fence: 'fence', railing: 'fence', handrail: 'fence',
@@ -334,32 +382,10 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
   }
   const trunkGeo = new THREE.CylinderGeometry(0.16, 0.24, 2.6, 6);
   trunkGeo.translate(0, 1.3, 0);
-  const crownParts: THREE.BufferGeometry[] = [];
-  for (const [x, y, z, s] of [[0, 3.6, 0, 1.6], [0.7, 3.1, 0.3, 1.1], [-0.6, 3.2, -0.4, 1.15], [0.1, 4.5, 0.1, 1.05]]) {
-    yield;
-    const g = new THREE.IcosahedronGeometry(s, 0);
-    g.translate(x, y, z);
-    crownParts.push(g);
-  }
-  const crownGeo = (() => {
-    // merge by hand (all share position/normal)
-    const pos: number[] = [];
-    for (const g of crownParts) { const ng = g.index ? g.toNonIndexed() : g; pos.push(...(ng.getAttribute('position').array as Float32Array)); }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.computeVertexNormals();
-    return g;
-  })();
-  // conifers: three stacked cones
-  const pineGeo = (() => {
-    const parts = [[1.7, 2.6, 2.6], [1.35, 2.2, 3.9], [0.95, 1.9, 5.0]].map(([r, h, y]) => { const g = new THREE.ConeGeometry(r, h, 7); g.translate(0, y, 0); return g.toNonIndexed(); });
-    const pos: number[] = [];
-    for (const g of parts) pos.push(...(g.getAttribute('position').array as Float32Array));
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.computeVertexNormals();
-    return g;
-  })();
+  yield;
+  const crownNear = canopy(2), crownGeo = canopy(1);
+  yield;
+  const pineNear = conifer(9, true), pineGeo = conifer(6, false);
   const solid = trees.length;
   for (const [x, z, sc, needle] of dense) {
     yield;
@@ -370,8 +396,8 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
   }
   const nBroad = trees.filter((t) => !t[3]).length, nPine = trees.length - nBroad;
   const trunks = new THREE.InstancedMesh(trunkGeo, toon(0x7a4a3a), trees.length);
-  const crowns = new THREE.InstancedMesh(crownGeo, toon(0xffffff, { bands: 3, rim: 0.25, rimColor: 0xeaffc0 }), Math.max(1, nBroad));
-  const pines = new THREE.InstancedMesh(pineGeo, toon(0xffffff, { bands: 3, rim: 0.2, rimColor: 0xd8ffe0 }), Math.max(1, nPine));
+  const crowns = new THREE.InstancedMesh(crownGeo, toon(0xffffff, { bands: 3, vertexColors: true, detail: true, rim: 0.25, rimColor: 0xeaffc0 }), Math.max(1, nBroad));
+  const pines = new THREE.InstancedMesh(pineGeo, toon(0xffffff, { bands: 3, vertexColors: true, detail: true, rim: 0.2, rimColor: 0xd8ffe0 }), Math.max(1, nPine));
   crowns.count = nBroad; pines.count = nPine;
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
   const greens = ['#5fbf5a', '#4fae58', '#7fd060', '#3f9a50', '#8ccf5a', '#f08ab0'];
@@ -397,7 +423,20 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
     }
     if (i < solid) world.add(new Oriented(x, z, 0, y, -0.28 * s, 0.28 * s, -0.28 * s, 0.28 * s, () => 2.4 * s, 'tree'));
   });
-  for (const im of [trunks, crowns, pines]) { if (!im.count) continue; im.computeBoundingSphere(); group.add(im); nearOnly(im, 450); }
+  // the shapely ones close by, plainer ones from there on
+  const LEAFY = detail >= 1 ? 75 : 40;
+  for (const [im, fine] of [[trunks, null], [crowns, crownNear], [pines, pineNear]] as [THREE.InstancedMesh, THREE.BufferGeometry | null][]) {
+    if (!im.count) continue;
+    im.computeBoundingSphere(); group.add(im);
+    if (fine) {
+      const near = new THREE.InstancedMesh(fine, im.material, im.count);
+      near.instanceMatrix.copy(im.instanceMatrix); near.instanceColor = im.instanceColor!.clone() as THREE.InstancedBufferAttribute; near.boundingSphere = im.boundingSphere!.clone();
+      // (the plain ones throw the shadows for both)
+      near.userData.noSun = true;
+      group.add(near); nearOnly(near, LEAFY);
+    }
+    nearOnly(im, 450, fine ? LEAFY : 0);
+  }
   // long grass: three crossed blades; reeds: a bunch of tall stalks with dark heads
   if (tufts.length) {
     const blades: THREE.BufferGeometry[] = [];

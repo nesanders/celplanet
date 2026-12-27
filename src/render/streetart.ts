@@ -1065,10 +1065,10 @@ export function addGroundDetail(m: THREE.Material) {
           float grey = 1.0 - smoothstep(0.2, 0.35, mx - mn);
           // snow and rock are painted cool (blue a touch over red); paving and plazas are warm
           // (linear colour: rock ~0.18-0.37 lum, snow 0.7+; asphalt is darker, water has almost no red)
-          float coolW = smoothstep(0.015, 0.04, c.b - c.r) * smoothstep(0.1, 0.15, c.r) * smoothstep(0.14, 0.17, lum) * (1.0 - grassW);
+          float coolW = smoothstep(0.015, 0.04, c.b - c.r) * smoothstep(0.1, 0.15, c.r) * smoothstep(0.155, 0.18, lum) * (1.0 - grassW);
           float snowW = coolW * smoothstep(0.6, 0.7, lum);
           float rockW = coolW - snowW;
-          float asphW = (1.0 - grassW) * (1.0 - waterW) * (1.0 - smoothstep(0.1, 0.2, lum));
+          float asphW = (1.0 - grassW) * (1.0 - waterW) * (1.0 - smoothstep(0.155, 0.23, lum));
           float paveW = (1.0 - grassW) * (1.0 - coolW) * smoothstep(0.3, 0.5, lum) * grey;
           float vd = length(vViewPosition);
           float fade = 1.0 - smoothstep(60.0, 160.0, vd);

@@ -89,6 +89,8 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   detail: number; texSize: number; sunDir: THREE.Vector3;
   /** keep small things apart, in squares, so they can be hidden past a detail distance (more draw calls up close, far fewer in all) */
   split?: boolean;
+  /** there's real sunlight (render/sunlight.ts): no shadows painted on the ground */
+  sunlit?: boolean;
   /** let go of the JS copies of vertex arrays once they're on the GPU */
   lean?: boolean;
   /** the map read again with a margin, to draw past the edge as a sketch */
@@ -154,7 +156,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   prof.mark('airport');
   const gear = planPlay(md, world, roads, Math.abs(Math.round(md.proj.lat0 * 1e4) * 5 ^ Math.round(md.proj.lon0 * 1e4)));
   prof.mark('plan playgrounds');
-  const art = new GroundArt(md, groundRoads, { sunDir: opts.sunDir, roofOf: (i) => buildings.infos[i].height, size: opts.texSize, cover });
+  const art = new GroundArt(md, groundRoads, { cast: !opts.sunlit, sunDir: opts.sunDir, roofOf: (i) => buildings.infos[i].height, size: opts.texSize, cover });
   const tex = await art.paintAllAsync(pause);
   dropSourceAfterUpload(tex);
   prof.mark('paint ground');
