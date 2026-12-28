@@ -471,8 +471,11 @@ body.has-rocket .b-rocket { display: flex; }
 .groutes button:hover { background: #ffd400; }
 .groutes { flex: none; max-height: min(170px, 24vh); overflow-y: auto; }
 .chip.tmbtn { background: var(--lime); color: var(--ink); }
+.gsync { align-self: center; margin-left: 2px; padding: 8px 4px; border: 0; background: none; font: 9px var(--mono); letter-spacing: 0; color: var(--cream); opacity: .6; cursor: pointer; white-space: nowrap; text-shadow: 1px 1px 0 var(--ink); }
+.gsync:hover, .gsync:focus-visible { opacity: 1; text-decoration: underline; }
+.gsync.hidden { display: none; }
 .chip.gdbtn { background: var(--yel); color: var(--ink); }
-.gw-c { display: flex; gap: 6px; margin-bottom: 6px; white-space: nowrap; }
+.gw-c { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; white-space: nowrap; }
 
 /* ---- what's this? */
 .bigmap button.on { background: #1ee3ff; }

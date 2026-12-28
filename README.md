@@ -1255,7 +1255,7 @@ until you ask.
   the skater tops out at 70% of full speed, for control; boost is where the speed is.
 - **Sound** can be switched off completely in Settings (the music, effects and the audio engine's
   wake-up all stop), separately from the music and effects volumes.
-- **Sync devices** (`src/cloud/`): optional, and only offered as the last row of Settings. Signing in with
+- **Sync devices** (`src/cloud/`): optional, and only offered as the last row of Settings and a small line of text on the globe screen. Signing in with
   Google (Firebase) keeps your progress the same on every device you do it on: points and power-ups, tags,
   the uncovered map, the field guide, flair, secrets, favorites and their names, routes and your tag design
   (`keep.ts` lists what). Settings, downloaded maps and pictures stay on each device. The save in the browser is

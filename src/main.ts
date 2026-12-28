@@ -831,12 +831,15 @@ const tmChip = h('<div class="chip tmbtn">✎ TAG MAKER</div>');
 tmChip.addEventListener('click', openMaker);
 const gdChip = h('<div class="chip gdbtn">FIELD GUIDE</div>');
 gdChip.addEventListener('click', () => openGuide());
+// (a quiet way to the sync page, where there's one: Settings has it too)
+const syncLink = h('<button type="button" class="gsync hidden"></button>');
+syncLink.addEventListener('click', () => { setup = true; menu.classList.remove('hidden'); menu.classList.add('setup'); syncLink.blur(); openCloud(true); });
 const gwalls = h('<div class="gwalls"></div>');
 gscreen.querySelector('.gside')!.insertBefore(gwalls, gscreen.querySelector('.ghelp'));
 function renderWalls() {
   const list = Graffiti.progress().slice(0, 6);
   gwalls.innerHTML = list.length ? '<div class="gw-h"><span>YOUR WALLS</span></div>' : '';
-  const chips = h('<div class="gw-c"></div>'); chips.append(gdChip, tmChip);
+  const chips = h('<div class="gw-c"></div>'); chips.append(gdChip, tmChip, syncLink);
   gwalls.prepend(chips);
   for (const w of list) {
     const row = h(`<div class="gw"><span></span><b>${w.done}/${w.total}</b></div>`);
@@ -934,11 +937,20 @@ const cloud = makeCloud({
     design = loadDesign();
     renderPresets(); renderWalls(); renderRoutes(); syncFav();
   },
-  changed: () => { if (menuPage === 'cloud' && (paused || setup)) { buildMenu('cloud'); drawMenu(); } },
+  changed: () => { drawSync(); if (menuPage === 'cloud' && (paused || setup)) { buildMenu('cloud'); drawMenu(); } },
 });
 const ago = (t: number) => { const m = Math.floor((Date.now() - t) / 60_000); return m < 1 ? 'JUST NOW' : m < 60 ? `${m} MIN AGO` : m < 1440 ? `${Math.floor(m / 60)} H AGO` : `${Math.floor(m / 1440)} DAYS AGO`; };
 /** DELETE CLOUD SAVE has been pressed once */
 let sure = false;
+/** the sync page was opened from the globe, and goes back there */
+let cloudFromGlobe = false;
+function openCloud(fromGlobe: boolean) { cloudFromGlobe = fromGlobe; sure = false; void cloud.load().catch(() => {}); buildMenu('cloud'); sel = 0; drawMenu(); }
+function drawSync() {
+  syncLink.classList.toggle('hidden', !cloud.available);
+  const on = cloud.signedIn || (cloud.wanted && cloud.state === 'busy');
+  syncLink.textContent = !on ? 'sign in to sync' : cloud.state === 'busy' ? 'syncing…' : cloud.state === 'error' ? 'sync waiting' : '✓ synced';
+}
+drawSync();
 function syncFav() {
   const p = globe.pick;
   starred();
@@ -2065,9 +2077,7 @@ function buildMenu(page: typeof menuPage) {
       { label: 'VOICES', note: 'passers-by, shopkeepers and the rest, chattering in a language of their own', value: () => (settings.voices ? 'ON' : 'OFF'), change: () => { settings.voices = !settings.voices; save(); applyVolumes(); } },
       { label: 'TUNE', value: () => walkman?.track.title ?? '—', change: (d) => { if (d < 0) walkman?.prev(); else walkman?.next(); if (paused) { walkman?.seq?.hold(true); audio?.suspend(); } } },
       { label: ' ', head: true },
-      ...(cloud.available ? [{ label: 'SYNC DEVICES ▸', small: true, value: () => (cloud.signedIn || cloud.wanted ? (cloud.state === 'error' ? 'WAITING' : cloud.state === 'off' ? 'OFF' : 'ON') : 'OFF'), act: () => {
-        sure = false; void cloud.load().catch(() => {}); buildMenu('cloud'); sel = 0; drawMenu();
-      } }] : []),
+      ...(cloud.available ? [{ label: 'SYNC DEVICES ▸', small: true, value: () => (cloud.signedIn || cloud.wanted ? (cloud.state === 'error' ? 'WAITING' : cloud.state === 'off' ? 'OFF' : 'ON') : 'OFF'), act: () => openCloud(false) }] : []),
       { label: '◂ BACK', act: () => menuBack() },
     ];
     // before a square is loaded it's the graphics that matter: those first
@@ -2095,6 +2105,7 @@ function menuKeys(f: typeof input.frame) {
 }
 /** back out of a sub-page, or resume from the main page */
 function menuBack() {
+  if (menuPage === 'cloud' && setup && cloudFromGlobe) { showSetup(false); return; }
   if (menuPage === 'cloud') { buildMenu('settings'); sel = items.findIndex((it) => it.label.startsWith('SYNC DEVICES')); drawMenu(); menu.querySelector('.mitem.sel')?.scrollIntoView({ block: 'nearest' }); return; }
   if (setup) { showSetup(false); return; }
   if (menuPage === 'settings' || menuPage === 'flair' || menuPage === 'powers') {
