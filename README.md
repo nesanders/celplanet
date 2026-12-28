@@ -24,6 +24,8 @@ npm run build      # static site in dist/ (relative paths; deployable to GitHub 
 npm run typecheck
 ```
 
+Setting up the site and its optional device sync, as its owner: [ADMIN.md](ADMIN.md).
+
 Needs a WebGL2 browser and network access to the map services below.
 
 ## Playing

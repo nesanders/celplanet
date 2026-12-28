@@ -1,7 +1,7 @@
 import { CLOUD, type CloudConfig } from './config';
 import type { Fire, Kept } from './fire';
 import { gather, pack, store, unpack } from './keep';
-import { digest, merge, type Save } from './merge';
+import { digest, merge, rejoin, type Save } from './merge';
 
 // The same progress on all your devices, for those who sign in (Settings; nobody's ever asked to).
 // The save in this browser stays the one the game reads and writes. The cloud has one document per
@@ -12,14 +12,21 @@ import { digest, merge, type Save } from './merge';
 // put in this browser's store on the globe; while you skate, a sync just sends.
 
 const NOTE = 'celplanet.cloud', DEVICE = 'celplanet.device', V = 1, BIGGEST = 1_000_000, DEVICES = 20;
-/** this browser's note: whose save it's synced with, how many times, and what was here then */
-interface Note { uid: string; n: number; at: number; base: Save }
-interface Doc { save: Save; dev: Record<string, { n: number; t: number; base: Save }> }
+/**
+ * this browser's note: whose save it's synced with (`on`: still is), how many times, and what was here
+ * then. `line` names the save and any started afresh from a device that had it: signed in to another
+ * of the same line, it's known what the two already have in common
+ */
+interface Note { uid: string; on: boolean; line: string; n: number; at: number; base: Save }
+interface Doc { line: string; save: Save; dev: Record<string, { n: number; t: number; base: Save }> }
 
 export type CloudState = 'off' | 'busy' | 'on' | 'error';
 
 const readNote = (): Note | null => { try { const n = JSON.parse(localStorage.getItem(NOTE) ?? 'null'); return n && typeof n.uid === 'string' ? n : null; } catch { return null; } };
-const device = () => { let d = localStorage.getItem(DEVICE); if (!d) localStorage.setItem(DEVICE, (d = Math.random().toString(36).slice(2, 12))); return d; };
+const name = () => Math.random().toString(36).slice(2, 12);
+const device = () => { let d = localStorage.getItem(DEVICE); if (!d) localStorage.setItem(DEVICE, (d = name())); return d; };
+/** not signed in any more; `gone`: nor is the save there */
+const leaveNote = (gone: boolean) => { const n = readNote(); if (n) store({}, { [NOTE]: JSON.stringify({ ...n, on: false, uid: gone ? '' : n.uid } satisfies Note) }); };
 const once = async <T>(name: string, f: () => Promise<T>): Promise<T> => (navigator.locks ? navigator.locks.request(name, f) as Promise<T> : f());
 class Gone extends Error {}
 class Told extends Error {}
@@ -52,7 +59,7 @@ export class Cloud {
   get email() { return this.fire?.email ?? ''; }
   get at() { return readNote()?.at ?? 0; }
   /** (or was last time, and it hasn't been looked at yet) */
-  get wanted() { return this.available && !!readNote(); }
+  get wanted() { return this.available && !!readNote()?.on; }
 
   private set(state: CloudState, word = '') { this.state = state; this.word = word; this.hooks.changed(); }
 
@@ -88,6 +95,7 @@ export class Cloud {
     await this.sync();
     try { await this.fire?.signOut(); } catch { /* it's only this browser's */ }
     // (the note stays, so signing in again carries on from here)
+    leaveNote(false);
     this.set('off', 'SIGNED OUT · YOUR PROGRESS IS STILL ON THIS DEVICE');
   }
   async remove() {
@@ -96,7 +104,7 @@ export class Cloud {
     const p = this.fire.remove();
     this.set('busy');
     try { await p; } catch (e) { this.set('error', `NOT DELETED: ${this.words(e)}`); return; }
-    localStorage.removeItem(NOTE);
+    leaveNote(true);
     this.set('off', 'CLOUD SAVE DELETED · YOUR PROGRESS IS STILL ON THIS DEVICE');
   }
 
@@ -107,7 +115,11 @@ export class Cloud {
   }
 
   /** now and then: not if there's been one in the last `gap` seconds */
-  nudge(gap: number) { if (this.signedIn && !this.run && Date.now() - this.last > gap * 1000) void this.sync(); }
+  nudge(gap: number) {
+    // (it couldn't be reached at the start: from the top)
+    if (!this.fire) { if (this.state === 'error' && navigator.onLine) void this.start(); return; }
+    if (this.signedIn && !this.run && Date.now() - this.last > gap * 1000) void this.sync();
+  }
   /** the one under way, if there is, or `ms` if that's sooner */
   settled(ms: number): Promise<unknown> { return this.state === 'busy' && this.wanted ? Promise.race([this.run ?? this.loading, new Promise((r) => setTimeout(r, ms))]).catch(() => {}) : Promise.resolve(); }
 
@@ -122,34 +134,35 @@ export class Cloud {
     try { await once('celplanet-sync', () => this.meet(f)); this.set('on'); }
     catch (e) {
       if (e instanceof Gone) {
-        localStorage.removeItem(NOTE);
+        leaveNote(true);
         await f.signOut().catch(() => {});
         this.set('off', 'THE CLOUD SAVE WAS DELETED ON ANOTHER DEVICE · THIS ONE STILL HAS YOUR PROGRESS');
-      } else { console.warn('sync', e); this.set(f.uid ? 'error' : 'off', this.words(e)); }
+      } else { this.set(f.uid ? 'error' : 'off', this.words(e)); }
     }
     this.last = Date.now();
   }
 
   private async meet(f: Fire) {
     const uid = f.uid!, id = device(), old = readNote(), note = old?.uid === uid ? old : null, mine = gather(), held = digest(mine.save);
-    let whole: Save = mine.save, n = 0;
+    let whole: Save = mine.save, n = 0, line = '';
     await f.exchange(async (had: Kept | null) => {
       if (!had && note) throw new Gone();
       if (had && had.v > V) throw new Told('THIS TAB IS AN OLD VERSION OF THE GAME: RELOAD IT');
-      const d: Doc = had ? ((await unpack(had.z)) as Doc) : { save: {}, dev: {} }, me = d.dev[id];
+      const d: Doc = had ? ((await unpack(had.z)) as Doc) : { line: old?.line ?? name(), save: {}, dev: {} }, me = d.dev[id];
+      line = d.line;
       // (if the cloud heard from here once more than there's a note of, the page went before it was made)
       const base = me && me.n > (note?.n ?? 0) ? me.base : note?.base ?? {};
-      whole = merge(base, mine.save, d.save);
+      whole = !note && !me && old?.line === d.line ? rejoin(old.base, mine.save, d.save) : merge(base, mine.save, d.save);
       n = Math.max(me?.n ?? 0, note?.n ?? 0);
       if (had && JSON.stringify(whole) === JSON.stringify(d.save)) return null;
       n++;
       const dev = Object.fromEntries(Object.entries({ ...d.dev, [id]: { n, t: Date.now(), base: held } }).sort((a, b) => b[1].t - a[1].t).slice(0, DEVICES));
-      const z = await pack({ save: whole, dev } satisfies Doc);
+      const z = await pack({ line, save: whole, dev } satisfies Doc);
       if (z.length > BIGGEST) throw new Told('TOO MUCH TO KEEP IN THE CLOUD');
       return { v: V, z };
     });
     this.sent = mine.text;
-    const tell = (base: Save) => ({ [NOTE]: JSON.stringify({ uid, n, at: Date.now(), base } satisfies Note) });
+    const tell = (base: Save) => ({ [NOTE]: JSON.stringify({ uid, on: true, line, n, at: Date.now(), base } satisfies Note) });
     const others = !!(await navigator.locks?.query())?.held?.some((l) => l.name === 'celplanet-play');
     if (this.hooks.canTake() && !others) {
       // (whatever's changed here in the meantime, on top)
@@ -169,6 +182,7 @@ export class Cloud {
   }
 
   private words(e: unknown) {
+    console.warn('sync', e);
     if (e instanceof Told) return e.message;
     return SAY[(e as { code?: string })?.code ?? ''] ?? (navigator.onLine ? 'IT DIDN’T WORK: TRY AGAIN IN A WHILE' : 'NO CONNECTION');
   }

@@ -38,7 +38,7 @@ interface Rec {
 const spot = (p: [number, number]) => `${p[0]},${p[1]}`;
 const recs = (v: unknown) => arr<Rec>(v).filter((r) => r && Array.isArray(r.at) && r.at.length && r.power && Array.isArray(r.power.owned));
 
-function progress(bv: unknown, mv: unknown, tv: unknown): Rec[] {
+function progress(bv: unknown, mv: unknown, tv: unknown, floor: boolean): Rec[] {
   // the same stretch of ground may be one record here and two there (you've skated the square between
   // them since): whatever shares a centre goes together
   const all = [...recs(bv).map((r) => ({ r, from: 0 })), ...recs(mv).map((r) => ({ r, from: 1 })), ...recs(tv).map((r) => ({ r, from: 2 }))];
@@ -53,7 +53,7 @@ function progress(bv: unknown, mv: unknown, tv: unknown): Rec[] {
     if (!m.length) { out.push(...t); continue; }
     if (!t.length) { out.push(...m); continue; }
     const sum = (l: Rec[], f: (r: Rec) => unknown) => l.reduce((s, r) => s + num(f(r)), 0);
-    const add = (f: (r: Rec) => unknown) => Math.max(0, sum(t, f) + sum(m, f) - sum(b, f));
+    const add = (f: (r: Rec) => unknown) => Math.max(floor ? sum(m, f) : 0, sum(t, f) + sum(m, f) - sum(b, f));
     const newest = [...m, ...t].reduce((p, q) => (num(q.t) > num(p.t) ? q : p)), most = (f: (r: Rec) => unknown) => Math.max(...[...m, ...t].map((r) => num(f(r))));
     const at = new Map([...t, ...m].flatMap((r) => r.at).map((p) => [spot(p), p]));
     const owned = union(...t.map((r) => r.power.owned), ...m.map((r) => r.power.owned));
@@ -138,7 +138,7 @@ interface Route { id: string; t0: number; dist: number }
 /** one key's worth */
 function one(key: string, b: unknown, m: unknown, t: unknown): unknown {
   if (m === undefined) return t;
-  if (key === 'celplanet.progress') return progress(b, m, t);
+  if (key === 'celplanet.progress') return progress(b, m, t, false);
   if (key === 'celplanet-favs') return byKey(arr<Fav>(b), arr<Fav>(m), arr<Fav>(t), fav).slice(0, 40);
   if (key === 'celplanet.routes') return byKey(arr<Route>(b), arr<Route>(m), arr<Route>(t), (r) => String(r?.id), (_, x, y) => (num(x.dist) >= num(y.dist) ? x : y), () => false).sort((p, q) => num(q.t0) - num(p.t0)).slice(0, 8);
   if (t === undefined) return m;
@@ -159,6 +159,17 @@ function one(key: string, b: unknown, m: unknown, t: unknown): unknown {
 export function merge(base: Save, mine: Save, theirs: Save): Save {
   const out: Save = {};
   for (const k of new Set([...Object.keys(theirs), ...Object.keys(mine)])) { const v = one(k, base[k], mine[k], theirs[k]); if (v !== undefined) out[k] = v; }
+  return out;
+}
+
+/**
+ * The same, for a device that's synced before but not with this save: one that was started afresh from
+ * another device it had synced with (the old one deleted, or a new account). What they had in common
+ * isn't added twice, nothing here comes out as less than it was, and nothing counts as taken away.
+ */
+export function rejoin(base: Save, mine: Save, theirs: Save): Save {
+  const P = 'celplanet.progress', out = merge({}, mine, theirs);
+  if (mine[P] !== undefined && theirs[P] !== undefined) out[P] = progress(base[P], mine[P], theirs[P], true);
   return out;
 }
 

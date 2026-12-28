@@ -2,7 +2,7 @@
 // Three devices earn, spend, star, unstar and tag, syncing now and then (sometimes with the page
 // gone before it could make its note). In the end everyone must have the same, and it must be what
 // one device doing all of it would have.
-import { digest, merge, orBits, type Save } from '../src/cloud/merge.ts';
+import { digest, merge, orBits, rejoin, type Save } from '../src/cloud/merge.ts';
 
 let seed = 1;
 const rnd = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
@@ -67,6 +67,10 @@ for (run = 0; run < 4000; run++) {
   const rec = (at: number[][], points: number) => ({ at, t: 1, cans: 0, style: 0, best: 0, power: { points, earned: points, owned: [], equipped: [], ladders: 0, superCharge: 0, magCharge: 0, rocketCharge: 0 } });
   const o = merge(digest({ [P]: [rec([[1, 1]], 5), rec([[2, 2]], 7)] }), { [P]: [rec([[1, 1], [2, 2], [3, 3]], 14)] }, { [P]: [rec([[1, 1]], 6), rec([[2, 2]], 7)] })[P] as Any[];
   eq([o.length, o[0].power.points, o[0].at.length], [1, 15, 3], 'joined squares');
+  // the save was deleted, and started again from one device; then another that had synced with it joins
+  const again = (b: number, m: number, t: number) => (rejoin(digest({ [P]: [rec([[1, 1]], b)], ...f(1, 2) }), { [P]: [rec([[1, 1]], m)], ...f(1, 2) }, { [P]: [rec([[1, 1]], t)], ...f(1) })[P] as Any[])[0].power.points;
+  eq([again(50, 50, 50), again(50, 53, 60), again(50, 50, 45)], [50, 63, 50], 'joined again');
+  eq(ids(rejoin(digest(f(1, 2)), f(1, 2), f(1))), [1, 2], 'stars stay, joining again');
   eq(orBits(btoa('\x01\x80'), btoa('\x02\x00')), btoa('\x03\x80'), 'uncovered map');
 }
 console.log(`${run} random runs agree`);
