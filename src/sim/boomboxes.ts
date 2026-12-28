@@ -1,3 +1,4 @@
+import { COAL, INK_HEX } from '../render/style';
 import { cast } from '../render/castshadow';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -33,16 +34,16 @@ interface Kind {
   col: number; trim: number; glow: number;
   look: Partial<Look>;
 }
-const INK = 0x1c1240, CREAM = 0xfffbe8, STEEL = 0xc9d3e0;
+const CREAM = 0xfffbe8, STEEL = 0xc9d3e0;
 export const KINDS: Kind[] = [
   { id: 'strutter', skates: false, carry: 'shoulder', box: 'silver', col: STEEL, trim: 0x2a2440, glow: 0x22e4ff,
     look: { jacket: 0xff3d2e, jacketAlt: 0xffd400, pants: 0x2a2f6b, skate: CREAM, wheel: 0xff3d2e, hairStyle: 'cap', outfit: 'track' } },
-  { id: 'cruiser', skates: true, carry: 'shoulder', box: 'tube', col: 0xff8a1a, trim: 0x14082b, glow: 0xffe14a,
+  { id: 'cruiser', skates: true, carry: 'shoulder', box: 'tube', col: 0xff8a1a, trim: 0x302a5c, glow: 0xffe14a,
     look: { jacket: 0x18c3a0, jacketAlt: 0xff8a1a, pants: 0x241a4a, skate: 0xff8a1a, wheel: 0xffe14a, hairStyle: 'mohawk', goggles: true } },
   { id: 'holder', skates: false, carry: 'overhead', box: 'retro', col: 0xe8364f, trim: CREAM, glow: 0xffe14a,
     look: { jacket: 0xb9a07a, jacketAlt: 0x7a5a3a, pants: 0x3a3f55, skate: CREAM, wheel: 0x7a5a3a, hairStyle: 'bob', shirt: 0xe8364f, dances: ['twostep', 'hops'] } },
   { id: 'backpack', skates: true, carry: null, box: 'stack', col: 0x3b2c8f, trim: 0xb4ff3a, glow: 0xb4ff3a,
-    look: { jacket: 0xb4ff3a, jacketAlt: 0x3b2c8f, pants: 0x14082b, skate: 0xb4ff3a, wheel: 0xff5ac8, hairStyle: 'buns', headphones: true } },
+    look: { jacket: 0xb4ff3a, jacketAlt: 0x3b2c8f, pants: 0x302a5c, skate: 0xb4ff3a, wheel: 0xff5ac8, hairStyle: 'buns', headphones: true } },
   { id: 'carrier', skates: false, carry: 'hand', box: 'twotone', col: 0x7fe0d0, trim: 0xff9ec9, glow: 0xff5ac8,
     look: { jacket: 0xff9ec9, jacketAlt: CREAM, pants: 0x4a6ab0, skate: 0x7fe0d0, wheel: 0xff5ac8, hairStyle: 'topknot' } },
 ];
@@ -74,7 +75,7 @@ const cone = (r: number) => new THREE.ConeGeometry(r, r * 0.42, 14, 1, true).rot
 function makeBox(k: Kind): { group: THREE.Group; cones: THREE.Object3D } {
   const body: Part[] = [], cones: Part[] = [], glow: Part[] = [];
   /** a speaker at (x, y) on a face at z */
-  const speaker = (x: number, y: number, z: number, r: number, face = INK, dome = k.trim) => {
+  const speaker = (x: number, y: number, z: number, r: number, face = COAL, dome = k.trim) => {
     body.push([disc(r * 1.12, 0.012), face, x, y, z], [ring(r, r * 0.13), STEEL, x, y, z + 0.008]);
     cones.push([new THREE.CylinderGeometry(r * 0.32, r * 0.88, 0.035, 14).rotateX(Math.PI / 2), 0x3a3352, x, y, z + 0.018], [new THREE.SphereGeometry(r * 0.32, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2), dome, x, y, z + 0.03]);
   };
@@ -92,18 +93,18 @@ function makeBox(k: Kind): { group: THREE.Group; cones: THREE.Object3D } {
     lights(0, 0.116, 0.084, 12, 0.036);
     handle(0.46, 0.15, 0.07, k.trim); antenna(0.27, 0.16, -0.5);
   } else if (k.box === 'twotone') {
-    body.push([rb(0.74, 0.21, 0.19, 0.04), k.col, 0, -0.085, 0], [rb(0.74, 0.17, 0.18, 0.04), k.trim, 0, 0.09, 0], [rb(0.2, 0.13, 0.02, 0.02), CREAM, 0, -0.08, 0.097], [rb(0.14, 0.06, 0.02, 0.01), INK, 0, -0.075, 0.103]);
+    body.push([rb(0.74, 0.21, 0.19, 0.04), k.col, 0, -0.085, 0], [rb(0.74, 0.17, 0.18, 0.04), k.trim, 0, 0.09, 0], [rb(0.2, 0.13, 0.02, 0.02), CREAM, 0, -0.08, 0.097], [rb(0.14, 0.06, 0.02, 0.01), COAL, 0, -0.075, 0.103]);
     for (const s of [-1, 1]) { speaker(s * 0.235, -0.06, 0.097, 0.115, CREAM, k.trim); speaker(s * 0.235, 0.115, 0.091, 0.036, CREAM, k.col); body.push([disc(0.024, 0.03, 10), k.col, s * 0.05, 0.05, 0.095]); }
     lights(0, 0.12, 0.093, 8, 0.03);
     handle(0.4, 0.165, 0.1, CREAM); antenna(-0.3, 0.17, 0.35);
   } else if (k.box === 'retro') {
-    body.push([rb(0.62, 0.3, 0.16, 0.06), k.col], [rb(0.6, 0.02, 0.166, 0.006), k.trim, 0, 0.06, 0], [rb(0.18, 0.08, 0.02, 0.02), k.trim, 0, -0.04, 0.08], [rb(0.13, 0.04, 0.02, 0.008), INK, 0, -0.04, 0.086]);
+    body.push([rb(0.62, 0.3, 0.16, 0.06), k.col], [rb(0.6, 0.02, 0.166, 0.006), k.trim, 0, 0.06, 0], [rb(0.18, 0.08, 0.02, 0.02), k.trim, 0, -0.04, 0.08], [rb(0.13, 0.04, 0.02, 0.008), COAL, 0, -0.04, 0.086]);
     speaker(-0.19, -0.03, 0.081, 0.09, k.trim, 0xffe14a); speaker(0.19, -0.03, 0.081, 0.09, k.trim, 0xffe14a);
     lights(0, 0.098, 0.08, 9, 0.042);
     handle(0.42, 0.13, 0.055, k.trim); antenna(0.24, 0.14, -0.7);
   } else if (k.box === 'stack') {
     body.push([rb(0.42, 0.62, 0.2, 0.04), k.col], [rb(0.44, 0.05, 0.21, 0.02), k.trim, 0, 0.29, 0], [rb(0.44, 0.05, 0.21, 0.02), k.trim, 0, -0.29, 0]);
-    speaker(0, -0.12, 0.102, 0.14, INK, k.trim); speaker(-0.095, 0.13, 0.102, 0.068, INK, 0xff5ac8); speaker(0.095, 0.13, 0.102, 0.068, INK, 0xff5ac8);
+    speaker(0, -0.12, 0.102, 0.14, COAL, k.trim); speaker(-0.095, 0.13, 0.102, 0.068, COAL, 0xff5ac8); speaker(0.095, 0.13, 0.102, 0.068, COAL, 0xff5ac8);
     lights(0, 0.235, 0.104, 8, 0.04);
     for (const s of [-1, 1]) body.push([rb(0.05, 0.4, 0.04, 0.015), k.trim, s * 0.13, 0.05, -0.12]);
   }
@@ -111,16 +112,16 @@ function makeBox(k: Kind): { group: THREE.Group; cones: THREE.Object3D } {
   let conesAt: THREE.Object3D = group;
   if (k.box === 'tube') {
     // (drawn with its front to +z like the others, then laid along x)
-    body.push([new THREE.CylinderGeometry(0.14, 0.14, 0.62, 16, 1).rotateX(Math.PI / 2), k.col], [ring(0.142, 0.022), k.trim, 0, 0, 0.3], [ring(0.142, 0.022), k.trim, 0, 0, -0.3], [disc(0.13, 0.02, 16), INK, 0, 0, -0.31],
+    body.push([new THREE.CylinderGeometry(0.14, 0.14, 0.62, 16, 1).rotateX(Math.PI / 2), k.col], [ring(0.142, 0.022), k.trim, 0, 0, 0.3], [ring(0.142, 0.022), k.trim, 0, 0, -0.3], [disc(0.13, 0.02, 16), COAL, 0, 0, -0.31],
       [rb(0.06, 0.05, 0.4, 0.02), k.trim, 0.13, 0.03, 0], [rb(0.05, 0.045, 0.3, 0.015), k.trim, 0, 0.18, 0]);
     for (const z of [-0.13, 0.13]) body.push([rb(0.04, 0.05, 0.03, 0.01), k.trim, 0, 0.15, z]);
-    speaker(0, 0, 0.312, 0.112, INK, k.glow);
+    speaker(0, 0, 0.312, 0.112, COAL, k.glow);
     for (const z of [-0.2, 0.2]) glow.push([ring(0.142, 0.01), 0, 0, 0, z]);
     conesAt = new THREE.Group(); conesAt.rotation.y = Math.PI / 2; group.add(conesAt);
   }
-  const shell = new THREE.Mesh(merged(body, true), toon(0xffffff, { rim: 0.4, rimColor: 0xfff2d0, vertexColors: true }));
-  addOutline(shell, 0.016, INK, false);
-  const beat = new THREE.Mesh(merged(cones, true), toon(0xffffff, { vertexColors: true, rim: 0.2 }));
+  const shell = new THREE.Mesh(merged(body, true), toon(0xffffff, { vertexColors: true }));
+  addOutline(shell, 0.016, INK_HEX, false);
+  const beat = new THREE.Mesh(merged(cones, true), toon(0xffffff, { vertexColors: true }));
   const lit = new THREE.Mesh(merged(glow, false), toon(k.glow, { emissive: k.glow, emissiveIntensity: 0.9 }));
   // (the cones move about the face they sit in)
   const face = k.box === 'tube' ? 0.312 : k.box === 'stack' ? 0.102 : k.box === 'twotone' ? 0.094 : 0.078;

@@ -1,3 +1,4 @@
+import { stepped } from '../render/style';
 import * as THREE from 'three';
 import type { MapData } from '../geo/mapdata';
 import { Oriented, type World } from './collision';
@@ -278,7 +279,7 @@ function paintAd(g: CanvasRenderingContext2D, x: number, y: number, k: number, s
   g.save();
   g.beginPath(); g.rect(x, y, W, H); g.clip();
   const grad = g.createLinearGradient(x, y, x + W, y + H);
-  grad.addColorStop(0, pal[0]); grad.addColorStop(1, pal[2]);
+  stepped(grad, pal[0], pal[2], 5);
   g.fillStyle = grad; g.fillRect(x, y, W, H);
   const kind = k % 5;
   // stripes or rays behind

@@ -427,7 +427,7 @@ export function* buildDecks(md: MapData, world: World, el: Elevation, B: Batcher
   const side = toon(0xd8d0e8, { bands: 3 });
   const under = toon(0x8a7fa8, { bands: 2 });
   const pillar = toon(0xc8c0dc, { bands: 3 });
-  const railMat = toon(0xfff2a8, { rim: 0.3 });
+  const railMat = toon(0xfff2a8);
   const postMat = toon(0x6a5a90);
   const up = new THREE.Vector3(0, 1, 0);
   const made: Rail[] = [];

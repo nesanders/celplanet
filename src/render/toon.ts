@@ -3,7 +3,7 @@ import { COLORS } from '../config';
 import { keepAlive } from './dispose';
 
 // ---------------------------------------------------------------------------
-// Cel shading kit: hard-banded toon materials, rim light, inverted-hull ink.
+// Cel shading kit: hard-banded toon materials, flat wear, inverted-hull ink (the look: style.ts).
 // Everything here is cheap enough for integrated GPUs: no shadow maps, no
 // post passes, just two draw calls per outlined mesh.
 // ---------------------------------------------------------------------------
@@ -12,7 +12,7 @@ import { keepAlive } from './dispose';
 // hand-painted cels shade (and the gradient map's red channel alone would only give grey).
 THREE.ShaderChunk.gradientmap_pars_fragment = THREE.ShaderChunk.gradientmap_pars_fragment.replace(
   'return vec3( texture2D( gradientMap, coord ).r );', 'return texture2D( gradientMap, coord ).rgb;');
-const SHADE_TINT = [0.86, 0.8, 1.22], LIT_TINT = [1.02, 1.0, 0.97];
+const SHADE_TINT = [0.87, 0.83, 1.17], LIT_TINT = [1.02, 1.0, 0.97];
 
 function makeGradient(steps: number[]): THREE.DataTexture {
   const data = new Uint8Array(steps.length * 4);
@@ -31,6 +31,8 @@ function makeGradient(steps: number[]): THREE.DataTexture {
 
 /** Two hard bands: classic early-2000s cel look. */
 export const GRADIENT_2 = keepAlive(makeGradient([0.42, 1.0]));
+/** People: a lighter shade, so whoever's about stands out from the street they're on, in the sun or not. */
+export const GRADIENT_FOLK = keepAlive(makeGradient([0.6, 1.0]));
 /** Three bands for large environment surfaces so curvature still reads. */
 export const GRADIENT_3 = keepAlive(makeGradient([0.38, 0.72, 1.0]));
 
@@ -75,8 +77,6 @@ export const NOISE_TEX = (() => {
 
 export interface ToonOpts {
   map?: THREE.Texture | null;
-  rim?: number; // rim light strength 0..1
-  rimColor?: THREE.ColorRepresentation;
   bands?: 2 | 3;
   emissive?: THREE.ColorRepresentation;
   emissiveIntensity?: number;
@@ -98,7 +98,7 @@ export const FLOOD = { value: 0 };
 
 const matCache = new Map<string, THREE.MeshToonMaterial>();
 /** Surface detail strength and the contact-shade floor (shared by every environment material). */
-export const SURFACE = { detail: 0.16, ao: 0.62 };
+export const SURFACE = { detail: 0.07, ao: 0.62 };
 
 export function toon(color: THREE.ColorRepresentation, opts: ToonOpts = {}): THREE.MeshToonMaterial {
   // characters (vertex-coloured) and transparent decals skip the surface detail
@@ -106,12 +106,12 @@ export function toon(color: THREE.ColorRepresentation, opts: ToonOpts = {}): THR
   const volume = opts.volume ?? false;
   const mask = opts.paintMask ?? false;
   const key = !opts.map && !opts.transparent
-    ? `${new THREE.Color(color).getHex()}|${opts.rim ?? 0}|${opts.bands ?? 2}|${opts.emissive ?? ''}|${opts.emissiveIntensity ?? ''}|${opts.side ?? 0}|${opts.vertexColors ? 1 : 0}|${detail ? 1 : 0}|${volume ? 1 : 0}|${mask ? 1 : 0}|${opts.thin ? 1 : 0}`
+    ? `${new THREE.Color(color).getHex()}|${opts.bands ?? 2}|${opts.emissive ?? ''}|${opts.emissiveIntensity ?? ''}|${opts.side ?? 0}|${opts.vertexColors ? 1 : 0}|${detail ? 1 : 0}|${volume ? 1 : 0}|${mask ? 1 : 0}|${opts.thin ? 1 : 0}`
     : '';
   if (key && matCache.has(key)) return matCache.get(key)!;
   const m = new THREE.MeshToonMaterial({
     color,
-    gradientMap: opts.bands === 3 ? GRADIENT_3 : GRADIENT_2,
+    gradientMap: volume ? GRADIENT_FOLK : opts.bands === 3 ? GRADIENT_3 : GRADIENT_2,
     map: opts.map ?? null,
     side: opts.side ?? THREE.FrontSide,
     transparent: opts.transparent ?? false,
@@ -121,7 +121,6 @@ export function toon(color: THREE.ColorRepresentation, opts: ToonOpts = {}): THR
     m.emissive = new THREE.Color(opts.emissive);
     m.emissiveIntensity = opts.emissiveIntensity ?? 1;
   }
-  const rim = opts.rim ?? 0;
   if (opts.thin) {
     // (the picture's alpha is spare: half there marks them for the line pass, post.ts)
     m.onBeforeCompile = (s) => {
@@ -131,11 +130,8 @@ export function toon(color: THREE.ColorRepresentation, opts: ToonOpts = {}): THR
         .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n gl_FragColor.a = 0.5;');
     };
     m.customProgramCacheKey = () => 'toon|thin';
-  } else if (rim > 0 || detail || volume || mask) {
-    const rimColor = new THREE.Color(opts.rimColor ?? 0xffffff);
+  } else if (detail || volume || mask) {
     m.onBeforeCompile = (shader) => {
-      shader.uniforms.uRim = { value: rim };
-      shader.uniforms.uRimColor = { value: rimColor };
       shader.uniforms.uNoise = { value: NOISE_TEX };
       shader.uniforms.uDetail = { value: SURFACE.detail };
       shader.uniforms.uAO = { value: SURFACE.ao };
@@ -161,34 +157,21 @@ export function toon(color: THREE.ColorRepresentation, opts: ToonOpts = {}): THR
       }
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
-          uniform float uRim; uniform vec3 uRimColor;
           ${detail || volume ? 'varying vec3 vWPos; varying vec3 vWNrm;' : ''}
           ${detail ? 'uniform sampler2D uNoise; uniform float uDetail;' : ''}`)
         .replace('#include <color_fragment>', `#include <color_fragment>
           ${detail ? `{
-            // world-space speckle at two scales, projected along the surface's dominant axis
+            // a few big flat patches of wear, hard-edged, laid along the surface's dominant axis
             vec3 an = abs(vWNrm);
             vec2 duv = an.y > 0.6 ? vWPos.xz : (an.x > an.z ? vWPos.zy : vWPos.xy);
-            float n1 = texture2D(uNoise, duv * 0.34).r;
-            float n2 = texture2D(uNoise, duv * 0.028 + 0.37).r;
-            float det = mix(1.0 - uDetail, 1.0 + uDetail * 0.4, smoothstep(0.2, 0.8, n1))
-                      * mix(1.0 - uDetail * 0.9, 1.0 + uDetail * 0.3, smoothstep(0.25, 0.75, n2));
-            diffuseColor.rgb *= det;
+            float n2 = texture2D(uNoise, duv * 0.045 + 0.37).r, w2 = max(fwidth(n2), 0.004);
+            diffuseColor.rgb *= 1.0 - uDetail * (1.0 - smoothstep(0.4 - w2, 0.4 + w2, n2));
           }` : ''}
           ${volume ? `{
             float down = 1.0 - smoothstep(-0.75, 0.15, normalize(vWNrm).y);
             diffuseColor.rgb *= mix(vec3(1.0), vec3(0.72, 0.7, 0.86), down);
-          }` : ''}`)
-        .replace(
-          '#include <opaque_fragment>',
-          `{
-            float rimF = 1.0 - max(dot(normalize(vViewPosition), normal), 0.0);
-            outgoingLight += uRimColor * smoothstep(0.62, 0.68, rimF) * uRim;
-          }
-          #include <opaque_fragment>`,
-        );
+          }` : ''}`);
     };
-    // (the rim's strength is a uniform: the same program does them all)
     m.customProgramCacheKey = () => `toon|d${detail ? 1 : 0}|v${volume ? 1 : 0}|m${mask ? 1 : 0}`;
   }
   // nothing but its colour sets it apart: whatever wears it can be merged with others, coloured by vertex

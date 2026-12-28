@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../core/math';
 import { FONT_BLOCK, FONT_TAG, PALETTES, graffitiPiece } from './textures';
+import { INK } from './style';
 import { posterArt, wallTag, tagWordOf } from './wallart';
 import { keepAlive } from './dispose';
 import { GPU } from '../core/gpu';
@@ -15,7 +16,7 @@ import { signKind, bigIndex, KIND_WORD, RECIPE_NAMES, STREET_LEVEL } from './big
 // sticker-bombed walls, vending machines, and painted detail on the ground that reads up close.
 // Everything is drawn on canvases from a fixed seed, so every player sees the same city.
 
-export const INK = '#1a1030';
+export { INK };
 
 export type Facade = 'glass' | 'flats' | 'house' | 'shed' | 'stone' | 'gothic' | 'islamic' | 'eastasian' | 'castle' | 'indic' | 'park';
 /** the landmark dresses: no shops, no tags, no rooms behind the windows */
@@ -42,15 +43,12 @@ export function inkRect(g: CanvasRenderingContext2D, x: number, y: number, w: nu
   g.strokeStyle = INK; g.lineWidth = ink; g.strokeRect(x, y, w, h);
 }
 
-/** Grime running down a wall from a ledge: soft tapered streaks. */
+/** Grime running down a wall from a ledge: flat tapered runs. */
 export function drips(g: CanvasRenderingContext2D, r: () => number, x: number, y: number, w: number, len: number, alpha = 0.16) {
   const n = 2 + Math.floor(r() * 4);
   for (let i = 0; i < n; i++) {
     const dx = x + r() * w, l = len * (0.4 + r() * 0.6), ww = 2 + r() * 5;
-    const gr = g.createLinearGradient(0, y, 0, y + l);
-    gr.addColorStop(0, `rgba(40,20,70,${alpha})`);
-    gr.addColorStop(1, 'rgba(40,20,70,0)');
-    g.fillStyle = gr;
+    g.fillStyle = `rgba(20,8,43,${alpha * 0.8})`;
     g.beginPath(); g.moveTo(dx - ww / 2, y); g.lineTo(dx + ww / 2, y); g.lineTo(dx + ww * 0.15, y + l); g.lineTo(dx - ww * 0.15, y + l); g.fill();
   }
 }
@@ -495,9 +493,7 @@ function castleFacade(g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, 
   // weathering
   for (let i = 0; i < 14; i++) {
     const x = r() * S, y = r() * S, l = 60 + r() * 140;
-    const gr = g.createLinearGradient(0, y, 0, y + l);
-    gr.addColorStop(0, 'rgba(60,70,50,0.2)'); gr.addColorStop(1, 'rgba(60,70,50,0)');
-    g.fillStyle = gr; g.fillRect(x, y, 6 + r() * 14, l);
+    g.fillStyle = 'rgba(60,70,50,0.13999999999999999)'; g.fillRect(x, y, 6 + r() * 14, l);
   }
   for (let bx = 0; bx < 4; bx++) {
     const cx = bx * B + B / 2;
@@ -640,9 +636,7 @@ function paintFacade(g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, k
     }
     for (let i = 0; i < 10; i++) {
       const x = r() * S, y = r() * S, l = 40 + r() * 120;
-      const gr = g.createLinearGradient(0, y, 0, y + l);
-      gr.addColorStop(0, 'rgba(170,80,30,0.35)'); gr.addColorStop(1, 'rgba(170,80,30,0)');
-      g.fillStyle = gr; g.fillRect(x, y, 4 + r() * 8, l);
+      g.fillStyle = 'rgba(170,80,30,0.24499999999999997)'; g.fillRect(x, y, 4 + r() * 8, l);
     }
     for (let fy = 0; fy < 4; fy++) {
       const y = fy * B;
@@ -896,9 +890,7 @@ export function* paintStorefronts(seed: number, loc: Locale = EN): Generator<voi
       if (withChar) wallTag(g, r, x + W * 0.5, 90, W * 0.56, 240, seed * 67 + j, loc, 5);
     }
     // pavement grime along the foot of the wall, and a kerb band below ground level
-    const gr = g.createLinearGradient(0, H - 60, 0, H);
-    gr.addColorStop(0, 'rgba(40,20,70,0)'); gr.addColorStop(1, 'rgba(40,20,70,0.3)');
-    g.fillStyle = gr; g.fillRect(x, H - 60, W, 60);
+    g.fillStyle = 'rgba(20,8,43,0.18)'; g.fillRect(x, H - 34, W, 34);
     g.fillStyle = '#5a5470'; g.fillRect(x, H - 8, W, 8);
     // party wall between bays
     g.fillStyle = INK; g.fillRect(x, 0, 3, H);
@@ -958,9 +950,7 @@ export function tinTexture(seed: number): THREE.CanvasTexture {
   g.fillStyle = 'rgba(40,25,80,0.25)'; g.fillRect(0, 126, S, 2); // sheet overlap
   for (let i = 0; i < 4; i++) {
     const x = r() * S, y = r() * S, l = 30 + r() * 60;
-    const gr = g.createLinearGradient(0, y, 0, y + l);
-    gr.addColorStop(0, 'rgba(170,80,30,0.25)'); gr.addColorStop(1, 'rgba(170,80,30,0)');
-    g.fillStyle = gr; g.fillRect(x, y, 4 + r() * 6, l);
+    g.fillStyle = 'rgba(170,80,30,0.175)'; g.fillRect(x, y, 4 + r() * 6, l);
   }
   return tex(c);
 }
@@ -989,8 +979,9 @@ export function roofTexture(seed: number): THREE.CanvasTexture {
 }
 
 // ---------------------------------------------------------------------------
-// Ground detail: three tiling patterns packed into one texture, one per channel, blended in by
-// the colour of the painted map under them (asphalt, grass, paving). 0.5 means "no change".
+// Ground detail: three tiling patterns packed into one texture, one per channel, laid on by the
+// colour of the painted map under them (asphalt, grass, paving). 0.5 means "no change"; what's darker
+// or lighter than that is cut to a flat tone with a hard edge, so close to it's as clean as from afar.
 // ---------------------------------------------------------------------------
 
 export const GROUND_DETAIL = (() => {
@@ -1003,9 +994,8 @@ export const GROUND_DETAIL = (() => {
     return g.getImageData(0, 0, S, S).data;
   };
   const wrap = (g: CanvasRenderingContext2D, fn: (ox: number, oy: number) => void) => { for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) fn(ox, oy); };
-  // asphalt: aggregate speckle, a few patched squares and black cracks
+  // asphalt: a few patched squares and black cracks
   const asph = layer((g) => {
-    for (let i = 0; i < 2600; i++) { const v = r() < 0.5 ? 100 + r() * 20 : 140 + r() * 30; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(r() * S, r() * S, 1 + r() * 2, 1 + r() * 2); }
     for (let i = 0; i < 2; i++) { const x = r() * S, y = r() * S, w = 30 + r() * 50, hh = 20 + r() * 40; wrap(g, (ox, oy) => { g.fillStyle = 'rgb(104,104,104)'; g.fillRect(x + ox, y + oy, w, hh); g.strokeStyle = 'rgb(80,80,80)'; g.lineWidth = 2; g.strokeRect(x + ox, y + oy, w, hh); }); }
     for (let i = 0; i < 5; i++) {
       let x = r() * S, y = r() * S, a = r() * Math.PI * 2;
@@ -1016,22 +1006,27 @@ export const GROUND_DETAIL = (() => {
   });
   // grass: cel clumps in two tones with light blade strokes
   const grass = layer((g) => {
-    for (let i = 0; i < 40; i++) { const x = r() * S, y = r() * S, rr = 10 + r() * 24; wrap(g, (ox, oy) => { g.fillStyle = 'rgb(104,104,104)'; g.beginPath(); g.ellipse(x + ox, y + oy, rr, rr * 0.6, 0, 0, 7); g.fill(); }); }
-    for (let i = 0; i < 700; i++) {
-      const x = r() * S, y = r() * S, l = 4 + r() * 6;
-      g.strokeStyle = r() < 0.6 ? 'rgb(170,170,170)' : 'rgb(90,90,90)'; g.lineWidth = 1.5;
+    // (a clump: a little heap of tufts, ragged along the top)
+    for (let i = 0; i < 16; i++) {
+      const x = r() * S, y = r() * S, w = 10 + r() * 16, tips = Array.from({ length: 7 }, () => 3 + r() * 7);
+      wrap(g, (ox, oy) => {
+        g.fillStyle = 'rgb(104,104,104)'; g.beginPath(); g.moveTo(x + ox - w, y + oy);
+        tips.forEach((t, k) => { g.lineTo(x + ox - w + ((k + 0.3) / 7) * 2 * w, y + oy - t); g.lineTo(x + ox - w + ((k + 1) / 7) * 2 * w, y + oy - t * 0.25); });
+        g.quadraticCurveTo(x + ox, y + oy + w * 0.5, x + ox - w, y + oy); g.fill();
+      });
+    }
+    for (let i = 0; i < 150; i++) {
+      const x = r() * S, y = r() * S, l = 5 + r() * 7;
+      g.strokeStyle = r() < 0.6 ? 'rgb(210,210,210)' : 'rgb(70,70,70)'; g.lineWidth = 2;
       g.beginPath(); g.moveTo(x, y); g.lineTo(x + (r() - 0.5) * 3, y - l); g.stroke();
     }
   });
-  // paving: square slabs with dark joints and a slight per-slab shade
+  // paving: square slabs with dark joints, some of them a shade darker
   const pave = layer((g) => {
     const T = S / 4;
-    for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { const v = 118 + Math.floor(r() * 26); g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(i * T, j * T, T, T); }
-    g.fillStyle = 'rgb(70,70,70)';
+    for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { const v = r() < 0.3 ? 104 : 140; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(i * T, j * T, T, T); }
+    g.fillStyle = 'rgb(40,40,40)';
     for (let k = 0; k < S; k += T) { g.fillRect(k, 0, 2, S); g.fillRect(0, k, S, 2); }
-    g.fillStyle = 'rgb(160,160,160)';
-    for (let k = 0; k < S; k += T) { g.fillRect(k + 2, 0, 1, S); g.fillRect(0, k + 2, S, 1); }
-    for (let i = 0; i < 6; i++) { const x = r() * S, y = r() * S; g.fillStyle = 'rgb(100,100,100)'; g.beginPath(); g.arc(x, y, 3 + r() * 4, 0, 7); g.fill(); }
   });
   const data = new Uint8Array(S * S * 4);
   for (let i = 0; i < S * S; i++) { data[i * 4] = asph[i * 4]; data[i * 4 + 1] = grass[i * 4]; data[i * 4 + 2] = pave[i * 4]; data[i * 4 + 3] = 255; }
@@ -1054,7 +1049,7 @@ export function addGroundDetail(m: THREE.Material) {
     prev.call(m, shader, renderer);
     shader.uniforms.uGround = { value: GROUND_DETAIL };
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uGround;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uGround;\nfloat cutAt(float v, float t) { float w = max(fwidth(v) * 0.7, 0.02); return smoothstep(t - w, t + w, v); }')
       .replace('#include <map_fragment>', `#include <map_fragment>
         {
           vec3 c = diffuseColor.rgb;
@@ -1075,18 +1070,18 @@ export function addGroundDetail(m: THREE.Material) {
           // (each lookup only where it shows: most of the ground on screen needs one or none)
           vec3 k = vec3(1.0);
           if (fade > 0.0) {
-            if (asphW > 0.001) k.x = mix(1.0, 0.35 + texture2D(uGround, vWPos.xz / 9.0).r * 1.3, asphW * fade);
-            if (grassW > 0.001) k.y = mix(1.0, 0.5 + texture2D(uGround, vWPos.xz / 7.0).g, grassW * fade);
-            if (paveW > 0.001) k.z = mix(1.0, 0.55 + texture2D(uGround, vWPos.xz / 4.0).b * 0.9, paveW * fade);
+            if (asphW > 0.001) { float v = texture2D(uGround, vWPos.xz / 9.0).r; k.x = mix(1.0, mix(0.5, mix(0.86, 1.0, cutAt(v, 0.45)), cutAt(v, 0.27)), asphW * fade); }
+            if (grassW > 0.001) { float v = texture2D(uGround, vWPos.xz / 7.0).g; k.y = mix(1.0, mix(0.88, 1.0, cutAt(v, 0.45)) + 0.13 * cutAt(v, 0.62), grassW * fade); }
+            if (paveW > 0.001) { float v = texture2D(uGround, vWPos.xz / 4.0).b; k.z = mix(1.0, mix(0.7, mix(0.93, 1.0, cutAt(v, 0.47)), cutAt(v, 0.3)), paveW * fade); }
           }
           float m = k.x * k.y * k.z;
-          // rock: coarse grit and cracks that read from further away; snow: a faint drifted sheen
+          // rock: slabs and cracks that read from further away; snow: faint drifts
           float rockFade = 1.0 - smoothstep(120.0, 320.0, vd);
           if (rockW * rockFade > 0.001) {
             float rk = texture2D(uGround, vWPos.xz / 5.0 + 0.37).r, rk2 = texture2D(uGround, vWPos.xz / 23.0).r;
-            m *= mix(1.0, (0.55 + rk * 0.9) * (0.75 + rk2 * 0.5), rockW * rockFade);
+            m *= mix(1.0, mix(0.6, mix(0.86, 1.0, cutAt(rk, 0.45)), cutAt(rk, 0.27)) * mix(0.84, 1.0, cutAt(rk2, 0.45)), rockW * rockFade);
           }
-          if (snowW * fade > 0.001) m *= mix(1.0, 0.93 + texture2D(uGround, vWPos.xz / 31.0 + 0.11).g * 0.12, snowW * fade);
+          if (snowW * fade > 0.001) m *= mix(1.0, mix(0.955, 1.0, cutAt(texture2D(uGround, vWPos.xz / 31.0 + 0.11).g, 0.45)), snowW * fade);
           diffuseColor.rgb *= m;
         }`);
   };

@@ -6,7 +6,9 @@
 // texture for it.
 
 export type G = CanvasRenderingContext2D;
-export const INK = '#170a2e', LINE = 0.042;
+import { INK } from './style';
+export { INK };
+export const LINE = 0.042;
 const BRIGHT = 212;
 
 /** what's being painted on (the callers' curves and clips use it too) */

@@ -421,18 +421,14 @@ function surfacePatterns(g: CanvasRenderingContext2D, P: GroundPainter, k: numbe
       c.beginPath(); c.roundRect(x + 1, y + 1, w - 2, s / rows - 2, 2.5); c.fill();
     }
   }, 48, g);
-  // gravel: speckle on tan
+  // gravel: flat tan with a scatter of pebbles
   const gravel = pattern((c, s) => {
-    c.fillStyle = '#cdb894'; c.fillRect(0, 0, s, s);
+    c.fillStyle = '#cdb48c'; c.fillRect(0, 0, s, s);
     let h = 7;
-    for (let i = 0; i < 140; i++) {
-      h = (h * 16807) % 2147483647;
-      const x = h % s; h = (h * 16807) % 2147483647; const y = h % s;
-      c.fillStyle = i % 3 ? 'rgba(120,96,70,0.5)' : 'rgba(250,240,220,0.7)';
-      c.fillRect(x, y, 1.6, 1.6);
-    }
+    const next = (m: number) => (h = (h * 16807) % 2147483647) % m;
+    for (let i = 0; i < 9; i++) { const x = 4 + next(s - 8), y = 4 + next(s - 8), q = 1.6 + next(10) / 6; c.fillStyle = i % 3 ? '#ab9068' : '#e6d4ae'; c.beginPath(); c.ellipse(x, y, q * 1.3, q, next(6), 0, 7); c.fill(); }
   }, 48, g);
-  return { 2: at(slabs, 1.2, 32), 3: at(setts, 0.9, 48), 4: at(gravel, 1.6, 48) };
+  return { 2: at(slabs, 1.2, 32), 3: at(setts, 0.9, 48), 4: at(gravel, 2.2, 48) };
 }
 
 function pattern(draw: (g: CanvasRenderingContext2D, s: number) => void, s: number, g0: CanvasRenderingContext2D) {

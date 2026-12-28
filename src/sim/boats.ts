@@ -109,7 +109,7 @@ export class Boats implements Actor {
   readonly waters: { kind: Water; ha: number; most: number; boats: number }[] = [];
   private chart: Chart | null = null;
   private stocks = new Map<BoatKind, { st: BoatStock; meshes: THREE.InstancedMesh[]; body: THREE.InstancedMesh; glass: THREE.InstancedMesh | null; work: THREE.InstancedMesh | null; used: number }>();
-  private glass = toon(0x33406e, { detail: false, rim: 0.5, emissive: 0xffd98a, emissiveIntensity: 0 }).clone();
+  private glass = toon(0x33406e, { detail: false, emissive: 0xffd98a, emissiveIntensity: 0 }).clone();
   private wake: THREE.InstancedMesh | null = null;
   private view = new View();
   private rnd: () => number;
@@ -161,7 +161,7 @@ export class Boats implements Actor {
       }
       if (put1) this.waters.push({ kind, ha, most: b.most, boats: put1 });
     }
-    const mat = toon(0xffffff, { vertexColors: true, detail: false, paintMask: true, rim: 0.3, bands: 3 });
+    const mat = toon(0xffffff, { vertexColors: true, detail: false, paintMask: true, bands: 3 });
     for (const b of this.list) { const e = this.stocks.get(b.st.kind); if (e) e.used++; else this.stocks.set(b.st.kind, { st: b.st, meshes: [], body: null!, glass: null, work: null, used: 1 }); }
     for (const [k, e] of this.stocks) {
       const mesh = (g: THREE.BufferGeometry, m: THREE.Material) => { const i = new THREE.InstancedMesh(g, m, e.used * (g === e.st.work?.geo ? 2 : 1)); i.name = `boat ${k}`; i.frustumCulled = false; i.count = 0; i.visible = false; this.group.add(i); e.meshes.push(i); return i; };

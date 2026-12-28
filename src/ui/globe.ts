@@ -20,15 +20,26 @@ export function vecToLl(v: THREE.Vector3) {
 
 interface EarthData { land: number[][]; borders: number[][]; countries: [string, number, number, number][] }
 
+/** the globe's paint: flat bands from pole to pole, each starting at [how far down, its colour] along a wavering edge */
+function bands(g: CanvasRenderingContext2D, W: number, H: number, list: [number, string][], waver: number) {
+  list.forEach(([at, colour], n) => {
+    g.fillStyle = colour; g.beginPath(); g.moveTo(0, H);
+    // (whole waves round the world, so the two ends meet)
+    for (let i = 0; i <= 240; i++) {
+      const a = (i / 240) * Math.PI * 2;
+      g.lineTo((i / 240) * W, n ? H * (at + waver * (0.007 * Math.sin(a * 5 + n * 2.1) + 0.005 * Math.sin(a * 13 + n * 4.7) + 0.003 * Math.sin(a * 29 + n))) : 0);
+    }
+    g.lineTo(W, H); g.fill();
+  });
+}
+
 async function earthTexture(maxTex: number): Promise<{ tex: THREE.CanvasTexture; data: EarthData | null }> {
   const W = globeWidth(maxTex), H = W / 2, k = W / 4096;
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const g = c.getContext('2d')!;
-  // ocean: deep blue with a latitude band shift
-  const og = g.createLinearGradient(0, 0, 0, H);
-  og.addColorStop(0, '#2a3f9a'); og.addColorStop(0.3, '#2a6cf0'); og.addColorStop(0.5, '#23a0f0'); og.addColorStop(0.7, '#2a6cf0'); og.addColorStop(1, '#2a3f9a');
-  g.fillStyle = og; g.fillRect(0, 0, W, H);
+  // ocean: blue, deeper toward the poles, in flat bands
+  bands(g, W, H, [[0, '#2a3f9a'], [0.14, '#2650c4'], [0.26, '#2a6cf0'], [0.4, '#2586f0'], [0.6, '#2a6cf0'], [0.74, '#2650c4'], [0.86, '#2a3f9a']], 0.3);
   // halftone waves
   g.fillStyle = 'rgba(255,255,255,0.07)';
   const st = 16 * k;
@@ -55,12 +66,11 @@ async function earthTexture(maxTex: number): Promise<{ tex: THREE.CanvasTexture;
     g.strokeStyle = 'rgba(120,230,255,0.55)'; g.lineWidth = 14 * k; g.lineJoin = 'round';
     for (const r of data.land) { path(r); g.stroke(); }
     // land: green, drier toward the subtropics, white at the poles
-    const lg = g.createLinearGradient(0, 0, 0, H);
-    lg.addColorStop(0, '#f4f7ff'); lg.addColorStop(0.12, '#f4f7ff'); lg.addColorStop(0.16, '#a8e07a'); lg.addColorStop(0.3, '#7fd46a');
-    lg.addColorStop(0.36, '#ffd98a'); lg.addColorStop(0.44, '#6fd07a'); lg.addColorStop(0.56, '#5cc86e'); lg.addColorStop(0.64, '#ffd98a');
-    lg.addColorStop(0.72, '#8fd870'); lg.addColorStop(0.86, '#c8e8b0'); lg.addColorStop(0.9, '#f4f7ff'); lg.addColorStop(1, '#f4f7ff');
-    g.fillStyle = lg;
-    for (const r of data.land) { path(r); g.fill(); }
+    const land = new Path2D();
+    for (const r of data.land) for (let i = 0; i < r.length; i += 2) { const x = ((r[i] + 180) / 360) * W, y = ((90 - r[i + 1]) / 180) * H; if (i) land.lineTo(x, y); else land.moveTo(x, y); }
+    g.save(); g.clip(land);
+    bands(g, W, H, [[0, '#f4f7ff'], [0.13, '#c4ea9c'], [0.17, '#96dc74'], [0.25, '#7fd46a'], [0.315, '#c2d67a'], [0.34, '#ffd98a'], [0.395, '#c2d67a'], [0.42, '#6fd07a'], [0.48, '#5cc86e'], [0.585, '#c2d67a'], [0.61, '#ffd98a'], [0.665, '#c2d67a'], [0.69, '#8fd870'], [0.8, '#c4ea9c'], [0.88, '#f4f7ff']], 1);
+    g.restore();
     g.strokeStyle = 'rgba(20,8,43,0.35)'; g.lineWidth = 1.5 * k;
     for (const r of data.borders) { path(r, false); g.stroke(); }
     g.strokeStyle = '#14082b'; g.lineWidth = 3 * k;

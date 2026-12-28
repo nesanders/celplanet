@@ -1,3 +1,4 @@
+import { COAL } from '../render/style';
 import { cast } from '../render/castshadow';
 import * as THREE from 'three';
 import { mulberry32 } from '../core/math';
@@ -257,10 +258,10 @@ function routeAt(pts: number[], s: number, out: typeof pt) {
 // ---- small shared props --------------------------------------------------------
 
 const BUBBLE = [new THREE.Color(0xcff4ff), new THREE.Color(0xffc8f0)];
-const INK = 0x1a1030, WHITE = 0xfaf8ff, GOLD = 0xf2c14a, BLACK = 0x1c1828, HIVIS = 0xd8ff2a, ORANGE = 0xff7a1a;
+const WHITE = 0xfaf8ff, GOLD = 0xf2c14a, BLACK = 0x302a5c, HIVIS = 0xd8ff2a, ORANGE = 0xff7a1a;
 const tri = (t: number) => 1 - Math.abs(((t % 2) + 2) % 2 - 1) * 2; // -1..1 triangle wave
 const sw = (t: number, a = 1) => Math.sin(t) * a;
-function line(color = INK, n = 2) {
+function line(color = COAL, n = 2) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
   const l = new THREE.Line(g, new THREE.LineBasicMaterial({ color }));
@@ -366,7 +367,7 @@ export const CHARACTERS: CharDef[] = [
     id: 'unicycle', name: 'The Unicyclist', blurb: 'one wheel, no brakes, total confidence', where: ['ped', 'plaza', 'park'], chance: 0.6, walks: 1.6,
     look: { skin: 0xc68a5e, shirt: 0x3cd38a, pants: 0x2a2838, shoe: 0xff3b4e, hair: 0, hairC: 0xff5a8a, hat: hardhat(0xff8a3c) },
     build(c) {
-      const wheel = mesh([[TOR(0.28, 0.035, 0, 0, 0, 18).rotateZ(Math.PI / 2), INK], ...[0, 1, 2, 3].map((k): P => [ROD(0.008, 0, Math.cos(k * 0.785) * 0.27, Math.sin(k * 0.785) * 0.27, 0, -Math.cos(k * 0.785) * 0.27, -Math.sin(k * 0.785) * 0.27), 0xc9ccd6]), [C(0.04, 0.04, 0.12, 0, 0, 0).rotateZ(Math.PI / 2), 0xc9ccd6]]);
+      const wheel = mesh([[TOR(0.28, 0.035, 0, 0, 0, 18).rotateZ(Math.PI / 2), COAL], ...[0, 1, 2, 3].map((k): P => [ROD(0.008, 0, Math.cos(k * 0.785) * 0.27, Math.sin(k * 0.785) * 0.27, 0, -Math.cos(k * 0.785) * 0.27, -Math.sin(k * 0.785) * 0.27), 0xc9ccd6]), [C(0.04, 0.04, 0.12, 0, 0, 0).rotateZ(Math.PI / 2), 0xc9ccd6]]);
       wheel.position.y = 0.31;
       c.d.wheel = wheel;
       const frame = mesh([[ROD(0.02, 0, 0.31, 0, 0, 1.0, 0), 0xc9ccd6], [B(0.12, 0.05, 0.28, 0, 1.03, 0), BLACK]]);
@@ -526,7 +527,7 @@ export const CHARACTERS: CharDef[] = [
       const furs = [[0xc8843c, 1], [0xf6f0e0, 0.7], [0x2a2420, 1.25], [0xd8b070, 0.85], [0x8a8a96, 0.6]] as const;
       c.d.dogs = furs.map(([fur, s], i) => {
         const g = new THREE.Group();
-        const body = mesh([[S(0.2, 0, 0.42, 0, 0.8, 0.75, 1.5), fur], [S(0.13, 0, 0.58, 0.3, 1, 1, 1.1), fur], [S(0.06, 0, 0.55, 0.43, 0.9, 0.8, 1), fur], [S(0.025, 0, 0.57, 0.48), INK], [B(0.05, 0.1, 0.03, 0.08, 0.7, 0.28).rotateZ(-0.3), fur], [B(0.05, 0.1, 0.03, -0.08, 0.7, 0.28).rotateZ(0.3), fur], [TOR(0.1, 0.015, 0, 0.5, 0.24, 10), [0xff3b4e, 0x2f8bff, 0xffd24a, 0x3cd38a, 0xa75cff][i]]]);
+        const body = mesh([[S(0.2, 0, 0.42, 0, 0.8, 0.75, 1.5), fur], [S(0.13, 0, 0.58, 0.3, 1, 1, 1.1), fur], [S(0.06, 0, 0.55, 0.43, 0.9, 0.8, 1), fur], [S(0.025, 0, 0.57, 0.48), COAL], [B(0.05, 0.1, 0.03, 0.08, 0.7, 0.28).rotateZ(-0.3), fur], [B(0.05, 0.1, 0.03, -0.08, 0.7, 0.28).rotateZ(0.3), fur], [TOR(0.1, 0.015, 0, 0.5, 0.24, 10), [0xff3b4e, 0x2f8bff, 0xffd24a, 0x3cd38a, 0xa75cff][i]]]);
         const legs = [0, 1, 2, 3].map((k) => { const l = mesh([[C(0.04, 0.035, 0.3, 0, -0.15, 0, 6), fur]]); l.position.set(k % 2 ? 0.09 : -0.09, 0.3, k < 2 ? 0.2 : -0.2); g.add(l); return l; });
         const tail = mesh([[ROD(0.025, 0, 0, 0, 0, 0.18, -0.12), fur]]);
         tail.position.set(0, 0.5, -0.28);
@@ -584,12 +585,12 @@ export const CHARACTERS: CharDef[] = [
   {
     id: 'astronomer', name: 'The Astronomer', blurb: 'found a new star. it was a plane', where: ['wild', 'park'], chance: 0.7, night: 4,
     region: { latam: 1.5 },
-    look: { skin: 0xf6d6b8, shirt: 0x3b4a7a, pants: 0x2a2838, shoe: 0x3a2418, hair: 3, hairC: 0x8a8a96, wear: [[C(0.24, 0.34, 0.7, 0, -0.02, 0, 12).scale(1, 1, 0.75), 0x3b4a7a]], hat: [[TOR(0.035, 0.008, 0, 0, 0, 10).rotateX(Math.PI / 2).translate(0.05, 0.19, 0.125), INK]] },
+    look: { skin: 0xf6d6b8, shirt: 0x3b4a7a, pants: 0x2a2838, shoe: 0x3a2418, hair: 3, hairC: 0x8a8a96, wear: [[C(0.24, 0.34, 0.7, 0, -0.02, 0, 12).scale(1, 1, 0.75), 0x3b4a7a]], hat: [[TOR(0.035, 0.008, 0, 0, 0, 10).rotateX(Math.PI / 2).translate(0.05, 0.19, 0.125), COAL]] },
     build(c) {
       c.base.add(mesh([
         [ROD(0.02, 0, 1.25, 0.7, -0.35, 0, 0.5), 0x2a2838], [ROD(0.02, 0, 1.25, 0.7, 0.35, 0, 0.5), 0x2a2838], [ROD(0.02, 0, 1.25, 0.7, 0, 0, 1.1), 0x2a2838],
-        [C(0.1, 0.1, 1.3, 0, 0, 0, 14).rotateX(-0.9).translate(0, 1.55, 0.9), WHITE], [C(0.115, 0.115, 0.12, 0, 0, 0, 14).rotateX(-0.9).translate(0, 1.93, 1.17), INK],
-        [C(0.03, 0.03, 0.12, 0, 0, 0, 8).rotateX(-0.9).translate(0, 1.18, 0.62), INK],
+        [C(0.1, 0.1, 1.3, 0, 0, 0, 14).rotateX(-0.9).translate(0, 1.55, 0.9), WHITE], [C(0.115, 0.115, 0.12, 0, 0, 0, 14).rotateX(-0.9).translate(0, 1.93, 1.17), COAL],
+        [C(0.03, 0.03, 0.12, 0, 0, 0, 8).rotateX(-0.9).translate(0, 1.18, 0.62), COAL],
       ]));
     },
     anim(c, t) {
@@ -682,7 +683,7 @@ export const CHARACTERS: CharDef[] = [
       c.d.cradle.add(mesh([[B(2.4, 0.08, 0.8, 0, 0, 0), 0xc9ccd6], [B(2.4, 0.05, 0.05, 0, 1.0, -0.38), 0xc9ccd6], [B(2.4, 0.05, 0.05, 0, 1.0, 0.38), 0xc9ccd6], [B(0.05, 0.05, 0.8, 1.18, 1.0, 0), 0xc9ccd6], [B(0.05, 0.05, 0.8, -1.18, 1.0, 0), 0xc9ccd6],
         ...[-1.18, 1.18].flatMap((x): P[] => [[B(0.05, 1.0, 0.05, x, 0.5, -0.38), 0xc9ccd6], [B(0.05, 1.0, 0.05, x, 0.5, 0.38), 0xc9ccd6]]),
         [B(2.36, 0.35, 0.02, 0, 0.2, 0.39), 0xff7a1a], [C(0.15, 0.12, 0.25, 0.8, 0.17, 0, 10), 0x3a6aa0]]));
-      c.d.cables = [line(INK), line(INK)];
+      c.d.cables = [line(COAL), line(COAL)];
       c.g.add(c.d.cradle, ...c.d.cables);
       c.d.squeegee = mesh([[ROD(0.012, 0, 0, 0, 0, 0.3, 0.05), 0x2a2838], [B(0.35, 0.05, 0.03, 0, 0.32, 0.06), 0x2a2838]]);
       c.rig.root.add(c.d.squeegee);
@@ -717,7 +718,7 @@ export const CHARACTERS: CharDef[] = [
       const stripes = [0xff8ac0, WHITE, 0x7fd8ff, WHITE, 0xff8ac0, WHITE, 0x7fd8ff, WHITE];
       c.base.add(mesh([
         [B(1.3, 0.75, 0.7, 0, 0.6, 0.85), 0xfaf4e8], [B(1.32, 0.12, 0.72, 0, 0.98, 0.85), 0x7fd8ff], [B(1.32, 0.08, 0.72, 0, 0.3, 0.85), 0xff8ac0],
-        [TOR(0.22, 0.05, 0, 0, 0, 12).rotateZ(Math.PI / 2).translate(0.55, 0.22, 0.85), INK], [TOR(0.22, 0.05, 0, 0, 0, 12).rotateZ(Math.PI / 2).translate(-0.55, 0.22, 0.85), INK],
+        [TOR(0.22, 0.05, 0, 0, 0, 12).rotateZ(Math.PI / 2).translate(0.55, 0.22, 0.85), COAL], [TOR(0.22, 0.05, 0, 0, 0, 12).rotateZ(Math.PI / 2).translate(-0.55, 0.22, 0.85), COAL],
         [ROD(0.02, 0.45, 1.0, 0.85, 0.45, 2.3, 0.85), 0xc9ccd6],
         ...stripes.map((col, i): P => [new THREE.ConeGeometry(0.95, 0.45, 8, 1, true, (i / 8) * Math.PI * 2, Math.PI * 2 / 8).translate(0.45, 2.45, 0.85), col]),
         ...[[0xff8ac0, -0.3], [0xfff4d0, 0], [0x8a5a30, 0.3]].map(([col, x]): P => [S(0.09, x, 1.08, 0.85, 1, 0.6, 1), col]),
@@ -742,7 +743,7 @@ export const CHARACTERS: CharDef[] = [
     build(c) {
       c.d.baton = mesh([[ROD(0.007, 0, 0, 0, 0, 0.4, 0.15), WHITE]]);
       c.rig.root.add(c.d.baton);
-      c.base.add(mesh([[B(0.7, 0.2, 0.6, 0, 0.1, 0), 0x8a2a3a], [ROD(0.015, 0, 0.2, 0.55, 0, 1.15, 0.55), INK], [B(0.45, 0.3, 0.03).rotateX(0.4).translate(0, 1.2, 0.55), INK]]));
+      c.base.add(mesh([[B(0.7, 0.2, 0.6, 0, 0.1, 0), 0x8a2a3a], [ROD(0.015, 0, 0.2, 0.55, 0, 1.15, 0.55), COAL], [B(0.45, 0.3, 0.03).rotateX(0.4).translate(0, 1.2, 0.55), COAL]]));
     },
     anim(c, t) {
       const p = c.rig.rest(), b = t * (100 / 60) * Math.PI, beat = Math.floor(t * 100 / 60) % 4, u = (t * 100 / 60) % 1;
@@ -761,7 +762,7 @@ export const CHARACTERS: CharDef[] = [
     region: { eu: 1.4, uk: 1.5, med: 1.3 },
     look: { skin: 0xf2c49b, shirt: 0x8a5a7a, pants: 0x6a7a9a, shoe: 0x3a2418, hair: 1, hairC: 0xe8e4dc, hat: [[S(0.16, 0, 0.24, -0.02, 1, 0.55, 1), 0x6a4a3a], [C(0.21, 0.21, 0.02, 0, 0.23, 0, 14), 0x6a4a3a]], wear: [[TOR(0.12, 0.05, 0, 0.53, 0), 0xd8323c], [B(0.08, 0.3, 0.04, 0.08, 0.35, 0.15), 0xd8323c]] },
     build(c) {
-      c.base.add(mesh([[B(1.6, 0.06, 0.45, 0, 0.45, 0.05), 0x8a5a30], [B(1.6, 0.35, 0.05, 0, 0.75, -0.2), 0x8a5a30], [B(0.06, 0.45, 0.45, 0.7, 0.22, 0.05), INK], [B(0.06, 0.45, 0.45, -0.7, 0.22, 0.05), INK], [C(0.08, 0.07, 0.12, 0.45, 0.54, 0.05, 10), 0xd8b070]]));
+      c.base.add(mesh([[B(1.6, 0.06, 0.45, 0, 0.45, 0.05), 0x8a5a30], [B(1.6, 0.35, 0.05, 0, 0.75, -0.2), 0x8a5a30], [B(0.06, 0.45, 0.45, 0.7, 0.22, 0.05), COAL], [B(0.06, 0.45, 0.45, -0.7, 0.22, 0.05), COAL], [C(0.08, 0.07, 0.12, 0.45, 0.54, 0.05, 10), 0xd8b070]]));
       c.d.birds = Array.from({ length: 9 }, (_, i) => {
         const g = new THREE.Group();
         const col = i % 4 === 0 ? 0xf0f0f0 : i % 3 === 0 ? 0x6a5a5a : 0x8a8a9a;
@@ -893,7 +894,7 @@ export const CHARACTERS: CharDef[] = [
     build(c) {
       c.base.add(mesh([
         [ROD(0.018, 0, 1.3, 0.75, -0.3, 0, 0.55), 0xffd24a], [ROD(0.018, 0, 1.3, 0.75, 0.3, 0, 0.55), 0xffd24a], [ROD(0.018, 0, 1.3, 0.75, 0, 0, 1.15), 0xffd24a],
-        [B(0.16, 0.18, 0.14, 0, 1.42, 0.75), 0xf2c14a], [C(0.04, 0.04, 0.26, 0, 0, 0, 10).rotateX(Math.PI / 2).translate(0, 1.47, 0.75), INK],
+        [B(0.16, 0.18, 0.14, 0, 1.42, 0.75), 0xf2c14a], [C(0.04, 0.04, 0.26, 0, 0, 0, 10).rotateX(Math.PI / 2).translate(0, 1.47, 0.75), COAL],
       ]));
       c.d.board = mesh([[B(0.24, 0.32, 0.02, 0, 0, 0), 0x8a5a30], [B(0.2, 0.26, 0.005, 0, -0.01, 0.012), WHITE]]);
       c.rig.root.add(c.d.board);
@@ -920,7 +921,7 @@ export const CHARACTERS: CharDef[] = [
       shape.setIndex([0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2]);
       shape.computeVertexNormals();
       k.add(new THREE.Mesh(shape, new THREE.MeshBasicMaterial({ color: 0xff2e88, side: THREE.DoubleSide })));
-      k.add(mesh([[ROD(0.015, 0, 0.9, 0.01, 0, -1.1, 0.01), INK], [ROD(0.015, -0.6, 0, 0.01, 0.6, 0, 0.01), INK]]));
+      k.add(mesh([[ROD(0.015, 0, 0.9, 0.01, 0, -1.1, 0.01), COAL], [ROD(0.015, -0.6, 0, 0.01, 0.6, 0, 0.01), COAL]]));
       c.d.tail = [0, 1, 2, 3, 4, 5].map((i) => { const b = mesh([[B(0.18, 0.08, 0.02, 0, 0, 0), [0xffd24a, 0x22e4ff, 0xb4ff3a][i % 3]]]); c.g.add(b); return b; });
       c.d.k = k; c.g.add(k);
       c.d.string = line(0xfaf8ff);
@@ -947,7 +948,7 @@ export const CHARACTERS: CharDef[] = [
   },  {
     // added on its own wherever there's a stadium (see Locals), never picked at random
     id: 'team', name: 'The Home Team', blurb: 'training for Saturday', where: ['arena'], chance: 0,
-    look: { skin: 0xc68a5e, shirt: 0x1c1828, pants: 0x1c1828, shoe: WHITE, hair: 0 },
+    look: { skin: 0xc68a5e, shirt: 0x302a5c, pants: 0x302a5c, shoe: WHITE, hair: 0 },
     build(c) { buildTeam(c); },
     anim(c, t, dt, ses) { animTeam(c, t, dt, ses); },
   },

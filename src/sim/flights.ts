@@ -73,7 +73,7 @@ export class Flights implements Actor {
   /** seconds till the next movement at each runway */
   private due = new Map<Ops, number>();
   private fleet = new Map<PlaneKind, Fleet>();
-  private glass = toon(0x33406e, { detail: false, rim: 0.5, emissive: 0xffd98a, emissiveIntensity: 0 }).clone();
+  private glass = toon(0x33406e, { detail: false, emissive: 0xffd98a, emissiveIntensity: 0 }).clone();
   private lights!: THREE.InstancedMesh;
   private high: High[] = []; private nextHigh: number; private nextStray: number; private nextGround = 6;
   private view = new View(); private rnd: () => number; private t = 0; private night = 0; private top: number;
@@ -94,7 +94,7 @@ export class Flights implements Actor {
       this.due.set(o, 0);
     }
     for (const p of field.parked) want.add(p.kind); for (const s of this.slots) want.add(s.kind);
-    const mat = toon(0xffffff, { vertexColors: true, detail: false, paintMask: true, rim: 0.25, bands: 3 }), h = md.half - 0.15;
+    const mat = toon(0xffffff, { vertexColors: true, detail: false, paintMask: true, bands: 3 }), h = md.half - 0.15;
     const walls = [new THREE.Plane(new THREE.Vector3(1, 0, 0), h), new THREE.Plane(new THREE.Vector3(-1, 0, 0), h), new THREE.Plane(new THREE.Vector3(0, 0, 1), h), new THREE.Plane(new THREE.Vector3(0, 0, -1), h)], cut = (m: THREE.Material) => { const c = m.clone(); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; c.clippingPlanes = walls; c.side = THREE.DoubleSide; return c; };
     const dusk = new THREE.MeshBasicMaterial({ color: 0x1a0b40, transparent: true, opacity: 0.4, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
     const matC = cut(mat), glassC = this.glassC = cut(this.glass) as THREE.MeshToonMaterial;

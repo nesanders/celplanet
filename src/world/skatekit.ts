@@ -71,6 +71,9 @@ function rampGeo(prof: Prof, len: number, v0: number, v1: number, segs: number, 
   return { surface: s, caps: c };
 }
 
+/** what the ramps are painted: the panel, and the stripe across it */
+const PANELS = [['#5a3ad0', '#7a5cf0'], ['#ff6a2a', '#ff8a3c'], ['#12a8a0', '#2cc8b8'], ['#e8306a', '#ff5a8a'], ['#2a6ae8', '#4a90ff'], ['#f2b81a', '#ffd34a']];
+
 export function* buildSkateKit(md: MapData, world: World, infos: BuildingInfo[], el: Elevation, roads: RoadIndex, B: Batcher, detail: number): Generator<void, SkateKit> {
   const group = new THREE.Group();
   group.name = 'skatekit';
@@ -85,16 +88,20 @@ export function* buildSkateKit(md: MapData, world: World, infos: BuildingInfo[],
   const local = localeAt(md.proj.lat0, md.proj.lon0).tags.slice(0, 2);
   const words = [...new Set(['CEL', 'PLANET', 'SKATE', ...local, 'FUNK', 'GO!', 'RIOT', 'WILD', ...md.label.toUpperCase().split(/[\s-]+/).filter((w) => /^[A-Z0-9!]{2,9}$/.test(w))])];
   const artMats = Array.from({ length: 6 }, (_, i) => {
-    const c = graffitiPiece(words[i % words.length], 900 + i * 13, 512, 256, i % 2 ? 'block' : 'tag');
+    // (a flat panel, a broad stripe of another colour across it, and the piece on that)
+    const c = document.createElement('canvas'), g = c.getContext('2d')!, [base, band] = PANELS[i];
+    c.width = 512; c.height = 256; g.fillStyle = base; g.fillRect(0, 0, 512, 256);
+    g.fillStyle = band; g.beginPath(); g.moveTo(90 + i * 20, 0); g.lineTo(270 + i * 20, 0); g.lineTo(190 + i * 20, 256); g.lineTo(10 + i * 20, 256); g.fill();
+    g.drawImage(graffitiPiece(words[i % words.length], 900 + i * 13, 512, 256, i % 2 ? 'block' : 'tag'), 0, 0);
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     return toon(0xffffff, { map: t, bands: 3 });
   });
   const rampBody = toon(0x7a5ad8, { bands: 3 });
   const capMat = toon(0x4a3a8a);
-  const steel = toon(0xe8ecff, { rim: 0.5 });
-  const railMat = toon(0xffd400, { rim: 0.35 });
-  const railMat2 = toon(0xff2e88, { rim: 0.35 });
+  const steel = toon(0xe8ecff);
+  const railMat = toon(0xffd400);
+  const railMat2 = toon(0xff2e88);
   const postMat = toon(0x3a2a6a);
   const boxMat = toon(0xf2eadf, { bands: 3 });
   const wireMat = toon(0x1ee3ff, { emissive: 0x1ee3ff, emissiveIntensity: 0.4 });

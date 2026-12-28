@@ -123,9 +123,9 @@ const RP = {
   pitch: 0, roll: 0, spin: 0, lift: 0, hipH: -1, kind: -1, run: false,
 };
 
-const SHIRTS = [0xf6f6f2, 0x2a2838, 0x3b4a7a, 0xd8323c, 0xffd24a, 0x7fd8a0, 0xff8ac0, 0x8fb0ff, 0xc9ccd6, 0xff8a3c, 0x6a4a8a, 0x2fb0a0, 0xb8a080];
-const SHOES = [0xff3b4e, 0x2f8bff, 0xffd24a, 0xfaf8ff, 0xfaf8ff, 0x1c1828, 0x3cd38a, 0xff8a3c, 0xa75cff];
-const PANTS = [0x2a2838, 0x3b4a7a, 0x4a4458, 0xc8b89a, 0x1c1828, 0x6a7a9a, 0xe8e4dc];
+const SHIRTS = [0xf6f6f2, 0x302a5c, 0x2f6ad0, 0xd8323c, 0xffd24a, 0x7fd8a0, 0xff8ac0, 0x8fb0ff, 0xc9ccd6, 0xff8a3c, 0x8a4ac8, 0x2fb0a0, 0xe0b060];
+const SHOES = [0xff3b4e, 0x2f8bff, 0xffd24a, 0xfaf8ff, 0xfaf8ff, 0x302a5c, 0x3cd38a, 0xff8a3c, 0xa75cff];
+const PANTS = [0x302a5c, 0x2f5fb0, 0x7a4a9a, 0xdcb870, 0x302a5c, 0x6a9ae0, 0xf0ece0];
 const SKINS = [0xf6d6b8, 0xf2c49b, 0xe0a878, 0xc68a5e, 0x9a6440, 0x6e4630];
 const HAIRS = [0x1c1420, 0x1c1420, 0x3a2418, 0x5a3a20, 0xb08040, 0xe8d8b0, 0x8a8a96, 0xff5a8a, 0x5ad8ff];
 
@@ -302,7 +302,7 @@ export class Crowd implements Actor {
     switch (sl.look) {
       case 'swim': {
         Object.assign(f, { bareArms: true, bareLegs: true, skirt: false, coat: false, scarf: false, beanie: false, gloves: false, hood: false, sunhat: r() < 0.3 });
-        const sw = pick([0x1c1828, 0xff3b4e, 0x2f8bff, 0xffd24a, 0x3cd38a, 0xff8ac0, 0xa75cff, 0xff8a3c]);
+        const sw = pick([0x302a5c, 0xff3b4e, 0x2f8bff, 0xffd24a, 0x3cd38a, 0xff8ac0, 0xa75cff, 0xff8a3c]);
         p.pants.setHex(sw);
         // a swimsuit, a bikini top, or just trunks
         const k = r();
@@ -313,7 +313,7 @@ export class Crowd implements Actor {
         break;
       }
       case 'sport':
-        p.shirt.setHex(pick(PAL.sport)); p.pants.setHex(pick([0x1c1828, 0x2a2838, 0x3b4a7a, 0xf6f6f2, 0xff3b4e]));
+        p.shirt.setHex(pick(PAL.sport)); p.pants.setHex(pick([0x302a5c, 0x302a5c, 0x2f5fb0, 0xf6f6f2, 0xff3b4e]));
         p.shoe.setHex(pick([0xff3b4e, 0x3cd38a, 0xffd24a, 0x2f8bff, 0xfaf8ff]));
         f.coat = f.scarf = f.hood = f.skirt = false;
         f.bareLegs = cl.temp > 12; f.bareArms = cl.temp > 15;
@@ -336,7 +336,7 @@ export class Crowd implements Actor {
     if ((sl.role === 'player' || sl.role === 'kibitz') && r() < 0.7) { p.hairC.setHex(pick(PAL.greys)); p.slouch = 0.12; p.scale = 0.9 + r() * 0.06; }
     if (sl.role === 'diner' && r() < 0.6) { p.carry = 'cup'; p.propC.setHex(pick([0xfaf8ff, 0xf2e0b0, 0xd8323c])); }
     if (sl.role === 'browser' && r() < 0.6) { p.carry = 'bags'; p.propC.setHex(pick([0xfaf8ff, 0xffd24a, 0xd8323c, 0x7a5030, 0x2fb07a])); }
-    if (sl.carry) { p.carry = sl.carry; p.propC.setHex(sl.carry === 'phone' || sl.carry === 'camera' ? 0x1c1828 : pick(sl.carry === 'case' ? [0x3a2418, 0xd8323c, 0x2f8bff, 0x1c1828, 0x3a8a6a] : sl.carry === 'parcel' ? [0xc8a070, 0xb08850] : [0xfaf8ff, 0xffd24a, 0xd8323c, 0x7a5030, 0x2fb07a])); }
+    if (sl.carry) { p.carry = sl.carry; p.propC.setHex(sl.carry === 'phone' || sl.carry === 'camera' ? 0x302a5c : pick(sl.carry === 'case' ? [0x3a2418, 0xd8323c, 0x2f8bff, 0x302a5c, 0x3a8a6a] : sl.carry === 'parcel' ? [0xc8a070, 0xb08850] : [0xfaf8ff, 0xffd24a, 0xd8323c, 0x7a5030, 0x2fb07a])); }
     if (sl.role === 'passer') { p.idleKind = Math.floor(r() * 3); if (sl.look !== 'kid') p.stride = 0.34 + r() * 0.06; }
     if (sl.role === 'gazer' || sl.role === 'clerk') p.idleKind = 1 + Math.floor(r() * 3);
     if (sl.role === 'queuer') p.idleKind = Math.floor(r() * 4);
@@ -358,7 +358,7 @@ export class Crowd implements Actor {
     if (cold && r() < 0.5) p.pants.setHex(pick(PAL.winter));
     p.coatC.setHex(pick(PAL.coats)); p.scarfC.setHex(pick(PAL.scarves)); p.hatC.setHex(pick(PAL.hats));
     p.handC.copy(p.skin);
-    if (f.gloves) p.handC.setHex(pick([0x1c1828, 0x3a2a2a, 0x8a2a2a, 0x2a3a5a]));
+    if (f.gloves) p.handC.setHex(pick([0x302a5c, 0x3a2a2a, 0x8a2a2a, 0x2a3a5a]));
     if (f.beanie) { p.hair = 5; p.hairC.setHex(pick(PAL.scarves)); }
     if (f.coat) p.shirt.copy(p.coatC);
     // feeling the cold: hunched, hands in pockets, a quicker step; in the heat, an easy amble
@@ -367,29 +367,29 @@ export class Crowd implements Actor {
     switch (a) {
       case 'jogger':
         p.speed = 2.7 + r() * 0.8; p.stride = 0.62 + r() * 0.08; p.armSwing = 1; p.bounce = 2.4; p.slouch = 0; p.bag = false; p.pockets = false;
-        p.shirt.setHex(pick(PAL.sport)); p.pants.setHex(f.bareLegs ? pick([0x1c1828, 0x2a2838, 0x3b4a7a, 0xff3b4e]) : pick([0x1c1828, 0x2a2838]));
+        p.shirt.setHex(pick(PAL.sport)); p.pants.setHex(f.bareLegs ? pick([0x302a5c, 0x302a5c, 0x2f5fb0, 0xff3b4e]) : pick([0x302a5c, 0x302a5c]));
         p.shoe.setHex(pick([0xff3b4e, 0x3cd38a, 0xffd24a, 0x2f8bff, 0xfaf8ff]));
         break;
       case 'elder':
         p.speed = 0.62 + r() * 0.2; p.stride = 0.2 + r() * 0.05; p.slouch = 0.16 + r() * 0.06; p.bounce = 0.4; p.armSwing = 0.3; p.scale = 0.88 + r() * 0.08;
         p.hairC.setHex(pick(PAL.greys)); if (p.hair === 3 || p.hair === 6 || p.hair === 0) p.hair = 1;
-        p.shirt.setHex(pick([0x8a6a5a, 0x6a7a5a, 0xc8b89a, 0x5a6a8a, 0xa87a6a, 0x3a3a48])); p.pants.setHex(pick([0x4a4458, 0x6a5a4a, 0x2a2838, 0x8a8278]));
+        p.shirt.setHex(pick([0x8a6a5a, 0x6a7a5a, 0xc8b89a, 0x5a6a8a, 0xa87a6a, 0x3a3a48])); p.pants.setHex(pick([0x4a4458, 0x6a5a4a, 0x302a5c, 0x8a8278]));
         p.propC.setHex(0x6a4a30); p.bag = false; p.pockets = false;
         break;
       case 'suit':
         p.speed = 1.45 + r() * 0.25; p.stride = 0.42; p.armSwing = 0.5; p.bounce = 0.6; p.slouch = 0.02;
-        p.shirt.setHex(pick(PAL.suits)); p.pants.copy(p.shirt); p.shoe.setHex(pick([0x1c1828, 0x3a2418])); p.propC.setHex(pick([0x3a2418, 0x1c1828, 0x6a4028]));
+        p.shirt.setHex(pick(PAL.suits)); p.pants.copy(p.shirt); p.shoe.setHex(pick([0x302a5c, 0x3a2418])); p.propC.setHex(pick([0x3a2418, 0x302a5c, 0x6a4028]));
         if (p.hair === 6 || p.hair === 0) p.hair = 1; p.bag = false; p.pockets = false;
         break;
       case 'stroller':
         p.speed = 0.95 + r() * 0.2; p.stride = 0.32; p.bag = r() < 0.4; p.propC.setHex(pick(PAL.pram)); p.pockets = false;
         break;
       case 'dog':
-        p.speed = 1.0 + r() * 0.25; p.stride = 0.34; p.petC.setHex(pick(PAL.dogs)); p.propC.setHex(pick([0xd8323c, 0x2f8bff, 0x1c1828, 0x3cd38a])); p.pockets = false;
+        p.speed = 1.0 + r() * 0.25; p.stride = 0.34; p.petC.setHex(pick(PAL.dogs)); p.propC.setHex(pick([0xd8323c, 0x2f8bff, 0x302a5c, 0x3cd38a])); p.pockets = false;
         p.scaleDog = 0.8 + r() * 0.6;
         break;
       case 'tourist':
-        p.speed = 0.9 + r() * 0.2; p.stride = 0.32; p.bag = true; p.propC.setHex(pick([0x1c1828, 0x3a3a44, 0xc8c8d0]));
+        p.speed = 0.9 + r() * 0.2; p.stride = 0.32; p.bag = true; p.propC.setHex(pick([0x302a5c, 0x3a3a44, 0xc8c8d0]));
         if (!f.beanie && !f.hood && r() < 0.5) f.sunhat = !cold;
         p.idleKind = 6; p.pockets = false;
         break;
@@ -406,12 +406,12 @@ export class Crowd implements Actor {
         break;
       case 'party':
         p.speed = 1.0 + r() * 0.3; p.stride = 0.36; p.bounce = 1.8; p.armSwing = 0.9;
-        p.shirt.setHex(pick(PAL.party)); p.pants.setHex(pick([0x14101c, 0x2a2838, 0xf6f6f2, 0x3b4a7a])); p.shoe.setHex(pick(PAL.party));
+        p.shirt.setHex(pick(PAL.party)); p.pants.setHex(pick([0x302a5c, 0x302a5c, 0xf6f6f2, 0x2f5fb0])); p.shoe.setHex(pick(PAL.party));
         p.tipsy = cl.part === 'late' ? r() < 0.55 : r() < 0.15; p.pockets = false;
         if (r() < 0.3) { p.hairC.setHex(pick([0xff5a8a, 0x5ad8ff, 0xffd24a, 0xa75cff])); }
         break;
       case 'phone':
-        p.speed = 0.95 + r() * 0.2; p.stride = 0.3; p.propC.setHex(pick([0x1c1828, 0xf6f6f2, 0xff8ac0, 0x2f8bff])); p.pockets = false;
+        p.speed = 0.95 + r() * 0.2; p.stride = 0.3; p.propC.setHex(pick([0x302a5c, 0xf6f6f2, 0xff8ac0, 0x2f8bff])); p.pockets = false;
         break;
       case 'coffee':
         p.speed = 1.35 + r() * 0.25; p.stride = 0.4; p.propC.setHex(pick([0xfaf8ff, 0xf2e0b0, 0x3a8a5a, 0xd8323c])); p.pockets = false;

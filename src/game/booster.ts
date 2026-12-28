@@ -1,3 +1,4 @@
+import { COAL } from '../render/style';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { roundBox as rbox } from '../render/rbox';
@@ -11,7 +12,7 @@ import type { CharacterModel, Look } from './character';
 // jet is a cartoon one: hard shells of colour round a white core pinched into shock diamonds, its
 // length redrawn a dozen times a second rather than sliding about.
 
-const DARK = 0x1c1240, STEEL = 0xd8f6ff;
+const DARK = COAL, STEEL = 0xd8f6ff;
 const hash = (n: number) => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 /** past the end and back: how a thing on a spring snaps open */
@@ -115,7 +116,7 @@ export class Booster {
   attach(model: CharacterModel) {
     this.detach();
     const c = this.color.copy(jetColor(model.look)), trim = model.look.jacketAlt;
-    const paint = toon(0xffffff, { rim: 0.45, rimColor: 0xfff2d0, vertexColors: true, volume: true });
+    const paint = toon(0xffffff, { vertexColors: true, volume: true });
     const basic = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
     this.seamMat = seamMaterial(c);
     const solid = (parts: Part[], to: THREE.Object3D) => { const m = new THREE.Mesh(weld(parts), paint); addOutline(m, 0.014, COLORS.ink, false); to.add(m); return m; };

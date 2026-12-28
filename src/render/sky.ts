@@ -161,8 +161,8 @@ export function makeSky(theme: SkyTheme): THREE.Mesh {
         float sd = dot(normalize(vDir), uSunDir);
         float sun = step(uSunSize, sd);
         float ring1 = step(0.992, sd) * (1.0 - step(0.9945, sd));
-        float glow = smoothstep(0.93, 1.0, sd);
-        col = mix(col, uSun, glow * 0.35);
+        // (two flat discs of light round it)
+        col = mix(col, uSun, 0.1 * step(0.962, sd) + 0.12 * step(0.981, sd));
         col = mix(col, uSun, ring1 * 0.6);
         col = mix(col, uSun, sun);
         // sun stripes (retro bands across lower half)

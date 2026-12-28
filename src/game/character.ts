@@ -1,3 +1,4 @@
+import { COAL } from '../render/style';
 import type { Dance } from './anim';
 import * as THREE from 'three';
 import { wearFlair, hairTop, FLAIR_BY_ID } from './flair';
@@ -50,7 +51,7 @@ const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 
 const capsule = (r: number, len: number) => new THREE.CapsuleGeometry(r, len, 2, 6);
 const GLOVE = 0xfffbe8;
-const DARK = 0x1c1240;
+const DARK = COAL;
 
 /** what's drawn on this one's face */
 const faceOf = (L: Look): FaceSpec => ({
@@ -307,7 +308,7 @@ export class CharacterModel {
    * single outline (glowing parts get their own emissive batch). Keeps draw calls low.
    */
   private optimize() {
-    const mat = toon(0xffffff, { rim: 0.45, rimColor: 0xfff2d0, vertexColors: true, volume: true });
+    const mat = toon(0xffffff, { vertexColors: true, volume: true });
     const joints: THREE.Object3D[] = [];
     this.root.traverse((o) => { if (o instanceof THREE.Group) joints.push(o); });
     const bake = (m: THREE.Mesh, withColor: boolean) => {

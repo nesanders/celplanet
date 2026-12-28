@@ -1,3 +1,4 @@
+import { INK } from '../render/style';
 import type { MapData } from '../geo/mapdata';
 import type { Terrain } from '../geo/elevation';
 
@@ -13,7 +14,6 @@ export type Sheet = 'terrain' | 'water' | 'streets' | 'buildings' | 'trees' | 's
 const ORDER: Sheet[] = ['terrain', 'water', 'streets', 'buildings', 'trees', 'skate'];
 const LABEL: Record<Sheet, string> = { terrain: 'TERRAIN', water: 'WATER + GREEN', streets: 'STREETS', buildings: 'BUILDINGS', trees: 'TREES', skate: 'SKATE SPOTS' };
 const TINT: Record<Sheet, string> = { terrain: '#ffd400', water: '#22e4ff', streets: '#ffffff', buildings: '#ff2e88', trees: '#5cff6a', skate: '#ff6a00' };
-const INK = '#14082b';
 
 interface Layer {
   c: HTMLCanvasElement; g: Ctx;

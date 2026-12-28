@@ -1,3 +1,4 @@
+import { COAL } from '../render/style';
 import { cast } from '../render/castshadow';
 import * as THREE from 'three';
 import { mulberry32, wrapAngle, dampAngle } from '../core/math';
@@ -24,21 +25,21 @@ export interface Crew {
   outfit: Outfit; hair: Look['hairStyle'][];
 }
 
-const W = 0xfffbe8, INK = 0x14082b;
+const W = 0xfffbe8;
 /** original crews, one look each (colours and cut shared, faces and hair their own) */
 export const CREWS: Crew[] = [
   { name: 'NEON NOMADS', motto: 'never the same street twice', css: '#22e4ff', main: 0x22e4ff, accent: 0xff2e88, dark: 0x1a1446, skate: W, outfit: 'track', hair: ['spikes', 'cap', 'buzz'] },
   { name: 'SODA RIOT', motto: 'fizz, pop, gone', css: '#ff5ac8', main: 0xff5ac8, accent: 0xfff36a, dark: 0x3a1250, skate: 0xfff36a, outfit: 'bboy', hair: ['twintails', 'buns', 'afro'] },
-  { name: 'NIGHT BUS', motto: 'last ride home is the best ride', css: '#8c7bff', main: 0x3b2c8f, accent: 0x8c7bff, dark: 0x120c2a, skate: INK, outfit: 'flight', hair: ['beanie', 'mohawk', 'bob'] },
+  { name: 'NIGHT BUS', motto: 'last ride home is the best ride', css: '#8c7bff', main: 0x3b2c8f, accent: 0x8c7bff, dark: 0x120c2a, skate: COAL, outfit: 'flight', hair: ['beanie', 'mohawk', 'bob'] },
   { name: 'MANGO SQUAD', motto: 'sunny side, every side', css: '#ffb21e', main: 0xffb21e, accent: 0x18c3a0, dark: 0x2a2440, skate: 0x18c3a0, outfit: 'happi', hair: ['topknot', 'ponytail', 'cap'] },
   { name: 'CONCRETE KITES', motto: 'flat ground is a runway', css: '#b4ff3a', main: 0x1d2b3a, accent: 0xb4ff3a, dark: 0x0e1622, skate: 0xb4ff3a, outfit: 'drysuit', hair: ['buzz', 'spikes', 'ponytail'] },
-  { name: 'PAPER TIGERS', motto: 'all roar, all style', css: '#ff6a3d', main: 0xff6a3d, accent: 0x14082b, dark: 0x3a1c12, skate: W, outfit: 'shopkeep', hair: ['afro', 'beanie', 'bob'] },
+  { name: 'PAPER TIGERS', motto: 'all roar, all style', css: '#ff6a3d', main: 0xff6a3d, accent: 0x302a5c, dark: 0x3a1c12, skate: W, outfit: 'shopkeep', hair: ['afro', 'beanie', 'bob'] },
   { name: 'BUBBLEGUM BANDITS', motto: 'stick together', css: '#ff9ec9', main: 0xffd6e8, accent: 0xff3d8b, dark: 0x4a1a3a, skate: 0xff3d8b, outfit: 'bboy', hair: ['buns', 'twintails', 'mohawk'] },
   { name: 'STATIC HEADS', motto: 'tuned in, dropped out', css: '#e8ff4a', main: 0x2b2b2b, accent: 0xe8ff4a, dark: 0x111111, skate: 0xe8ff4a, outfit: 'track', hair: ['mohawk', 'spikes', 'cap'] },
 ];
 
 export const SKINS = [0xffdcc0, 0xf0c098, 0xd9a273, 0xb37a4f, 0x8a5636, 0x5e3a22];
-export const HAIRS = [0x14082b, 0x3a2414, 0x7a4a22, 0xf2d27a, 0xff3d8b, 0x22e4ff, 0xb4ff3a, 0xfff1d6, 0xc8331c];
+export const HAIRS = [0x302a5c, 0x3a2414, 0x7a4a22, 0xf2d27a, 0xff3d8b, 0x22e4ff, 0xb4ff3a, 0xfff1d6, 0xc8331c];
 /** a face for someone met on the street: `full` and `some` are the odds of each kind of augmenting (most have little or none) */
 export function faceFor(r: () => number, glow: number, full: number, some: number): Partial<Look> {
   const u = r(), aug = u < full ? 'full' : u < full + some ? 'some' : 'none';

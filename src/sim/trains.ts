@@ -344,7 +344,7 @@ export class Trains implements Actor {
   readonly spots: TrainSpot[] = [];
   private rnd: () => number;
   private stocks = new Map<Kind, { st: Stock; body: THREE.InstancedMesh; glass: THREE.InstancedMesh | null; used: number }>();
-  private glass = toon(GLASS, { detail: false, rim: 0.5, emissive: 0xffd98a, emissiveIntensity: 0 }).clone();
+  private glass = toon(GLASS, { detail: false, emissive: 0xffd98a, emissiveIntensity: 0 }).clone();
   private frame = 0;
   private view = new View();
   private pt = { x: 0, y: 0, z: 0 };
@@ -367,7 +367,7 @@ export class Trains implements Actor {
       if (!e) this.stocks.set(c.kind, e = { st: c.st, body: null!, glass: null, used: 0 });
       e.used++;
     }
-    const mat = toon(0xffffff, { vertexColors: true, detail: false, paintMask: true, rim: 0.3, bands: 3 });
+    const mat = toon(0xffffff, { vertexColors: true, detail: false, paintMask: true, bands: 3 });
     for (const [k, e] of this.stocks) {
       const mesh = (g: THREE.BufferGeometry, m: THREE.Material) => { const i = new THREE.InstancedMesh(g, m, e.used); i.name = `train ${k}`; i.frustumCulled = false; i.count = 0; this.group.add(i); return i; };
       e.body = mesh(e.st.body, mat); e.body.setColorAt(0, new THREE.Color(0xffffff));

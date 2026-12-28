@@ -1,3 +1,4 @@
+import { stepped } from '../render/style';
 import * as THREE from 'three';
 import type { Building, MapData } from '../geo/mapdata';
 import { Oriented, Rail, qpProfile, type World } from './collision';
@@ -590,7 +591,7 @@ export class Film {
       box('#e8e0cc', 0, 0, W, H); g.strokeStyle = '#3a3440'; g.lineWidth = 1.5; for (const r of [32, 27]) { g.beginPath(); g.arc(W / 2, H / 2, r, 0, 7); g.stroke(); } g.fillStyle = 'rgba(58,52,64,.3)'; g.beginPath(); g.moveTo(W / 2, H / 2); g.arc(W / 2, H / 2, 70, -1.57, -1.57 + (t % 1) * 6.28); g.fill(); g.fillStyle = '#3a3440'; g.font = '700 42px "Arial Black", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(3 - Math.floor(t)), W / 2, H / 2 + 2); return;
     }
     t -= 3; const s = Math.min(1, t / 36), sky = g.createLinearGradient(0, 0, 0, 62), mixc = (a: number[], b: number[]) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * s)).join()})`;
-    sky.addColorStop(0, mixc([70, 160, 230], [40, 24, 90])); sky.addColorStop(1, mixc([255, 226, 160], [255, 110, 110])); g.fillStyle = sky; g.fillRect(0, 0, W, H);
+    stepped(sky, mixc([70, 160, 230], [40, 24, 90]), mixc([255, 226, 160], [255, 110, 110]), 6); g.fillStyle = sky; g.fillRect(0, 0, W, H);
     g.fillStyle = '#fff2b0'; g.beginPath(); g.arc(128, 14 + s * 44, 11, 0, 7); g.fill();
     for (const [v, base, c, n] of [[5, 58, mixc([140, 170, 220], [120, 60, 130]), 9], [13, 63, mixc([90, 110, 190], [70, 34, 100]), 7]] as [number, number, string, number][]) for (let i = 0; i < n + 2; i++) { const q = Math.floor((t * v) / (W / n)), x = i * (W / n) - ((t * v) % (W / n)), h = 14 + (((i + q) * 7919) % 23); box(c, x, base - h, W / n - 2, h + 12); if (v > 10) for (let k = 0; k < 4; k++) if (((i + q) * 31 + k * 17) % 5 < 2) box('#ffd86a', x + 4 + (k % 2) * 8, base - h + 5 + (k >> 1) * 7, 4, 3); }
     box(mixc([110, 90, 150], [44, 26, 74]), 0, 66, W, 14); for (let i = 0; i < 9; i++) box('#ffe9b0', i * 24 - ((t * 60) % 24), 72, 12, 1.6);

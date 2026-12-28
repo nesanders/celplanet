@@ -176,7 +176,7 @@ export function buildParks(md: MapData, world: World, roads: RoadIndex, pads: Sp
   function lightPools() {
     const c = document.createElement('canvas'); c.width = c.height = 64;
     const g = c.getContext('2d')!, q = g.createRadialGradient(32, 32, 2, 32, 32, 31);
-    q.addColorStop(0, 'rgba(255,214,150,0.85)'); q.addColorStop(0.55, 'rgba(255,190,130,0.5)'); q.addColorStop(0.6, 'rgba(255,160,140,0.22)'); q.addColorStop(1, 'rgba(255,140,150,0)');
+    for (const [a, b, c] of [[0, 0.55, 0.7], [0.55, 0.93, 0.3], [0.95, 1, 0]]) { q.addColorStop(a, `rgba(255,196,136,${c})`); q.addColorStop(b, `rgba(255,196,136,${c})`); }
     g.fillStyle = q; g.fillRect(0, 0, 64, 64);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
     const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), pools.length);

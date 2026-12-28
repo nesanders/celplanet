@@ -27,7 +27,7 @@ const STILL: AnimInput = {
 } as AnimInput;
 
 /** something painted by instance (boats, planes, trains), on its own */
-function painted(geo: THREE.BufferGeometry, colour: number, mat = toon(0xffffff, { vertexColors: true, detail: false, paintMask: true, rim: 0.3, bands: 3 })) {
+function painted(geo: THREE.BufferGeometry, colour: number, mat = toon(0xffffff, { vertexColors: true, detail: false, paintMask: true, bands: 3 })) {
   const m = new THREE.InstancedMesh(geo, mat, 1);
   m.setMatrixAt(0, new THREE.Matrix4()); m.setColorAt(0, new THREE.Color(colour));
   return m;
@@ -35,7 +35,7 @@ function painted(geo: THREE.BufferGeometry, colour: number, mat = toon(0xffffff,
 
 /** the thing itself, and which way round it looks best (radians) */
 function build(e: Entry): [THREE.Object3D, number] | null {
-  const g = new THREE.Group(), glass = () => toon(GLASS, { detail: false, rim: 0.5 });
+  const g = new THREE.Group(), glass = () => toon(GLASS, { detail: false });
   switch (e.cat) {
     case 'animal': return [animalModel(e.key), 0.95];
     case 'boat': {

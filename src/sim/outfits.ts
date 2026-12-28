@@ -1,3 +1,4 @@
+import { COAL } from '../render/style';
 import * as THREE from 'three';
 import { bake, box, sphere, taper } from './meshes';
 import { climateAt as landClimate } from '../geo/climate';
@@ -67,21 +68,21 @@ export const CARRY: Record<Archetype, Carry> = {
   none: 'none', jogger: 'none', elder: 'cane', suit: 'case', stroller: 'stroller', dog: 'leash', tourist: 'camera', courier: 'parcel', kid: 'none', shopper: 'bags', party: 'none', phone: 'phone', coffee: 'cup',
 };
 
-/** palettes */
+/** palettes: strong, plain colours, few of them dark (the ink's the darkest thing there is) */
 const P = {
   summer: [0xfffbf0, 0xffe08a, 0x8fe0ff, 0xff9ac8, 0xa8f0b0, 0xffb070, 0xf6f6f2, 0x7fc8ff, 0xffd24a, 0xd8f080],
-  winter: [0x2a2838, 0x3b3050, 0x4a5a7a, 0x6a2a3a, 0x2f4a3a, 0x5a4a3a, 0x8a8a96, 0x1c1828, 0x7a3a2a, 0x3a5a8a],
-  coats: [0x2a2838, 0x6a5040, 0x8a6a4a, 0x3a4a6a, 0x5a2a3a, 0xc8b89a, 0x2f3a2a, 0x9a3a3a, 0x4a4a58],
+  winter: [0x302a5c, 0x6a3a9a, 0x3f6ec0, 0xb02a4a, 0x1f8a62, 0xb0743a, 0x9aa4d0, 0x302a5c, 0xd0542a, 0x2a86c8],
+  coats: [0x302a5c, 0xa85a34, 0xd0934a, 0x2f5fb0, 0x9a2a58, 0xe6cf9c, 0x2f7a4a, 0xd8403a, 0x6a62a8],
   scarves: [0xd8323c, 0xffd24a, 0x3cb0a0, 0xff8ac0, 0xf6f6f2, 0x8a5ad8, 0xff8a3c],
-  suits: [0x22202e, 0x2a3048, 0x3a3a44, 0x4a4050],
+  suits: [0x302a5c, 0x2f4a90, 0x5a5488, 0x6a4a80],
   courier: [0xffc21a, 0xd8323c, 0x7a5030, 0x2fb07a, 0xff7a1a],
-  party: [0xff2e88, 0x1ee3ff, 0xffd400, 0xa75cff, 0x5cff6a, 0xf6f6f2, 0x14101c],
-  sport: [0xff3b4e, 0x2f8bff, 0x3cd38a, 0xffd24a, 0xff8a3c, 0xa75cff, 0x1c1828],
+  party: [0xff2e88, 0x1ee3ff, 0xffd400, 0xa75cff, 0x5cff6a, 0xf6f6f2, 0x302a5c],
+  sport: [0xff3b4e, 0x2f8bff, 0x3cd38a, 0xffd24a, 0xff8a3c, 0xa75cff, 0x302a5c],
   greys: [0xe8e8ec, 0xc8c8d0, 0xa8a8b4, 0x8a8a96],
-  hats: [0xf2e0b0, 0xfaf8f0, 0xe8c88a, 0x2a2838, 0xd8a060],
+  hats: [0xf2e0b0, 0xfaf8f0, 0xe8c88a, 0x302a5c, 0xd8a060],
   kid: [0xff3b4e, 0x2f8bff, 0xffd24a, 0x3cd38a, 0xff8ac0, 0xff8a3c],
   dogs: [0xc89050, 0x3a2a20, 0xf2e8d8, 0x8a6a4a, 0x1c1820, 0xd8b080, 0x9a9aa4],
-  pram: [0x2a3a6a, 0x6a2a4a, 0x3a5a4a, 0x2a2838, 0xd8d0c0],
+  pram: [0x2f5fb0, 0xb02a6a, 0x1f8a62, 0x302a5c, 0xe6dcc4],
 };
 export const PAL = P;
 
@@ -119,7 +120,7 @@ export interface OutfitParts {
   shopbag: THREE.BufferGeometry; stroller: THREE.BufferGeometry; dog: THREE.BufferGeometry; leash: THREE.BufferGeometry; camera: THREE.BufferGeometry;
 }
 
-const INK = 0x1a1030, WHITE = 0xfaf8ff;
+const WHITE = 0xfaf8ff;
 
 export function outfitParts(): OutfitParts {
   const fixed = (g: THREE.BufferGeometry, c: number) => ({ g, c, paint: false });
@@ -132,7 +133,7 @@ export function outfitParts(): OutfitParts {
   // a coat's skirt from the waist to the knee (hung off the hips), with its front edge
   const coat = bake([
     { g: taper(new THREE.CylinderGeometry(0.2, 0.25, 0.62, 12, 1, true).translate(0, -0.25, 0), () => 1, () => 0.78), c: 0xffffff },
-    fixed(box(0.018, 0.6, 0.01, 0, -0.25, 0.196), INK),
+    fixed(box(0.018, 0.6, 0.01, 0, -0.25, 0.196), COAL),
   ]);
   coat.computeVertexNormals();
   const skirt = bake([{ g: taper(new THREE.CylinderGeometry(0.19, 0.27, 0.34, 12, 1, true).translate(0, -0.1, 0), () => 1, () => 0.8), c: 0xffffff }]);
@@ -148,7 +149,7 @@ export function outfitParts(): OutfitParts {
     { g: new THREE.CylinderGeometry(0.3, 0.3, 0.018, 16).translate(0, 0.265, -0.01), c: 0xffffff },
     fixed(new THREE.CylinderGeometry(0.152, 0.152, 0.035, 12).translate(0, 0.28, -0.01), 0xd83a3a),
   ]);
-  const hood = bake([{ g: sphere(0.2, 0, 0.19, -0.04, 1, 1.05, 1.08, 12), c: 0xffffff }, fixed(sphere(0.13, 0, 0.16, 0.06, 1, 1.1, 0.5, 10), INK)]);
+  const hood = bake([{ g: sphere(0.2, 0, 0.19, -0.04, 1, 1.05, 1.08, 12), c: 0xffffff }, fixed(sphere(0.13, 0, 0.16, 0.06, 1, 1.1, 0.5, 10), COAL)]);
   // in-hand things, upright, with the hand at the origin
   const cane = bake([
     { g: new THREE.CylinderGeometry(0.018, 0.018, 1, 6).translate(0, -0.5, 0), c: 0xffffff },
@@ -156,7 +157,7 @@ export function outfitParts(): OutfitParts {
   ]);
   const kase = bake([
     { g: box(0.42, 0.3, 0.1, 0, -0.2, 0), c: 0xffffff },
-    fixed(box(0.12, 0.05, 0.02, 0, -0.03, 0), INK),
+    fixed(box(0.12, 0.05, 0.02, 0, -0.03, 0), COAL),
     fixed(box(0.43, 0.02, 0.105, 0, -0.12, 0), 0xc8a050),
   ]);
   const cup = bake([
@@ -167,7 +168,7 @@ export function outfitParts(): OutfitParts {
   const phone = bake([{ g: box(0.075, 0.14, 0.015, 0, 0, 0.03), c: 0xffffff }, fixed(box(0.065, 0.12, 0.002, 0, 0, 0.039), 0x7fd8ff)]);
   const camera = bake([
     { g: box(0.16, 0.1, 0.07, 0, 0, 0), c: 0xffffff },
-    fixed(new THREE.CylinderGeometry(0.035, 0.035, 0.07, 10).rotateX(Math.PI / 2).translate(0.02, 0, 0.06), INK),
+    fixed(new THREE.CylinderGeometry(0.035, 0.035, 0.07, 10).rotateX(Math.PI / 2).translate(0.02, 0, 0.06), COAL),
     fixed(box(0.03, 0.02, 0.01, -0.05, 0.03, 0.04), WHITE),
   ]);
   const parcel = bake([
@@ -177,15 +178,15 @@ export function outfitParts(): OutfitParts {
   ]);
   const shopbag = bake([
     { g: box(0.26, 0.32, 0.12, 0, -0.26, 0), c: 0xffffff },
-    fixed(new THREE.TorusGeometry(0.06, 0.01, 4, 8, Math.PI).translate(0, -0.1, 0), INK),
+    fixed(new THREE.TorusGeometry(0.06, 0.01, 4, 8, Math.PI).translate(0, -0.1, 0), COAL),
     fixed(box(0.1, 0.1, 0.002, 0, -0.24, 0.061), WHITE),
   ]);
   // a pushchair: handle at the back, the seat and hood ahead, four wheels (origin on the ground under the handle)
-  const wheel = (x: number, z: number) => fixed(new THREE.CylinderGeometry(0.09, 0.09, 0.04, 10).rotateZ(Math.PI / 2).translate(x, 0.09, z), INK);
+  const wheel = (x: number, z: number) => fixed(new THREE.CylinderGeometry(0.09, 0.09, 0.04, 10).rotateZ(Math.PI / 2).translate(x, 0.09, z), COAL);
   const stroller = bake([
     { g: box(0.42, 0.28, 0.5, 0, 0.5, 0.48), c: 0xffffff },
     { g: new THREE.SphereGeometry(0.24, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.9, 0.85, 0.7).rotateX(-0.7).translate(0, 0.64, 0.66), c: 0xffffff },
-    fixed(box(0.44, 0.03, 0.03, 0, 0.98, 0.02), INK),
+    fixed(box(0.44, 0.03, 0.03, 0, 0.98, 0.02), COAL),
     fixed(box(0.03, 0.62, 0.03, 0.2, 0.66, 0.2).rotateX(0.55), 0x8a8a96),
     fixed(box(0.03, 0.62, 0.03, -0.2, 0.66, 0.2).rotateX(0.55), 0x8a8a96),
     fixed(box(0.03, 0.4, 0.03, 0.2, 0.3, 0.55), 0x8a8a96),
@@ -202,7 +203,7 @@ export function outfitParts(): OutfitParts {
     { g: new THREE.ConeGeometry(0.04, 0.1, 4).rotateX(-0.3).translate(-0.06, 0.56, 0.22), c: 0xffffff },
     { g: new THREE.CylinderGeometry(0.018, 0.03, 0.22, 5).rotateX(-0.9).translate(0, 0.42, -0.26), c: 0xffffff },
     leg(0.06, 0.14), leg(-0.06, 0.14), leg(0.06, -0.14), leg(-0.06, -0.14),
-    fixed(sphere(0.022, 0, 0.45, 0.41), INK),
+    fixed(sphere(0.022, 0, 0.45, 0.41), COAL),
     fixed(new THREE.TorusGeometry(0.075, 0.014, 4, 10).rotateX(Math.PI / 2 - 0.4).translate(0, 0.42, 0.18), 0xd8323c),
   ]);
   // a leash: unit length up +y, stretched between hand and collar

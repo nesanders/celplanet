@@ -1,3 +1,4 @@
+import { COAL } from '../render/style';
 import * as THREE from 'three';
 import { roundBox as rbox } from '../render/rbox';
 import type { Look } from './character';
@@ -26,7 +27,7 @@ export interface FlairKit {
 
 export interface FlairItem { id: string; name: string; slot: FlairSlot; build(k: FlairKit): void }
 
-const GOLD = 0xffc84a, INK = 0x1c1240, WHITE = 0xfffbf2, PINK = 0xff2e88, CYAN = 0x1ee3ff, LIME = 0x9dff3a;
+const GOLD = 0xffc84a, WHITE = 0xfffbf2, PINK = 0xff2e88, CYAN = 0x1ee3ff, LIME = 0x9dff3a;
 
 /** the height the top of each hair style reaches */
 export function hairTop(L: Look) {
@@ -34,7 +35,7 @@ export function hairTop(L: Look) {
 }
 
 /** a pair of lenses on a bridge, in front of the eyes */
-function specs(k: FlairKit, lens: (sx: number) => [THREE.BufferGeometry, number, boolean?], frame = INK) {
+function specs(k: FlairKit, lens: (sx: number) => [THREE.BufferGeometry, number, boolean?], frame = COAL) {
   for (const sx of [-1, 1]) {
     const [g, c, glow] = lens(sx);
     k.P(k.head, g, c, sx * 0.068, 0.27, 0.16, Math.PI / 2, 0, 0, glow);
@@ -86,12 +87,12 @@ export const FLAIR: FlairItem[] = [
   } },
   { id: 'propeller', name: 'PROPELLER CAP', slot: 'head', build: (k) => {
     k.P(k.head, new THREE.SphereGeometry(0.17, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2), 0xe8453c, 0, Math.max(0.33, k.top - 0.12), 0);
-    k.P(k.head, new THREE.CylinderGeometry(0.012, 0.012, 0.08, 5), INK, 0, Math.max(0.33, k.top - 0.12) + 0.2, 0);
+    k.P(k.head, new THREE.CylinderGeometry(0.012, 0.012, 0.08, 5), COAL, 0, Math.max(0.33, k.top - 0.12) + 0.2, 0);
     for (const s of [-1, 1]) k.P(k.head, rbox(0.17, 0.012, 0.04, 0.006), s > 0 ? GOLD : CYAN, s * 0.085, Math.max(0.33, k.top - 0.12) + 0.24, 0, 0, 0, s * 0.15);
   } },
   { id: 'catears', name: 'CAT EARS', slot: 'head', build: (k) => {
     for (const sx of [-1, 1]) {
-      k.P(k.head, new THREE.ConeGeometry(0.06, 0.12, 4), INK, sx * 0.11, k.top + 0.02, 0, 0, Math.PI / 4, -sx * 0.25);
+      k.P(k.head, new THREE.ConeGeometry(0.06, 0.12, 4), COAL, sx * 0.11, k.top + 0.02, 0, 0, Math.PI / 4, -sx * 0.25);
       k.P(k.head, new THREE.ConeGeometry(0.035, 0.08, 4), PINK, sx * 0.11, k.top + 0.01, 0.02, 0, Math.PI / 4, -sx * 0.25);
     }
   } },
@@ -105,16 +106,16 @@ export const FLAIR: FlairItem[] = [
     k.P(k.head, new THREE.CylinderGeometry(0.01, 0.01, 0.04, 4), 0x2a2a3a, 0.04, Math.max(0.42, k.top - 0.02) + 0.05, 0);
   } },
   // ---- face --------------------------------------------------------------------
-  { id: 'shades', name: 'ROUND SHADES', slot: 'face', build: (k) => specs(k, () => [new THREE.CylinderGeometry(0.05, 0.05, 0.012, 12), INK]) },
+  { id: 'shades', name: 'ROUND SHADES', slot: 'face', build: (k) => specs(k, () => [new THREE.CylinderGeometry(0.05, 0.05, 0.012, 12), COAL]) },
   { id: 'starshades', name: 'STAR SHADES', slot: 'face', build: (k) => specs(k, (sx) => [starGeo(0.065), sx > 0 ? GOLD : PINK], PINK) },
   { id: 'heartshades', name: 'HEART SHADES', slot: 'face', build: (k) => specs(k, () => [heartGeo(0.055), PINK], PINK) },
   { id: 'respirator', name: 'RESPIRATOR', slot: 'face', build: (k) => {
     k.P(k.head, new THREE.SphereGeometry(0.09, 8, 5).scale(1.3, 0.8, 0.7), 0x3a3a48, 0, 0.18, 0.15);
     for (const sx of [-1, 1]) {
       k.P(k.head, new THREE.CylinderGeometry(0.045, 0.045, 0.05, 10), 0xe8c82a, sx * 0.09, 0.16, 0.18, Math.PI / 2, sx * 0.5);
-      k.P(k.head, new THREE.CylinderGeometry(0.03, 0.03, 0.052, 8), INK, sx * 0.1, 0.16, 0.19, Math.PI / 2, sx * 0.5);
+      k.P(k.head, new THREE.CylinderGeometry(0.03, 0.03, 0.052, 8), COAL, sx * 0.1, 0.16, 0.19, Math.PI / 2, sx * 0.5);
     }
-    k.P(k.head, new THREE.TorusGeometry(0.16, 0.012, 4, 14), INK, 0, 0.2, 0, Math.PI / 2 + 0.1);
+    k.P(k.head, new THREE.TorusGeometry(0.16, 0.012, 4, 14), COAL, 0, 0.2, 0, Math.PI / 2 + 0.1);
   } },
   { id: 'bandana', name: 'BANDANA MASK', slot: 'face', build: (k) => {
     // over the nose and mouth, knotted behind, a point hanging under the chin
@@ -145,7 +146,7 @@ export const FLAIR: FlairItem[] = [
     k.P(k.torso, starGeo(0.025, 0.004), 0xffe9a0, 0, 0.35, 0.18, Math.PI / 2 - 0.2 - Math.PI / 2);
   } },
   { id: 'spikecollar', name: 'SPIKED COLLAR', slot: 'neck', build: (k) => {
-    k.P(k.torso, new THREE.TorusGeometry(0.135, 0.03, 4, 14), INK, 0, 0.58, -0.01, Math.PI / 2 + 0.2);
+    k.P(k.torso, new THREE.TorusGeometry(0.135, 0.03, 4, 14), COAL, 0, 0.58, -0.01, Math.PI / 2 + 0.2);
     for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; k.P(k.torso, new THREE.ConeGeometry(0.018, 0.05, 4), 0xd8e0f0, Math.cos(a) * 0.16, 0.58 + Math.sin(a) * 0.03, Math.sin(a) * 0.15, Math.sin(a) * 1.4, 0, -Math.cos(a) * 1.4); }
   } },
   // ---- back --------------------------------------------------------------------
@@ -174,7 +175,7 @@ export const FLAIR: FlairItem[] = [
       k.P(k.torso, new THREE.CylinderGeometry(0.028, 0.028, 0.14, 8), c, x, 0.5, -0.25);
       k.P(k.torso, new THREE.CylinderGeometry(0.01, 0.015, 0.025, 6), WHITE, x, 0.585, -0.25);
     }
-    for (const sx of [-1, 1]) k.P(k.torso, rbox(0.04, 0.4, 0.02, 0.01), INK, sx * 0.11, 0.34, 0.15, -0.15);
+    for (const sx of [-1, 1]) k.P(k.torso, rbox(0.04, 0.4, 0.02, 0.01), COAL, sx * 0.11, 0.34, 0.15, -0.15);
   } },
   { id: 'jetpack', name: 'JETPACK', slot: 'back', build: (k) => {
     for (const sx of [-1, 1]) {
@@ -194,7 +195,7 @@ export const FLAIR: FlairItem[] = [
   } },
   { id: 'spikebands', name: 'SPIKED CUFFS', slot: 'arms', build: (k) => {
     for (const f of [k.foreL, k.foreR]) {
-      k.P(f, new THREE.CylinderGeometry(0.07, 0.07, 0.08, 10), INK, 0, -0.15, 0);
+      k.P(f, new THREE.CylinderGeometry(0.07, 0.07, 0.08, 10), COAL, 0, -0.15, 0);
       for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; k.P(f, new THREE.ConeGeometry(0.015, 0.04, 4), 0xd8e0f0, Math.cos(a) * 0.08, -0.15, Math.sin(a) * 0.08, Math.sin(a) * Math.PI / 2, 0, -Math.cos(a) * Math.PI / 2); }
     }
   } },

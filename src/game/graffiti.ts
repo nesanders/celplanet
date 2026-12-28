@@ -1,3 +1,4 @@
+import { stepped } from '../render/style';
 import type { Room } from '../world/interiors';
 import type { Say } from '../ui/voice';
 import * as THREE from 'three';
@@ -125,7 +126,7 @@ function canGeometry() {
     { g: new THREE.CylinderGeometry(0.16, 0.16, 0.5, 14).translate(0, 0.25, 0), c: 0xffffff },
     { g: new THREE.CylinderGeometry(0.165, 0.165, 0.14, 14).translate(0, 0.22, 0), c: 0xfffbe0, paint: false },
     { g: new THREE.SphereGeometry(0.16, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.5, 0), c: 0xe8e6f2, paint: false },
-    { g: new THREE.CylinderGeometry(0.05, 0.05, 0.1, 8).translate(0, 0.66, 0), c: 0x1a1030, paint: false },
+    { g: new THREE.CylinderGeometry(0.05, 0.05, 0.1, 8).translate(0, 0.66, 0), c: 0x302a5c, paint: false },
   ];
   const g = bake(P);
   g.translate(0, -0.35, 0);
@@ -187,7 +188,7 @@ export class Graffiti implements Actor {
     this.load();
     this.loadGeo();
     const can = canGeometry();
-    this.canMesh = new THREE.InstancedMesh(can, toon(0xffffff, { vertexColors: true, paintMask: true, detail: false, rim: 0.5 }), this.cans.length);
+    this.canMesh = new THREE.InstancedMesh(can, toon(0xffffff, { vertexColors: true, paintMask: true, detail: false }), this.cans.length);
     this.canMesh.frustumCulled = false;
     const cols = [0xff2e88, 0xffd400, 0x1ee3ff, 0x5cff6a, 0xff6a00, 0xa75cff];
     const col = new THREE.Color();
@@ -496,11 +497,11 @@ export class Graffiti implements Actor {
       pts.push({ g: new THREE.ConeGeometry(0.72, 1.7, 4).scale(1, 1, 0.35).rotateY(-a + Math.PI / 2).translate(x, 1.1, z), c: 0xffd400 }, { g: new THREE.SphereGeometry(0.26, 8, 6).translate(x, 2.05, z), c: [0xff2e88, 0x1ee3ff, 0x5cff6a, 0xff2e88, 0x1ee3ff][k] });
     }
     const o = this.crownObj = new THREE.Group();
-    o.add(new THREE.Mesh(bake(pts), toon(0xffffff, { vertexColors: true, detail: false, rim: 0.6, side: THREE.DoubleSide, emissive: 0x6a4a00, emissiveIntensity: 0.8 })));
+    o.add(new THREE.Mesh(bake(pts), toon(0xffffff, { vertexColors: true, detail: false, side: THREE.DoubleSide, emissive: 0x6a4a00, emissiveIntensity: 0.8 })));
     o.position.copy(s.c).add(tmp.set(0, 6, 0)); o.scale.setScalar(1.5);
     const c = document.createElement('canvas'); c.width = 4; c.height = 64;
     const g = c.getContext('2d')!, gr = g.createLinearGradient(0, 64, 0, 0);
-    gr.addColorStop(0, 'rgba(255,255,255,0.75)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    stepped(gr, 'rgba(255,255,255,0.75)', 'rgba(255,255,255,0)', 5);
     g.fillStyle = gr; g.fillRect(0, 0, 4, 64);
     this.crownBeam = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.6, 90, 14, 1, true).translate(0, 45, 0), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), color: 0xffd95a, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }));
     this.crownBeam.position.copy(s.c);

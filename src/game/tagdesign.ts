@@ -1,3 +1,4 @@
+import { blot, stepped } from '../render/style';
 import '@fontsource/sedgwick-ave-display';
 import '@fontsource/rubik-wet-paint';
 import '@fontsource/bungee-shade';
@@ -110,9 +111,7 @@ export async function fontReady(d: TagDesign) {
 // ---- drawing ------------------------------------------------------------------
 
 function haze(g: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, alpha: number) {
-  const gr = g.createRadialGradient(x, y, 0, x, y, r);
-  gr.addColorStop(0, color); gr.addColorStop(1, 'rgba(0,0,0,0)');
-  g.globalAlpha = alpha; g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); g.globalAlpha = 1;
+  blot(g, x, y, r * 0.86, color, alpha, 0.55);
 }
 
 function star(g: CanvasRenderingContext2D, x: number, y: number, r: number, points = 4) {
@@ -256,7 +255,7 @@ export function drawTag(d: TagDesign, kind: 'tag' | 'piece', w = 1024, h = 512, 
   }
   // the fill: a hard two-tone split (the cel look), or a soft fade for hand styles
   const gr = g.createLinearGradient(0, -size * 0.45, 0, size * 0.45);
-  if (marker) { gr.addColorStop(0, fillA); gr.addColorStop(1, fillB); }
+  if (marker) stepped(gr, fillA, fillB, 4);
   else { gr.addColorStop(0, fillB); gr.addColorStop(0.5, fillB); gr.addColorStop(0.5, fillA); gr.addColorStop(1, fillA); }
   g.fillStyle = gr;
   each((l) => g.fillText(l.ch, 0, 0));

@@ -278,7 +278,7 @@ export class Stores implements Actor {
       // a box van parked along the kerb (its length along x, cab at +x), serving hatch open on
       // the pavement side (+z): shaded like the cars, with a stripe, wheels, lights and a menu board
       const def = SHOP_KINDS[s.kind];
-      const paint = toon(def.col), white = toon(0xf6f2e8), tyre = toon(0x1c1828), chrome = toon(0xc9ccd6), glass = toon(0x2a3a5a, { rim: 0.6 });
+      const paint = toon(def.col), white = toon(0xf6f2e8), tyre = toon(0x302a5c), chrome = toon(0xc9ccd6), glass = toon(0x2a3a5a);
       const tb = (w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number) => box(w, h, d, mat, x, y, z);
       // cargo box and cab
       tb(4.0, 2.15, 2.1, paint, -0.4, 1.62, 0);

@@ -3,7 +3,8 @@
 // well as its own colour: map pins for walls (with what they cost, or a tick once painted), a
 // spray can for paint, a ringed arrow for you, small rings for other skaters.
 
-export const INK = '#14082b';
+import { INK } from '../render/style';
+export { INK };
 export const MARK = {
   you: '#ffd400', tag: '#ff2e88', piece: '#ff8a1a', roof: '#1ee3ff', done: '#9b93b8', can: '#5cff6a', route: '#ff2e88', skater: '#fffbe0', flag: '#b06aff', lift: '#5cff6a', draft: '#ff8a2e', high: '#ffc21a', radio: '#ff9ec9', train: '#7ee0c8', boat: '#6fb8ff', plane: '#ffb35c', photo: '#ffe14a',
 };

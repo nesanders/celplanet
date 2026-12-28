@@ -1227,7 +1227,7 @@ function applyTime() {
   const far = Math.min(th.name === 'night' ? 1100 : 1500, viewDist());
   scene.fog = new THREE.Fog(th.sky.fog, Math.min(near, far * 0.35), far);
   // warm sun, cool sky fill: shaded sides read blue-violet like painted cels
-  hemi!.color.set(th.name === 'night' ? 0x8f96ff : th.name === 'sunset' ? 0xe0c8ff : 0xdce2ff);
+  hemi!.color.set(th.name === 'night' ? 0x8f96ff : th.name === 'sunset' ? 0xe0c8ff : 0xcbd4ff);
   hemi!.groundColor.set(th.name === 'night' ? 0x2a2050 : 0x7a68b0);
   skyCol.copy(hemi!.color); skyGround.copy(hemi!.groundColor);
   hemi!.intensity = skyLight = th.name === 'night' ? 0.9 : th.name === 'sunset' ? 1.3 : 1.6;
@@ -1244,7 +1244,6 @@ function applyTime() {
   sun!.position.copy(from.normalize()).multiplyScalar(100);
   sunlight?.sun(from);
   cast.sun(from, th.name === 'night' ? 0.32 : 0.46, th.name === 'night' ? 0x060420 : 0x160c40);
-  post.sun(from, th.name === 'night' ? 0x6a78e0 : th.name === 'sunset' ? 0xffb060 : 0xfff0c4, th.name === 'night' ? 0.12 : th.name === 'sunset' ? 0.5 : 0.3);
   city.setNight(th.night);
   trains?.setNight(th.night);
   boats?.setNight(th.night);

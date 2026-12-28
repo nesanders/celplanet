@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { INK_GLSL } from './style';
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
 
 // Lightweight post pipeline tuned for integrated GPUs:
@@ -116,14 +117,14 @@ export class Post {
       uniforms: {
         tDiffuse: { value: null }, tDepth: { value: null }, tBloom: { value: null },
         uTexel: { value: new THREE.Vector2() }, uInk: { value: 1 }, uNear: { value: 0.1 }, uFar: { value: 1500 },
-        uBloom: { value: 0.6 }, uEdges: { value: 1 }, uFilter: { value: 0 }, uUseBloom: { value: 1 }, uHype: { value: 0 }, uTime: { value: 0 }, uDebug: { value: 0 },
-        uPaper: { value: 0 }, uPaperNight: { value: 0 }, uKeep: { value: new THREE.Vector3() }, uUnproject: { value: new THREE.Matrix4() }, uSunV: { value: new THREE.Vector3(0, 0, 1) }, uLens: { value: new THREE.Vector2(1, 1) }, uHaze: { value: new THREE.Vector4(1, 1, 1, 0) }, uThin: { value: 0 },
+        uBloom: { value: 0.4 }, uEdges: { value: 1 }, uFilter: { value: 0 }, uUseBloom: { value: 1 }, uHype: { value: 0 }, uTime: { value: 0 }, uDebug: { value: 0 },
+        uPaper: { value: 0 }, uPaperNight: { value: 0 }, uKeep: { value: new THREE.Vector3() }, uUnproject: { value: new THREE.Matrix4() }, uThin: { value: 0 },
       },
       vertexShader: FS_VERT,
       fragmentShader: /* glsl */ `
         uniform sampler2D tDiffuse, tDepth, tBloom;
         uniform vec2 uTexel; uniform float uInk; uniform float uNear, uFar, uBloom, uEdges, uUseBloom, uHype, uTime, uDebug, uFilter;
-        uniform float uPaper, uPaperNight, uThin; uniform vec3 uSunV; uniform vec2 uLens; uniform vec4 uHaze; uniform vec3 uKeep; uniform mat4 uUnproject;
+        uniform float uPaper, uPaperNight, uThin; uniform vec3 uKeep; uniform mat4 uUnproject;
         varying vec2 vUv;
         float lin(float d) { float z = d * 2.0 - 1.0; return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear)); }
         float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -167,7 +168,7 @@ export class Post {
             float lap = abs(dl + dr + du + dd - 4.0 * d0) / max(d0, 0.5) / uInk;
             float sil = max(max(d0 - dl, d0 - dr), max(d0 - du, d0 - dd)) / max(d0, 0.5);
             float e = smoothstep(0.035, 0.07, lap) * 0.85 + smoothstep(0.05, 0.12, sil);
-            e *= 1.0 - smoothstep(260.0, 620.0, d0); // fade lines into the haze
+            e *= 1.0 - smoothstep(70.0, 420.0, d0); // lines lighten with distance, and are gone in the haze
             // thin track and trusses would be all line from afar: theirs fade much sooner
             if (uThin > 0.5 && e > 0.0) {
               float a = min(texture2D(tDiffuse, vUv).a, min(min(texture2D(tDiffuse, vUv - vec2(tx.x, 0.0)).a, texture2D(tDiffuse, vUv + vec2(tx.x, 0.0)).a), min(texture2D(tDiffuse, vUv + vec2(0.0, tx.y)).a, texture2D(tDiffuse, vUv - vec2(0.0, tx.y)).a)));
@@ -176,11 +177,7 @@ export class Post {
               e *= mix(1.0, 1.0 - mix(0.85, 0.94, crop) * smoothstep(mix(22.0, 6.0, crop), mix(110.0, 24.0, crop), min(d0, min(min(dl, dr), min(du, dd)))), 1.0 - smoothstep(0.75, 0.95, a));
             }
             e *= smoothstep(1.9, 3.0, d0); // no lines on geometry dissolving right in front of the lens
-            col = mix(col, vec3(0.078, 0.031, 0.169), clamp(e, 0.0, 0.92));
-            // the air between here and there glows where you look toward the sun
-            float toSun = max(dot(normalize(vec3((vUv * 2.0 - 1.0) * uLens, -1.0)), uSunV), 0.0);
-            toSun *= toSun;
-            col += uHaze.rgb * (uHaze.a * toSun * toSun * (1.0 - exp(-max(d0 - 12.0, 0.0) / 420.0))) * (1.0 - 0.6 * min(col, 1.0));
+            col = mix(col, ${INK_GLSL}, clamp(e, 0.0, 1.0));
             if (uDebug > 0.5) { gl_FragColor = vec4(vec3(e, fract(d0 * 0.05), lap * 10.0), 1.0); return; }
           }
           // --- bloom
@@ -189,11 +186,13 @@ export class Post {
             col += b * (uBloom + uHype * 0.8);
           }
           // --- grade: punchy saturation, gentle S-curve, magenta-tinted shadows, warm highlights
-          col = sat(col, 1.12 + uHype * 0.25);
+          // (most to what has a little colour already: greys stay grey, and nothing goes past pure paint)
+          { float mx = max(col.r, max(col.g, col.b)), ch = (mx - min(col.r, min(col.g, col.b))) / max(mx, 0.02);
+            col = max(sat(col, 1.12 + 0.3 * smoothstep(0.1, 0.34, ch) * (1.0 - smoothstep(0.4, 0.85, ch)) + uHype * 0.25), 0.0); }
           vec3 cu = min(col, 1.0);
           col = mix(col, cu * cu * (3.0 - 2.0 * cu), 0.35); // gentle S-curve contrast (which turns over past 1)
           float l = dot(col, vec3(0.299, 0.587, 0.114));
-          col += vec3(0.025, -0.01, 0.045) * (1.0 - smoothstep(0.0, 0.3, l));
+          col += vec3(0.008, -0.002, 0.018) * (1.0 - smoothstep(0.0, 0.3, l));
           col += vec3(0.02, 0.01, -0.015) * smoothstep(0.6, 1.0, l);
           // --- photo-mode filters
           if (uFilter > 0.5) {
@@ -216,10 +215,6 @@ export class Post {
               col += vec3(0.1, 0.9, 1.0) * smoothstep(0.75, 1.0, lf) * 0.25;
             }
           }
-          // --- vignette
-          vec2 q = vUv - 0.5;
-          float v = smoothstep(0.85, 0.25, length(q * vec2(1.0, 0.8)));
-          col *= mix(0.72, 1.0, v);
           gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
           #include <colorspace_fragment>
         }`,
@@ -259,9 +254,6 @@ export class Post {
 
   /** where the skater is, who keeps their colours */
   keepColour(p: THREE.Vector3) { (this.compMat.uniforms.uKeep.value as THREE.Vector3).copy(p).y += 0.9; }
-  private sunDir = new THREE.Vector3(0, 0, 1);
-  /** where the sun is, and how much the air glows that way */
-  sun(dir: THREE.Vector3, colour: number, k: number) { this.sunDir.copy(dir).normalize(); const c = new THREE.Color(colour); this.compMat.uniforms.uHaze.value.set(c.r, c.g, c.b, k); }
   set paperNight(n: number) { this.compMat.uniforms.uPaperNight.value = n; }
 
   setSize() {
@@ -346,15 +338,13 @@ export class Post {
     u.tDepth.value = this.target.depthTexture;
     u.tBloom.value = this.bloomA.texture;
     u.uTexel.value.set(1 / this.target.width, 1 / this.target.height);
-    u.uInk.value = Math.max(1, Math.min(2.5, this.target.height / 620));
+    u.uInk.value = Math.max(1, Math.min(3, this.target.height / 520));
     u.uNear.value = camera.near; u.uFar.value = camera.far;
     u.uEdges.value = this.settings.edges ? 1 : 0;
     u.uUseBloom.value = this.settings.bloom ? 1 : 0;
     u.uHype.value = this.hype;
     u.uFilter.value = this.filter;
     u.uTime.value = t;
-    (u.uSunV.value as THREE.Vector3).copy(this.sunDir).transformDirection(camera.matrixWorldInverse);
-    { const f = Math.tan((camera.fov * Math.PI) / 360) / camera.zoom; u.uLens.value.set(f * camera.aspect, f); }
     u.uPaper.value = this.paperEdge; u.uThin.value = this.thin ? 1 : 0;
     if (this.paperEdge) (u.uUnproject.value as THREE.Matrix4).copy(camera.matrixWorld).multiply(camera.projectionMatrixInverse);
     this.quad.material = this.compMat;

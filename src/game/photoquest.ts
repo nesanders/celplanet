@@ -208,7 +208,7 @@ export class PhotoQuests implements Actor {
     // the camera, on a strap round the neck
     const ink = toon(0x2a2438), g = new THREE.Group(), put = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => { const q = new THREE.Mesh(geo, m); q.position.set(x, y, z); g.add(q); };
     put(new THREE.BoxGeometry(0.27, 0.17, 0.09), ink, 0, 0, 0); put(new THREE.BoxGeometry(0.28, 0.05, 0.095), toon(0xc9d3e0), 0, 0.07, 0); put(new THREE.BoxGeometry(0.08, 0.05, 0.07), toon(0xc9d3e0), 0, 0.115, 0);
-    put(new THREE.CylinderGeometry(0.065, 0.07, 0.1, 14).rotateX(Math.PI / 2), ink, 0, -0.01, 0.08); put(new THREE.CylinderGeometry(0.045, 0.045, 0.012, 14).rotateX(Math.PI / 2), toon(0x8fd8ea, { rim: 0.8 }), 0, -0.01, 0.133);
+    put(new THREE.CylinderGeometry(0.065, 0.07, 0.1, 14).rotateX(Math.PI / 2), ink, 0, -0.01, 0.08); put(new THREE.CylinderGeometry(0.045, 0.045, 0.012, 14).rotateX(Math.PI / 2), toon(0x8fd8ea), 0, -0.01, 0.133);
     for (const s of [-1, 1]) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.36, 0.012), toon(0xffd400)); b.position.set(s * 0.115, 0.22, -0.015); b.rotation.set(-0.12, 0, s * -0.1); g.add(b); }
     g.position.set(0, 0.16, 0.225); model.torso.add(g);
     const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 1.35).rotateX(-Math.PI / 2), blobShadowMaterial(0.5)); shadow.renderOrder = 1; cast.follow(shadow);

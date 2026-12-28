@@ -1,3 +1,4 @@
+import { INK } from './style';
 import { FONT_BLOCK, FONT_MONO, FONT_TAG, PALETTES, graffitiTag, graffitiPiece, poster } from './textures';
 import type { Locale } from '../geo/locale';
 
@@ -5,7 +6,6 @@ import type { Locale } from '../geo/locale';
 // (marker tags, bubble throw-ups, chrome, stencils, drippers, slap stickers, little characters and
 // marks). All drawn from a seed onto small canvases that the shop-front strip then pastes in.
 
-const INK = '#1a1030';
 type R = () => number;
 const pick = <T>(r: R, a: readonly T[]): T => a[Math.floor(r() * a.length)];
 
@@ -241,7 +241,7 @@ function throwUp(word: string, r: R, w: number, h: number) {
   g.translate(w / 2, h / 2); g.rotate((r() - 0.5) * 0.2);
   g.strokeStyle = chrome ? '#000' : pal[2]; g.lineWidth = size * 0.3; g.strokeText(word, 0, 0);
   g.strokeStyle = chrome ? '#000' : pal[1]; g.lineWidth = size * 0.19; g.strokeText(word, 0, 0);
-  if (chrome) { const gr = g.createLinearGradient(0, -size * 0.5, 0, size * 0.5); gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.45, '#b8bccc'); gr.addColorStop(0.55, '#6c7088'); gr.addColorStop(1, '#e6e8f2'); g.strokeStyle = gr; g.fillStyle = gr; }
+  if (chrome) { const gr = g.createLinearGradient(0, -size * 0.5, 0, size * 0.5); for (const [a, b, c] of [[0, 0.3, '#ffffff'], [0.3, 0.5, '#b8bccc'], [0.5, 0.66, '#5a5f7c'], [0.66, 1, '#dfe2f0']] as const) { gr.addColorStop(a, c); gr.addColorStop(b, c); } g.strokeStyle = gr; g.fillStyle = gr; }
   else { g.strokeStyle = pal[0]; g.fillStyle = pal[0]; }
   g.lineWidth = size * 0.08; g.strokeText(word, 0, 0); g.fillText(word, 0, 0);
   // shines
@@ -258,9 +258,7 @@ function stencil(word: string, r: R, w: number, h: number) {
   g.textAlign = 'center'; g.textBaseline = 'middle';
   const size = fit(g, word, FONT_MONO, h * 0.5, w * 0.84);
   g.translate(w / 2, h / 2);
-  g.shadowColor = col; g.shadowBlur = size * 0.12;
-  g.fillStyle = col; g.globalAlpha = 0.9; g.fillText(word, 0, 0);
-  g.shadowBlur = 0; g.globalAlpha = 1;
+  g.fillStyle = col; g.fillText(word, 0, 0);
   g.globalCompositeOperation = 'destination-out';
   g.fillRect(-w, -size * 0.04, w * 2, size * 0.08);
   const tw = g.measureText(word).width, n = word.length;
@@ -351,7 +349,6 @@ function mark(_word: string, r: R, w: number, h: number) {
   const [c, g] = cv(w, h);
   const col = pick(r, ['#ff2e88', '#ffd400', '#1ee3ff', '#ffffff', '#111111', '#5cff6a', '#ff6a00']);
   g.strokeStyle = col; g.fillStyle = col; g.lineCap = 'round'; g.lineJoin = 'round'; g.lineWidth = h * 0.06;
-  g.shadowColor = col; g.shadowBlur = h * 0.04;
   const k = Math.floor(r() * 5);
   g.translate(w / 2, h / 2); g.rotate((r() - 0.5) * 0.8);
   g.beginPath();

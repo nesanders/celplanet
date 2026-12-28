@@ -589,7 +589,7 @@ export class Clutter implements Actor {
     // ---- build: an instanced mesh per kind; solid fixtures go into the collision world
     const byKind: number[][] = KINDS.map(() => []);
     placed.forEach((p, i) => byKind[p.k].push(i));
-    const mat = toon(0xffffff, { vertexColors: true, detail: false, rim: 0.3, bands: 3 });
+    const mat = toon(0xffffff, { vertexColors: true, detail: false, bands: 3 });
     const col = new THREE.Color();
     for (let k = 0; k < KINDS.length; k++) {
       const list = byKind[k], def = KINDS[k];

@@ -56,8 +56,8 @@ export class LadderPower implements Actor {
   private time = 0;
   private spots: THREE.Vector3[] = [];
   private rand: () => number;
-  private rail = toon(0xc9ced8, { bands: 3, rim: 0.4, rimColor: 0xffffff });
-  private rung = toon(0xf2b632, { bands: 3, rim: 0.4, rimColor: 0xfff0c0 });
+  private rail = toon(0xc9ced8, { bands: 3});
+  private rung = toon(0xf2b632, { bands: 3});
   private beamMat: THREE.MeshBasicMaterial;
   private carried: THREE.Group;
   private cool = 0;

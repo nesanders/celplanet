@@ -1,3 +1,4 @@
+import { COAL } from '../render/style';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { toon } from '../render/toon';
@@ -60,7 +61,7 @@ export interface VehicleType {
   tail: [number, number];
 }
 
-const GLASS = 0x2b3a6e, GLASS_HI = 0x8fb4ff, TYRE = 0x1c1828, HUB = 0xe8e6f2, HEAD = 0xfff4c2, TAIL = 0xff2f4f, TRIM = 0x4a4660, GRILLE = 0x2a2638, PLATE = 0xfffbe8;
+const GLASS = 0x2b3a6e, GLASS_HI = 0x8fb4ff, TYRE = 0x302a5c, HUB = 0xe8e6f2, HEAD = 0xfff4c2, TAIL = 0xff2f4f, TRIM = 0x4a4660, GRILLE = 0x2a2638, PLATE = 0xfffbe8;
 // bright, toy-like paint: the street palette of the genre
 const CAR_PAL = [0xf6f6f2, 0xf6f6f2, 0xc9ccd6, 0x2a2838, 0xff3b4e, 0x2f8bff, 0x8fd0ff, 0xffd24a, 0x3cd38a, 0xa75cff, 0xff8a3c, 0xff7ac0];
 
@@ -167,7 +168,7 @@ function tuktuk(): VehicleType {
   fixed.push({ g: box(W - 0.2, 0.18, 0.5, 0, 0.85, -0.6), c: 0x4a3a5a, paint: false });
   fixed.push({ g: box(0.42, 0.55, 0.26, 0, 1.15, 0.45), c: SHIRT, paint: false });
   fixed.push({ g: sphere(0.13, 0, 1.55, 0.47), c: SKIN, paint: false });
-  return vt('tuktuk', L, W, H, 1.05, [-L / 2, L / 2 - 0.3], paint, fixed, [0x3cd38a, 0xffd24a, 0x3cd38a, 0x2f8bff, 0xffd24a, 0x1c1828], [W / 2 - 0.15, 0.5]);
+  return vt('tuktuk', L, W, H, 1.05, [-L / 2, L / 2 - 0.3], paint, fixed, [0x3cd38a, 0xffd24a, 0x3cd38a, 0x2f8bff, 0xffd24a, 0x302a5c], [W / 2 - 0.15, 0.5]);
 }
 
 /** A step-through scooter with its rider baked on (helmet in the paint colour). */
@@ -176,7 +177,7 @@ function scooter(): VehicleType {
   const paint: Part[] = [], fixed: Part[] = [];
   // body: the rear cowl under the seat, the floorboard and the front shield
   paint.push({ g: profile([[-L / 2 + 0.05, 0.4], [-0.15, 0.32], [0.35, 0.32], [0.45, 0.4], [0.6, 1.05], [0.48, 1.1], [0.3, 0.5], [-0.2, 0.5], [-0.25, 0.8], [-L / 2 + 0.1, 0.78]], 0.48, 0.08), c: 0xffffff });
-  fixed.push({ g: box(0.34, 0.1, 0.62, 0, 0.84, -0.48), c: 0x1c1828, paint: false }); // seat
+  fixed.push({ g: box(0.34, 0.1, 0.62, 0, 0.84, -0.48), c: 0x302a5c, paint: false }); // seat
   for (const z of [-L / 2 + 0.3, L / 2 - 0.28]) {
     fixed.push({ g: new THREE.CylinderGeometry(r, r, 0.12, 14).rotateZ(Math.PI / 2).translate(0, r, z), c: TYRE, paint: false });
     fixed.push({ g: new THREE.CylinderGeometry(r * 0.5, r * 0.5, 0.14, 10).rotateZ(Math.PI / 2).translate(0, r, z), c: HUB, paint: false });
@@ -220,7 +221,7 @@ export function vehicleTypes(): VehicleType[] {
       for (const sx of [-1, 1]) f.push({ g: box(0.02, 0.18, 2.6, sx * 0.905, 0.62, 0), c: 0x2a2838, paint: false }); // checker band
     }),
     // the London-style cab: tall, upright, rounded, an amber TAXI light
-    car('cab', { L: 4.6, W: 1.84, H: 1.8, hood: 0.98, cab: [-1.75, 0.95], ws: 0.42, rw: 0.18, r: 0.38 }, [0x1c1828], (p, f) => {
+    car('cab', { L: 4.6, W: 1.84, H: 1.8, hood: 0.98, cab: [-1.75, 0.95], ws: 0.42, rw: 0.18, r: 0.38 }, [0x302a5c], (p, f) => {
       f.push({ g: box(0.5, 0.16, 0.2, 0, 1.88, 0.55), c: 0xffb21a, paint: false });
       fixed_grille(f);
     }),
@@ -239,7 +240,7 @@ function fixed_grille(f: Part[]) { f.push({ g: box(0.7, 0.4, 0.06, 0, 0.72, 2.31
 /** materials for instanced vehicles (no world-space detail: that shader ignores instance matrices) */
 export function vehicleMaterials() {
   return {
-    paint: toon(0xffffff, { vertexColors: true, detail: false, rim: 0.3, bands: 3 }),
+    paint: toon(0xffffff, { vertexColors: true, detail: false, bands: 3 }),
     fixed: toon(0xffffff, { vertexColors: true, detail: false, paintMask: true }),
   };
 }
@@ -258,12 +259,12 @@ export interface PersonParts {
 /** joint offsets of the person rig (metres, before the per-person scale) */
 export const RIG = { hip: 0.88, thigh: 0.44, shin: 0.36, shoulderY: 1.38, shoulderX: 0.27, upper: 0.28, fore: 0.26 };
 
-const INK = 0x1a1030, WHITE = 0xfaf8ff;
+const WHITE = 0xfaf8ff;
 
 /** the crowd's heads are the skaters', smaller: scale, middle, jaw */
 const SKULL = 0.8, SKULL_Y = 0.17, JAW = 0.28;
 const PLAIN: FaceSpec = { aug: 'none', seam: 0, brow: 0.15, mouth: 'smirk', lids: 0.12, lash: false, drop: 0 };
-const MARK_C: Record<Ink, number> = { ink: INK, white: 0xf4f0ea, shade: 0xd4b4d8, light: 0xffffff, glow: 0xffffff };
+const MARK_C: Record<Ink, number> = { ink: COAL, white: 0xf4f0ea, shade: 0xd4b4d8, light: 0xffffff, glow: 0xffffff };
 const onHead = (g: THREE.BufferGeometry) => g.scale(SKULL, SKULL, SKULL).translate(0, SKULL_Y, 0);
 
 /**
@@ -383,14 +384,14 @@ export function personParts(coarse = false): PersonParts {
     { g: ball(0.08, 0, 0, 0.045, 1.05, 0.62, 1.75, 10), c: 0xffffff },
     fixed(box(0.15, 0.05, 0.3, 0, -0.05, 0.045), WHITE),
     fixed(ball(0.074, 0, -0.04, 0.165, 1, 0.45, 0.6, 8), WHITE),
-    small(fixed(box(0.155, 0.012, 0.3, 0, -0.026, 0.045), INK)),
+    small(fixed(box(0.155, 0.012, 0.3, 0, -0.026, 0.045), COAL)),
   ]);
   // a backpack with a flap and two straps (sits on the torso's back)
   const bag = make([
     { g: box(0.28, 0.34, 0.13, 0, 0.36, -0.2), c: 0xffffff },
     { g: box(0.29, 0.1, 0.15, 0, 0.5, -0.2), c: 0xffffff },
-    small(fixed(box(0.05, 0.3, 0.02, 0.09, 0.38, -0.12), INK)),
-    small(fixed(box(0.05, 0.3, 0.02, -0.09, 0.38, -0.12), INK)),
+    small(fixed(box(0.05, 0.3, 0.02, 0.09, 0.38, -0.12), COAL)),
+    small(fixed(box(0.05, 0.3, 0.02, -0.09, 0.38, -0.12), COAL)),
   ]);
   return { head, hair, torso, upperArm, forearm, hand, thigh, shin, shoe, bag };
 }

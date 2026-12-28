@@ -1,3 +1,4 @@
+import { stepped } from '../render/style';
 import * as THREE from 'three';
 import type { Say } from '../ui/voice';
 import type { Actor, Session } from './session';
@@ -28,7 +29,7 @@ function radialTexture(inner: string, outer: string) {
   c.width = c.height = 64;
   const g = c.getContext('2d')!;
   const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  gr.addColorStop(0, inner); gr.addColorStop(0.45, outer); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  for (const [a, b, c] of [[0, 0.3, inner], [0.3, 0.62, outer], [0.66, 1, 'rgba(0,0,0,0)']] as const) { gr.addColorStop(a, c); gr.addColorStop(b, c); }
   g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
   return new THREE.CanvasTexture(c);
 }
@@ -39,7 +40,7 @@ function fadeTexture() {
   c.width = 4; c.height = 64;
   const g = c.getContext('2d')!;
   const gr = g.createLinearGradient(0, 64, 0, 0);
-  gr.addColorStop(0, 'rgba(255,255,255,0.7)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.25)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  stepped(gr, 'rgba(255,255,255,0.6)', 'rgba(255,255,255,0)', 4);
   g.fillStyle = gr; g.fillRect(0, 0, 4, 64);
   return new THREE.CanvasTexture(c);
 }
@@ -73,8 +74,8 @@ export class MagPower implements Actor {
   /** `scatter`: hide pickups about the square (off when power-ups are traded for instead) */
   constructor(private city: City, seed: number, hudRoot: HTMLElement, private announce: Say, scatter = true) {
     if (scatter) this.place(seed);
-    const magnet = toon(0xff3b4a, { bands: 3, rim: 0.5, rimColor: 0xffd0d8 });
-    const tips = toon(0xe8eef8, { bands: 3, rim: 0.5, rimColor: 0xffffff });
+    const magnet = toon(0xff3b4a, { bands: 3});
+    const tips = toon(0xe8eef8, { bands: 3});
     // (plain alpha blending: additive glows over a bright sky blow out into odd colours)
     const glowMat = new THREE.MeshBasicMaterial({ map: radialTexture('rgba(220,255,255,0.75)', 'rgba(90,230,255,0.3)'), transparent: true, depthWrite: false });
     const beamMat = new THREE.MeshBasicMaterial({ map: fadeTexture(), color: 0xbffcff, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide });

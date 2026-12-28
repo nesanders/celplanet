@@ -194,7 +194,7 @@ const LIT = 1.5;
 
 /** the cel material the skaters' skin has, with the marks coloured in */
 export function faceMaterial(skin: number, light: number, map: THREE.Texture): THREE.MeshToonMaterial {
-  const m = toon(skin, { map, rim: 0.45, rimColor: 0xfff2d0, volume: true, detail: false });
+  const m = toon(skin, { map, volume: true, detail: false });
   // (just over the skin it's drawn on)
   m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -4;
   const base = m.onBeforeCompile, uniforms = { uShade: { value: shadeOf(skin) }, uInk: { value: INK }, uWhite: { value: WHITE }, uLight: { value: new THREE.Color(light) } };

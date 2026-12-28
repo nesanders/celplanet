@@ -1,3 +1,4 @@
+import { blot } from './style';
 import * as THREE from 'three';
 import { mulberry32 } from '../core/math';
 import { GAME_TITLE } from "../config";
@@ -34,16 +35,8 @@ export const PALETTES = [
   ['#c6ff00', '#ff00c8', '#1b0033', '#ffffff'],
 ];
 
-/** Spray-paint haze blobs. */
-function haze(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, alpha: number) {
-  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-  g.addColorStop(0, color);
-  g.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = g;
-  ctx.fillRect(x - r, y - r, r * 2, r * 2);
-  ctx.globalAlpha = 1;
-}
+/** A cloud of paint behind the letters: one flat tone. */
+const haze = (ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, alpha: number) => blot(ctx, x, y, r * 0.86, color, alpha, 0.55);
 
 function star(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string) {
   ctx.fillStyle = color;
@@ -102,8 +95,8 @@ export function graffitiPiece(word: string, seed: number, w = 1024, h = 512, fon
   // gradient fill
   const g = ctx.createLinearGradient(0, -size * 0.5, 0, size * 0.5);
   g.addColorStop(0, fillB);
-  g.addColorStop(0.48, fillB);
-  g.addColorStop(0.52, fillA);
+  g.addColorStop(0.5, fillB);
+  g.addColorStop(0.5, fillA);
   g.addColorStop(1, fillA);
   ctx.fillStyle = g;
   ctx.fillText(word, 0, 0);
@@ -331,11 +324,8 @@ export function neonSign(text: string, color: string, w = 512, h = 160, font = F
   let size = h * 0.55;
   const m = ctx.measureText(text).width;
   if (m > w * 0.85) { size *= (w * 0.85) / m; ctx.font = `${size}px ${font}`; }
-  ctx.shadowColor = color;
-  ctx.shadowBlur = 24;
   ctx.fillStyle = color;
   ctx.fillText(text, w / 2, h / 2 + 4);
-  ctx.shadowBlur = 0;
   ctx.fillStyle = '#ffffff';
   ctx.globalAlpha = 0.65;
   ctx.fillText(text, w / 2, h / 2 + 4);

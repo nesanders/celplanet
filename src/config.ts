@@ -1,3 +1,4 @@
+import { INK_HEX } from './render/style';
 // Central tuning values. Skating physics are inherited from Tokyo Sky Riot so the feel is the same.
 
 export const GAME_TITLE = 'CEL PLANET';
@@ -52,5 +53,5 @@ export const STYLE = {
 };
 
 export const COLORS = {
-  ink: 0x14082b,
+  ink: INK_HEX,
 };

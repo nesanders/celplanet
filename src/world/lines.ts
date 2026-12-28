@@ -137,8 +137,8 @@ export function* buildLines(T: LineTools): Generator<void, Lines> {
     return m;
   };
   const chevMats = COLOURS.map(chevron);
-  const liftMat = toon(0x5cff6a, { emissive: 0x5cff6a, emissiveIntensity: 0.55, rim: 0.4 });
-  const downMat = toon(0xff2e88, { rim: 0.35 });
+  const liftMat = toon(0x5cff6a, { emissive: 0x5cff6a, emissiveIntensity: 0.55 });
+  const downMat = toon(0xff2e88);
   const arrowGeo = new THREE.ConeGeometry(0.16, 0.42, 4);
   /** chevrons every 5 m from p to q (on whatever is underneath, just above it) */
   const paint = (mat: THREE.Material, x0: number, z0: number, x1: number, z1: number, yRef: number) => {

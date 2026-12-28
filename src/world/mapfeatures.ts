@@ -1,3 +1,4 @@
+import { INK, stepped } from '../render/style';
 import * as THREE from 'three';
 import type { CraneMast } from './hoists';
 import type { MapData, StatueTags, Structure } from '../geo/mapdata';
@@ -67,10 +68,10 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
     concrete: toon(0xd8d2c8, { bands: 3 }),
     wood: toon(0x9a6a48, { bands: 3 }),
     tank: toon(0x7a5a4a, { bands: 3 }),
-    bronze: toon(0x6fa088, { bands: 3, rim: 0.35, rimColor: 0xd8fff0 }),
-    stone: toon(0xe2dccf, { bands: 3, rim: 0.3, rimColor: 0xffffff }),
+    bronze: toon(0x6fa088, { bands: 3}),
+    stone: toon(0xe2dccf, { bands: 3}),
     plinth: toon(0xcfc6d8, { bands: 3 }),
-    granite: toon(0xbdb4aa, { bands: 3, rim: 0.25, rimColor: 0xfff4e0 }),
+    granite: toon(0xbdb4aa, { bands: 3}),
     graniteDark: toon(0x6e6670, { bands: 2 }),
     sail: toon(0xfff4dc, { bands: 3 }),
     glow: toon(0xfff3c4, { emissive: 0xffe08a, emissiveIntensity: 0.2 }),
@@ -460,7 +461,7 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
     }
   }
   const cast = new Map<number, THREE.Material>();
-  const castIn = (hex: number) => { let m = cast.get(hex); if (!m) cast.set(hex, (m = toon(hex, { bands: 3, rim: 0.3, rimColor: 0xffffff }))); return m; };
+  const castIn = (hex: number) => { let m = cast.get(hex); if (!m) cast.set(hex, (m = toon(hex, { bands: 3}))); return m; };
   const say = (p: ArtSpot) => p.fig?.words.length ? p.fig.words : [p.name];
   const STATUE = /statue|bust|sculpture|stone|installation|artwork|relief/;
   let statues = 0, sculpts = 0, carvings = 0;
@@ -780,7 +781,7 @@ function muralTexture(seed: number) {
   const pal = [['#ff5a8a', '#ffd23a', '#22c4e8', '#5a3aa8', '#fff4e0'], ['#2a9a6a', '#f2c84a', '#e8603a', '#1a3a6a', '#f8e8d0'], ['#ff2e88', '#22e4ff', '#b4ff3a', '#2a1a4a', '#ffffff'], ['#e84a3a', '#f8b82a', '#3a7ae8', '#f8f0e0', '#2a2a3a']][Math.floor(r() * 4)];
   const P = () => pal[Math.floor(r() * pal.length)];
   const grad = g.createLinearGradient(0, 0, 0, 288);
-  grad.addColorStop(0, pal[0]); grad.addColorStop(1, pal[2]);
+  stepped(grad, pal[0], pal[2], 5);
   g.fillStyle = grad; g.fillRect(0, 0, 512, 288);
   // rolling bands
   for (let k = 0; k < 4; k++) {
@@ -816,7 +817,7 @@ function muralTexture(seed: number) {
   // dots and an ink border
   g.fillStyle = 'rgba(255,255,255,0.5)';
   for (let k = 0; k < 60; k++) { g.beginPath(); g.arc(r() * 512, r() * 288, 2 + r() * 4, 0, TAU); g.fill(); }
-  g.strokeStyle = '#1a1030'; g.lineWidth = 8; g.strokeRect(4, 4, 504, 280);
+  g.strokeStyle = INK; g.lineWidth = 8; g.strokeRect(4, 4, 504, 280);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;

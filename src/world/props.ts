@@ -396,8 +396,8 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
   }
   const nBroad = trees.filter((t) => !t[3]).length, nPine = trees.length - nBroad;
   const trunks = new THREE.InstancedMesh(trunkGeo, toon(0x7a4a3a), trees.length);
-  const crowns = new THREE.InstancedMesh(crownGeo, toon(0xffffff, { bands: 3, vertexColors: true, detail: true, rim: 0.25, rimColor: 0xeaffc0 }), Math.max(1, nBroad));
-  const pines = new THREE.InstancedMesh(pineGeo, toon(0xffffff, { bands: 3, vertexColors: true, detail: true, rim: 0.2, rimColor: 0xd8ffe0 }), Math.max(1, nPine));
+  const crowns = new THREE.InstancedMesh(crownGeo, toon(0xffffff, { bands: 3, vertexColors: true, detail: true}), Math.max(1, nBroad));
+  const pines = new THREE.InstancedMesh(pineGeo, toon(0xffffff, { bands: 3, vertexColors: true, detail: true}), Math.max(1, nPine));
   crowns.count = nBroad; pines.count = nPine;
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
   const greens = ['#5fbf5a', '#4fae58', '#7fd060', '#3f9a50', '#8ccf5a', '#f08ab0'];
@@ -478,7 +478,7 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
   // undergrowth along the woods' edges
   if (bushes.length) {
     const bg = new THREE.IcosahedronGeometry(1, 0); bg.translate(0, 0.55, 0);
-    const bm = new THREE.InstancedMesh(bg, toon(0xffffff, { bands: 3, rim: 0.2, rimColor: 0xd8ffe0 }), bushes.length);
+    const bm = new THREE.InstancedMesh(bg, toon(0xffffff, { bands: 3}), bushes.length);
     const bushCols = ['#3f8a4a', '#4f9a52', '#357a44', '#5aa858'];
     bushes.forEach(([x, z, s], i) => {
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28);
@@ -492,7 +492,7 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
   // the gardens' shrubs (round, leafy) and flowering bushes (in blossom colours)
   if (garden.length) {
     const sg = new THREE.IcosahedronGeometry(1, 1); sg.translate(0, 0.62, 0);
-    const gm = new THREE.InstancedMesh(sg, toon(0xffffff, { bands: 3, rim: 0.25, rimColor: 0xe0ffe0 }), garden.length);
+    const gm = new THREE.InstancedMesh(sg, toon(0xffffff, { bands: 3}), garden.length);
     const leaf = ['#3f8a4a', '#4f9a52', '#5aa858', '#6bb85a', '#2f7a46'], bloom = ['#f27aa8', '#f4f1ea', '#f2c84a', '#b88ae8', '#ef6a5a', '#f6a0c8'];
     garden.forEach(([x, z, s, kind], i) => {
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28);
@@ -505,7 +505,7 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
     const flowering = garden.filter((g) => g[3] === 1);
     if (flowering.length) {
       const fg = new THREE.IcosahedronGeometry(1, 0);
-      const fm = new THREE.InstancedMesh(fg, toon(0xffffff, { bands: 3, rim: 0.3, rimColor: 0xffffff }), flowering.length * 5);
+      const fm = new THREE.InstancedMesh(fg, toon(0xffffff, { bands: 3}), flowering.length * 5);
       let n = 0;
       for (const [x, z, sz] of flowering) {
         const c = new THREE.Color(bloom[Math.floor(rnd() * bloom.length)]), y = world.terrainAt(x, z) - 0.08;
@@ -529,7 +529,7 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
       for (let i = 0; i <= n; i++) pts.push([x0 + ((x1 - x0) * i) / n, z0 + ((z1 - z0) * i) / n, h, ang, rnd()]);
     }
     const hg = new THREE.IcosahedronGeometry(1, 1); hg.translate(0, 0.62, 0);
-    const hm = new THREE.InstancedMesh(hg, toon(0xffffff, { bands: 3, rim: 0.2, rimColor: 0xd8ffe0 }), pts.length);
+    const hm = new THREE.InstancedMesh(hg, toon(0xffffff, { bands: 3}), pts.length);
     pts.forEach(([x, z, h, ang, k], i) => {
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), ang + k);
       m.compose(ps.set(x, world.terrainAt(x, z) - 0.1, z), q, sc.set(0.5, h * (0.78 + k * 0.08), 0.45));
@@ -584,7 +584,7 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
   const poolTex = (() => {
     const c = document.createElement('canvas'); c.width = c.height = 64;
     const g = c.getContext('2d')!, gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-    gr.addColorStop(0, 'rgba(255,220,150,1)'); gr.addColorStop(0.45, 'rgba(255,205,130,0.55)'); gr.addColorStop(1, 'rgba(255,200,120,0)');
+    for (const [a, b, c] of [[0, 0.52, 0.8], [0.52, 0.93, 0.42], [0.95, 1, 0]]) { gr.addColorStop(a, `rgba(255,212,140,${c})`); gr.addColorStop(b, `rgba(255,212,140,${c})`); }
     g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
     return new THREE.CanvasTexture(c);
   })();
