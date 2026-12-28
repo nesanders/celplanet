@@ -1420,6 +1420,22 @@ from afar, so it's marked in the picture's alpha and the line pass lets go of it
 with no park in it is built exactly as before. The backup tile map has no tracks or rides, only the
 grounds, so there a park gets its painted buildings, gates and stalls.
 
+### The look
+
+One set of rules (`src/render/style.ts`), after the street-cartoon games of the turn of the century:
+
+- **One ink.** Every outline, in the world, on people and in painted walls and signs, is `INK`. Ink is only
+  for lines: black things (boots, tyres, speakers) are painted `COAL`, a dark indigo the lines show on.
+- **Flat paint.** Colour, and a darker flat shape with a hard edge for shade, dirt or pattern. A gradient is a
+  few hard steps (`stepped`), a cloud of spray one flat blot (`blot`), lamplight two flat discs. The ground's
+  close-up patterns are cut to flat tones in the shader, so an edge is as clean underfoot as across the street.
+- **Cool, clear shade.** Two tones and a middle one, the shade a cooler, darker version of the colour. People and
+  animals get a lighter shade than the street, so they stand out in the sun or not.
+- **Strong colour.** The final grade lifts colours that are nearly there and leaves greys alone; passers-by wear
+  plain bright blocks.
+- **No lens.** No light round the edges of things, no vignette, no haze from the sun. Lines get lighter with
+  distance and are gone by the horizon.
+
 ### Performance
 
 Settings > GRAPHICS > FPS MONITOR (off at first) puts the frame rate on the HUD, small, under the
