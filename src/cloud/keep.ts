@@ -4,7 +4,7 @@ import { digest, merge, type Save } from './merge';
 // and writing it all at once. Settings stay behind: they suit the device. So do pictures and maps,
 // which are kept elsewhere and are big.
 
-const KEYS = ['celplanet.progress', 'celplanet.guide', 'celplanet.photos', 'celplanet.walls', 'celplanet.tags.geo', 'celplanet.tag', 'celplanet-favs', 'celplanet.routes', 'celplanet.locals', 'cel.secrets'];
+const KEYS = ['celplanet.progress', 'celplanet.guide', 'celplanet.photos', 'celplanet.walls', 'celplanet.tags.geo', 'celplanet.tag', 'celplanet-favs', 'celplanet.routes', 'celplanet.locals', 'cel.secrets', 'celplanet.name'];
 const FAMILIES = ['celplanet.flair.', 'celplanet.walls2.'];
 const mine = (k: string) => KEYS.includes(k) || FAMILIES.some((f) => k.startsWith(f));
 

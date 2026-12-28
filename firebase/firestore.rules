@@ -10,6 +10,35 @@ service cloud.firestore {
         && request.resource.data.v is int
         && request.resource.data.z is bytes && request.resource.data.z.size() <= 1000000
         && request.resource.data.t == request.time;
+      // which photo hunts you've found, so each is only counted once
+      match /found/{hunt} {
+        allow get, list, delete: if mine();
+        allow create: if mine() && request.resource.data.keys().hasOnly(['t']) && request.resource.data.t == request.time;
+      }
+    }
+    // Photo hunts: anyone can read them. Each player has ten places, named after them, to put theirs
+    // in. They're only numbers (and the map cell they're in): there's nowhere to write anything.
+    match /hunts/{id} {
+      function own() { return request.auth != null && id.matches(request.auth.uid + '_[0-9]'); }
+      function num(v, lo, hi) { return v is number && v >= lo && v <= hi; }
+      function whole(v, hi) { return v is int && v >= 0 && v <= hi; }
+      function hunt(d) {
+        return d.keys().hasOnly(['v', 'lat', 'lon', 'h', 'yaw', 'pitch', 'fov', 'clue', 'who', 'cell', 'n', 'found', 't'])
+          && d.v == 1 && num(d.lat, -85, 85) && num(d.lon, -180, 180) && num(d.h, 0, 900) && num(d.yaw, -360, 360) && num(d.pitch, -80, 80) && num(d.fov, 20, 80)
+          && whole(d.clue, 99) && whole(d.who, 999999) && whole(d.n, 100000000000000) && d.found == 0
+          && d.cell is string && d.cell.matches('[0-9]{1,5}_[0-9]{1,5}') && d.t == request.time;
+      }
+      allow get: if true;
+      allow list: if request.query.limit <= 30;
+      allow delete: if own();
+      allow create: if own() && hunt(request.resource.data);
+      // a new one in the same place, no more than one a minute
+      allow update: if (own() && hunt(request.resource.data) && request.time > resource.data.t + duration.value(1, 'm'))
+        // or somebody else has found it: one more, with the note of it made in the same go
+        || (request.auth != null && !own()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['found']) && request.resource.data.found == resource.data.found + 1
+          && !exists(/databases/$(database)/documents/saves/$(request.auth.uid)/found/$(id + '_' + string(resource.data.n)))
+          && existsAfter(/databases/$(database)/documents/saves/$(request.auth.uid)/found/$(id + '_' + string(resource.data.n))));
     }
   }
 }

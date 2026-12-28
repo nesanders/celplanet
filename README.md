@@ -1269,6 +1269,17 @@ until you ask.
   you open that page or have signed in. `src/cloud/config.ts` names the Firebase project (null: the row isn't
   there at all) and `firebase/firestore.rules` are its access rules: each player's save is theirs alone.
   `public/privacy.html` says what's kept; DELETE CLOUD SAVE removes the save and the account.
+- **Players' photo hunts** (`src/game/hunts.ts`, `src/cloud/hunts.ts`): PHOTO HUNTS in the pause menu, HIDE ONE, and
+  TRICK takes a photo from your own eyes, the way you're looking. Pick a clue, then post it for everyone (signed in,
+  up to ten at a time) or send it to somebody in a link (no sign-in). A hunt is only numbers: where the camera was,
+  which way it looked, a clue from a set list and a made-up name (SUGAR CORGI 90); whoever plays it draws the photo
+  from their own copy of the square, so there's nothing to upload and nothing to moderate. FIND ONE starts one of those
+  hidden in this square, people with cameras hand them out too, and the globe screen lists the latest from anywhere.
+  Finding one pays the same as any photo, and whoever hid it sees how many have.
+- **Sharing** (`src/game/sharelink.ts`): SHARE in the pause menu makes a link to this square with what you choose in it:
+  game mode or free skate, starting right where you are, the time of day, your waypoint, the photo you're looking for.
+  SEND… opens the phone's own share sheet (where the browser has one), EMAIL IT starts an email, COPY LINK copies it.
+  What a link sets lasts for that visit: whoever opens it keeps their own settings.
 - **http and https** (`src/cloud/carry.ts`): a browser keeps a separate store for each, so opening the http
   address hands what's saved there over to the https one and sends you to it. `?stay=1` stays put.
 - **Favourites**: the card for any square you pick has a star; up to ten squares beyond the presets

@@ -80,7 +80,8 @@ npx firebase-tools login
 npx firebase-tools deploy --only firestore:rules --config firebase/firebase.json --project YOUR_PROJECT_ID
 ```
 
-Deploying the site does **not** publish the rules. If that file changes, publish it again.
+Deploying the site does **not** publish the rules. **If that file changes, publish it again**: until you do,
+whatever is new won't work (posting a photo hunt says "The cloud said no").
 
 ### 3.5 Connect the game
 
@@ -121,9 +122,11 @@ one.
 |---|---|
 | Authentication → Users | Each player's email, name, picture address, and when they last signed in |
 | Firestore → `saves/{user id}` | `z`: the save, compressed; `v`: the format's version; `t`: when it was written |
+| Firestore → `saves/{user id}/found` | Which photo hunts they've found |
+| Firestore → `hunts/{user id}_{0-9}` | **Public.** Photo hunts: where the camera was, which way it faced, a clue and a made-up name, all as numbers |
 
 A save includes the places a player has chosen to skate, so treat it as personal data. Other players
-can't read any of this, but anyone with access to the Firebase project can: keep that list short
+can't read any of it except the hunts, but anyone with access to the Firebase project can: keep that list short
 (**Project settings → Users and permissions**).
 
 **Usage and limits.** The free plan allows 50,000 reads and 20,000 writes a day and 1 GB of storage
@@ -132,11 +135,17 @@ anything changed. It happens when the game opens, on returning to the globe, on 
 is put away, with a minimum gap between them. If a limit is reached, sync waits and the game carries on
 from the save in the browser. See Firestore's **Usage** tab.
 
+**Photo hunts.** Any signed-in player can post up to ten; anyone can play them. The rules only let numbers in,
+so there's no text or picture to moderate. To take one down, delete its document in `hunts`. Each skate asks once
+for the hunts in its square (up to 24 reads, then kept four hours in that browser), and the globe screen for the
+latest 12 (kept ten minutes), so hunts will be most of what counts toward the daily read limit.
+
 **Someone asks for their data to be deleted.** They can do it themselves: Settings → SYNC DEVICES →
 DELETE CLOUD SAVE. To do it for them:
 
 1. In **Authentication → Users**, find their email and copy the **User UID**.
-2. In **Firestore**, delete the document `saves/THAT_UID`.
+2. In **Firestore**, delete the document `saves/THAT_UID` (with its `found` list) and any in `hunts` that start with
+   `THAT_UID_`.
 3. Back in **Authentication**, delete the user.
 
 Their devices keep their own copies, and one that signs in again would upload its copy again.
@@ -199,7 +208,7 @@ Commit the two new files in `public/presets`. Don't rename an existing `slug`: i
 |---|---|
 | No sign-in on the globe or in Settings | `CLOUD` in `src/cloud/config.ts` is still `null`, or the deploy hasn't finished. Reload the page. |
 | "Sign-in isn't set up for this address" | Add the domain to **Authorized domains** (3.2, step 4). |
-| "The cloud said no" | The access rules aren't published, or are out of date (3.4). |
+| "The cloud said no" | The access rules aren't published, or are out of date (3.4). When posting a photo hunt, it can also mean another went up in the same place less than a minute ago. |
 | "Your browser blocked the sign-in window" | Allow pop-ups for the site and try again. |
 | "It didn't work: try again in a while" | Check that Google is enabled in **Sign-in method** and that the four config values are right. The browser console has the exact error, on a line starting `sync`. |
 | "Busy today: it'll try again later" | A free daily limit was reached. See **Usage** in Firestore. |

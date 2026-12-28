@@ -79,6 +79,9 @@ import { GlobeView, DetailMap, type Pick } from './ui/globe';
 import { askName, asking, cancelAsk } from './ui/askname';
 import { dropFav, favSimple, favorites, favSaved, storeFav, MAX_FAVS } from './geo/favorites';
 import { makeCloud } from './cloud/sync';
+import { forgetHunts, huntsBy, huntsIn, newHunts } from './cloud/hunts';
+import { huntId, myName, nameOf, newName, squareFor, type Hunt } from './game/hunts';
+import { LINK_KEYS, linkTo, mailOut, readLink, sendOut } from './game/sharelink';
 import { PLACES, PLACE_TYPES, REGION_LABELS, presetAt, type Place } from './ui/places';
 import { startView } from './game/startview';
 import { Overlay } from './render/fx';
@@ -139,7 +142,13 @@ const viewDist = () => VIEW_DISTS[settings.view] ?? Infinity;
 const detailDist = () => DETAIL_DISTS[settings.detailDist] ?? Infinity;
 const applyCull = () => { city?.cull.set(viewDist(), detailDist()); };
 const autoFull = () => { if (settings.full && touchy()) enterFull(); };
-const save = () => { try { localStorage.setItem('celplanet-settings', JSON.stringify(settings)); } catch { /* private mode */ } };
+/** what a link set for this visit, and what was there before: not kept, unless it's been changed since */
+const lent = new Map<keyof Settings, [now: unknown, own: unknown]>();
+const save = () => {
+  const s: Record<string, unknown> = { ...settings };
+  for (const [k, [now, own]] of lent) if (settings[k] === now) s[k] = own;
+  try { localStorage.setItem('celplanet-settings', JSON.stringify(s)); } catch { /* private mode */ }
+};
 TUNE.boost = BOOST_LEVELS[settings.boost] ?? 3;
 const q = new URLSearchParams(location.search);
 // ?rooms=0: flat painted windows, for comparing with the rooms behind them
@@ -155,10 +164,12 @@ if (q.has('ddist')) settings.detailDist = Number(q.get('ddist'));
 if (q.has('lean')) settings.lean = q.get('lean') === '1';
 if (q.has('safe')) settings.safe = Number(q.get('safe'));
 GPU.safe = settings.safe;
-if (q.has('mode')) settings.free = q.get('mode') === 'free';
+if (q.has('mode')) { const own = settings.free; settings.free = q.get('mode') === 'free'; lent.set('free', [settings.free, own]); }
 // ?interiors=1 cuts rooms to skate into, whatever the setting; ?interiors=0 leaves them out
 if (q.has('interiors')) settings.rooms = q.get('interiors') !== '0';
-if (['live', 'day', 'sunset', 'night'].includes(q.get('time') ?? '')) settings.time = q.get('time') as TimeOfDay;
+if (['live', 'day', 'sunset', 'night'].includes(q.get('time') ?? '')) { const own = settings.time; settings.time = q.get('time') as TimeOfDay; lent.set('time', [settings.time, own]); }
+/** the rest of what's in the link, for the square it's to (sharelink.ts) */
+let arrive: ReturnType<typeof readLink> | null = readLink(q);
 
 // ---------------------------------------------------------------------------
 // renderer + shell
@@ -849,6 +860,30 @@ function renderWalls() {
   }
 }
 renderWalls();
+// photos other players have hidden, wherever they are
+const ghunts = h('<div class="gwalls ghunts"></div>');
+gscreen.querySelector('.gside')!.insertBefore(ghunts, gscreen.querySelector('.ghelp'));
+async function renderHunts() {
+  if (!cloud.available) return;
+  const done = new Set(readPhotos().done), l = (await newHunts()).filter((x) => !done.has(huntId(x)) && !(cloud.uid && x.id.startsWith(`${cloud.uid}_`))).slice(0, 5);
+  if (l.length) await loadCountries();
+  ghunts.innerHTML = l.length ? '<div class="gw-h"><span>PHOTOS TO FIND</span></div>' : '';
+  for (const x of l) {
+    const row = h('<div class="gw"><span></span><b></b></div>');
+    row.querySelector('span')!.textContent = placeOf(x); row.querySelector('b')!.textContent = x.found ? `${x.found}×` : 'NEW'; row.title = `hidden by ${nameOf(x.who)}`;
+    row.addEventListener('click', () => {
+      // (a preset, if it's in one: they load at once)
+      const p = PLACES.find((q1) => Math.max(Math.abs(q1.lat - x.lat) * 110574, Math.abs(q1.lon - x.lon) * 111320 * Math.cos((x.lat * Math.PI) / 180)) < HALF - 60), at = p ?? squareFor(x);
+      pickName = p ? `${p.name}, ${p.sub}` : '';
+      globe.select(at.lat, at.lon, pickName, true);
+      arrive = { pos: null, way: null, shot: x }; huntPick = { lat: round5(at.lat), lon: round5(at.lon) };
+    });
+    ghunts.appendChild(row);
+  }
+}
+/** the square a photo was picked for, or a link's to: picking another lets go of it */
+let huntPick: { lat: number; lon: number } | null = null;
+setTimeout(() => void renderHunts(), 2500);
 // your GPS tracks: the last few routes, kept in this browser
 const groutes = h('<div class="gwalls groutes"></div>');
 gscreen.querySelector('.gside')!.insertBefore(groutes, gscreen.querySelector('.ghelp'));
@@ -1291,7 +1326,7 @@ const seedFor = (lat: number, lon: number) => {
 };
 function setLink(lat: number | null, lon = 0, name = '') {
   const u = new URL(location.href);
-  for (const k of ['at', 'name', 'time', 'go']) u.searchParams.delete(k);
+  for (const k of ['at', 'name', 'go', ...LINK_KEYS]) u.searchParams.delete(k);
   if (lat !== null) {
     u.searchParams.set('at', `${lat.toFixed(5)},${lon.toFixed(5)}`);
     // (a link says what the map calls the place: your own name for it stays with you)
@@ -1317,9 +1352,52 @@ onGpuLost(renderer.domElement, (away) => {
   box.querySelector('button')!.addEventListener('click', () => { if (at) setLink(at.lat, at.lon, at.name); location.reload(); });
   document.body.appendChild(box);
 });
-async function copyLink() {
-  try { await navigator.clipboard.writeText(location.href); hud.announce('LINK COPIED', '#22e4ff', '', 'reply'); }
-  catch { prompt('Copy this link:', location.href); }
+const copyText = async (t: string) => { try { await navigator.clipboard.writeText(t); return true; } catch { return false; } };
+
+// ---------------------------------------------------------------------------
+// sending somebody here (sharelink.ts), and players' photo hunts (hunts.ts)
+// ---------------------------------------------------------------------------
+/** what goes in the link; as you last had it, for the visit */
+const shareOpts = { mode: 'theirs' as 'theirs' | 'game' | 'free', start: 'here' as 'here' | 'usual', time: 'theirs' as 'theirs' | 'day' | 'sunset' | 'night', way: true, hunt: true };
+let shareMsg = '', huntMsg = '', huntSure = '';
+/** the photo you've just taken for others; what they've left in this square; and yours, everywhere */
+let draft: Hunt | null = null, huntsHere: Hunt[] = [], myHunts: Hunt[] | null = null;
+function shareUrl(): string {
+  const S = shareOpts, P = session?.player, pr = city?.md.proj, wp = hud.waypoint, own = favorites.find(here.lat, here.lon)?.place;
+  return linkTo({
+    at: { lat: here.lat, lon: here.lon, name: own ?? here.name }, mode: S.mode === 'theirs' ? undefined : S.mode, time: S.time === 'theirs' ? undefined : S.time,
+    pos: S.start === 'here' && P && pr && city ? { lat: pr.lat(P.pos.z), lon: pr.lon(P.pos.x), h: Math.max(0, P.pos.y - city.world.terrainAt(P.pos.x, P.pos.z)), yaw: (P.facing * 180) / Math.PI } : null,
+    way: S.way && wp && pr ? { lat: pr.lat(wp.z), lon: pr.lon(wp.x) } : null, shot: draft ?? (S.hunt ? photos?.quest?.by : null),
+  });
+}
+const redraw = (page: typeof menuPage) => { if (menuPage === page && (paused || setup)) { buildMenu(page); drawMenu(); } };
+function openPage(page: 'share' | 'hunts') {
+  shareMsg = huntMsg = huntSure = '';
+  if (page === 'share') shareOpts.start = draft ? 'usual' : 'here';
+  buildMenu(page); sel = 0; drawMenu();
+  if (page === 'hunts' && cloud.uid) void huntsBy(cloud.uid).then((l) => { myHunts = l.sort((a, b) => b.n - a.n); redraw('hunts'); });
+}
+/** put a photo up for everyone: in a place that's free, or where your oldest is */
+async function postHunt(h: Hunt) {
+  draft = h;
+  if (!cloud.signedIn) { setPaused(true); openPage('hunts'); huntMsg = 'SIGN IN, AND IT CAN GO UP FOR EVERYONE'; redraw('hunts'); return; }
+  const uid = cloud.uid!;
+  forgetHunts();
+  const mine = await huntsBy(uid), used = new Map(mine.map((m) => [Number(m.id.slice(uid.length + 1)), m]));
+  let slot = Array.from({ length: 10 }, (_, i) => i).find((i) => !used.has(i));
+  slot ??= [...used].sort((a, b) => a[1].n - b[1].n)[0][0];
+  const bad = await cloud.act((f) => f.post(h, slot));
+  if (!bad) { draft = null; forgetHunts(); myHunts = null; }
+  if (paused) { huntMsg = bad ? `NOT POSTED: ${bad}` : 'IT’S UP: ANYONE CAN FIND IT NOW'; redraw('hunts'); if (!bad) void huntsBy(uid).then((l) => { myHunts = l; redraw('hunts'); }); }
+  else say(bad ? 'NOT POSTED' : 'PHOTO POSTED', bad ? '#ff9ac8' : '#5cff6a', bad ? bad.toLowerCase() : 'anyone can find it now', 'win');
+}
+/** near which of the presets, or in what country */
+function placeOf(h: Hunt): string {
+  const near = PLACES.map((p) => ({ p, d: Math.hypot((p.lat - h.lat) * 110574, (p.lon - h.lon) * 111320 * Math.cos((h.lat * Math.PI) / 180)) })).sort((a, b) => a.d - b.d)[0];
+  if (near.d < 2500) return `${near.p.name}, ${near.p.sub.split(',')[0]}`;
+  const c = countryAt(h.lat, h.lon);
+  try { if (c) return `${new Intl.DisplayNames(['en'], { type: 'region' }).of(c.toUpperCase())} · ${h.lat.toFixed(2)}, ${h.lon.toFixed(2)}`; } catch { /* no name for it */ }
+  return `${h.lat.toFixed(2)}, ${h.lon.toFixed(2)}`;
 }
 
 /** thrown when a square has no map to speak of but does have hills worth skating */
@@ -1383,6 +1461,8 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
   bare ||= !!presetAt(p.lat, p.lon)?.bare;
   audio?.resume();
   mode = 'loading';
+  if (huntPick && (huntPick.lat !== p.lat || huntPick.lon !== p.lon)) arrive = null;
+  huntPick = null;
   // the build blocks the main thread for seconds at a time: queue the music well ahead meanwhile
   musicLoading(true);
   globe.locked = true;
@@ -1642,7 +1722,13 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
         speak: (by, mood) => { chatter?.say(by, mood, 20); },
         key: () => (input.lastDevice === 'touch' ? 'TRICK' : input.lastDevice === 'gamepad' ? 'X' : keysFor(input.layout, 'trick')[0] ?? 'Q'),
         onCard: (open) => { app.classList.toggle('at-counter', open); if (open) { had = input.pointerLocked; input.exitPointerLock(); } else if (had && !paused) input.requestPointerLock(); },
-        found: (name, shot, hinted) => {
+        others: () => huntsHere,
+        canPost: cloud.available,
+        post: (h) => { void postHunt(h); },
+        send: (h) => { draft = h; setPaused(true); openPage('share'); },
+        say: (t) => say(t, '#ff9ac8', '', 'chat'),
+        found: (name, shot, hinted, by) => {
+          if (by?.id) void cloud.act((f) => f.foundIt(by));
           const pts = hinted ? 4 : 6;
           if (pw && !pw.free) pw.earn(pts);
           ss.styleTotal += hinted ? 2000 : 3000; ss.sfx('secret');
@@ -1711,6 +1797,14 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     } else if (kept?.had) {
       session.styleTotal = kept.had.style; session.bestCombo = kept.had.best;
       graffiti.held = Math.max(0, Math.min(CAN_MAX, kept.had.cans));
+    }
+    // (a link can say where to start)
+    if (!carry && arrive?.pos) {
+      const a = arrive.pos, x = md.proj.x(a.lon), z = md.proj.z(a.lat);
+      if (Math.abs(x) < md.half - 5 && Math.abs(z) < md.half - 5) {
+        session.player.spawn(session.standNear(new THREE.Vector3(x, c.world.terrainAt(x, z) + a.h, z)), (a.yaw * Math.PI) / 180);
+        session.camera.snapBehind(session.player);
+      }
     }
     progress = kept;
     // warm up shaders and the first few frames of street life
@@ -1781,6 +1875,15 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     hud.setPlace(here.name, p.lat, p.lon);
     mode = 'play';
     setLink(p.lat, p.lon, here.name);
+    if (!carry) {
+      const a = arrive, md1 = c.md; arrive = null;
+      if (a?.way) setWaypoint({ x: md1.proj.x(a.way.lon), z: md1.proj.z(a.way.lat) });
+      huntsHere = [];
+      // (what other players have hidden here; and the one that was picked, or came in the link)
+      if (a?.shot && photos?.play([a.shot])) setTimeout(() => photos?.show(), 900);
+      else if (a?.shot) say('THAT PHOTO ISN’T FROM HERE', '#ff9ac8', '', 'chat');
+      if (cloud.available) void huntsIn(p.lat, p.lon, HALF).then((l) => { if (here.lat === p.lat && here.lon === p.lon) huntsHere = l.filter((h) => !cloud.uid || !h.id.startsWith(`${cloud.uid}_`)); });
+    }
     gscreen.classList.add('hidden');
     viz.stop();
     globe.show(false);
@@ -1834,6 +1937,7 @@ function backToGlobe() {
   setPaused(false);
   mode = 'globe';
   cloud.playing(false); cloud.nudge(10);
+  draft = null; void renderHunts();
   topUp();
   hud.show(false);
   touch.show(false);
@@ -1857,7 +1961,7 @@ function backToGlobe() {
 interface Item { label: string; value?: () => string; act?: () => void; change?: (d: number) => void; head?: boolean; note?: string; /** the size of a setting, not of a way on */ small?: boolean }
 let items: Item[] = [];
 let sel = 0;
-let menuPage: 'main' | 'settings' | 'flair' | 'powers' | 'cloud' = 'main';
+let menuPage: 'main' | 'settings' | 'flair' | 'powers' | 'cloud' | 'share' | 'hunts' = 'main';
 /** the settings page is up over the select screen */
 let setup = false;
 
@@ -1937,12 +2041,12 @@ function drawMenu() {
     });
     list.appendChild(d);
   });
-  menu.querySelector<HTMLElement>('.mtitle')!.textContent = menuPage === 'settings' ? 'SETTINGS' : menuPage === 'flair' ? 'FLAIR' : menuPage === 'powers' ? 'POWER-UPS' : menuPage === 'cloud' ? 'SYNC DEVICES' : 'PAUSED';
+  menu.querySelector<HTMLElement>('.mtitle')!.textContent = menuPage === 'settings' ? 'SETTINGS' : menuPage === 'flair' ? 'FLAIR' : menuPage === 'powers' ? 'POWER-UPS' : menuPage === 'cloud' ? 'SYNC DEVICES' : menuPage === 'share' ? 'SHARE' : menuPage === 'hunts' ? 'PHOTO HUNTS' : 'PAUSED';
   menu.classList.toggle('settings', menuPage !== 'main');
   menu.classList.toggle('flairpage', menuPage === 'flair');
   menu.querySelector<HTMLElement>('.msub')!.textContent = setup ? 'before you skate' : here.name;
   const s = session;
-  menu.querySelector<HTMLElement>('.mfoot')!.innerHTML = menuPage === 'settings' || menuPage === 'cloud'
+  menu.querySelector<HTMLElement>('.mfoot')!.innerHTML = menuPage === 'settings' || menuPage === 'cloud' || menuPage === 'share' || menuPage === 'hunts'
     ? ''
     : `${s ? `STYLE <b>${s.styleTotal.toLocaleString()}</b> · BEST COMBO <b>${s.bestCombo.toLocaleString()}</b>${graffiti ? ` · WALLS <b>${graffiti.done}/${graffiti.spots.length}</b>` : ''}${powers ? ` · PTS EARNED <b>${powers.earned}</b>` : ''}` : ''}`;
 }
@@ -1977,7 +2081,7 @@ function buildMenu(page: typeof menuPage) {
       { label: 'RESUME', act: () => { autoFull(); setPaused(false); } },
       { label: 'STREET MAP', act: () => showMap(true) },
       ...(guide ? [{ label: 'FIELD GUIDE', value: () => (guide ? `${guide.found}/${guide.total}` : ''), act: () => openGuide() }] : []),
-      ...(photos?.quest ? [{ label: 'PHOTO HUNT', value: () => 'SEE THE PHOTO', act: () => { setPaused(false); photos?.show(); } }] : []),
+      ...(photos ? [{ label: 'PHOTO HUNTS ▸', value: () => (photos?.quest ? 'ON ONE' : ''), act: () => openPage('hunts') }] : []),
       { label: "WHAT'S THIS?", act: () => startViewPick() },
       ...(powers ? [{ label: 'POWER-UPS ▸', value: () => powers?.free ? 'FREE SKATE' : `${powers?.points ?? 0} PTS`, act: () => { powerMsg = ''; buildMenu('powers'); sel = 0; drawMenu(); } }] : []),
       { label: 'YOU', head: true },
@@ -1988,7 +2092,7 @@ function buildMenu(page: typeof menuPage) {
       { label: 'BACK TO START', act: () => { if (session && city) { session.player.spawn(city.spawn, startFacing ?? session.player.facing); session.camera.snapBehind(session.player); } setPaused(false); } },
       { label: 'FAVORITE', value: () => (favorites.has(here.lat, here.lon) ? '★ YES' : '☆ NO'), change: () => { const redo = () => { if (menuPage === 'main') buildMenu('main'); drawMenu(); }; void toggleFavorite(here.lat, here.lon, here.name, (t) => hud.announce(t, '#ffd400')).then(redo); redo(); } },
       ...(favorites.has(here.lat, here.lon) ? [{ label: 'RENAME FAVORITE', act: () => { void renameFavorite(here.lat, here.lon).then(() => drawMenu()); } }] : []),
-      { label: 'COPY LINK', act: () => { void copyLink(); setPaused(false); } },
+      { label: 'SHARE ▸', act: () => { draft = null; openPage('share'); } },
       { label: 'NEW SQUARE MILE', act: backToGlobe },
       { label: ' ', head: true },
       { label: 'SETTINGS ▸', act: () => { buildMenu('settings'); sel = 0; drawMenu(); } },
@@ -2026,6 +2130,46 @@ function buildMenu(page: typeof menuPage) {
         };
       }),
       { label: 'TAKE IT ALL OFF', act: () => { flair.wear = []; saveFlair(flairSeed, flair); session?.player.setLook(crewDef().look); drawMenu(); stillFrame(); } },
+      { label: '◂ BACK', act: () => menuBack() },
+    ];
+  } else if (page === 'share') {
+    const to = shareUrl(), what = draft || photos?.quest ? 'a photo to find' : 'this square mile', title = 'Cel Planet', text = draft ? `Can you find where I took this photo? It’s somewhere in ${here.name.split(',')[0]}, in Cel Planet:` : `Skate ${here.name.split(',')[0]} with me in Cel Planet:`;
+    const S = shareOpts, turn = <K extends keyof typeof S>(k: K, l: readonly (typeof S)[K][]) => (d: number) => { S[k] = l[cycle(l.length, l.indexOf(S[k]), d)]; buildMenu('share'); };
+    const out = (did: string) => { shareMsg = did; if (menuPage === 'share') { buildMenu('share'); drawMenu(); } };
+    items = [
+      { label: esc(shareMsg || `A LINK TO ${what.toUpperCase()}, WITH:`), head: true },
+      { label: 'MODE', note: S.mode === 'theirs' ? 'whichever they usually play' : '', value: () => ({ theirs: 'THEIR CHOICE', game: 'GAME', free: 'FREE SKATE' })[S.mode], change: turn('mode', ['theirs', 'game', 'free']) },
+      { label: 'STARTING', note: draft && S.start === 'here' ? 'that gives the photo away: it’s where you’re standing' : '', value: () => (S.start === 'here' ? 'RIGHT WHERE I AM' : 'THE USUAL PLACE'), change: turn('start', ['here', 'usual']) },
+      { label: 'TIME OF DAY', value: () => ({ theirs: 'THEIR SETTING', day: 'DAY', sunset: 'SUNSET', night: 'NIGHT' })[S.time], change: turn('time', ['theirs', 'day', 'sunset', 'night']) },
+      ...(hud.waypoint ? [{ label: 'MY WAYPOINT', value: () => (S.way ? 'ON' : 'OFF'), change: turn('way', [true, false]) }] : []),
+      ...(!draft && photos?.quest ? [{ label: 'THE PHOTO I’M LOOKING FOR', value: () => (S.hunt ? 'ON' : 'OFF'), change: turn('hunt', [true, false]) }] : []),
+      { label: ' ', head: true },
+      ...('share' in navigator ? [{ label: 'SEND…', note: 'messages, mail, whatever’s on this device', act: () => { void sendOut(title, text, to).then((r) => { if (r === 'no') void copyText(to).then((ok) => out(ok ? 'COPIED THE LINK INSTEAD' : 'COULDN’T SEND IT')); else if (r === 'sent') out('SENT'); }); } }] : []),
+      { label: 'EMAIL IT', act: () => { mailOut(draft ? 'Find this photo in Cel Planet' : `Skate ${here.name.split(',')[0]} in Cel Planet`, `${text}\n\n${to}\n`); out('IN YOUR EMAIL'); } },
+      { label: 'COPY LINK', act: () => { void copyText(to).then((ok) => { if (ok) out('LINK COPIED'); else prompt('Copy this link:', to); }); } },
+      { label: '◂ BACK', act: () => menuBack() },
+    ];
+  } else if (page === 'hunts') {
+    const n = photos?.waiting().length ?? 0, last = draft;
+    items = [
+      { label: esc(huntMsg) || (n ? `${n} HIDDEN HERE BY OTHER PLAYERS` : 'NOBODY’S HIDDEN ONE HERE THAT YOU HAVEN’T FOUND'), head: true },
+      ...(photos?.quest ? [{ label: 'SEE THE PHOTO', note: 'the one you’re looking for', act: () => { setPaused(false); photos?.show(); } }] : []),
+      ...(n && !photos?.quest ? [{ label: 'FIND ONE', note: 'or ask anybody with a camera: some of theirs are players’ too', act: () => { const l = photos?.waiting().sort(() => Math.random() - 0.5) ?? []; setPaused(false); if (photos?.play(l)) photos.show(); } }] : []),
+      ...(photos?.composing ? [{ label: 'PUT THE CAMERA AWAY', act: () => { photos?.compose(false); setPaused(false); } }] : []),
+      ...(!photos?.quest && !photos?.composing ? [{ label: 'HIDE ONE', note: 'take a photo from anywhere you can stand, for others to find the spot', act: () => { draft = null; setPaused(false); photos?.compose(); } }] : []),
+      ...(last ? [
+        ...(cloud.available ? [{ label: cloud.signedIn ? 'POST YOUR LAST PHOTO' : 'SIGN IN TO POST YOUR PHOTO', act: () => { if (cloud.signedIn) void postHunt(last); else openCloud(false); } }] : []),
+        { label: 'SEND YOUR LAST PHOTO ▸', act: () => openPage('share') },
+      ] : []),
+      { label: 'YOUR NAME ON THEM', value: () => nameOf(myName()), change: () => { newName(); if (draft) draft.who = myName(); } },
+      ...(cloud.signedIn ? [{ label: `YOURS, ANYWHERE · ${myHunts?.length ?? '…'}/10`, head: true }, ...(myHunts ?? []).map((h) => ({
+        label: esc(placeOf(h)), small: true, note: huntSure === h.id ? 'PRESS AGAIN TO TAKE IT DOWN' : 'choose it to take it down', value: () => `FOUND ${h.found}×`,
+        act: () => {
+          if (huntSure !== h.id) { huntSure = h.id; buildMenu('hunts'); return; }
+          huntSure = '';
+          void cloud.act((f) => f.drop(h.id)).then((bad) => { huntMsg = bad ?? 'TAKEN DOWN'; if (!bad) { myHunts = myHunts?.filter((o) => o !== h) ?? null; forgetHunts(); } redraw('hunts'); });
+        },
+      }))] : []),
       { label: '◂ BACK', act: () => menuBack() },
     ];
   } else if (page === 'cloud') {
@@ -2107,6 +2251,7 @@ function menuBack() {
   if (menuPage === 'cloud' && setup && cloudFromGlobe) { showSetup(false); return; }
   if (menuPage === 'cloud') { buildMenu('settings'); sel = items.findIndex((it) => it.label.startsWith('SYNC DEVICES')); drawMenu(); menu.querySelector('.mitem.sel')?.scrollIntoView({ block: 'nearest' }); return; }
   if (setup) { showSetup(false); return; }
+  if (menuPage === 'share' || menuPage === 'hunts') { const was = menuPage === 'share' ? 'SHARE' : 'PHOTO HUNTS'; buildMenu('main'); sel = Math.max(0, items.findIndex((it) => it.label.startsWith(was))); drawMenu(); return; }
   if (menuPage === 'settings' || menuPage === 'flair' || menuPage === 'powers') {
     const was = menuPage;
     if (was === 'flair') { flairView(false); stillFrame(); }
@@ -2177,6 +2322,7 @@ async function startBoot() {
     const [lat, lon] = q.get('at')!.split(',').map(Number);
     if (isFinite(lat) && isFinite(lon) && Math.abs(lat) <= 85 && Math.abs(lon) <= 180) {
       pickName = q.get('name') ?? '';
+      huntPick = { lat: round5(lat), lon: round5(lon) };
       globe.select(lat, lon, pickName, true);
       // a shared link drops you straight into the square (?go=0 just shows it on the globe)
       if (q.get('go') !== '0') void startSkate(globe.pick!, q.has('bare'));

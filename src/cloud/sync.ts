@@ -108,6 +108,13 @@ export class Cloud {
     this.set('off', 'CLOUD SAVE DELETED · YOUR PROGRESS IS STILL ON THIS DEVICE');
   }
 
+  get uid() { return this.fire?.uid ?? null; }
+  /** something to do with the cloud, signed in; what went wrong, in words, or null */
+  async act(f: (fire: Fire) => Promise<unknown>): Promise<string | null> {
+    if (!this.fire?.uid) return 'SIGN IN FIRST';
+    try { await f(this.fire); return null; } catch (e) { return this.words(e); }
+  }
+
   /** while a square's being skated (other tabs of the game can tell) */
   playing(on: boolean) {
     this.letGo?.(); this.letGo = null;

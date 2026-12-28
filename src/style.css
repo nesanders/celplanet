@@ -785,6 +785,8 @@ body.has-rocket .b-rocket { display: flex; }
 .at-counter .walkman { display: none; }
 .pqframe { position: absolute; inset: 14% 18%; pointer-events: none; opacity: 0; transition: opacity .15s; }
 .pqframe.show { opacity: 1; }
+.pqframe.mine i { border-color: var(--yel); }
+.at-counter .pqframe.mine, .app-paused .pqframe { opacity: 0; }
 .pqframe i { position: absolute; width: 42px; height: 42px; border: 6px solid var(--lime); filter: drop-shadow(2px 2px 0 var(--ink)); }
 .pqframe i:nth-child(1) { left: 0; top: 0; border-right: 0; border-bottom: 0; } .pqframe i:nth-child(2) { right: 0; top: 0; border-left: 0; border-bottom: 0; }
 .pqframe i:nth-child(3) { left: 0; bottom: 0; border-right: 0; border-top: 0; } .pqframe i:nth-child(4) { right: 0; bottom: 0; border-left: 0; border-top: 0; }
