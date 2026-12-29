@@ -809,7 +809,10 @@ export class Graffiti implements Actor {
 
   // ---- play ------------------------------------------------------------------
 
-  private hiss(ses: Session, vol = 0.5, len = 0.25) {
+  /** a can from somewhere else: false if you've all you can carry */
+  found() { if (this.held >= CAN_MAX) return false; this.held++; return true; }
+
+  hiss(ses: Session, vol = 0.5, len = 0.25) {
     const a = ses.audio;
     if (!a || !a.ready) return;
     if (!a.bank.spray) {

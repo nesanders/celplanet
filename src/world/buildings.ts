@@ -60,6 +60,8 @@ export interface BuildingInfo {
   garage?: { x: number; z: number; nx: number; nz: number; out: { x: number; z: number } };
   /** the roof is a shape of its own (tiers, a mansard, a sawtooth): nothing else goes on it */
   crowned?: boolean;
+  /** there are shop fronts along the bottom of it */
+  shops?: boolean;
   /** a lift goes up through it from a lobby (lobby.ts) */
   lobby?: boolean;
 }
@@ -859,6 +861,7 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
     if (kind === 'school' || kind === 'kindergarten') hasShops = false;
     // (a reading room, a hall or a museum has no shop fronts, and half the glass towers open onto a lobby)
     if (/^(library|hall|museum|theatre|cinema|pool|station|clinic|hotel)$/.test(kind) || (kind === 'lobby' && facade === 'glass' && kh < 0.5)) hasShops = false;
+    info.shops = hasShops;
     const kIdx = kind ? bigIndex(kind) : 0;
     // a shop or café with shop fronts shows through those; the storeys above keep their own rooms
     const onStore = kIdx > 0 && hasShops && STREET_LEVEL.has(kind);

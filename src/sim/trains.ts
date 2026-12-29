@@ -1,5 +1,6 @@
 import { cast } from '../render/castshadow';
 import * as THREE from 'three';
+import type { RidingPaint } from '../world/streetpaint';
 import { uploadUsed } from '../render/instdirty';
 import { toon } from '../render/toon';
 import { View } from '../render/view';
@@ -345,6 +346,8 @@ export class Trains implements Actor {
   private rnd: () => number;
   private stocks = new Map<Kind, { st: Stock; body: THREE.InstancedMesh; glass: THREE.InstancedMesh | null; used: number }>();
   private glass = toon(GLASS, { detail: false, emissive: 0xffd98a, emissiveIntensity: 0 }).clone();
+  /** what's been painted on them (world/streetpaint.ts) */
+  paint: RidingPaint | null = null;
   private frame = 0;
   private view = new View();
   private pt = { x: 0, y: 0, z: 0 };
@@ -589,6 +592,7 @@ export class Trains implements Actor {
   private draw(ses: Session) {
     const view = this.view.look(ses.camera.cam);
     for (const e of this.stocks.values()) e.used = 0;
+    this.paint?.begin();
     cast.begin('trains');
     for (const t of this.trains) for (const c of t.coaches) {
       if (!c.on || !view.sees(c.x, c.y + 2, c.z, c.st.len / 2 + 1.5)) continue;
@@ -597,7 +601,9 @@ export class Trains implements Actor {
       _m.compose(_p.set(c.x, c.y, c.z), _q, _1);
       cast.car('trains', _m, c.st.len, c.st.wid, c.st.roof, -c.st.len / 2, c.st.len / 2);
       e.body.setMatrixAt(i, _m); e.body.setColorAt(i, c.colour); e.glass?.setMatrixAt(i, _m);
+      this.paint?.put(_m, c, c.kind, c.st.wid);
     }
+    this.paint?.end();
     for (const e of this.stocks.values()) for (const m of [e.body, e.glass]) if (m) { m.count = e.used; m.visible = e.used > 0; uploadUsed(m); }
   }
 }

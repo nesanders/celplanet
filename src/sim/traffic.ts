@@ -1,6 +1,7 @@
 import { cast } from '../render/castshadow';
 import { uploadUsed } from '../render/instdirty';
 import * as THREE from 'three';
+import type { RidingPaint } from '../world/streetpaint';
 import { View } from '../render/view';
 import { mulberry32 } from '../core/math';
 import type { MapData, Road } from '../geo/mapdata';
@@ -737,9 +738,12 @@ export class Traffic implements Actor {
     else this.remove(c);
   }
 
+  /** what's been painted on the vans (world/streetpaint.ts) */
+  paint: RidingPaint | null = null;
   private view = new View();
   private draw(ses: Session) {
     for (const m of this.meshes) m.used = 0;
+    this.paint?.begin();
     cast.begin('cars');
     let lit = 0;
     const flash = this.now % 0.8 < 0.45;
@@ -757,6 +761,7 @@ export class Traffic implements Actor {
       m.paint.setMatrixAt(i, tmpM);
       m.fixed.setMatrixAt(i, tmpM);
       m.paint.setColorAt(i, c.colour);
+      if (c.type.id === 'van') this.paint?.put(tmpM, c, 'van', c.type.wid);
       cast.car('cars', tmpM, c.type.len, c.type.wid, c.type.roof, c.type.cab[0], c.type.cab[1]);
       if (Math.abs(c.x - eye.x) > 95 || Math.abs(c.z - eye.z) > 95) continue;
       const [tx, ty] = c.type.tail, z = c.type.len / 2 + 0.03;
@@ -766,6 +771,7 @@ export class Traffic implements Actor {
       if (c.brake || side) for (const s of [-1, 1]) if (side === s) { lamp(s * tx, -z, AMBER); lamp(s * tx, z, AMBER); } else if (c.brake) lamp(s * tx, -z, BRAKE);
     }
     this.lamps.count = lit;
+    this.paint?.end();
     uploadUsed(this.lamps);
     for (const m of this.meshes) {
       m.paint.count = m.fixed.count = m.used;
