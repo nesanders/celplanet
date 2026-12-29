@@ -38,6 +38,14 @@ export const CREWS: Crew[] = [
   { name: 'STATIC HEADS', motto: 'tuned in, dropped out', css: '#e8ff4a', main: 0x2b2b2b, accent: 0xe8ff4a, dark: 0x111111, skate: 0xe8ff4a, outfit: 'track', hair: ['mohawk', 'spikes', 'cap'] },
 ];
 
+/** a square's crews, those who skate there first (their dice: a square's seed ^ CREW_DICE) */
+export const CREW_DICE = 0x5a7e;
+export function crewsOf(r: () => number): Crew[] {
+  const l = CREWS.slice();
+  for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; }
+  return l;
+}
+
 export const SKINS = [0xffdcc0, 0xf0c098, 0xd9a273, 0xb37a4f, 0x8a5636, 0x5e3a22];
 export const HAIRS = [0x302a5c, 0x3a2414, 0x7a4a22, 0xf2d27a, 0xff3d8b, 0x22e4ff, 0xb4ff3a, 0xfff1d6, 0xc8331c];
 /** a face for someone met on the street: `full` and `some` are the odds of each kind of augmenting (most have little or none) */
@@ -102,8 +110,7 @@ export class Gangs implements Actor {
     else if (u < 1.2) { gangs = 2; size = [2, 3]; }
     else { gangs = u > 2 ? 4 : 3; size = [3, 4]; }
     if (quality < 1) gangs = Math.min(gangs, 2);
-    const crews = CREWS.slice();
-    for (let i = crews.length - 1; i > 0; i--) { const j = Math.floor(this.rnd() * (i + 1)); [crews[i], crews[j]] = [crews[j], crews[i]]; }
+    const crews = crewsOf(this.rnd);
     this.pending = { gangs, size, crews, spawn };
   }
   private pending: { gangs: number; size: [number, number]; crews: Crew[]; spawn: { x: number; z: number } } | null = null;

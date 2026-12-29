@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mulberry32 } from '../core/math';
 import { localeAt, scriptFont, type Locale } from '../geo/locale';
 import { countryAt } from '../geo/country';
-import { CREWS, type Crew } from '../sim/gangs';
+import { crewsOf, CREW_DICE, type Crew } from '../sim/gangs';
 import { lay, run, type Hand, type Word } from './letters';
 import { INK } from './style';
 
@@ -68,8 +68,8 @@ export function makeName(r: R, loc: Locale): string {
 const SETS: [string, string, string][] = [['#ff2e88', '#ffd400', '#5a1fb8'], ['#1ee3ff', '#ffffff', '#1f3cff'], ['#ff6a00', '#ffe600', '#c01050'], ['#5cff6a', '#fffbe0', '#00807a'], ['#ff3d3d', '#ff9de0', '#7a1030'], ['#c6ff00', '#ff00c8', '#2a1a7a'], ['#a75cff', '#1ee3ff', '#ff2e88'], ['#ffd400', '#ff6a00', '#1f3cff'], ['#ffffff', '#ff2e88', '#1ee3ff'], ['#00a878', '#ffd400', '#1a2a6a'], ['#ff9ec9', '#ffffff', '#d01c6a'], ['#ffb21e', '#18c3a0', '#8a1a5a']];
 
 export function makeWriters(lat: number, lon: number, seed: number): { list: Writer[]; crews: Crew[]; loc: Locale; scene: Scene } {
-  const r = mulberry32(seed ^ 0x9a17), loc = localeAt(lat, lon), scene = sceneAt(lat, lon, loc), crews = CREWS.slice(), sets = SETS.slice();
-  for (const l of [crews, sets] as unknown[][]) for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; }
+  const r = mulberry32(seed ^ 0x9a17), loc = localeAt(lat, lon), scene = sceneAt(lat, lon, loc), crews = crewsOf(mulberry32(seed ^ CREW_DICE)), sets = SETS.slice();
+  for (let i = sets.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [sets[i], sets[j]] = [sets[j], sets[i]]; }
   const list: Writer[] = [], used = new Set<string>();
   for (let i = 0; i < 8; i++) {
     let name = makeName(r, loc); for (let k = 0; k < 20 && [...used].some((u) => u.slice(0, 2) === name.slice(0, 2)); k++) name = makeName(r, loc);

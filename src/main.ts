@@ -97,7 +97,7 @@ import { CrewPreview } from './ui/crewpreview';
 import { HUD, MAP_COLS, MAP_LAYERS, MAP_GROUND, HELP_NAMES, wallLayer, type MapLayer } from './ui/hud';
 import { BuildViz } from './ui/buildviz';
 import { MARK, markIcon, drawYou, drawCan, drawPin, drawSkater, strokeRoute, drawFlag, drawShop, drawLift, drawDraft, drawRadio, drawDoor, drawPlane, drawBoat, drawTrain, drawPhoto } from './ui/mapmarks';
-import { Gangs } from './sim/gangs';
+import { Gangs, CREW_DICE } from './sim/gangs';
 import { GlassRoofs } from './game/glassroof';
 import { Secrets, NAMES, unseen } from './game/secrets';
 import { Boomboxes } from './sim/boomboxes';
@@ -1743,7 +1743,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     // your GPS track: always on when you start skating
     route = carry?.route ?? new RouteRecorder(md.proj, terrain.ok ? terrain.base : 0, here.name, p.lat, p.lon);
     // other skaters: none on bare land, a pair in quiet streets, a few crews downtown
-    gangs = new Gangs(md, c.world, c.el, dens, seedFor(p.lat, p.lon) ^ 0x5a7e, c.spawn, settings.quality ? 1 : 0.6,
+    gangs = new Gangs(md, c.world, c.el, dens, seedFor(p.lat, p.lon) ^ CREW_DICE, c.spawn, settings.quality ? 1 : 0.6,
       (crew) => say(crew.name.toUpperCase(), crew.css, '', 'chat'));
     await gangs.populate(breathe); if (signal.aborted) return;
     prof.mark('gangs');
