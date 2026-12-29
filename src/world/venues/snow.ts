@@ -96,7 +96,7 @@ function carpet(c: Ctx, f: Feat) {
   const q = along(f.pts, 5, 1), y = (p: { x: number; z: number }) => c.world.terrainAt(p.x, p.z) + 0.12, up = c.world.terrainAt(q[0].x, q[0].z) < c.world.terrainAt(q[q.length - 1].x, q[q.length - 1].z) ? q : q.slice().reverse();
   for (let i = 0; i + 1 < up.length; i++) {
     const a = up[i], b = up[i + 1], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / l, nz = (b.x - a.x) / l, P = (p: { x: number; z: number }, s: number, h: number) => V(p.x + nx * s, y(p) + h, p.z + nz * s);
-    c.P.quad(P(a, -0.8, 0), P(a, 0.8, 0), P(b, 0.8, 0), P(b, -0.8, 0), i % 2 ? 0x4a4a8a : DARK); for (const s of [-1, 1]) { c.P.bar(P(a, s, 0.1), P(b, s, 0.1), 0.12, 0x2f8cf0, 5); c.world.addRail(new Rail(P(a, s, 0.24), P(b, s, 0.24), 'moving carpet')); }
+    c.P.quad(P(a, -0.8, 0), P(a, 0.8, 0), P(b, 0.8, 0), P(b, -0.8, 0), i % 2 ? 0x4a4a8a : DARK); for (const s of [-1, 1]) { c.P.bar(P(a, s, 0.1), P(b, s, 0.1), 0.12, 0x2f8cf0, 5); if (inside(c, a.x, a.z, 8) && inside(c, b.x, b.z, 8)) c.world.addClearRail(new Rail(P(a, s, 0.24), P(b, s, 0.24), 'moving carpet')); }
     c.fleet.belts.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, w: 0.95, v: 3.2, y: (k) => y(a) + (y(b) - y(a)) * k });
   }
   count(c, 'moving carpets');
@@ -119,7 +119,7 @@ function lift(c: Ctx, f: Feat, seed: number) {
   // (never lower than the snow between two of them)
   const height = (s: number) => { let i = 0; while (i + 2 < hold.length && hold[i + 1].s < s) i++; const a = hold[i], b = hold[i + 1], t = (s - a.s) / (b.s - a.s || 1), p = spot(s), D = b.s - a.s; return Math.max(a.y + (b.y - a.y) * t - Math.min(D * 0.02, 3) * 4 * t * (1 - t), W.terrainAt(p.x, p.z) + low - 0.1); };
   const n = Math.max(6, Math.round(L / 7)), line = Array.from({ length: n + 1 }, (_, i) => { const s = (i / n) * L, p = spot(s); return { ...p, y: height(s), s }; }), side = (p: (typeof line)[0], o: number) => V(p.x - Math.sin(p.a) * o, p.y, p.z + Math.cos(p.a) * o);
-  for (const o of kind === 'zip' ? [0] : [-half, half]) for (let i = 0; i < n; i++) { const a = side(line[i], o), b = side(line[i + 1], o); c.P.bar(a, b, 0.045, INKY, 3); const r = new Rail(a, b, 'lift cable', 'wire'); if (kind !== 'zip') r.lift = 7; W.addRail(r); }
+  for (const o of kind === 'zip' ? [0] : [-half, half]) for (let i = 0; i < n; i++) { const a = side(line[i], o), b = side(line[i + 1], o); c.P.bar(a, b, 0.045, INKY, 3); const r = new Rail(a, b, 'lift cable', 'wire'); if (kind !== 'zip') r.lift = 7; if (inside(c, a.x, a.z, 8) && inside(c, b.x, b.z, 8)) W.addClearRail(r); }
   for (const q of hold) if (mast.includes(q.s)) support(c, q, half, kind, seed);
   for (const e of [0, 1]) if (!f.cut[e] && kind !== 'zip') station(c, line[e ? n : 0], half, low, e ? 1 : -1, seed, kind === 'bar');
   count(c, kind === 'chair' ? 'chair lifts' : kind === 'cabin' ? 'gondolas' : kind === 'car' ? 'cable cars' : kind === 'zip' ? 'zip lines' : 'drag lifts');

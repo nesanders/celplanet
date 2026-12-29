@@ -43,7 +43,7 @@ export function cable(c: Ctx, a: THREE.Vector3, b: THREE.Vector3, sag: number, r
   for (let i = 1; i <= n; i++) {
     const t = i / n, p = a.clone().lerp(b, t); p.y -= sag * 4 * t * (1 - t);
     c.P.bar(was, p, r, hex, 3);
-    if (name) { const l = new Rail(was.clone(), p.clone(), name, 'wire'); if (lift) l.lift = lift; c.world.addRail(l); }
+    if (name && inside(c, was.x, was.z, 8) && inside(c, p.x, p.z, 8)) { const l = new Rail(was.clone(), p.clone(), name, 'wire'); if (lift) l.lift = lift; c.world.addClearRail(l); }
     was = p;
   }
 }

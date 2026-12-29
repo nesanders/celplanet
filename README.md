@@ -1405,6 +1405,24 @@ Parks everywhere come from the map (`src/geo/parks.ts`): the grounds (`tourism=t
   parts takes only its height from them; anything else drawn that way (the Colosseum) is still built from its parts.
   Up to six digs are laid out where a site has room: a trench under a string grid, a spoil heap to ride, finds,
   and people at work. No spray spots go on ruins. Same on every quality setting.
+- **Everything else on the map** (`src/geo/features.ts` sorts it; `src/world/venues/feats.ts` builds it):
+  - *Snow* (`snow.ts`): three or more downhill runs in the square make it winter there. Runs have poles in the
+    colour of how hard they are, jumps, boxes, rails, slalom gates and skiers; snow parks get half pipes. Chairs,
+    cabins, drag lifts and moving carpets all run, and can be ridden; so can their cables, uphill.
+  - *Ports and industry* (`port.ts`): container stacks with a way up each, quay and gantry cranes, carriers, storage
+    tanks with a stair round them, silos, pipelines, conveyors that carry you.
+  - *Castles* (`castle.ts`): city walls that aren't in ruins are whole, with battlements and a walk along the top;
+    gates, forts, cannons.
+  - *Race and kart tracks* (`race.ts`): the longest circuit that joins up (or the longest stretch, if the square cuts
+    it off), kerbs, banks outside the tight bends, grandstands, and a field of cars.
+  - *Quarries* (`quarry.ts`): a slope becomes square benches, flat ground a stepped pit. Dump trucks.
+  - *Power* (`power.ts`): pylons and poles with wires to grind, wind turbines, solar rows as ramps, substations.
+  - *Zoos* (`zoo.ts`): an enclosure for each animal mapped, with that animal in it (`sim/fauna.ts`); a zoo with
+    few of them mapped gets some made up.
+  - *Golf* (`golf.ts`), *beaches* (`shore.ts`, with waves to ride), *locks, geysers and hot springs* (`waters.ts`:
+    a geyser throws you as high as it goes, up to 24 m).
+  - What goes round by itself is in `fleet.ts`: one instanced mesh a kind, tops you can stand on, belts, geysers.
+    It's all the same on every quality setting.
 - **Playgrounds** (`src/geo/playgrounds.ts`, `src/world/playground.ts`): equipment in every
   `leisure=playground`, outline or point. What's mapped (`playground=swing`, `slide`, `structure`…)
   stands where it's mapped; where little or nothing is, the place gets a set to suit its size:

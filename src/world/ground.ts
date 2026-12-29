@@ -685,7 +685,7 @@ export class GroundArt {
     for (const r of carV) if (r.sidewalk) P.line(r.pts, r.width + 6.2, PAINT.sidewalk);
     for (const r of carV) if (r.sidewalk) P.line(r.pts, r.width + 0.7, PAINT.curb);
     for (const r of footV) {
-      const col = r.cls === 'cycleway' ? PAINT.cycle : r.cls === 'steps' ? PAINT.steps : r.cls === 'pedestrian' ? PAINT.plaza : r.cls === 'track' ? PAINT.sand : PAINT.footway;
+      const col = md.snow && !/steps|pedestrian/.test(r.cls) ? '#cfdaf0' : r.cls === 'cycleway' ? PAINT.cycle : r.cls === 'steps' ? PAINT.steps : r.cls === 'pedestrian' ? PAINT.plaza : r.cls === 'track' ? PAINT.sand : PAINT.footway;
       P.line(r.pts, r.width, col);
       if (r.cls === 'steps') P.line(r.pts, r.width * 0.9, 'rgba(120,100,80,0.45)', [0.12, 0.28], 'butt');
     }

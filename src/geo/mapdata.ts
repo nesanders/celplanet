@@ -841,10 +841,12 @@ export function* readOsm(osm: OsmData, lat: number, lon: number, half: number, r
 function grandstands(md: MapData) {
   const track = md.feats.filter((f) => f.kind === 'race' && f.shape === 'line' && !/kart|cycl|bmx/.test(f.sub)); if (!track.length) return;
   md.buildings = md.buildings.filter((b) => {
-    if (b.part || b.traced && b.area < 300) return true; const m = minRect(b.outer), said = /stand|tribun|スタンド|席/i.test(b.name ?? '');
-    if (!said && (b.name || b.use || !/^(yes|roof|public|stadium)$/.test(b.kind) || m.hl / Math.max(1, m.hw) < 3.2 || m.hl < 18 || m.hw > 24)) return true;
+    if (b.part || b.traced && b.area < 300) return true; const m = minRect(b.outer), said = /stand|tribun|スタンド|席|^V\d$/i.test(b.name ?? '');
+    const row = said || !b.name && !b.use && /^(yes|roof|public|stadium)$/.test(b.kind) && m.hl / Math.max(1, m.hw) > 3.2 && m.hl > 18 && m.hw < 24; if (!row && b.area < 700) return true;
     let d = Infinity; for (const f of track) for (let i = 0; i + 3 < f.pts.length; i += 2) d = Math.min(d, segDist(m.cx, m.cz, f.pts[i], f.pts[i + 1], f.pts[i + 2], f.pts[i + 3])[0]);
-    if (d > m.hw + (said ? 70 : 32) || m.hl < 5) return true;
+    // (the pits and the offices behind them are low)
+    if (d < m.hw + 90 && !b.tagged && b.area > 700 && !said) b.height = 8 + (b.area % 5);
+    if (!row || d > m.hw + (said ? 70 : 32) || m.hl < 5) return true;
     md.feats.push({ kind: 'stand', sub: '', shape: 'area', pts: b.outer, holes: [], x: m.cx, z: m.cz, area: b.area, name: b.name, cut: [false, false], t: {} }); return false;
   });
 }

@@ -369,7 +369,7 @@ export class World {
       if (free && from < 0) from = i;
       if (free || from < 0) continue;
       const n = i - 1 - from;
-      if (n === m) this.addRail(r); else if ((n / m) * r.len > 1.8) this.addRail(new Rail(at(from), at(i - 1), r.name, r.kind));
+      if (n === m) this.addRail(r); else if ((n / m) * r.len > 1.8) { const q = new Rail(at(from), at(i - 1), r.name, r.kind); if (r.lift) q.lift = r.lift; this.addRail(q); }
       from = -1;
     }
   }

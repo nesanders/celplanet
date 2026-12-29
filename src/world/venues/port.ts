@@ -4,7 +4,7 @@ import type { Feat } from '../../geo/features';
 import type { Structure } from '../../geo/mapdata';
 import { Oriented, Rail } from '../collision';
 import { clamp, mulberry32 } from '../../core/math';
-import { V, along, at01, clear, drum, feats, hoop, inside, lengthOf } from './common';
+import { V, along, at01, clear, drum, feats, hoop, inside, lengthOf, spring } from './common';
 import { CREAM, DARK, INKY, PAL, STEEL, TAU, areaOf, count, stands, Frame, type Ctx } from './kit';
 import { pathOf } from './fleet';
 
@@ -20,10 +20,9 @@ export function* port(c: Ctx, seed: number): Generator<void> {
   for (const f of feats(c, 'tank').sort((a, b) => b.area - a.area).slice(0, 420)) { tank(c, f); if (++k % 12 === 0) yield; }
   for (const f of feats(c, 'silo').slice(0, 80)) silo(c, f);
   yield;
+  yield* yards(c, seed); yield;
   pipes(c); yield;
   for (const f of feats(c, 'belt').slice(0, 30)) belt(c, f);
-  yield;
-  yield* yards(c, seed);
 }
 
 /** a storage tank: painted bands, a rail round the roof and a stair up round the outside */
@@ -60,8 +59,8 @@ function pipes(c: Ctx) {
     const q = along(f.pts, 7), n = 1 + Math.floor(at01(f.x, f.z) * 3), hue = [0x3ac87a, YEL, 0x2f8cf0, RED][Math.floor(at01(f.z, f.x) * 4)];
     const over = q.map((p) => (!isNaN(c.world.waterAt(p.x, p.z)) ? c.world.waterAt(p.x, p.z) + 2.2 : c.roads.clearance(p.x, p.z, true) < 2 ? c.world.terrainAt(p.x, p.z) + 5.6 : c.world.terrainAt(p.x, p.z) + 0.75));
     for (let i = 0; i + 1 < q.length; i++) {
-      const a = q[i], b = q[i + 1]; if (c.world.insideBuilding(a.x, over[i], a.z) || c.world.insideBuilding(b.x, over[i + 1], b.z)) continue;
-      for (let k = 0; k < n; k++) { const o = (k - (n - 1) / 2) * 0.95, P = (p: typeof a, h: number) => V(p.x - Math.sin(p.a) * o, h, p.z + Math.cos(p.a) * o), A = P(a, over[i]), B = P(b, over[i + 1]); c.P.bar(A, B, 0.36, k ? 0xe8e4f4 : hue, 9); c.world.addRail(new Rail(A.clone().setY(A.y + 0.38), B.clone().setY(B.y + 0.38), 'pipeline')); if (i % 3 === 0) c.D.bar(A, A.clone().lerp(B, 0.05), 0.46, STEEL, 9); }
+      const a = q[i], b = q[i + 1]; if (c.world.groundAt(a.x, a.z) > over[i] + 0.6 || c.world.groundAt(b.x, b.z) > over[i + 1] + 0.6 || !inside(c, a.x, a.z, 6) || !inside(c, b.x, b.z, 6) || c.world.insideBuilding(a.x, over[i], a.z) || c.world.insideBuilding(b.x, over[i + 1], b.z)) continue;
+      for (let k = 0; k < n; k++) { const o = (k - (n - 1) / 2) * 0.95, P = (p: typeof a, h: number) => V(p.x - Math.sin(p.a) * o, h, p.z + Math.cos(p.a) * o), A = P(a, over[i]), B = P(b, over[i + 1]); c.P.bar(A, B, 0.36, k ? 0xe8e4f4 : hue, 9); c.world.addClearRail(new Rail(A.clone().setY(A.y + 0.38), B.clone().setY(B.y + 0.38), 'pipeline')); if (i % 3 === 0) c.D.bar(A, A.clone().lerp(B, 0.05), 0.46, STEEL, 9); }
       const L = Math.hypot(b.x - a.x, b.z - a.z), ang = Math.atan2(b.z - a.z, b.x - a.x), lo = Math.min(over[i], over[i + 1]);
       if (lo - c.world.terrainAt(a.x, a.z) < 1.4 && Math.abs(over[i] - over[i + 1]) < 1.5) c.world.add(new Oriented(a.x, a.z, ang, lo - 0.5, 0, L, -n * 0.48, n * 0.48, (u) => 0.86 + ((over[i + 1] - over[i]) * u) / L, 'pipeline'));
       const y = Math.max(c.world.terrainAt(a.x, a.z), -1e3) - 0.4; for (const s of [-1, 1]) c.D.bar(V(a.x - Math.sin(a.a) * s * n * 0.5, y, a.z + Math.cos(a.a) * s * n * 0.5), V(a.x - Math.sin(a.a) * s * n * 0.5, over[i] - 0.3, a.z + Math.cos(a.a) * s * n * 0.5), 0.09, INKY, 4);
@@ -89,7 +88,8 @@ function* yards(c: Ctx, seed: number): Generator<void> {
   const cranes = c.md.structures.filter((s) => s.kind === 'crane' && /gantry|portal|quay|container|ship/.test(s.sub ?? '') && inside(c, s.x, s.z, 8)), areas = feats(c, 'yard').sort((a, b) => b.area - a.area);
   // (an industrial estate with cranes like those in it is a yard too, whatever it's called)
   for (const a of c.md.areas) if (a.kind === 'industrial' && !areas.some((q) => pointInRing(a.outer[0], a.outer[1], q.pts)) && cranes.filter((s) => pointInRing(s.x, s.z, a.outer)).length > 1) areas.push({ kind: 'yard', sub: 'cranes', shape: 'area', pts: a.outer, holes: a.holes, x: 0, z: 0, area: areaOf({ outer: a.outer }), cut: [false, false], t: {} });
-  for (const s of cranes.slice(0, 80)) { crane(c, s); s.done = true; }
+  // (two mapped on top of one another are one)
+  const up: Structure[] = []; for (const s of cranes.slice(0, 80)) { if (!up.some((o) => Math.hypot(o.x - s.x, o.z - s.z) < 14)) { crane(c, s); up.push(s); } s.done = true; }
   yield;
   let left = 3600;
   for (const f of areas) { if (f.area < 2500 || left <= 0) continue; for (const n of stacks(c, f, seed, left)) { left -= n; yield; } }
@@ -99,7 +99,7 @@ function* yards(c: Ctx, seed: number): Generator<void> {
 function crane(c: Ctx, s: Structure) {
   const m = s.outer ? minRect(s.outer) : { cx: s.x, cz: s.z, ang: at01(s.x, s.z) * 3, hl: 14, hw: 6 }, y = c.world.terrainAt(s.x, s.z), wet = (x: number, z: number) => !isNaN(c.world.waterAt(x, z));
   if (c.world.groundAt(s.x, s.z) - y > 2) return;
-  const f0 = new Frame(c, m.cx, m.cz, m.ang, y), near = [0, 1, 2, 3].map((k) => { const a = (k * Math.PI) / 2, r = (k % 2 ? m.hw : m.hl) + 14, p = f0.p(Math.cos(a) * r, 0, Math.sin(a) * r); return wet(p.x, p.z); }), way = near.indexOf(true);
+  const f0 = new Frame(c, m.cx, m.cz, m.ang, y), near = [0, 1, 2, 3].map((k) => { const a = (k * Math.PI) / 2, r = Math.min(k % 2 ? m.hw : m.hl, 30) + (Math.max(m.hl, m.hw) > 20 ? 34 : 14), p = f0.p(Math.cos(a) * r, 0, Math.sin(a) * r); return wet(p.x, p.z); }), way = near.indexOf(true);
   if (way >= 0 && Math.max(m.hl, m.hw) > 9) {
     const f = new Frame(c, m.cx, m.cz, m.ang + (way * Math.PI) / 2, y), hu = Math.min(way % 2 ? m.hw : m.hl, 14), hv = Math.min(way % 2 ? m.hl : m.hw, 12), H = clamp(s.height > 34 ? s.height * 0.62 : 32, 24, 46), P = c.P, hue = [0x2f8cf0, RED, 0x3ac87a][Math.floor(at01(m.cx, m.cz) * 3)], back = -hu - 12, out = hu + 40;
     for (const u of [-hu, hu]) for (const v of [-hv, hv]) { f.box(P, u, H / 2, v, 1.3, H, 1.3, hue); f.solid(u, v, 0.8, 0.8, H, 'quay crane'); f.box(P, u, 0.7, v, 3, 1.4, 1.8, INKY); }
@@ -109,9 +109,9 @@ function crane(c: Ctx, s: Structure) {
     for (const v of [-1.5, 1.5]) { f.rail([back, H + 3.4, v], [out, H + 3.4, v], 'crane boom'); f.bar(P, [back, H + 3.4, v], [out, H + 3.4, v], 0.07, RED, 4); for (let u = back; u <= out; u += 5) f.bar(c.D, [u, H + 2.5, v], [u, H + 3.4, v], 0.05, RED, 3); }
     for (const v of [-hv * 0.5, hv * 0.5]) f.bar(P, [hu - 3, H, v], [hu - 6, H + 17, 0], 0.45, hue, 4);
     for (const u of [out - 6, hu + 14, back + 2]) { f.bar(P, [hu - 6, H + 17, 0], [u, H + 2.5, 0], 0.09, INKY, 3); f.rail([hu - 6, H + 17.1, 0], [u, H + 2.7, 0], 'crane stay', 'wire'); }
-    f.box(P, back + 6, H + 5, 0, 8, 4.4, 5, CREAM); f.box(P, back + 6, H + 5.4, 0, 8.05, 1, 5.05, hue); f.solid(back + 6, 0, 4, 2.5, H + 7.2, 'crane house');
+    f.box(P, back + 6, H + 5, 0, 8, 4.4, 5, CREAM); f.box(P, back + 6, H + 5.4, 0, 8.05, 1, 5.05, hue); f.surf(back + 2, back + 10, -2.5, 2.5, () => H + 7.2, 'crane house', { deck: true, under: 4.5 });
     const t = hu + 6 + at01(m.cz, m.cx) * 26, h = 9 + at01(m.cx, m.cz, 2) * 14; f.box(P, t, H + 0.6, 0, 3, 1, 4, YEL); for (const v of [-1.5, 1.5]) f.bar(c.D, [t, H, v], [t, h + BH, v], 0.05, INKY, 3); f.box(P, t, h + BH + 0.2, 0, 2.6, 0.4, 7, YEL); f.box(P, t, h + BH / 2, 0, BW, BH, BL, BOXES[Math.floor(at01(m.cx, m.cz, 3) * 8)]); f.surf(t - BW / 2, t + BW / 2, -BL / 2, BL / 2, () => h + BH, 'hanging container', { deck: true, under: BH });
-    c.springs.length < 60 && lift(c, f, hu, hv, H + 2.53); count(c, 'quay cranes');
+    for (const u of [0, hu * 0.5, -hu * 0.4, hu * 0.25]) { const p = f.p(u, 0, 0); if (spring(c, p.x, p.z, 4.4, f.base + H + 2.53, 0.5, f.ang + Math.PI / 2)) break; } count(c, 'quay cranes');
   } else {
     const long = Math.max(m.hl, m.hw), f = new Frame(c, m.cx, m.cz, m.ang + (m.hl >= m.hw ? 0 : Math.PI / 2), y), hu = clamp(long, 8, 26), hv = clamp(Math.min(m.hl, m.hw), 3, 8), H = clamp(s.height < 30 ? s.height : 18, 12, 24), P = c.P, hue = YEL;
     for (const u of [-hu, hu]) { for (const v of [-hv, hv]) { f.bar(P, [u, -0.3, v], [u, H, v * 0.6], 0.42, hue, 4); f.solid(u, v, 0.6, 0.6, 3, 'gantry crane'); f.box(P, u, 0.5, v, 1.2, 1, 2.2, INKY); } f.box(P, u, 1.3, 0, 0.8, 0.9, hv * 2, hue); }
@@ -120,20 +120,18 @@ function crane(c: Ctx, s: Structure) {
     const u = (at01(s.x, s.z) - 0.5) * hu; f.box(P, u, H + 1.8, 0, 4, 1.5, hv * 1.3, CREAM); f.box(P, u, H - 1.5, hv * 0.4, 1.8, 2, 1.8, 0x2f8cf0); count(c, 'gantry cranes');
   }
 }
-/** a pad under it, up to its deck */
-function lift(c: Ctx, f: Frame, hu: number, hv: number, h: number) {
-  for (const [u, v] of [[-hu - 5, 0], [-hu * 0.4, 0], [-hu - 8, hv], [-hu - 8, -hv]]) { const p = f.p(u, 0, v); if (!clear(c, p.x, p.z, 0.8, 8)) continue; const y = c.world.terrainAt(p.x, p.z), vy = Math.sqrt(36 * (f.base + h - y + 2)); c.springs.push({ x: p.x, z: p.z, y: y + 0.22, yaw: Math.atan2(f.p(u + 1, 0, 0).x - p.x, f.p(u + 1, 0, 0).z - p.z), vy, r: 1.25, base: y, cd: 0, h: v ? Math.abs(v) / ((vy / 18) * 1.25) : 0 }); return; }
-}
-
 /** blocks of containers in rows with lanes between, their heights in steps you can get up */
 function* stacks(c: Ctx, f: Feat, seed: number, left: number): Generator<number> {
   const m = minRect(f.pts), rnd = mulberry32(seed ^ Math.round(f.pts[0] * 3 + f.pts[1])), v = { outer: f.pts, holes: f.holes }, g = new Frame(c, m.cx, m.cz, m.ang, 0), bays = 4, rows = 5, bu = (bays * (BL + 0.5)) / 2, bv = (rows * (BW + 0.12)) / 2, blocks: { u: number; v: number }[] = [];
   c.ink.push({ t: 'poly', outer: f.pts, holes: f.holes, fill: '#b4acc4' });
+  // (sidings run through most yards: nothing's stacked on the tracks)
+  const rails = c.md.railways.filter((r) => !r.tunnel).flatMap((r) => along(r.pts, 6)).filter((p) => pointInRing(p.x, p.z, f.pts)), onTrack = (u: number, w: number) => rails.some((p) => { const dx = p.x - m.cx, dz = p.z - m.cz; return Math.abs(dx * g.c + dz * g.s - u) < bu + 5.5 && Math.abs(-dx * g.s + dz * g.c - w) < bv + 2.6; });
   let n = 0;
   const spots: [number, number, number][] = [], cr = c.md.structures.filter((s) => s.done).map((s) => { const dx = s.x - m.cx, dz = s.z - m.cz; return [dx * g.c + dz * g.s, -dx * g.s + dz * g.c]; });
   for (let u = -m.hl + bu + 5; u < m.hl - bu; u += bu * 2 + 11) for (let w = -m.hw + bv + 4; w < m.hw - bv; w += bv * 2 + 9) { const p = g.p(u, 0, w); if (pointInRing(p.x, p.z, f.pts)) spots.push([u, w, Math.min(160, ...cr.map(([a, b]) => Math.hypot(a - u, b - w))) + at01(u, w) * 90]); }
   for (const [u, w] of spots.sort((a, b) => a[2] - b[2])) {
     if (n >= left) break;
+    if (onTrack(u, w)) continue;
     const p = g.p(u, 0, w), at = { x: p.x, z: p.z, ang: m.ang, hu: bu, hv: bv }, base = stands(c, v, at, { slope: 1.6, road: 1, gap: 2 }); if (base === null) continue;
     c.used.push(at); blocks.push({ u, v: w }); const q = new Frame(c, p.x, p.z, m.ang, base); let made = 0;
     const top = 1 + Math.floor(rnd() * 4.4), end = rnd() < 0.5 ? 1 : -1;

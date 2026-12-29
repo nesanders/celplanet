@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { bounds, minRect, pointInRing } from '../../geo/geom';
 import { clamp, mulberry32 } from '../../core/math';
 import { V, at01, clear, feats, inside } from './common';
-import { CREAM, INKY, PAL, STEEL, TAU, WOOD, areaOf, count, find, Frame, type Ctx } from './kit';
+import { CREAM, INKY, PAL, STEEL, TAU, WOOD, areaOf, count, stands, Frame, type Ctx } from './kit';
 import { umbrella } from './pools';
 import { LOOKS, figure } from './crew';
 import { pathOf } from './fleet';
@@ -19,9 +19,13 @@ export function* shore(c: Ctx, seed: number): Generator<void> {
     const b = bounds(s.outer), edge: { x: number; z: number; a: number }[] = [];
     for (let x = Math.max(b.minX - 6, -c.md.half + 14); x < Math.min(b.maxX + 6, c.md.half - 14); x += 11) for (let z = Math.max(b.minZ - 6, -c.md.half + 14); z < Math.min(b.maxZ + 6, c.md.half - 14); z += 11) { if (!isNaN(W.waterAt(x, z)) || !pointInRing(x, z, s.outer)) continue; let wx = 0, wz = 0, n = 0; for (let k = 0; k < 12; k++) { const a = (k / 12) * TAU, d = 14; if (!isNaN(W.waterAt(x + Math.cos(a) * d, z + Math.sin(a) * d))) { wx += Math.cos(a); wz += Math.sin(a); n++; } } if (n > 1) edge.push({ x, z, a: Math.atan2(wz, wx) }); }
     if (edge.length < 3) continue; yield;
-    const v = { kind: 'site' as const, outer: s.outer, holes: s.holes } as Parameters<typeof find>[1], near = (x: number, z: number) => edge.reduce((m, e) => Math.min(m, Math.hypot(e.x - x, e.z - z)), Infinity), face = (x: number, z: number) => edge.reduce((m, e) => (Math.hypot(e.x - x, e.z - z) < m.d ? { d: Math.hypot(e.x - x, e.z - z), a: e.a } : m), { d: Infinity, a: 0 }).a;
-    const A = areaOf(s), spots = clamp(Math.round(A / 260), 4, 110);
-    const place = (hu: number, hv: number, far: number, make: (f: Frame) => void) => { const at = find(c, v, hu, hv, rnd, { tries: 14, gap: 0.8, slope: 1.4, score: (x, z) => Math.abs(near(x, z) - far * rnd()) }); if (!at) return false; at.ang = face(at.x, at.z); const f = Frame.at(c, at); make(f); f.keep(hu, hv, 'beach'); return true; };
+    const v = { outer: s.outer, holes: s.holes };
+    const A = areaOf(s), spots = clamp(Math.round(A / 230), 4, 170);
+    // (somewhere back from a point on the water's edge, thickest near it)
+    const place = (hu: number, hv: number, far: number, make: (f: Frame) => void) => {
+      for (let k = 0; k < 9; k++) { const e = edge[Math.floor(rnd() * edge.length)], d = hu + 2 + far * rnd() ** 1.6, o = (rnd() - 0.5) * 16, at = { x: e.x - Math.cos(e.a) * d - Math.sin(e.a) * o, z: e.z - Math.sin(e.a) * d + Math.cos(e.a) * o, ang: e.a, hu, hv }, base = stands(c, v, at, { gap: 0.8, slope: 1.5 }); if (base === null) continue; const f = Frame.at(c, { ...at, base }); make(f); f.keep(hu, hv, 'beach'); return true; }
+      return false;
+    };
     if (!guards.some((g) => pointInRing(g.x, g.z, s.outer))) for (let i = 0, n = clamp(Math.round(edge.length / 22), 1, 5); i < n; i++) { const e = edge[Math.floor(((i + 0.5) / n) * edge.length)]; tower(c, e.x - Math.cos(e.a) * 9, e.z - Math.sin(e.a) * 9, rnd, e.a); }
     for (let i = 0; i < clamp(Math.round(A / 5000), 1, 5); i++) place(9.5, 5.4, 60, net);
     for (let i = 0; i < spots; i++) { const t = rnd(); place(1.9, 1.7, 45, t < 0.72 ? (f) => patch(f, rnd) : t < 0.86 ? (f) => boards(f, rnd) : (f) => castle(f, rnd)); if (i % 12 === 11) yield; }
