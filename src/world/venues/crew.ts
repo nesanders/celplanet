@@ -5,10 +5,10 @@ import { Paint } from '../paint';
 // the pull-up bar. Each pose is one little figure in a few looks, drawn as instances, and each one
 // repeats a loop of its own; only those near the skater are worked out or drawn.
 
-export type Pose = 'ride' | 'hang' | 'lie' | 'swim' | 'stand' | 'kneel' | 'shovel' | 'dog';
+export type Pose = 'ski' | 'sit' | 'ride' | 'hang' | 'lie' | 'swim' | 'stand' | 'kneel' | 'shovel' | 'dog';
 interface Actor { pose: Pose; look: number; x: number; z: number; /** night too */ late: boolean; move: (t: number, m: THREE.Matrix4) => boolean }
 interface Look { skin: number; hair: number; top: number; legs: number; shoe: number; hat?: number }
-const LOOKS: Look[] = [
+export const LOOKS: Look[] = [
   { skin: 0xf0b890, hair: 0x6a3a2a, top: 0xff4f6a, legs: 0x3a4a9a, shoe: 0xfff6e0, hat: 0x2fb4ee }, { skin: 0x8a5a3c, hair: 0x2a1c2c, top: 0xffc628, legs: 0x4a3a78, shoe: 0xff4f6a },
   { skin: 0xd89868, hair: 0x3a2432, top: 0x24c8bc, legs: 0xc8b48a, shoe: 0x3a3058, hat: 0xff8a34 }, { skin: 0x5a3a2c, hair: 0x1c1626, top: 0xfff6e0, legs: 0x2f6a5a, shoe: 0xffc628 },
 ];
@@ -22,7 +22,7 @@ function head(q: Paint, l: Look, x: number, y: number, z: number, yaw = 0) {
   q.geo(new THREE.SphereGeometry(0.152, 8, 5, 0, TAU, 0, 1.55).rotateX(-0.35).rotateY(yaw), l.hat ?? l.hair, at(x, y + 0.025, z));
   if (l.hat) q.geo(new THREE.BoxGeometry(0.17, 0.025, 0.15).translate(0, 0.05, 0.17).rotateY(yaw), l.hat, at(x, y, z));
 }
-function figure(q: Paint, pose: Pose, l: Look, k: number) {
+export function figure(q: Paint, pose: Pose, l: Look, k: number) {
   const limb = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, r: number, hexA: number, hexB: number) => { q.bar(a, b, r, hexA, 5); q.bar(b, c, r * 0.88, hexB, 5); };
   if (pose === 'ride') {
     // side on, knees bent, front arm out ahead; the board runs along +z, the chest faces +x
@@ -45,6 +45,15 @@ function figure(q: Paint, pose: Pose, l: Look, k: number) {
     if (k % 2) q.geo(new THREE.TorusGeometry(0.38, 0.13, 6, 14).rotateX(Math.PI / 2), l.top, at(0, 0.05, 0));
     q.bar(V(0, -0.3, 0), V(0, 0.2, 0), 0.15, l.skin, 7); for (const s of [-1, 1]) limb(V(s * 0.16, 0.12, 0), V(s * 0.36, 0.14, 0.16), V(s * 0.4, 0.1, 0.42), 0.05, l.skin, l.skin);
     head(q, l, 0, 0.42, 0);
+  } else if (pose === 'ski') {
+    // crouched over a pair of skis, poles tucked
+    for (const s of [-1, 1]) { limb(V(s * 0.09, 0.66, -0.14), V(s * 0.13, 0.42, 0.2), V(s * 0.13, 0.12, 0), 0.09, l.legs, l.legs); q.box(0.13, 0.12, 0.3, s * 0.13, 0.09, 0.03, l.shoe); q.box(0.11, 0.03, 1.7, s * 0.13, 0.02, 0.1, l.shoe); q.box(0.11, 0.03, 0.18, s * 0.13, 0.06, 1.0, l.shoe);
+      limb(V(s * 0.18, 1.06, 0.14), V(s * 0.3, 0.84, 0.2), V(s * 0.26, 0.82, 0.46), 0.055, l.top, l.top); q.bar(V(s * 0.26, 0.88, 0.5), V(s * 0.34, 0.42, -0.6), 0.016, 0x4a3a78, 4); }
+    q.bar(V(0, 0.62, -0.14), V(0, 1.12, 0.14), 0.18, l.top, 7); head(q, l, 0, 1.32, 0.22); q.geo(new THREE.SphereGeometry(0.17, 8, 6, 0, TAU, 0, 1.6), l.shoe, at(0, 1.34, 0.21)); q.box(0.26, 0.08, 0.06, 0, 1.32, 0.38, 0xffc628);
+  } else if (pose === 'sit') {
+    // on a seat at 0, feet dangling
+    for (const s of [-1, 1]) { limb(V(s * 0.1, 0.1, 0), V(s * 0.11, 0.1, 0.4), V(s * 0.11, -0.3, 0.44), 0.085, l.legs, l.legs); q.box(0.11, 0.1, 0.25, s * 0.11, -0.36, 0.5, l.shoe); limb(V(s * 0.18, 0.56, 0), V(s * 0.25, 0.34, 0.14), V(s * 0.12, 0.24, 0.36), 0.05, l.top, l.skin); }
+    q.bar(V(0, 0.06, 0), V(0, 0.62, -0.02), 0.17, l.top, 7); head(q, l, 0, 0.84, 0);
   } else if (pose === 'kneel') {
     // on both knees, one hand down, the other at work with a trowel at the origin's front
     for (const s of [-1, 1]) { limb(V(s * 0.1, 0.5, -0.12), V(s * 0.13, 0.09, 0.12), V(s * 0.13, 0.08, -0.32), 0.085, l.legs, l.legs); q.box(0.11, 0.1, 0.2, s * 0.13, 0.08, -0.4, l.shoe); }

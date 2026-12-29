@@ -150,7 +150,7 @@ export function* buildField(md: MapData, world: World, infos: BuildingInfo[], ro
   group.name = 'airport'; big.name = 'airport far'; small.name = 'airport near'; group.add(big, small);
   const none: Field = { group, big, small, movers: [], parked: [], slots: [], taxi: null, ops, counts: {}, update: () => {}, setNight: () => {} };
   if (!hasField(a) && !a.pads.length && !a.towers.length) return none;
-  const c: Ctx = { md, world, roads, P: new Paint(300), D: new Paint(170), G: new Paint(300), W: new Wire(), A: new Wire(), region, ink: (md.venueInk ??= []), pads: [], counts: {}, crew: new Crew(), used: [] }, ink = c.ink;
+  const c: Ctx = { md, world, roads, P: new Paint(300), D: new Paint(170), G: new Paint(300), W: new Wire(), A: new Wire(), region, ink: (md.venueInk ??= []), pads: [], counts: {}, crew: new Crew(), fleet: null!, springs: [], used: [] }, ink = c.ink;
   const count = (k: string, n = 1) => { c.counts[k] = (c.counts[k] ?? 0) + n; }, ground = (x: number, z: number) => world.terrainAt(x, z), inside = (x: number, z: number, m = 4) => Math.abs(x) < half - m && Math.abs(z) < half - m;
   const here = a.runways.filter((r) => r.here), longest = Math.max(0, ...here.map((r) => Math.hypot(r.bx - r.ax, r.bz - r.az))), paved = here.some((r) => !r.soft), large = here.some((r) => r.large);
   const slabs = a.aprons.map((p) => ({ b: bounds(p.outer), o: new RingIndex(p.outer), holes: p.holes.map((h) => new RingIndex(h)) }));

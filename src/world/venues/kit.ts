@@ -9,11 +9,12 @@ import type { SpringPad } from '../skatekit';
 import { Paint } from '../paint';
 import { Pit } from '../pits';
 import { Crew } from './crew';
+import type { Fleet } from './fleet';
 
 // What every kind of place is built with: a frame to work in (u along, v across, h up from the
 // ground), painted shapes, solid surfaces and rails, wire mesh, and marks for the ground's painter.
 
-export const TAU = Math.PI * 2;
+export const TAU = Math.PI * 2, GRAV = 18;
 export const PAL = [0xff4f6a, 0x2fb4ee, 0xffc628, 0x8a5ae8, 0x3ac87a, 0xff8a34, 0xff7ac0, 0x24c8bc];
 export const CREAM = 0xfff6e0, INKY = 0x4a3a78, WOOD = 0xe0a868, STEEL = 0xe8e4f4, CONC = 0xd8d2e0, CONC2 = 0xc2bace, DIRT = 0xc89868, DARK = 0x3a3058;
 
@@ -60,6 +61,8 @@ export interface Ctx {
   P: Paint; D: Paint; G: Paint; /** string and the like: too fine to be inked round */ F?: Paint; W: Wire; /** pool water */ A: Wire;
   region: RegionId;
   ink: Ink[]; pads: SpringPad[]; counts: Record<string, number>; crew: Crew;
+  /** what goes round by itself (fleet.ts), and pads up onto things */
+  fleet: Fleet; springs: SpringPad[];
   /** footprints already used, so nothing's built on top of anything else */
   used: Spot[];
 }

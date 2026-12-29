@@ -29,7 +29,9 @@ const KEEP = new Set(('access aeroway amenity area barrier bridge building build
   'sidewalk sport tourism tunnel type water waterway width surface smoothness lit roof:shape roof:colour roof:height crane:type tower:type ' +
   'leaf_type leaf_cycle wetland artwork_type material roof:material roof:direction roof:orientation memorial tomb ' +
   'brand operator network route building:architecture roller_coaster roller_coaster:track roller_coaster:type attraction covered playground ' +
-  'ruins ruin_type archaeological_site megalith_type historic:civilization diameter').split(' '));
+  'ruins ruin_type archaeological_site megalith_type historic:civilization diameter ' +
+  'piste:type piste:difficulty aerialway aerialway:occupancy content resource substance industrial crane:type seamark:harbour:category power voltage generator:source generator:type generator:place plant:source rotor:diameter ' +
+  'golf par ref zoo animal species taxon raceway:corner_number geyser:height castle_type defensive_works generator:output:electricity').split(' '));
 const OUT = new URL('../public/presets/', import.meta.url);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const r6 = (v: number) => Math.round(v * 1e6) / 1e6;

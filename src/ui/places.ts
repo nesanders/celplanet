@@ -12,7 +12,7 @@ export const PLACE_TYPES: { id: PlaceType; label: string }[] = [
   { id: 'landmark', label: 'Landmarks & monuments' },
   { id: 'water', label: 'Waterfronts & beaches' },
   { id: 'skate', label: 'Skate spots' },
-  { id: 'trip', label: 'Parks, planes & wild places' },
+  { id: 'trip', label: 'Day trips & wild places' },
 ];
 
 export interface Place {
@@ -57,6 +57,7 @@ export const PLACES: Place[] = [
   { slug: 'acropolis', type: 'landmark', name: 'Acropolis', sub: 'Athens, Greece', lat: 37.9715, lon: 23.7257, at: [37.97153, 23.72664], dir: 265, d: 90, h: 20 },
   { slug: 'pompeii', type: 'landmark', name: 'Pompeii', sub: 'Naples, Italy', lat: 40.7503, lon: 14.4869, at: [40.74961, 14.4852], dir: 285, d: 42, h: 9 },
   { slug: 'chichen-itza', type: 'landmark', name: 'Chichén Itzá', sub: 'Yucatán, Mexico', lat: 20.6835, lon: -88.5687, at: [20.683, -88.56864], dir: 20, d: 85, h: 26 },
+  { slug: 'carcassonne', type: 'landmark', name: 'Carcassonne', sub: 'Walled city, France', lat: 43.2061, lon: 2.3636 },
   { slug: 'forbidden-city', type: 'landmark', name: 'Forbidden City', sub: 'Beijing, China', lat: 39.9163, lon: 116.3972, at: [39.91582, 116.39078], dir: 180, d: 120, h: 37 },
   { slug: 'national-mall', type: 'landmark', name: 'National Mall', sub: 'Washington, DC, USA', lat: 38.8895, lon: -77.0353, at: [38.88947, -77.03525], dir: 90, d: 260, h: 169 },
   { slug: 'gateway-arch', type: 'landmark', name: 'Gateway Arch', sub: 'St. Louis, USA', lat: 38.6247, lon: -90.1848, at: [38.62465, -90.18475], dir: 270, d: 220, h: 192 },
@@ -66,6 +67,8 @@ export const PLACES: Place[] = [
   { slug: 'marina-bay', type: 'water', name: 'Marina Bay', sub: 'Singapore', lat: 1.2834, lon: 103.8607, at: [1.2834, 103.8607], dir: 290, d: 380 },
   { slug: 'amsterdam-canals', type: 'water', name: 'Amsterdam Canals', sub: 'Netherlands', lat: 52.3731, lon: 4.8926, at: [52.37455, 4.88395], dir: 95, d: 140 },
   { slug: 'durban-beachfront', type: 'water', name: 'Durban Beachfront', sub: 'South Africa', lat: -29.855, lon: 31.0389 },
+  { slug: 'miraflores', type: 'water', name: 'Panama Canal Locks', sub: 'Miraflores, Panama', lat: 8.9966, lon: -79.5915 },
+  { slug: 'hamburg-port', type: 'water', name: 'Port of Hamburg', sub: 'Germany', lat: 53.504, lon: 9.932 },
   { slug: 'macba', type: 'skate', name: 'MACBA Plaza', sub: 'Barcelona, Spain', lat: 41.3833, lon: 2.1667, at: [41.38325, 2.16665], dir: 185, d: 75 },
   { slug: 'southbank', type: 'skate', name: 'South Bank', sub: 'London, UK', lat: 51.5065, lon: -0.1165, at: [51.50071, -0.12456], dir: 95, d: 260 },
   { slug: 'venice-beach', type: 'skate', name: 'Venice Beach', sub: 'Los Angeles, USA', lat: 33.985, lon: -118.4695 },
@@ -75,6 +78,13 @@ export const PLACES: Place[] = [
   { slug: 'maho-beach', type: 'trip', name: 'Maho Beach & Airport', sub: 'Sint Maarten', lat: 18.0412, lon: -63.116, at: [18.0394, -63.1197], dir: 262, d: 95, h: 3 },
   { slug: 'niagara-falls', type: 'trip', name: 'Niagara Falls', sub: 'Canada & USA', lat: 43.0838, lon: -79.0762, at: [43.0846, -79.0712], dir: 262, d: 420, h: 45 },
   { slug: 'las-campanas', type: 'trip', name: 'Las Campanas Observatory', sub: 'Atacama Desert, Chile', lat: -29.0146, lon: -70.6926 },
+  { slug: 'val-thorens', type: 'trip', name: 'Val Thorens Ski Resort', sub: 'French Alps', lat: 45.298, lon: 6.58 },
+  { slug: 'suzuka', type: 'trip', name: 'Suzuka Circuit', sub: 'Japan', lat: 34.845, lon: 136.538 },
+  { slug: 'san-diego-zoo', type: 'trip', name: 'San Diego Zoo', sub: 'California, USA', lat: 32.7353, lon: -117.1505 },
+  { slug: 'pebble-beach', type: 'trip', name: 'Pebble Beach Golf Course', sub: 'California, USA', lat: 36.568, lon: -121.949 },
+  { slug: 'old-faithful', type: 'trip', name: 'Old Faithful Geysers', sub: 'Yellowstone, USA', lat: 44.464, lon: -110.833 },
+  { slug: 'carrara', type: 'trip', name: 'Carrara Marble Quarries', sub: 'Tuscany, Italy', lat: 44.089, lon: 10.136 },
+  { slug: 'palm-springs-wind', type: 'trip', name: 'Palm Springs Wind Farm', sub: 'California, USA', lat: 33.93, lon: -116.6092 },
   { slug: 'everest', type: 'trip', name: 'Mount Everest', sub: 'Nepal & China', lat: 27.9881, lon: 86.925, bare: true },
 ];
 

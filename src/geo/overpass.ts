@@ -93,6 +93,28 @@ export function overpassQuery(lat: number, lon: number) {
   way["ruins"](${bb});
   relation["type"="multipolygon"]["ruins"](${bb});
   way["barrier"="city_wall"](${bb});
+  nwr["piste:type"~"^(downhill|snow_park|sled|sleigh|playground)"](${bb});
+  way["aerialway"](${bb});
+  node["aerialway"="pylon"](${bb});
+  node["man_made"~"^(snow_cannon|storage_tank|silo|gasometer)$"](${bb});
+  way["man_made"~"^(storage_tank|gasometer|silo|pipeline|goods_conveyor)$"](${bb});
+  relation["type"="multipolygon"]["man_made"="storage_tank"](${bb});
+  nwr["historic"~"^(city_gate|castle|fort|fortress|castle_wall|cannon)$"](${bb});
+  relation["type"="multipolygon"]["barrier"="city_wall"](${bb});
+  way["power"~"^(line|minor_line|substation|generator|plant)$"](${bb});
+  node["power"="generator"]["generator:source"="wind"](${bb});
+  relation["type"="multipolygon"]["power"~"^(generator|plant)$"](${bb});
+  way["golf"](${bb});
+  relation["type"="multipolygon"]["golf"](${bb});
+  node["golf"="pin"](${bb});
+  way["tourism"="zoo"](${bb});
+  relation["type"="multipolygon"]["tourism"="zoo"](${bb});
+  nwr["attraction"="animal"](${bb});
+  nwr["zoo"](${bb});
+  node["emergency"~"^lifeguard"](${bb});
+  node["waterway"="lock_gate"](${bb});
+  node["natural"~"^(geyser|hot_spring)$"](${bb});
+  way["natural"="hot_spring"](${bb});
   relation["type"="multipolygon"]["tourism"="theme_park"](${bb});
   nwr["playground"](${bb});
   node["leisure"="playground"](${bb});
@@ -108,8 +130,8 @@ node["place"~"^(neighbourhood|suburb|quarter|borough|village|hamlet)$"]["name"](
 out qt;`;
 }
 
-// v3: 3D building parts, obelisks and monuments joined the query; v4: amusement parks and their rides; v5: ruins
-const CACHE = 'celplanet-osm-v5';
+// v3: 3D building parts, obelisks and monuments joined the query; v4: amusement parks and their rides; v5: ruins; v6: ski runs, tanks, power, golf, zoos… (features.ts)
+const CACHE = 'celplanet-osm-v6';
 const cacheKey = (lat: number, lon: number) => `https://cache.celplanet.local/osm/${lat.toFixed(5)},${lon.toFixed(5)}.json`;
 
 /** a map the browser wouldn't store (private mode, no room), kept until it's played */

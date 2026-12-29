@@ -1,6 +1,7 @@
 // OpenStreetMap elements -> a compact model of one square mile in local metres:
 // buildings, roads and paths, water, land cover, trees and points of interest.
 
+import { featOf, makeFeat, settleFeats, skiing, type Feat } from './features';
 import { homeHand, isRuin, oldWall, ruinAt, ruinOf, settleRuins, type Hand, type Ruin, type Site } from './ruins';
 import type { OsmData, OsmWay, OsmRel } from './overpass';
 import { Proj } from './project';
@@ -134,6 +135,8 @@ export interface Area {
   sport?: string; stadium?: boolean;
   /** plazas and pedestrian areas: how it skates; woods: needle- or broad-leaved */
   surface?: SurfaceClass; leaf?: 'needle' | 'broad' | 'mixed';
+  /** a beach, and not just sand */
+  beach?: boolean;
   /** wetlands: marsh, reedbed, swamp, bog, mangrove… (OSM wetland=) */
   wet?: string;
   /** grass left to grow (natural=grassland, landuse=meadow), not a mown lawn */
@@ -181,11 +184,11 @@ export interface Poi {
 /** a named district (place=neighbourhood, suburb, quarter…), possibly outside the square */
 export interface Place { x: number; z: number; name: string; kind: string }
 /** a tall made thing: crane, water tower, chimney, lighthouse, tower, mast, windmill */
-export interface Structure { x: number; z: number; kind: string; height: number; name?: string; sub?: string; outer?: Pts; radius: number; made?: boolean }
+export interface Structure { x: number; z: number; kind: string; height: number; name?: string; sub?: string; outer?: Pts; radius: number; made?: boolean; /** built already, by venues/port.ts */ done?: boolean }
 /** a mural mapped as a line along a wall */
 export interface ArtLine { pts: Pts; art: string; name?: string }
 
-export interface Barrier { pts: Pts; kind: string; /** what's left of an old wall (built by venues/ruins.ts), or a city's */ old?: 'wall' | 'city' }
+export interface Barrier { pts: Pts; kind: string; /** what's left of an old wall (built by venues/ruins.ts), or a city's; `whole`: still standing (venues/castle.ts) */ old?: 'wall' | 'city'; whole?: boolean }
 
 export interface MapData {
   proj: Proj;
@@ -200,6 +203,10 @@ export interface MapData {
   /** four-metre patches of bare rock face beside falling water: x, z of each corner */
   cliffInk?: number[];
   fallMarks?: { pts: Pts; kind: string; name?: string }[];
+  /** ski runs, tanks, pylons, race tracks, golf courses and so on (features.ts); and whether it's a place to ski, under snow */
+  feats: Feat[]; snow?: boolean;
+  /** zoo enclosures, which animal in each and how many (venues/zoo.ts, for sim/fauna.ts) */
+  pens?: { id: string; outer: Pts; holes: Pts[]; n: number }[];
   /** ruins, and the grounds of archaeological sites (ruins.ts); whose they'd be hereabouts */
   old: { ruins: Ruin[]; sites: Site[]; home: Hand };
   /** archaeological sites and graveyards: nothing traced from the air stands there */
@@ -454,7 +461,7 @@ export function* readOsm(osm: OsmData, lat: number, lon: number, half: number, r
     if (cur.length >= 4) parts.push(cur);
     return parts;
   };
-  const md: MapData = { proj, half, buildings: [], roads: [], areas: [], waterlines: [], railways: [], pois: [], barriers: [], old: { ruins: [], sites: [], home: 'old' }, places: [], structures: [], artLines: [], aero: noAero(), parks: [], coasters: [], slides: [], rides: [], playgrounds: [], venues: [], label: '' };
+  const md: MapData = { proj, half, buildings: [], roads: [], areas: [], waterlines: [], railways: [], pois: [], barriers: [], feats: [], old: { ruins: [], sites: [], home: 'old' }, places: [], structures: [], artLines: [], aero: noAero(), parks: [], coasters: [], slides: [], rides: [], playgrounds: [], venues: [], label: '' };
   const track: TrackWay[] = [], gear: Gear[] = [];
   const old = new Map<Building, Ruin>(), oldWalls = new Map<object, boolean>();
   md.old.home = homeHand(proj.lat0, proj.lon0);
@@ -527,6 +534,7 @@ export function* readOsm(osm: OsmData, lat: number, lon: number, half: number, r
       // a ride mapped as an outline (often tagged as a building too): built as the ride
       if (t.leisure === 'playground') md.playgrounds.push({ outer: ring, holes: ch, name: t.name, gear: [] });
       else if (t.playground) { const q = gearKind(t); if (q) gear.push(gearAt(q, ring, true)); if (!t.building || q) continue; }
+      { const q = featOf(t, 'area'); if (q && (!t['building:part'] || t['building:part'] === 'no')) { md.feats.push(makeFeat(t, q, 'area', ring, ch)); if (q.take) continue; } }
       const rk = rideKind(t);
       { const q = venueOf(t); if (q) md.venues.push({ ...q, outer: ring, holes: ch }); }
       if (rk) { const o = minRect(ring); md.rides.push({ kind: rk, x: o.cx, z: o.cz, ang: o.ang, hl: o.hl, hw: o.hw, name: t.name, h: num(t.height) || undefined }); continue; }
@@ -612,6 +620,7 @@ export function* readOsm(osm: OsmData, lat: number, lon: number, half: number, r
         kind: k, outer: ring, holes: ch, name: t.name,
         ...(k === 'pitch' ? { sport: t.sport, stadium: t.leisure === 'stadium' || undefined } : {}),
         ...(k === 'plaza' && t.surface ? { surface: surfaceClass(t) } : {}),
+        ...(t.natural === 'beach' || t.leisure === 'beach_resort' ? { beach: true } : {}),
         ...(k === 'wetland' && t.wetland ? { wet: t.wetland } : {}),
         ...(k === 'grass' && (t.natural === 'grassland' || t.landuse === 'meadow') ? { wild: true } : {}),
         ...(k === 'wood' && t.leaf_type ? { leaf: t.leaf_type === 'needleleaved' ? 'needle' as const : t.leaf_type === 'broadleaved' ? 'broad' as const : 'mixed' as const } : {}),
@@ -645,6 +654,7 @@ export function* readOsm(osm: OsmData, lat: number, lon: number, half: number, r
       const k = poiKind(t);
       const x = proj.x(e.lon), z = proj.z(e.lat);
       if (t.aeroway && readAero(md.aero, strips, t, [x, z], false, [false, false], half)) continue;
+      { const q = featOf(t, 'point'); if (q) { if (Math.abs(x) < half - 3 && Math.abs(z) < half - 3) md.feats.push(makeFeat(t, q, 'point', [x, z])); if (q.take) continue; } }
       if (t.man_made === 'tower' && tower(t, undefined, [x, z])) continue;
       if (t.waterway === 'waterfall' || t.natural === 'waterfall') { if (!made(t) && Math.abs(x) < half && Math.abs(z) < half) (md.fallMarks ??= []).push({ pts: [x, z], kind: 'waterfall', name: t.name }); continue; }
       if (t.leisure === 'playground' && Math.abs(x) < half - 14 && Math.abs(z) < half - 14) { md.playgrounds.push({ outer: patchAt(x, z, 9), holes: [], name: t.name, gear: [], guess: true }); continue; }
@@ -702,6 +712,10 @@ export function* readOsm(osm: OsmData, lat: number, lon: number, half: number, r
     if (pts.length < 4) continue;
     // (ruins and tombs look like houses from the air)
     if (!t.building && (t.historic === 'archaeological_site' || t.landuse === 'cemetery' || t.amenity === 'grave_yard') && closed(pts)) (md.relics ??= []).push(pts);
+    if (!closed(pts) || t.highway === 'raceway' && t.area !== 'yes') {
+      const q = featOf(t, 'line');
+      if (q) { for (const piece of clipLine(pts, half)) if (lineLength(piece.pts) > 1) md.feats.push(makeFeat(t, q, 'line', piece.pts, [], [piece.src[0] < 0, piece.src[piece.src.length - 1] < 0])); if (q.take) continue; }
+    }
     if (t.aeroway && !t.building) {
       const g = w.geometry ?? [], rim = half + 34, out = (x: number, z: number) => Math.abs(x) > rim || Math.abs(z) > rim, n = pts.length;
       if (readAero(md.aero, strips, t, pts, closed(pts), [!g[0] || out(pts[0], pts[1]), !g[g.length - 1] || out(pts[n - 2], pts[n - 1])], half)) continue;
@@ -809,12 +823,37 @@ export function* readOsm(osm: OsmData, lat: number, lon: number, half: number, r
   if (osm.fromTiles) md.coasters = md.coasters.filter((c) => c.closed);
   md.playgrounds = settlePlay(md.playgrounds, gear);
   md.venues = settleVenues(md.venues);
+  md.feats = settleFeats(md.feats);
+  if (skiing(md.feats)) winter(md);
+  // (a zoo's woods are trees among the enclosures, not a thicket over them)
+  for (const z of md.feats) if (z.kind === 'zoo') for (const a of md.areas) if (a.kind === 'wood') { const [x, q] = ringCentroid(a.outer); if (pointInRing(x, q, z.pts)) a.kind = 'park'; }
+  grandstands(md);
+  for (const y of md.feats) if (y.kind === 'yard') for (const b of md.buildings) if (!b.part && !b.use && /^(yes|house|detached|residential)$/.test(b.kind) && pointInRing(b.outer[0], b.outer[1], y.pts)) b.kind = 'warehouse';
   assignUses(md, useMarks);
   settleParks(md);
   seatTowers(md);
   settleAero(md, strips, runways, proj);
   markAirside(md.aero, md.roads);
   return md;
+}
+
+/** the stands by a race track, which are mostly mapped as plain buildings: long ones close beside it */
+function grandstands(md: MapData) {
+  const track = md.feats.filter((f) => f.kind === 'race' && f.shape === 'line' && !/kart|cycl|bmx/.test(f.sub)); if (!track.length) return;
+  md.buildings = md.buildings.filter((b) => {
+    if (b.part || b.traced && b.area < 300) return true; const m = minRect(b.outer), said = /stand|tribun|スタンド|席/i.test(b.name ?? '');
+    if (!said && (b.name || b.use || !/^(yes|roof|public|stadium)$/.test(b.kind) || m.hl / Math.max(1, m.hw) < 3.2 || m.hl < 18 || m.hw > 24)) return true;
+    let d = Infinity; for (const f of track) for (let i = 0; i + 3 < f.pts.length; i += 2) d = Math.min(d, segDist(m.cx, m.cz, f.pts[i], f.pts[i + 1], f.pts[i + 2], f.pts[i + 3])[0]);
+    if (d > m.hw + (said ? 70 : 32) || m.hl < 5) return true;
+    md.feats.push({ kind: 'stand', sub: '', shape: 'area', pts: b.outer, holes: [], x: m.cx, z: m.cz, area: b.area, name: b.name, cut: [false, false], t: {} }); return false;
+  });
+}
+/** snow over whatever grows there (the trees stay), and nothing being farmed */
+function winter(md: MapData) {
+  md.snow = true;
+  for (const a of md.areas) if (/^(park|grass|scrub|farmland|wetland|rock|sand)$/.test(a.kind)) a.kind = 'snow';
+  for (const b of md.buildings) b.roofColour = '#f6f9ff';
+  md.venues = md.venues.filter((v) => !/^(farm|court|track|pool|gym)$/.test(v.kind));
 }
 
 /**

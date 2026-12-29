@@ -11,7 +11,7 @@ import { clearOfRides, rideRoom } from '../geo/parks';
 import type { Terrain } from '../geo/elevation';
 import { World, Oriented, type Surface } from './collision';
 import { Batcher } from './batcher';
-import { landCover } from './landcover';
+import { Cover, landCover } from './landcover';
 import { mendNetwork } from '../geo/mend';
 import { buildQuays } from './quays';
 import { sketchRing } from './sketchring';
@@ -145,7 +145,9 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   prof.mark('decks');
   await pause();
   progress(0.45, 'painting the streets…');
-  const cover = landCover(terrain, md.proj);
+  let cover = landCover(terrain, md.proj);
+  // (where people ski it's winter: snow all over, but for the crags)
+  if (md.snow) { const was = cover; cover = { ...was, plain: false, at: (x, z) => (was.at(x, z) === Cover.Rock ? Cover.Rock : Cover.Snow) }; }
   prof.mark('landcover');
   // (what stands in the playgrounds is settled first: the ground is painted to suit)
   const roads = new RoadIndex(md.roads);
@@ -197,6 +199,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   const hseed = Math.abs(Math.round(md.proj.lat0 * 1e4) * 13 ^ Math.round(md.proj.lon0 * 1e4));
   const parks = buildParks(md, world, roads, kit.pads, Math.abs(Math.round(md.proj.lat0 * 1e4) ^ Math.round(md.proj.lon0 * 1e4) * 17));
   if (interiors) for (const r of interiors.rooms) if (r.pads) kit.pads.push(...r.pads); // (a mall's fountain)
+  kit.pads.push(...venues.springs);
   kit.showPads();
   kit.pads.push(...play.pads, ...venues.pads); // (trampolines: they're their own look)
   group.add(features.group, parks.group);

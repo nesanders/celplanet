@@ -92,7 +92,7 @@ function wall(c: Ctx, ax: number, az: number, bx: number, bz: number, w: WallLoo
 function* walls(c: Ctx) {
   let n = 0;
   for (const b of c.md.barriers) {
-    if (!b.old) continue;
+    if (!b.old || b.whole) continue;
     const city = b.old === 'city', p = b.pts, k = at01(p[0], p[1]), hand = c.md.old.home, look = stone({ x: p[0], z: p[1], hand });
     // low enough to hop for most, a few to climb
     const h = city ? 4.6 + k * 1.2 : k < 0.42 ? 0.45 + k : k < 0.8 ? 1 + (k - 0.42) * 2 : 2 + (k - 0.8) * 6;

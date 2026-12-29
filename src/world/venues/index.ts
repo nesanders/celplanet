@@ -12,6 +12,8 @@ import { farms, type Plants } from './farm';
 import { marina } from './marina';
 import { pools } from './pools';
 import { buildRuins } from './ruins';
+import { buildFeats } from './feats';
+import { Fleet } from './fleet';
 import { site } from './sites';
 import { skatepark } from './skatepark';
 import { dogs, graves, gym } from './yards';
@@ -22,7 +24,7 @@ import type { RegionId } from '../../geo/region';
 // before the ground is painted (it's marked out to suit) and before anything else is put down.
 
 export interface Venues {
-  crops: Plants; group: THREE.Group; big: THREE.Group; small: THREE.Group; movers: THREE.Object3D[]; pads: SpringPad[]; counts: Record<string, number>;
+  crops: Plants; group: THREE.Group; big: THREE.Group; small: THREE.Group; movers: THREE.Object3D[]; fleet: Fleet; springs: SpringPad[]; pads: SpringPad[]; counts: Record<string, number>;
   update(dt: number, who: THREE.Vector3 | null): void;
   setNight(k: number): void;
 }
@@ -49,12 +51,14 @@ function waterTex() {
 }
 
 export function* buildVenues(md: MapData, world: World, roads: RoadIndex, seed: number, region: RegionId): Generator<void, Venues> {
-  const c: Ctx = { md, world, roads, P: new Paint(300), D: new Paint(170), G: new Paint(300), F: new Paint(170), W: new Wire(), A: new Wire(), region, ink: (md.venueInk = []), pads: [], counts: {}, crew: new Crew(), used: [] };
+  const c: Ctx = { md, world, roads, P: new Paint(300), D: new Paint(170), G: new Paint(300), F: new Paint(170), W: new Wire(), A: new Wire(), region, ink: (md.venueInk = []), pads: [], counts: {}, crew: new Crew(), fleet: new Fleet(world), springs: [], used: [] };
   // (a square built twice from the same map starts afresh)
   md.structures = md.structures.filter((s) => !s.made); md.pois = md.pois.filter((p) => !p.made);
   const seedOf = (v: MapData['venues'][number]) => Math.abs(seed ^ Math.round(v.outer[0] * 31 + v.outer[1] * 17));
   const each = (kind: string, f: (v: MapData['venues'][number], seed: number) => void, max: number) => md.venues.filter((v) => v.kind === kind).sort((a, b) => areaOf(b) - areaOf(a)).slice(0, max).forEach((v, i) => f(v, seedOf(v) + i));
   yield* buildRuins(c, seed);
+  yield;
+  yield* buildFeats(c, seed);
   yield;
   each('skatepark', (v, s) => skatepark(c, v, s), 8);
   each('track', (v) => track(c, v), 8);
@@ -86,18 +90,18 @@ export function* buildVenues(md: MapData, world: World, roads: RoadIndex, seed: 
   for (const m of c.W.build(wire)) small.add(m);
   const water = new THREE.MeshBasicMaterial({ map: waterTex() });
   for (const m of c.A.build(water)) { m.userData.detail = false; big.add(m); }
-  c.crew.build(mat);
+  c.crew.build(mat); c.fleet.build(mat);
   const fine = mat.clone(), leafy = mat.clone();
   // (no depth from the fine ones, or every blade would be inked round)
   fine.side = THREE.DoubleSide; fine.depthWrite = false;
   leafy.side = THREE.DoubleSide;
   for (const m of c.F!.build(fine)) { m.userData.detail = true; small.add(m); }
   crops.build(leafy, fine);
-  group.add(big, small, c.crew.group, crops.group);
+  group.add(big, small, c.crew.group, c.fleet.group, crops.group);
   lamp.color.setScalar(0.72);
   let clock = 0;
   return {
-    crops, group, big, small, movers: [...c.crew.movers, ...crops.movers], pads: c.pads, counts: c.counts,
+    crops, group, big, small, movers: [...c.crew.movers, ...c.fleet.movers, ...crops.movers], fleet: c.fleet, springs: c.springs, pads: c.pads, counts: c.counts,
     update(dt, who) { water.map!.offset.x = (water.map!.offset.x + dt * 0.02) % 1; water.map!.offset.y = Math.sin((clock += dt) * 0.5) * 0.05; c.crew.update(dt, who); crops.update(who); },
     setNight(k) { c.crew.setNight(k); lamp.color.setScalar(0.72 + 0.9 * k); water.color.setRGB(1 - 0.5 * k, 1 - 0.38 * k, 1 - 0.15 * k); },
   };

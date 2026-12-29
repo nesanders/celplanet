@@ -129,7 +129,7 @@ function culvert(f: Frame) {
   f.rail([-L / 2, 0.68 + R + 0.05, 0], [L / 2, 0.68 + R + 0.05, 0], 'big pipe');
   count(f.k, 'pipes to skate through');
 }
-function digger(f: Frame) {
+export function digger(f: Frame) {
   const P = f.k.P; for (const s of [-1, 1]) { f.box(P, -1.6, 0.42, s * 1.05, 3.4, 0.8, 0.55, INKY); f.solid(-1.6, s * 1.05, 1.7, 0.28, 0.82, 'digger'); }
   f.box(P, -1.7, 1.45, 0, 2.9, 1.1, 2, YELLOW); f.box(P, -0.9, 2.45, -0.4, 1.3, 1.2, 1.1, YELLOW); f.box(P, -0.86, 2.5, -0.4, 1.34, 0.75, 1.14, 0x5a7ab8); f.box(P, -2.9, 1.4, 0, 0.5, 0.9, 2.05, 0xe0a020);
   f.solid(-1.7, 0, 1.45, 1, 2, 'digger'); f.solid(-0.9, -0.4, 0.65, 0.55, 3.05, 'digger');

@@ -200,6 +200,11 @@ export function* carveWater(world: World, md: MapData, terrain: Terrain): Genera
     // (what was only traced from the air may be a ship: it holds off the DEM, not the coastline)
     const mappedLand = landGrid.slice();
     for (const b of md.buildings) if (b.traced) for (let k = 0; k < b.outer.length; k += 2) mark(b.outer[k], b.outer[k + 1]);
+    // (nor is a park, a golf course or a field the sea, however low the heights put it)
+    if (terrain.ok && terrain.raw.data.some((v) => v < -2)) for (const a of md.areas) {
+      if (!/^(park|grass|farmland|wood|scrub|pitch|industrial|school|parking|snow)$/.test(a.kind)) continue; const b = bbox(a, a.outer);
+      for (let j = Math.max(0, Math.ceil((b.minZ - hf.z0) / hf.step)); j <= Math.min(n - 1, (b.maxZ - hf.z0) / hf.step); j++) for (let i = Math.max(0, Math.ceil((b.minX - hf.x0) / hf.step)); i <= Math.min(n - 1, (b.maxX - hf.x0) / hf.step); i++) if (terrain.raw.data[j * n + i] < -2 && pointInRing(hf.x0 + i * hf.step, hf.z0 + j * hf.step, a.outer)) landGrid[j * n + i] = 1;
+    }
     if (terrain.ok) for (let k = 0; k < n * n; k++) if (terrain.raw.data[k] < -2 && !landGrid[k] && !wet[k]) wet[k] = 2;
     // the DEM isn't always right near the shore (off Copacabana it reads 20 m of dry land a long way
     // out to sea), but the coastline is: it runs with the land on its left
@@ -548,7 +553,7 @@ export class GroundArt {
     }
     yield;
     // downtown the ground between the buildings is paved
-    g.fillStyle = PAINT.paving;
+    const paving = md.snow ? '#e3eaf9' : PAINT.paving; g.fillStyle = paving;
     const urb = this.urban(), ur = URBAN_CELL * 0.75;
     for (let i = 0; i < urb.length; i += 2) {
       const x = urb[i], z = urb[i + 1];
@@ -564,7 +569,7 @@ export class GroundArt {
       P.ring(b.outer);
       // big buildings sit in paved plots; houses get a narrow path round them and keep their lawns
       g.lineWidth = (b.area < 500 && /^(house|detached|semidetached_house|bungalow|terrace|residential|yes|garage|shed)$/.test(b.kind) ? 2.4 : 9) * k;
-      g.strokeStyle = PAINT.paving; g.lineJoin = 'round';
+      g.strokeStyle = paving; g.lineJoin = 'round';
       g.stroke(); g.fill();
     }
     // plaza slabs: a 1 m grid, anchored to the world so every window agrees
@@ -581,7 +586,7 @@ export class GroundArt {
     const arid = opts.cover?.clim.arid ?? 0;
     const dry = (wet: string, parched: string, k = 1) => '#' + new THREE.Color(wet).lerp(new THREE.Color(parched), k * Math.min(1, Math.max(0, (arid - 0.15) / 0.45))).getHexString();
     const fill: Record<Area['kind'], string | CanvasPattern> = {
-      farmland: PAINT.farmland, industrial: PAINT.industrial, school: PAINT.school, railway: PAINT.railway, grass: dry('#9bd877', '#d2c47c'), park: dry(PAINT.park, '#bcbc72', 0.75), wood: PAINT.wood,
+      farmland: PAINT.farmland, industrial: PAINT.industrial, school: PAINT.school, railway: PAINT.railway, grass: dry('#9bd877', '#d2c47c'), park: dry(PAINT.park, '#bcbc72', 0.75), wood: md.snow ? '#dce7f8' : PAINT.wood,
       sand: PAINT.sand, pitch: PAINT.pitch, parking: PAINT.parking, plaza: tiles, water: PAINT.water,
       rock: COVER_COLS[1][0], snow: COVER_COLS[0][0], scrub: dry('#8fae5a', '#b4ac72'), wetland: '#6fae86',
     };

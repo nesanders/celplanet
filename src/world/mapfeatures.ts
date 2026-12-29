@@ -140,7 +140,7 @@ export function buildFeatures(md: MapData, world: World, infos: BuildingInfo[], 
   const budget: Record<string, number> = { crane: 12, water_tower: 30, chimney: 20, lighthouse: 6, tower: 10, mast: 12, windmill: 10, antenna: 40 };
   const taken: [number, number][] = [];
   for (const s of md.structures) {
-    if (!inside(s.x, s.z, 2) || (budget[s.kind] ?? 0) <= 0) continue;
+    if (s.done || !inside(s.x, s.z, 2) || (budget[s.kind] ?? 0) <= 0) continue;
     if (taken.some(([x, z]) => Math.hypot(x - s.x, z - s.z) < 8)) continue;
     const terr = world.terrainAt(s.x, s.z);
     const wet = !isNaN(world.waterAt(s.x, s.z));

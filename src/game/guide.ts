@@ -4,6 +4,7 @@ import type { City } from '../world/city';
 import type { Room } from '../world/interiors';
 import { apart } from './progress';
 import { ringCentroid } from '../geo/geom';
+import type { FeatKind } from '../geo/features';
 import { ANIMALS, homeOf, rangeOf, type Fauna } from '../sim/fauna';
 import { BOAT_KINDS, type BoatKind } from '../sim/boatkit';
 import type { PlaneKind } from '../sim/planekit';
@@ -38,7 +39,7 @@ const SPOT: Record<SpotKind, string> = {
   plaza: 'a square', park: 'a park', ped: 'a street without cars', street: 'an ordinary street', crossing: 'a crossing', food: 'somewhere to eat', water: 'the water', beach: 'the beach', tall: 'a tall building', wild: 'the wilds', station: 'a station', arena: 'a stadium',
 };
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
-const NAMES: Record<string, string> = { sika: 'Sika deer', lizard: 'Monitor lizard', heron: 'Heron', buffalo: 'Water buffalo' };
+const NAMES: Record<string, string> = { sika: 'Sika deer', lizard: 'Monitor lizard', heron: 'Heron', buffalo: 'Water buffalo', polarbear: 'Polar bear' };
 
 type Row = [key: string, name: string, clue: string];
 const BOAT: Record<BoatKind, [string, string]> = {
@@ -81,12 +82,17 @@ const BIG: Row[] = [
 const PLACE: Row[] = [
   ['skatepark', 'Skatepark', 'Built for you'], ['court', 'Court', 'Lines on the ground and a net or a hoop'], ['track', 'Running track', 'Red, and round'], ['pool', 'Swimming pool', 'Blue, with lanes'], ['site', 'Building site', 'Fences, sand and cement'], ['gym', 'Outdoor gym', 'Bars to hang from'],
   ['dogs', 'Dog park', 'A fence, and a lot of opinions'], ['graves', 'Graveyard', 'Quiet, in rows'], ['marina', 'Marina', 'Masts, close together'], ['farm', 'Farmland', 'Crops, in lines'], ['playground', 'Playground', 'Slides and swings'],
+  ['ruins', 'Ruins', 'What is left of somewhere old'], ['dig', 'Dig', 'String, trowels and a square hole'], ['slope', 'Ski slope', 'White, and all downhill'], ['lift', 'Ski lift', 'The easy way up a mountain'], ['port', 'Container port', 'Boxes on boxes, and tall cranes'], ['tank', 'Storage tank', 'Round, with a stair up the outside'],
+  ['castle', 'Castle walls', 'Battlements, and a walk along the top'], ['race', 'Race track', 'Red and white at the corners'], ['quarry', 'Quarry', 'A hill cut into steps'], ['wind', 'Wind turbine', 'Three blades, on a windy day'], ['pylon', 'Pylon', 'Wires, striding off over the fields'], ['solar', 'Solar farm', 'Rows and rows, facing the sun'],
+  ['zoo', 'Zoo', 'Follow the signs with a paw on'], ['golf', 'Golf course', 'A flag in a very neat lawn'], ['seaside', 'Beach', 'Where the sand meets the waves'], ['lock', 'Lock', 'Gates across a canal'], ['geyser', 'Geyser', 'Wait for it'], ['spring', 'Hot spring', 'A rainbow in the ground'],
 ];
+/** which of those each kind of thing on the map is (geo/features.ts), and how near you have to be */
+const FEAT: Partial<Record<FeatKind, [id: string, near: number, up?: number]>> = { piste: ['slope', 26], lift: ['lift', 34, 6], yard: ['port', 60, 5], tank: ['tank', 32, 4], fort: ['castle', 45, 4], gate: ['castle', 32, 5], race: ['race', 26], quarry: ['quarry', 55, 3], turbine: ['wind', 95, 30], wires: ['pylon', 55, 16], solar: ['solar', 34], animal: ['zoo', 24], golf: ['golf', 28], lock: ['lock', 32], geyser: ['geyser', 26], spring: ['spring', 22] };
 
 const row = (cat: Cat, l: Row[]): Entry[] => l.map(([key, name, clue]) => ({ id: `${cat}:${key}`, cat, key, name, clue }));
 const range = (id: string) => { const r = rangeOf(id); return r.length > 6 ? 'many parts of the world' : r.map((x) => LANDS[x] ?? x).join(', ').replace(/, ([^,]*)$/, ' and $1'); };
 export const ENTRIES: Entry[] = [
-  ...row('animal', ANIMALS.map((id) => { const h = [...new Set(homeOf(id).map((k) => HOME[k]).filter(Boolean))].slice(0, 2); return [id, NAMES[id] ?? cap(id), `${cap(h.join(' or '))}, in ${range(id)}`] as Row; })),
+  ...row('animal', ANIMALS.map((id) => { if (!rangeOf(id).length) return [id, NAMES[id] ?? cap(id), 'In a zoo'] as Row; const h = [...new Set(homeOf(id).map((k) => HOME[k]).filter(Boolean))].slice(0, 2); return [id, NAMES[id] ?? cap(id), `${cap(h.join(' or '))}, in ${range(id)}`] as Row; })),
   ...row('folk', CHARACTERS.map((c) => [c.id, c.name.replace(/^The /, ''), `Try ${c.where.slice(0, 2).map((w) => SPOT[w]).join(' or ')}`] as Row)),
   ...row('crew', CREWS.map((c) => [c.name, cap(c.name.toLowerCase()).replace(/ \w/g, (m) => m.toUpperCase()), `“${cap(c.motto)}”`] as Row)),
   ...row('radio', KINDS.map((k) => [k.id, ({ strutter: 'Box on the shoulder', cruiser: 'Rolling tube', holder: 'Box in the air', backpack: 'Speaker stack', carrier: 'Box by the handle' } as Record<string, string>)[k.id] ?? cap(k.id), k.skates ? 'Music, coming past on skates' : 'Follow the music'] as Row)),
@@ -177,6 +183,17 @@ export class Guide implements Actor {
       // (and round the edge of a big one: the middle of a marina is no place to skate to)
       let lx = x, lz = z; for (let i = 0; i < w.outer.length; i += 2) { const a = w.outer[i], b = w.outer[i + 1]; if (Math.hypot(a - lx, b - lz) > 24) { lx = a; lz = b; put(a, b, 22); } }
     }
+    const at = (id: string, x: number, z: number, near: number, up = 1) => add(`place:${id}`, x, world.terrainAt(x, z) + up, z, 6, near);
+    for (const f of md.feats) {
+      const q = FEAT[f.kind]; if (!q || f.kind === 'wires' && f.sub !== 'line' || f.kind === 'solar' && f.shape !== 'area' || f.kind === 'piste' && !md.snow) continue;
+      // (a long one's there all the way along it, a wide one at its edges too)
+      let lx = f.x, lz = f.z; at(q[0], lx, lz, q[1], q[2]); if (f.shape !== 'point') for (let i = 0; i < f.pts.length; i += 2) if (Math.hypot(f.pts[i] - lx, f.pts[i + 1] - lz) > q[1]) { lx = f.pts[i]; lz = f.pts[i + 1]; at(q[0], lx, lz, q[1], q[2]); }
+    }
+    for (const p of md.pens ?? []) at('zoo', ...ringCentroid(p.outer), 24);
+    for (const b of md.barriers) if (b.whole) at('castle', b.pts[0], b.pts[1], 32, 4);
+    { let lx = 1e9, lz = 1e9; for (const r of md.old.ruins) if (r.kind !== 'mound' && Math.hypot(r.x - lx, r.z - lz) > 20) { lx = r.x; lz = r.z; at('ruins', lx, lz, 24); } }
+    for (const p of world.pits) if (p.name === 'trench') at('dig', (p.minX + p.maxX) / 2, (p.minZ + p.maxZ) / 2, 22, 0);
+    for (const a of md.areas) if (a.beach) { let lx = 1e9, lz = 1e9; for (let i = 0; i < a.outer.length; i += 2) if (Math.hypot(a.outer[i] - lx, a.outer[i + 1] - lz) > 26) { lx = a.outer[i]; lz = a.outer[i + 1]; at('seaside', lx, lz, 26); } }
     for (const p of md.playgrounds) { const [x, z] = ringCentroid(p.outer); add('place:playground', x, world.terrainAt(x, z) + 1.2, z, 4, 22); }
     for (const r of world.rooms) add(`room:${r.secret ? 'secret' : r.look}`, (r.minX + r.maxX) / 2, r.y0 + 1, (r.minZ + r.maxZ) / 2, 5, 0, { room: r });
     return out;

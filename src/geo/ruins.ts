@@ -125,7 +125,7 @@ export function settleRuins(md: MapData, old: Map<Building, Ruin>, walls: Map<ob
   shows.push(...ruins.filter((r) => /^(theatre|amphi|temple)$/.test(r.kind)));
   md.buildings = kept.filter((b) => { if (gone.has(b)) return false; if (b.part || b.tagged || b.name || b.area > 600) return true; const [x, z] = ringCentroid(b.outer); return !shows.some((r) => r.area > b.area * 3 && pointInRing(x, z, r.outer) && !r.holes.some((h) => pointInRing(x, z, h))); });
   for (const w of md.barriers) {
-    if (w.kind === 'city_wall') { if (md.old.home !== 'old' || walls.get(w)) w.old = 'city'; continue; }
+    if (w.kind === 'city_wall') { const i = (w.pts.length >> 2) * 2, s = on(w.pts[i], w.pts[i + 1]); w.old = 'city'; w.whole = !dead(s) || !!s!.green; continue; }
     if (!/^(wall|retaining_wall|yes)$/.test(w.kind)) continue;
     const n = w.pts.length, i = (n >> 2) * 2, s = on((w.pts[i] + w.pts[(i + 2) % n]) / 2, (w.pts[i + 1] + w.pts[(i + 3) % n]) / 2);
     if (walls.get(w) || dead(s) && !s!.green) w.old = 'wall';

@@ -1761,7 +1761,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       if (kept.had && !kept.had.map) for (const sp of graffiti.spots) if (sp.tagged) uncover.see(sp.c.x, sp.c.z, 70);
       session.actors.push(uncover);
     }
-    session.actors.push(secrets, traffic, trains, boats, flights, c.high.hoists, c.lifts, crowd, fauna, graffiti, clutter, locals, districts, new GlassRoofs(c.world), ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, boomboxes, sights, gapScorer);
+    session.actors.push(secrets, traffic, trains, boats, flights, c.venues.fleet, c.high.hoists, c.lifts, crowd, fauna, graffiti, clutter, locals, districts, new GlassRoofs(c.world), ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, boomboxes, sights, gapScorer);
     if (babble) {
       const ch = chatter = new Chatter(babble, crowd);
       ch.hush = () => !!graffiti?.painting;

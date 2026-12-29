@@ -17,6 +17,8 @@ function rgb(hex: number): [number, number, number] {
 export class Paint {
   private cells = new Map<number, Cell>();
   tris = 0;
+  /** everything goes this far from where it's asked for */
+  shift?: THREE.Vector3;
   constructor(private size = 0) {}
   private cell(x: number, z: number): Cell {
     const k = this.size ? Math.floor(x / this.size) * 4096 + Math.floor(z / this.size) : 0;
@@ -25,7 +27,8 @@ export class Paint {
     return v;
   }
   private put(q: Cell, p: THREE.Vector3, m: THREE.Vector3, k: [number, number, number]) {
-    q.pos.push(p.x, p.y, p.z); q.nor.push(m.x * 127, m.y * 127, m.z * 127); q.col.push(k[0], k[1], k[2]);
+    const s = this.shift; if (s) q.pos.push(p.x + s.x, p.y + s.y, p.z + s.z); else q.pos.push(p.x, p.y, p.z);
+    q.nor.push(m.x * 127, m.y * 127, m.z * 127); q.col.push(k[0], k[1], k[2]);
   }
   tri(p0: THREE.Vector3, p1: THREE.Vector3, p2: THREE.Vector3, hex: number) {
     n.subVectors(p1, p0).cross(c.subVectors(p2, p0));

@@ -45,6 +45,8 @@ interface Spec {
   hop?: boolean;
   /** how common, relative to the others that fit (default 1) */
   w?: number;
+  /** only ever in a zoo */
+  zoo?: boolean;
   /** livestock: only on farmland or a big open field, not in a town park */
   pasture?: boolean;
   geo: () => { body: THREE.BufferGeometry; limb: THREE.BufferGeometry; mounts: number[][] };
@@ -58,7 +60,7 @@ interface QuadOpts {
   tail?: 'thin' | 'bushy' | 'long' | 'short' | 'none' | 'roo' | 'trail' | 'drop';
   ears?: 'up' | 'floppy' | 'round' | 'long' | 'none';
   horns?: 'antler' | 'palm' | 'horns' | 'curl';
-  hump?: boolean; wool?: boolean; spots?: boolean; patches?: boolean; upright?: boolean;
+  hump?: boolean; wool?: boolean; spots?: boolean; patches?: boolean; upright?: boolean; /** an elephant's; a lion's; a zebra's */ trunk?: boolean; mane?: number; /** a panda's */ legC?: number; stripes?: number;
   c: number; belly?: number; face?: number; dark?: number; tailC?: number;
 }
 
@@ -90,6 +92,10 @@ function quad(o: QuadOpts) {
     const y = R * (0.05 + 0.2 * (i % 3)), z = ((i >> 1) - 1) * L * 0.27 + (i % 2) * L * 0.07;
     add(sphere(R * (0.4 - (i % 3) * 0.06), (i % 2 ? 1 : -1) * skin(y, z) * 0.88, by + y, z, 0.55, 1, 1.3, 8), 0x2a2838);
   }
+  if (o.stripes !== undefined) for (let i = 0; i < 14; i++) {
+    const z = ((i >> 1) / 6 - 0.5) * L * 0.78, sx = i % 2 ? 1 : -1;
+    for (const y of [R * 0.55, R * 0.1, -R * 0.3]) add(sphere(R * 0.2, sx * skin(y, z) * 0.97, by + y, z + (y > 0 ? 0 : L * 0.015), 0.22, 1.35, 0.3, 5), o.stripes);
+  }
   // neck and head
   const neck = o.neck ?? R * 0.4, tilt = o.tilt ?? 0.7;
   const nx = L * 0.42, ny = by + R * 0.35;
@@ -101,6 +107,13 @@ function quad(o: QuadOpts) {
   }
   const hc = o.face ?? o.c, h = o.head;
   add(sphere(h, 0, hy, hz, 0.9, 0.9, 1.05), hc);
+  if (o.mane !== undefined) for (let i = 0; i < 11; i++) { const a = (i / 11) * Math.PI * 2; add(sphere(h * 0.62, Math.cos(a) * h * 0.95, hy + Math.sin(a) * h * 0.95, hz - h * 0.35, 1, 1, 0.8, 7), o.mane); }
+  if (o.trunk) {
+    const p = [[hy - h * 0.2, hz + h * 0.8, 0.36], [hy - h * 1.0, hz + h * 1.35, 0.27], [hy - h * 2.1, hz + h * 1.4, 0.2], [hy - h * 2.8, hz + h * 1.75, 0.14]];
+    for (let i = 0; i < 3; i++) add(strut(h * p[i][2], h * p[i + 1][2], p[i + 1][0], p[i + 1][1], p[i][0], p[i][1], 7), o.c);
+    for (const sx of [-1, 1]) { add(sphere(h * 0.85, sx * h * 1.25, hy + h * 0.1, hz - h * 0.35, 0.95, 1.15, 0.22, 9), o.dark ?? o.c); add(new THREE.ConeGeometry(h * 0.12, h * 1.3, sides(6)).rotateX(2.1).translate(sx * h * 0.45, hy - h * 0.6, hz + h * 1.2), 0xfff4e0); }
+  }
+  if (o.legC !== undefined) { add(sphere(R * 1.02, 0, by, L * 0.24, 1, 0.97, 0.5, 12), o.legC); for (const sx of [-1, 1]) add(sphere(h * 0.32, sx * h * 0.5, hy + h * 0.22, hz + h * 0.42, 1, 1.25, 0.6, 7), o.legC); }
   const sn = o.snout ?? h * 0.8;
   add(sphere(h * 0.6, 0, hy - h * 0.25, hz + sn * 0.8, 0.85, 0.75, sn / (h * 0.6)), hc);
   add(sphere(h * 0.18, 0, hy - h * 0.1, hz + sn * 1.55, 1, 0.8, 0.6, 6), o.dark ?? EYE); // nose
@@ -138,8 +151,8 @@ function quad(o: QuadOpts) {
   const lr = Math.max(0.018, R * (R > 0.3 ? 0.27 : 0.2));
   const thigh = R * 0.5;
   const limb = bake([
-    { g: new THREE.CylinderGeometry(lr * 0.95, lr * 0.65, leg + thigh * 0.4, sides(6), 1, true).translate(0, (thigh * 0.4 - leg) / 2, 0), c: o.c, paint: false },
-    { g: sphere(lr * 1.12, 0, thigh * 0.35, 0, 0.9, (thigh * 0.8) / (lr * 1.12), 1.15, 8), c: o.c, paint: false },
+    { g: new THREE.CylinderGeometry(lr * 0.95, lr * 0.65, leg + thigh * 0.4, sides(6), 1, true).translate(0, (thigh * 0.4 - leg) / 2, 0), c: (o.legC ?? o.c), paint: false },
+    { g: sphere(lr * 1.12, 0, thigh * 0.35, 0, 0.9, (thigh * 0.8) / (lr * 1.12), 1.15, 8), c: (o.legC ?? o.c), paint: false },
     { g: new THREE.CylinderGeometry(lr * 0.75, lr * 0.85, Math.min(0.08, leg * 0.2), sides(6)).translate(0, -leg + Math.min(0.04, leg * 0.1), 0.01), c: o.dark ?? HOOF, paint: false },
   ]);
   const mx = R * 0.55, mz = L * 0.32;
@@ -238,6 +251,19 @@ const SPECIES: Record<string, Spec> = {
   baboon: { id: 'baboon', w: 0.5, body: 'quad', habitat: ['park', 'wood', 'scrub', 'grass'], group: [3, 7], walk: 0.8, run: 5, flee: 6, geo: () => quad({ L: 0.8, R: 0.2, leg: 0.4, head: 0.13, snout: 0.12, tail: 'thin', ears: 'round', c: 0x8a7a5a, face: 0x4a3a3a }) },
   iguana: { id: 'iguana', w: 0.6, body: 'quad', habitat: ['park', 'grass', 'wood'], group: [1, 2], walk: 0.4, run: 3, flee: 4, geo: () => quad({ L: 0.9, R: 0.11, leg: 0.1, head: 0.08, snout: 0.1, tail: 'trail', ears: 'none', c: 0x5aa04a, dark: 0x2a5a2a }) },
   turtle: { id: 'turtle', w: 0.5, sink: 0.12, body: 'quad', habitat: ['water', 'wetland', 'park'], group: [1, 4], walk: 0.15, run: 0.5, flee: 3, behave: 'placid', swims: true, geo: () => quad({ L: 0.42, R: 0.15, leg: 0.06, head: 0.06, snout: 0.05, tail: 'short', ears: 'none', c: 0x4a6a3a, face: 0x8aa06a, dark: 0x2a3a2a }) },
+  elephant: { id: 'elephant', zoo: true, body: 'quad', habitat: ['park'], group: [2, 3], walk: 0.6, run: 2.4, flee: 3, behave: 'placid', geo: () => quad({ L: 3.1, R: 0.95, leg: 1.25, neck: 0.55, tilt: 1.1, head: 0.52, snout: 0.2, tail: 'thin', trunk: true, c: 0x9a94b4, dark: 0x857ea4 }) },
+  giraffe: { id: 'giraffe', zoo: true, body: 'quad', habitat: ['park'], group: [2, 3], walk: 0.7, run: 4, flee: 4, behave: 'placid', geo: () => quad({ L: 1.9, R: 0.46, leg: 1.9, neck: 2.3, tilt: 0.32, head: 0.21, snout: 0.3, tail: 'thin', ears: 'round', horns: 'antler', patches: true, c: 0xf4c060, dark: 0xb0683a }) },
+  zebra: { id: 'zebra', zoo: true, body: 'quad', habitat: ['park'], group: [3, 5], walk: 0.7, run: 5, flee: 5, geo: () => quad({ L: 1.65, R: 0.38, leg: 0.85, neck: 0.6, tilt: 0.7, head: 0.17, snout: 0.26, tail: 'drop', ears: 'up', c: 0xfaf6ff, stripes: 0x2a2448, dark: 0x2a2448 }) },
+  lion: { id: 'lion', zoo: true, body: 'quad', habitat: ['park'], group: [2, 3], walk: 0.6, run: 5, flee: 6, behave: 'chase', geo: () => quad({ L: 1.7, R: 0.36, leg: 0.6, neck: 0.3, tilt: 0.9, head: 0.27, snout: 0.2, tail: 'long', ears: 'round', c: 0xf0b050, belly: 0xffd890, mane: 0xb05a2a }) },
+  tiger: { id: 'tiger', zoo: true, body: 'quad', habitat: ['park'], group: [1, 2], walk: 0.6, run: 5, flee: 6, behave: 'chase', geo: () => quad({ L: 1.8, R: 0.36, leg: 0.58, neck: 0.28, tilt: 0.95, head: 0.27, snout: 0.18, tail: 'long', ears: 'round', c: 0xff9838, belly: 0xfff4e0, stripes: 0x2a2040 }) },
+  bear: { id: 'bear', zoo: true, body: 'quad', habitat: ['park'], group: [1, 2], walk: 0.5, run: 4, flee: 5, behave: 'placid', geo: () => quad({ L: 1.7, R: 0.5, leg: 0.55, neck: 0.3, tilt: 1, head: 0.29, snout: 0.24, tail: 'short', ears: 'round', c: 0x8a5a3a, belly: 0x9c6a46 }) },
+  polarbear: { id: 'polarbear', zoo: true, body: 'quad', habitat: ['park'], group: [1, 2], walk: 0.5, run: 4, flee: 5, behave: 'placid', geo: () => quad({ L: 1.9, R: 0.5, leg: 0.6, neck: 0.42, tilt: 1, head: 0.27, snout: 0.27, tail: 'short', ears: 'round', c: 0xf8f4ff, belly: 0xffffff }) },
+  panda: { id: 'panda', zoo: true, body: 'quad', habitat: ['park'], group: [1, 2], walk: 0.3, run: 2, flee: 3, behave: 'placid', geo: () => quad({ L: 1.35, R: 0.46, leg: 0.42, neck: 0.25, tilt: 1, head: 0.31, snout: 0.16, tail: 'short', ears: 'round', c: 0xfaf6ff, dark: 0x2a2448, legC: 0x2a2448 }) },
+  rhino: { id: 'rhino', zoo: true, body: 'quad', habitat: ['park'], group: [1, 2], walk: 0.5, run: 4, flee: 4, behave: 'placid', geo: () => quad({ L: 2.5, R: 0.7, leg: 0.75, neck: 0.4, tilt: 1.35, head: 0.36, snout: 0.5, tail: 'thin', ears: 'up', horns: 'horns', c: 0xa8a0b8, dark: 0x8a8298 }) },
+  hippo: { id: 'hippo', zoo: true, sink: 0.7, body: 'quad', habitat: ['park'], group: [2, 3], walk: 0.4, run: 3, flee: 4, behave: 'placid', geo: () => quad({ L: 2.4, R: 0.74, leg: 0.42, neck: 0.3, tilt: 1.35, head: 0.42, snout: 0.5, tail: 'short', ears: 'round', c: 0x9a7a9a, belly: 0xd8a0b0 }) },
+  gorilla: { id: 'gorilla', zoo: true, body: 'quad', habitat: ['park'], group: [2, 4], walk: 0.5, run: 4, flee: 5, behave: 'placid', geo: () => quad({ L: 1.15, R: 0.46, leg: 0.62, neck: 0.2, tilt: 0.7, head: 0.27, snout: 0.1, tail: 'none', ears: 'none', hump: true, c: 0x3a3450, face: 0x5a5070, belly: 0x5a5472 }) },
+  meerkat: { id: 'meerkat', zoo: true, body: 'quad', habitat: ['park'], group: [5, 9], walk: 0.5, run: 3.5, flee: 6, geo: () => quad({ L: 0.42, R: 0.1, leg: 0.16, neck: 0.1, tilt: 0.5, head: 0.09, snout: 0.09, tail: 'thin', ears: 'round', upright: true, c: 0xd8b078, dark: 0x4a3a3a }) },
+  penguin: { id: 'penguin', zoo: true, body: 'bird', habitat: ['park'], group: [6, 14], walk: 0.35, run: 1.2, flee: 3, geo: () => penguin() },
   kangaroo: { id: 'kangaroo', body: 'quad', habitat: ['grass', 'wood', 'park', 'farmland'], group: [2, 6], walk: 0.6, run: 7, flee: 14, hop: true, geo: () => quad({ L: 0.75, R: 0.27, leg: 0.5, neck: 0.25, tilt: 0.3, head: 0.12, snout: 0.12, tail: 'roo', ears: 'up', upright: true, c: 0xb07a50, belly: 0xe8d0b0 }) },
 };
 
@@ -259,6 +285,14 @@ const EXTRA: Record<string, string[]> = {
 };
 
 export const ANIMALS = Object.keys(SPECIES);
+/** upright, in a dinner jacket (its flippers are a bird's wings) */
+function penguin() {
+  const b = bird({ s: 1.9, c: 0x2a2850, wing: 0x3a3870, beak: 0xff9a2a, legs: 0.13 }), P: Part[] = [], add = (g: THREE.BufferGeometry, c: number) => P.push({ g, c, paint: false });
+  add(sphere(0.23, 0, 0.42, 0, 1, 1.6, 0.95, 12), 0x34326a); add(sphere(0.2, 0, 0.4, 0.06, 0.92, 1.55, 0.9, 12), 0xfffaf0); add(sphere(0.15, 0, 0.84, 0.02, 1, 1, 1, 10), 0x34326a);
+  for (const sx of [-1, 1]) { add(sphere(0.07, sx * 0.075, 0.84, 0.115, 1, 1.2, 0.5, 7), 0xfffaf0); add(sphere(0.028, sx * 0.075, 0.86, 0.15, 1, 1, 0.6, 6), EYE); add(sphere(0.09, sx * 0.1, 0.03, 0.08, 0.9, 0.35, 1.4, 7), 0xff9a2a); }
+  add(new THREE.ConeGeometry(0.045, 0.16, sides(6)).rotateX(Math.PI / 2).translate(0, 0.81, 0.21), 0xff9a2a); add(sphere(0.1, 0, 0.62, 0.13, 1.1, 0.5, 0.6, 7), 0xffc628);
+  return { ...b, body: bake(P), mounts: b.mounts.map((m) => [Math.sign(m[0]) * 0.2, 0.6, 0, m[3]]) };
+}
 /** where an animal likes to be, the likeliest first; and the parts of the world it lives in */
 export const homeOf = (id: string): AreaKind[] => SPECIES[id].habitat;
 export const rangeOf = (id: string) => (Object.keys(REGIONS) as RegionId[]).filter((r) => REGIONS[r].fauna.includes(id) || EXTRA[r]?.includes(id));
@@ -360,6 +394,15 @@ export class Fauna implements Actor {
         plans.push({ h, sp });
       }
     }
+    // the zoo's, in their enclosures, before anything else (and over and above the rest)
+    const pens = (md.pens ?? []).filter((p) => SPECIES[p.id]).map((p) => { const bb = bounds(p.outer), sp = SPECIES[p.id]; return { p, sp: { ...sp, flies: false, swims: false, behave: sp.behave === 'chase' ? 'placid' : sp.behave, flee: Math.min(sp.flee, 5) } as Spec, h: { area: { kind: 'park', outer: p.outer, holes: p.holes } as Area, kind: 'park' as AreaKind, b: { x0: bb.minX, z0: bb.minZ, x1: bb.maxX, z1: bb.maxZ } } }; });
+    const one = new Map<string, Spec>(); let kept = 0;
+    for (const { p, sp, h } of pens) {
+      const s = one.get(p.id) ?? sp; one.set(p.id, s);
+      for (let k = 0; k < p.n; k++) { const at = this.sample(h, s); if (!at) continue; const a = new Animal(s, h, 5000 + kept, 0.85 + this.rnd() * 0.3); a.x = at[0]; a.z = at[1]; a.yaw = this.rnd() * 6.28; a.t = this.rnd() * 4; a.phase = this.rnd() * 10; a.y = this.groundY(a); this.animals.push(a); }
+      kept++;
+    }
+    max += this.animals.length;
     // shuffle so the budget is spread over the whole map
     for (let i = plans.length - 1; i > 0; i--) { const j = Math.floor(this.rnd() * (i + 1)); [plans[i], plans[j]] = [plans[j], plans[i]]; }
     let gid = 0;
