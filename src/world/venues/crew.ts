@@ -5,7 +5,7 @@ import { Paint } from '../paint';
 // the pull-up bar. Each pose is one little figure in a few looks, drawn as instances, and each one
 // repeats a loop of its own; only those near the skater are worked out or drawn.
 
-export type Pose = 'ride' | 'hang' | 'lie' | 'swim' | 'stand' | 'dog';
+export type Pose = 'ride' | 'hang' | 'lie' | 'swim' | 'stand' | 'kneel' | 'shovel' | 'dog';
 interface Actor { pose: Pose; look: number; x: number; z: number; /** night too */ late: boolean; move: (t: number, m: THREE.Matrix4) => boolean }
 interface Look { skin: number; hair: number; top: number; legs: number; shoe: number; hat?: number }
 const LOOKS: Look[] = [
@@ -45,6 +45,19 @@ function figure(q: Paint, pose: Pose, l: Look, k: number) {
     if (k % 2) q.geo(new THREE.TorusGeometry(0.38, 0.13, 6, 14).rotateX(Math.PI / 2), l.top, at(0, 0.05, 0));
     q.bar(V(0, -0.3, 0), V(0, 0.2, 0), 0.15, l.skin, 7); for (const s of [-1, 1]) limb(V(s * 0.16, 0.12, 0), V(s * 0.36, 0.14, 0.16), V(s * 0.4, 0.1, 0.42), 0.05, l.skin, l.skin);
     head(q, l, 0, 0.42, 0);
+  } else if (pose === 'kneel') {
+    // on both knees, one hand down, the other at work with a trowel at the origin's front
+    for (const s of [-1, 1]) { limb(V(s * 0.1, 0.5, -0.12), V(s * 0.13, 0.09, 0.12), V(s * 0.13, 0.08, -0.32), 0.085, l.legs, l.legs); q.box(0.11, 0.1, 0.2, s * 0.13, 0.08, -0.4, l.shoe); }
+    q.bar(V(0, 0.46, -0.12), V(0, 0.86, 0.2), 0.16, l.top, 7);
+    limb(V(-0.17, 0.84, 0.18), V(-0.22, 0.5, 0.32), V(-0.18, 0.1, 0.42), 0.05, l.top, l.skin); limb(V(0.17, 0.84, 0.18), V(0.27, 0.52, 0.3), V(0.14, 0.2, 0.56), 0.05, l.top, l.skin);
+    q.bar(V(0.14, 0.2, 0.56), V(0.11, 0.13, 0.66), 0.02, 0xe0a868, 4); q.box(0.09, 0.015, 0.14, 0.1, 0.1, 0.74, 0xe8e4f4);
+    head(q, l, 0, 1.02, 0.34); q.geo(new THREE.CylinderGeometry(0.29, 0.29, 0.02, 10), 0xf4dca0, at(0, 1.1, 0.34)); q.geo(new THREE.CylinderGeometry(0.13, 0.15, 0.12, 10), 0xf4dca0, at(0, 1.16, 0.34));
+  } else if (pose === 'shovel') {
+    for (const s of [-1, 1]) { limb(V(s * 0.09, 0.82, -0.04), V(s * 0.13, 0.45, 0.08 * s), V(s * 0.15, 0.08, 0.16 * s), 0.085, l.legs, l.legs); q.box(0.11, 0.09, 0.26, s * 0.15, 0.045, 0.16 * s + 0.04, l.shoe); }
+    q.bar(V(0, 0.8, -0.04), V(0, 1.3, 0.16), 0.17, l.top, 7);
+    limb(V(-0.18, 1.24, 0.14), V(-0.2, 0.95, 0.36), V(0.02, 0.86, 0.52), 0.05, l.top, l.skin); limb(V(0.18, 1.24, 0.14), V(0.3, 1.0, 0.2), V(0.06, 1.08, 0.34), 0.05, l.top, l.skin);
+    q.bar(V(0.08, 1.22, 0.24), V(-0.04, 0.3, 0.98), 0.022, 0xe0a868, 5); q.box(0.2, 0.03, 0.28, -0.05, 0.24, 1.08, 0x9aa4c0);
+    head(q, l, 0, 1.52, 0.24); q.geo(new THREE.CylinderGeometry(0.29, 0.29, 0.02, 10), 0xf4dca0, at(0, 1.6, 0.24)); q.geo(new THREE.CylinderGeometry(0.13, 0.15, 0.12, 10), 0xf4dca0, at(0, 1.66, 0.24));
   } else if (pose === 'stand') {
     for (const s of [-1, 1]) { limb(V(s * 0.09, 0.82, 0), V(s * 0.1, 0.45, 0.02), V(s * 0.11, 0.08, 0), 0.085, l.legs, l.legs); q.box(0.11, 0.09, 0.26, s * 0.11, 0.045, 0.04, l.shoe); limb(V(s * 0.18, 1.32, 0), V(s * 0.27, 1.08, 0.03), V(s * 0.1, 1.12, 0.22), 0.055, l.top, l.skin); }
     q.bar(V(0, 0.8, 0), V(0, 1.38, 0), 0.17, l.top, 7); head(q, l, 0, 1.6, 0.02);

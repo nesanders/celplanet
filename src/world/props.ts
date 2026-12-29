@@ -625,6 +625,7 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
     const p = follow(bar.pts);
     // what the map's barrier=* lines become: kerbs, gates, ditches, chains and the like are no
     // obstacle at all (a kerb drawn as a 1.4 m wall blocked streets); crash barriers are low and solid
+    if (bar.old) continue; // (venues/ruins.ts)
     const kind = BARRIER_AS[bar.kind] ?? (/fence|railing|wire|mesh|pale|chain_link|handrail/.test(bar.kind) ? 'fence' : null);
     if (!kind) continue;
     const h = kind === 'wall' ? 0.9 + rnd() * 0.5 : kind === 'retaining_wall' ? 0.7 : kind === 'hedge' ? 1.1 : kind === 'jersey' ? 0.85 : kind === 'guard_rail' ? 0.75 : 1.4;
@@ -655,7 +656,7 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
       if (kind === 'wall' || kind === 'retaining_wall' || kind === 'jersey' || kind === 'guard_rail') {
         const a = new THREE.Vector3(ax, ya + h + 0.04, az), b = new THREE.Vector3(bx, yb + h + 0.04, bz);
         B.add(slant(len, 0.08, th + 0.1, ang, (ax + bx) / 2, (ya + yb) / 2 + h + 0.02, (az + bz) / 2, rise), capMat);
-        world.addRail(new Rail(prev && prev.distanceTo(a) < 0.3 ? prev : a, b, 'ledge', 'coping'));
+        world.addClearRail(new Rail(prev && prev.distanceTo(a) < 0.3 ? prev : a, b, 'ledge', 'coping'));
         prev = b;
       }
     }

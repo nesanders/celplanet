@@ -1396,6 +1396,15 @@ it steps down (`src/world/falls.ts`).
 Parks everywhere come from the map (`src/geo/parks.ts`): the grounds (`tourism=theme_park`,
 `leisure=water_park`), every piece of coaster track, slides, and rides by kind.
 
+- **Ruins and digs** (`src/geo/ruins.ts`, `src/world/venues/ruins.ts`, `src/world/venues/digs.ts`): anything
+  mapped as a ruin (`ruins=*`, `historic=ruins|tomb|temple|stoa…`, `building=ruins`), and what's plainly marked
+  on the grounds of an archaeological site, is built as what's left of it: broken walls (level stretches grind,
+  tall ones can be wallridden), houses down to their lower courses, columns and stumps, temples on their steps, stoas,
+  theatres and amphitheatres, arches, tombs, stepped pyramids, ball courts, standing stones, burial mounds. The stone
+  follows whoever built it (`historic:civilization`, or where on Earth it is). A temple, stoa or pyramid drawn in 3D
+  parts takes only its height from them; anything else drawn that way (the Colosseum) is still built from its parts.
+  Up to six digs are laid out where a site has room: a trench under a string grid, a spoil heap to ride, finds,
+  and people at work. No spray spots go on ruins. Same on every quality setting.
 - **Playgrounds** (`src/geo/playgrounds.ts`, `src/world/playground.ts`): equipment in every
   `leisure=playground`, outline or point. What's mapped (`playground=swing`, `slide`, `structure`…)
   stands where it's mapped; where little or nothing is, the place gets a set to suit its size:

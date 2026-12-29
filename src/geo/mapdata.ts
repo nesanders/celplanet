@@ -1,6 +1,7 @@
 // OpenStreetMap elements -> a compact model of one square mile in local metres:
 // buildings, roads and paths, water, land cover, trees and points of interest.
 
+import { homeHand, isRuin, oldWall, ruinAt, ruinOf, settleRuins, type Hand, type Ruin, type Site } from './ruins';
 import type { OsmData, OsmWay, OsmRel } from './overpass';
 import { Proj } from './project';
 import { Pts, assembleRings, clipRing, clipLine, ringArea, orient, simplifyRing, bounds, lineLength, pointInRing, ringCentroid, segDist, minRect } from './geom';
@@ -184,7 +185,7 @@ export interface Structure { x: number; z: number; kind: string; height: number;
 /** a mural mapped as a line along a wall */
 export interface ArtLine { pts: Pts; art: string; name?: string }
 
-export interface Barrier { pts: Pts; kind: string }
+export interface Barrier { pts: Pts; kind: string; /** what's left of an old wall (built by venues/ruins.ts), or a city's */ old?: 'wall' | 'city' }
 
 export interface MapData {
   proj: Proj;
@@ -199,6 +200,8 @@ export interface MapData {
   /** four-metre patches of bare rock face beside falling water: x, z of each corner */
   cliffInk?: number[];
   fallMarks?: { pts: Pts; kind: string; name?: string }[];
+  /** ruins, and the grounds of archaeological sites (ruins.ts); whose they'd be hereabouts */
+  old: { ruins: Ruin[]; sites: Site[]; home: Hand };
   /** archaeological sites and graveyards: nothing traced from the air stands there */
   relics?: Pts[];
   /** the shoreline of the sea (natural=coastline), drawn with the land on its left */
@@ -451,8 +454,10 @@ export function* readOsm(osm: OsmData, lat: number, lon: number, half: number, r
     if (cur.length >= 4) parts.push(cur);
     return parts;
   };
-  const md: MapData = { proj, half, buildings: [], roads: [], areas: [], waterlines: [], railways: [], pois: [], barriers: [], places: [], structures: [], artLines: [], aero: noAero(), parks: [], coasters: [], slides: [], rides: [], playgrounds: [], venues: [], label: '' };
+  const md: MapData = { proj, half, buildings: [], roads: [], areas: [], waterlines: [], railways: [], pois: [], barriers: [], old: { ruins: [], sites: [], home: 'old' }, places: [], structures: [], artLines: [], aero: noAero(), parks: [], coasters: [], slides: [], rides: [], playgrounds: [], venues: [], label: '' };
   const track: TrackWay[] = [], gear: Gear[] = [];
+  const old = new Map<Building, Ruin>(), oldWalls = new Map<object, boolean>();
+  md.old.home = homeHand(proj.lat0, proj.lon0);
   const closed = (p: Pts) => p.length >= 8 && Math.abs(p[0] - p[p.length - 2]) < 0.01 && Math.abs(p[1] - p[p.length - 1]) < 0.01;
   const placeCounts = new Map<string, number>();
 
@@ -539,6 +544,12 @@ export function* readOsm(osm: OsmData, lat: number, lon: number, half: number, r
         md.pois.push({ x, z, kind: 'tourism', name: t.name, sub: 'artwork', art: isBust(t) ? 'bust' : 'statue', h: num(t.height) || undefined, w: Math.sqrt(Math.abs(ringArea(ring))), fig: statueTags(t) });
         continue;
       }
+      // the grounds of a site; and what's left of something that isn't drawn as a building
+      const bare = !t.building || t.building === 'no', deepDown = t.location === 'underground' || num(t.layer) < 0;
+      if (bare && !part && t.historic === 'archaeological_site' && !deepDown && !/tumulus|barrow|earthwork/.test(t.archaeological_site ?? '')) md.old.sites.push({ outer: ring, holes: ch, area: Math.abs(ringArea(ring)), name: t.name, green: /^(park|garden|golf_course|pitch)$/.test(t.leisure ?? '') || /^(farmland|residential|forest|meadow)$/.test(t.landuse ?? '') || undefined });
+      else if (bare && !part && !deepDown && !t.highway && (isRuin(t) || /tumulus|barrow/.test(t.archaeological_site ?? ''))) { md.old.ruins.push(ruinOf(t, ring, ch, md.old.home)); if (Math.abs(ringArea(ring)) < 12) continue; }
+      // a wall round a city or a citadel, drawn as the ground it covers
+      if (bare && !part && (t.barrier === 'city_wall' || t.historic === 'citywalls')) { const a = Math.abs(ringArea(ring)) - ch.reduce((s, h) => s + Math.abs(ringArea(h)), 0); let p = 0; for (let i = 0; i < ring.length; i += 2) p += Math.hypot(ring[(i + 2) % ring.length] - ring[i], ring[(i + 3) % ring.length] - ring[i + 1]); if ((2 * a) / p < 9) { md.old.ruins.push({ ...ruinOf(t, ring, ch, md.old.home), kind: 'mass', h: num(t.height) || 5, whole: 1 }); continue; } }
       const usable = t.location !== 'underground' && !(num(t.layer) < 0) && t.building !== 'no';
       // a canopy: a roof on posts (a petrol station, a market hall, a platform), skateable on top and under
       const station = t.roller_coaster === 'station';
@@ -585,6 +596,7 @@ export function* readOsm(osm: OsmData, lat: number, lon: number, half: number, r
           use: useOf(t), brand: t.brand ?? t.operator, arch: t['building:architecture']?.toLowerCase(),
           inside: t.amenity ?? t.shop ?? t.tourism ?? t.leisure ?? t.healthcare ?? (t.office ? 'office' : undefined),
         });
+        if (isRuin(t) && !canopy && !(isFinite(minHeight) && minHeight > 1)) old.set(md.buildings[md.buildings.length - 1], ruinOf(t, ring, ch, md.old.home));
         // a shop or café mapped on the building itself
         const pk = (t.shop || t.amenity) && t.name ? poiKind(t) : null;
         if (pk === 'shop' || pk === 'food') { const [cx, cz] = ringCentroid(ring); md.pois.push({ x: cx, z: cz, kind: pk, name: t.name, sub: t.shop ?? t.amenity }); }
@@ -640,6 +652,7 @@ export function* readOsm(osm: OsmData, lat: number, lon: number, half: number, r
       if (t.playground) { const q = gearKind(t); if (q && Math.abs(x) < half - 6 && Math.abs(z) < half - 6) gear.push({ kind: q, x, z }); continue; }
       if (t.place && PLACE.test(t.place) && t.name) { md.places.push({ x, z, name: t.name, kind: t.place }); continue; }
       if (STRUCT.test(t.man_made ?? '') && structOk(t)) { addStructure(t, undefined, [x, z]); continue; }
+      if (Math.abs(x) < half - 4 && Math.abs(z) < half - 4) { const r = ruinAt(t, x, z, md.old.home); if (r) { md.old.ruins.push(r); continue; } }
       const mono = monument(t);
       if (mono && Math.abs(x) <= half && Math.abs(z) <= half) {
         md.pois.push({ x, z, kind: 'tourism', name: t.name, sub: 'artwork', art: mono, h: num(t.height) || undefined, fig: mono === 'statue' || mono === 'bust' ? statueTags(t) : undefined });
@@ -766,7 +779,7 @@ export function* readOsm(osm: OsmData, lat: number, lon: number, half: number, r
     }
     if (STRUCT.test(t.man_made ?? '') && structOk(t) && !closed(pts)) { addStructure(t, undefined, [pts[0], pts[1]]); continue; }
     if (t.barrier && !closed(pts)) {
-      for (const piece of clipLine(pts, half)) md.barriers.push({ pts: piece.pts, kind: t.barrier });
+      for (const piece of clipLine(pts, half)) { const q = { pts: piece.pts, kind: t.barrier }; md.barriers.push(q); if (oldWall(t)) oldWalls.set(q, true); }
       continue;
     }
     // an outline that runs off the downloaded box comes with gaps (null) out there: its pieces are
@@ -775,6 +788,7 @@ export function* readOsm(osm: OsmData, lat: number, lon: number, half: number, r
     const g = w.geometry ?? [], gaps = g.some((q) => !q);
     const loop = w.nodes?.length ? w.nodes[0] === w.nodes[w.nodes.length - 1] : !g[0] && !g[g.length - 1];
     if (gaps && (loop || closed(pts))) addCut(t, assembleRings(geomParts(w.geometry), half), [], w.id);
+    else if (closed(pts) && t.barrier && /^(wall|city_wall)$/.test(t.barrier) && (!t.building || t.building === 'no') && (oldWall(t) || t.historic)) for (const piece of clipLine(pts, half)) { const q = { pts: piece.pts, kind: t.barrier }; md.barriers.push(q); oldWalls.set(q, true); }
     else if (closed(pts)) addPolygon(t, [pts.slice(0, -2)], [], w.id);
   }
 
@@ -782,6 +796,8 @@ export function* readOsm(osm: OsmData, lat: number, lon: number, half: number, r
   for (const [k, v] of placeCounts) if (v > bestN) { best = k; bestN = v; }
   md.label = best;
   yield* tidyTraced(md, strips);
+  settleRuins(md, old, oldWalls);
+  yield;
   standStatues(md);
   yield;
   mergeParts(md);

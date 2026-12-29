@@ -88,6 +88,11 @@ export function overpassQuery(lat: number, lon: number) {
   relation["type"="multipolygon"]["roller_coaster"](${bb});
   nwr["attraction"~"${ATTRACTIONS}"](${bb});
   way["tourism"="theme_park"](${bb});
+  nwr["historic"~"^(archaeological_site|ruins|tomb|pillar|pilar|column|stone|citywalls|temple|stoa|odeon)$"](${bb});
+  nwr["man_made"="column"](${bb});
+  way["ruins"](${bb});
+  relation["type"="multipolygon"]["ruins"](${bb});
+  way["barrier"="city_wall"](${bb});
   relation["type"="multipolygon"]["tourism"="theme_park"](${bb});
   nwr["playground"](${bb});
   node["leisure"="playground"](${bb});
@@ -103,8 +108,8 @@ node["place"~"^(neighbourhood|suburb|quarter|borough|village|hamlet)$"]["name"](
 out qt;`;
 }
 
-// v3: 3D building parts, obelisks and monuments joined the query; v4: amusement parks and their rides
-const CACHE = 'celplanet-osm-v4';
+// v3: 3D building parts, obelisks and monuments joined the query; v4: amusement parks and their rides; v5: ruins
+const CACHE = 'celplanet-osm-v5';
 const cacheKey = (lat: number, lon: number) => `https://cache.celplanet.local/osm/${lat.toFixed(5)},${lon.toFixed(5)}.json`;
 
 /** a map the browser wouldn't store (private mode, no room), kept until it's played */

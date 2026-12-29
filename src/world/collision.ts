@@ -360,6 +360,20 @@ export class World {
     return cut;
   }
 
+  /** add a rail, but only as far as nothing taller stands across it */
+  addClearRail(r: Rail) {
+    const m = Math.max(2, Math.ceil(r.len / 0.45)), at = (i: number) => r.a.clone().lerp(r.b, i / m); let from = -1;
+    for (let i = 0; i <= m + 1; i++) {
+      const p = i <= m ? at(i) : null; let free = !!p;
+      if (p) for (const s of this.surfaces.at(p.x, p.z)) { if (s.soft) continue; const h = s.height(p.x, p.z); if (h > p.y + 0.4 && (!s.deck || h - (s.under ?? 0) < p.y + 1.6)) { free = false; break; } }
+      if (free && from < 0) from = i;
+      if (free || from < 0) continue;
+      const n = i - 1 - from;
+      if (n === m) this.addRail(r); else if ((n / m) * r.len > 1.8) this.addRail(new Rail(at(from), at(i - 1), r.name, r.kind));
+      from = -1;
+    }
+  }
+
   addWall(w: WallSeg) { this.wallGrid.add(w, Math.min(w.ax, w.bx), Math.min(w.az, w.bz), Math.max(w.ax, w.bx), Math.max(w.az, w.bz)); if (w.name === 'ladder') this.ladders++; return w; }
   removeWall(w: WallSeg) { this.wallGrid.remove(w, Math.min(w.ax, w.bx), Math.min(w.az, w.bz), Math.max(w.ax, w.bx), Math.max(w.az, w.bz)); if (w.name === 'ladder') this.ladders--; }
   /** ladders standing anywhere: walls you can climb without MAG */

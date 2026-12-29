@@ -55,6 +55,8 @@ export const PLACES: Place[] = [
   { slug: 'burj-khalifa', type: 'landmark', name: 'Burj Khalifa', sub: 'Dubai, UAE', lat: 25.1972, lon: 55.2744, at: [25.19715, 55.27435], dir: 130, d: 340, h: 828 },
   { slug: 'colosseo', type: 'landmark', name: 'Colosseum', sub: 'Rome, Italy', lat: 41.8902, lon: 12.4922, at: [41.8902, 12.4922], dir: 305, d: 170 },
   { slug: 'acropolis', type: 'landmark', name: 'Acropolis', sub: 'Athens, Greece', lat: 37.9715, lon: 23.7257, at: [37.97153, 23.72664], dir: 265, d: 90, h: 20 },
+  { slug: 'pompeii', type: 'landmark', name: 'Pompeii', sub: 'Naples, Italy', lat: 40.7503, lon: 14.4869, at: [40.74961, 14.4852], dir: 285, d: 42, h: 9 },
+  { slug: 'chichen-itza', type: 'landmark', name: 'Chichén Itzá', sub: 'Yucatán, Mexico', lat: 20.6835, lon: -88.5687, at: [20.683, -88.56864], dir: 20, d: 85, h: 26 },
   { slug: 'forbidden-city', type: 'landmark', name: 'Forbidden City', sub: 'Beijing, China', lat: 39.9163, lon: 116.3972, at: [39.91582, 116.39078], dir: 180, d: 120, h: 37 },
   { slug: 'national-mall', type: 'landmark', name: 'National Mall', sub: 'Washington, DC, USA', lat: 38.8895, lon: -77.0353, at: [38.88947, -77.03525], dir: 90, d: 260, h: 169 },
   { slug: 'gateway-arch', type: 'landmark', name: 'Gateway Arch', sub: 'St. Louis, USA', lat: 38.6247, lon: -90.1848, at: [38.62465, -90.18475], dir: 270, d: 220, h: 192 },

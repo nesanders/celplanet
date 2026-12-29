@@ -57,7 +57,7 @@ export class Wire {
 export interface Ctx {
   md: MapData; world: World; roads: RoadIndex;
   /** big shapes seen from afar; small ones worth drawing up close; what lights up at night; mesh and nets */
-  P: Paint; D: Paint; G: Paint; W: Wire; /** pool water */ A: Wire;
+  P: Paint; D: Paint; G: Paint; /** string and the like: too fine to be inked round */ F?: Paint; W: Wire; /** pool water */ A: Wire;
   region: RegionId;
   ink: Ink[]; pads: SpringPad[]; counts: Record<string, number>; crew: Crew;
   /** footprints already used, so nothing's built on top of anything else */

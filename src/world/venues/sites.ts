@@ -102,7 +102,7 @@ function hole(c: Ctx, f: Frame, hu: number, hv: number, D: number) {
   count(c, 'diggings');
 }
 
-function heap(f: Frame, r: number, H: number) {
+export function heap(f: Frame, r: number, H: number) {
   const y = (u: number, w: number) => { const d = Math.min(1, Math.hypot(u, w) / r), k = 1 - d * d; return H * k * k * (3 - 2 * k) * 0.6 + H * 0.4 * k * k; }, n = 14, rings = [0, 0.25, 0.5, 0.75, 1];
   const at = (q: number, i: number) => { const a = (i / n) * TAU, u = Math.cos(a) * r * q, w = Math.sin(a) * r * q, p = f.p(u, 0, w); p.y = (q === 1 ? f.k.world.terrainAt(p.x, p.z) - 0.03 : f.base + y(u, w)); return p; };
   const nor = (p: THREE.Vector3) => { const dx = p.x - f.x, dz = p.z - f.z, u = dx * f.c + dz * f.s, w = -dx * f.s + dz * f.c, e = 0.1, a = (y(u - e, w) - y(u + e, w)) / 0.2, b = (y(u, w - e) - y(u, w + e)) / 0.2; return new THREE.Vector3(a * f.c - b * f.s, 1, a * f.s + b * f.c).normalize(); };

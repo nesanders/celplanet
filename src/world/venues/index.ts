@@ -11,6 +11,7 @@ import { court, track } from './courts';
 import { farms, type Plants } from './farm';
 import { marina } from './marina';
 import { pools } from './pools';
+import { buildRuins } from './ruins';
 import { site } from './sites';
 import { skatepark } from './skatepark';
 import { dogs, graves, gym } from './yards';
@@ -48,11 +49,13 @@ function waterTex() {
 }
 
 export function* buildVenues(md: MapData, world: World, roads: RoadIndex, seed: number, region: RegionId): Generator<void, Venues> {
-  const c: Ctx = { md, world, roads, P: new Paint(300), D: new Paint(170), G: new Paint(300), W: new Wire(), A: new Wire(), region, ink: (md.venueInk = []), pads: [], counts: {}, crew: new Crew(), used: [] };
+  const c: Ctx = { md, world, roads, P: new Paint(300), D: new Paint(170), G: new Paint(300), F: new Paint(170), W: new Wire(), A: new Wire(), region, ink: (md.venueInk = []), pads: [], counts: {}, crew: new Crew(), used: [] };
   // (a square built twice from the same map starts afresh)
   md.structures = md.structures.filter((s) => !s.made); md.pois = md.pois.filter((p) => !p.made);
   const seedOf = (v: MapData['venues'][number]) => Math.abs(seed ^ Math.round(v.outer[0] * 31 + v.outer[1] * 17));
   const each = (kind: string, f: (v: MapData['venues'][number], seed: number) => void, max: number) => md.venues.filter((v) => v.kind === kind).sort((a, b) => areaOf(b) - areaOf(a)).slice(0, max).forEach((v, i) => f(v, seedOf(v) + i));
+  yield* buildRuins(c, seed);
+  yield;
   each('skatepark', (v, s) => skatepark(c, v, s), 8);
   each('track', (v) => track(c, v), 8);
   yield;
@@ -88,6 +91,7 @@ export function* buildVenues(md: MapData, world: World, roads: RoadIndex, seed: 
   // (no depth from the fine ones, or every blade would be inked round)
   fine.side = THREE.DoubleSide; fine.depthWrite = false;
   leafy.side = THREE.DoubleSide;
+  for (const m of c.F!.build(fine)) { m.userData.detail = true; small.add(m); }
   crops.build(leafy, fine);
   group.add(big, small, c.crew.group, crops.group);
   lamp.color.setScalar(0.72);
