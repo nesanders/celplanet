@@ -1,3 +1,6 @@
+import { Flocks } from './sim/flocks';
+import { Fireflies } from './sim/fireflies';
+import { Steam, steamVents } from './world/steam';
 import { CLOUD, WIND, windOn } from './render/wind';
 import './cloud/carry';
 import '@fontsource/bungee';
@@ -1205,6 +1208,8 @@ let flights: Flights | null = null;
 let crowd: Crowd | null = null;
 let locals: Locals | null = null;
 let fauna: Fauna | null = null;
+/** flocks on the squares, steam from under the street, and fireflies after dark */
+let flocks: Flocks | null = null, steam: Steam | null = null, flies: Fireflies | null = null;
 let clutter: Clutter | null = null;
 let graffiti: Graffiti | null = null;
 let mag: MagPower | null = null;
@@ -1301,7 +1306,7 @@ function applyTime() {
   sunlight?.sun(from);
   cast.sun(from, th.name === 'night' ? 0.32 : 0.46, th.name === 'night' ? 0x060420 : 0x160c40);
   city.setNight(th.night);
-  trains?.setNight(th.night);
+  trains?.setNight(th.night); steam?.setNight(th.night); flies?.setNight(th.night);
   boats?.setNight(th.night);
   flights?.setNight(th.night);
   post.paperNight = th.night;
@@ -1329,7 +1334,7 @@ function teardown() {
   busy.stop();
   document.body.classList.remove('has-mag', 'has-ladder', 'has-rocket', 'on-foot');
   audio?.loop('roll', 0); audio?.loop('falls', 0); audio?.loop('jet', 0); audio?.loop('prop', 0);
-  scene = null; city = null; session = null; traffic = null; trains = null; boats = null; flights = null; crowd = null; locals = null; fauna = null; clutter = null; graffiti = null; hud.forget(); sky = null;
+  scene = null; city = null; session = null; traffic = null; trains = null; boats = null; flights = null; crowd = null; locals = null; fauna = null; flocks = null; steam = null; flies = null; clutter = null; graffiti = null; hud.forget(); sky = null;
   // (the lights know their scene: holding them kept the whole old square alive on the globe)
   hemi = null; sun = null;
   sunlight?.dispose(); sunlight = null;
@@ -1633,6 +1638,10 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     fauna = new Fauna(md, c.world, region, settings.quality ? 260 : 130, seedFor(p.lat, p.lon) ^ 0x51ed27, settings.quality);
     if (c.venues.surf.mesh) fauna.tide = (x, z) => c.venues.surf.up(x, z);
     prof.mark('fauna');
+    flocks = new Flocks(md, c.world, c.roads, dens, seedFor(p.lat, p.lon) ^ 0x3b1d);
+    steam = new Steam(steamVents(md, c.world, dens, seedFor(p.lat, p.lon) ^ 0x57ea), c.world, seedFor(p.lat, p.lon));
+    flies = new Fireflies(md, c.world, c.props, c.roads);
+    prof.mark('flocks, steam, fireflies');
     await breathe(); if (signal.aborted) return;
     graffiti = await steps(new Graffiti(c, design, { lat: p.lat, lon: p.lon, name: here.name, seed: seedFor(p.lat, p.lon) }, dens.richness).build()); if (signal.aborted) return;
     // pieces earn flair; any painted before flair existed earn theirs now
@@ -1794,7 +1803,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       if (kept.had && !kept.had.map) for (const sp of graffiti.spots) if (sp.tagged) uncover.see(sp.c.x, sp.c.z, 70);
       session.actors.push(uncover);
     }
-    session.actors.push(secrets, traffic, trains, boats, flights, c.venues.fleet, c.high.hoists, c.lifts, crowd, fauna, graffiti, clutter, locals, districts, new GlassRoofs(c.world), ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, boomboxes, sights, gapScorer);
+    session.actors.push(secrets, traffic, trains, boats, flights, c.venues.fleet, c.high.hoists, c.lifts, crowd, fauna, flocks, steam, flies, graffiti, clutter, locals, districts, new GlassRoofs(c.world), ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, boomboxes, sights, gapScorer);
     if (babble) {
       const ch = chatter = new Chatter(babble, crowd);
       ch.hush = () => !!graffiti?.painting;
@@ -1806,7 +1815,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       if (settings.voices && settings.sound) void babble.load();
     }
     { const cr = crowd, gg = gangs, ss = session; ss.witnesses.unshift((at, k) => { cr.witness(at, k, ss); gg.witness(at, k); }); }
-    scene.add(session.group, traffic.group, trains.group, boats.group, flights.group, crowd.group, fauna.group, graffiti.group, clutter.group, locals.group, mag.group, ladder.group, gangs.group, boomboxes.group, photos.group);
+    scene.add(session.group, traffic.group, trains.group, boats.group, flights.group, crowd.group, fauna.group, flocks.group, steam.group, flies.group, graffiti.group, clutter.group, locals.group, mag.group, ladder.group, gangs.group, boomboxes.group, photos.group);
     if (stores) scene.add(stores.group);
     await fontReady(design); await graffiti.setDesign(design);
     prof.mark('tag design');
@@ -2622,4 +2631,4 @@ requestAnimationFrame(frame);
 setTimeout(() => void cloud.start(), 1200);
 document.addEventListener('visibilitychange', () => cloud.nudge(document.hidden ? 45 : 120));
 addEventListener('online', () => cloud.nudge(5));
-(window as unknown as Record<string, unknown>).cel = { fps, cloud, get sunlight() { return sunlight; }, get babble() { return babble; }, get chatter() { return chatter; }, get flights() { return flights; }, get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get trains() { return trains; }, get boats() { return boats; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, get uncover() { return uncover; }, get guide() { return guide; }, get photos() { return photos; }, readPhotos, guideView, shots, stamps, readGuide, ENTRIES, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };
+(window as unknown as Record<string, unknown>).cel = { fps, cloud, get sunlight() { return sunlight; }, get babble() { return babble; }, get chatter() { return chatter; }, get flights() { return flights; }, get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get flocks() { return flocks; }, get steam() { return steam; }, get flies() { return flies; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get trains() { return trains; }, get boats() { return boats; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, get uncover() { return uncover; }, get guide() { return guide; }, get photos() { return photos; }, readPhotos, guideView, shots, stamps, readGuide, ENTRIES, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };

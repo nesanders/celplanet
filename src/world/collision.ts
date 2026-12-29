@@ -549,4 +549,13 @@ export class World {
   }
 }
 
+/**
+ * something big stands there: a building, a stage, a pool's edge. Benches, trees, ramps and the like don't count:
+ * there are fewer of those on a phone, and what's placed by this has to be in the same place on both
+ */
+export function builtOn(w: World, x: number, z: number): boolean {
+  const t = w.terrainAt(x, z);
+  return w.surfaces.query(x, z, x, z).some((s) => !/^(qp|bank|funbox|kicker|ledge|pad|pole|tree)$/.test(s.name ?? '') && Math.min(s.maxX - s.minX, s.maxZ - s.minZ) > 2.6 && s.height(x, z) > t + 0.12);
+}
+
 export { bounds };

@@ -1176,6 +1176,11 @@ an icon. Every wall you've hit shows your current tag.
   slopes, else a few green leaves, thicker the more trees there are, and flung aside as you skate through. All of it is
   worked out on the GPU, about 3% of a frame at the most. `?drift=autumn|petals|seeds|snow|leaves` for another season,
   `?wind=0` and `?clouds=0` for none.
+- **Flocks, steam, fireflies**: pigeons by the squareful (`src/sim/flocks.ts`, up to eight flocks of 15–34 on the bigger
+  squares and city parks) peck about till you come through too fast, then go up all at once, wheel round over the roofs and come down
+  again when it's quiet. Steam comes up through iron covers in the streets of built-up towns that aren't hot all year
+  (`src/world/steam.ts`, up to 44 of them). After dark there are fireflies over long grass, in parks, under trees and by
+  marshes (`src/sim/fireflies.ts`), except in the far north and where there's snow. The same on every quality setting.
 - **Wildlife** (`src/sim/fauna.ts`): groups of local animals in parks, woods, fields, beaches and
   ponds, about one group per 3000 m² of green or blue, up to 260 animals (130 on low quality): geese,
   raccoons and turtles in New York, hedgehogs and herons in London, sika deer and tanuki in Japan,
