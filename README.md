@@ -816,7 +816,9 @@ an icon. Every wall you've hit shows your current tag.
   A street that crosses a river or canal the map doesn't tag as a bridge (the Shibuya River under
   its little road bridges) becomes a bridge over that stretch, as long as there's water on both
   sides of it; a building mapped across a street (a gate block, a station concourse) is lifted to
-  stand on the street instead of walling it off.
+  stand on the street instead of walling it off. If the street is only a small part of what's under it (a drop-off
+  lane through the corner of a convention centre), the building keeps its ground floor, with a way cut through it for
+  the street (`undercut` in `src/world/buildings.ts`, with the `polygon-clipping` package).
   Streets are graded (`gradeRoads` in `src/world/ground.ts`): elevation tiles are coarse and noisy,
   so each street's height profile is smoothed along its length (water left out of it) and the
   ground under it, fading out a few metres either side, follows that, so streets don't roll up and

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { MapData, Building } from '../geo/mapdata';
 import { World, PolySurface, WallSeg, Rail, Oriented } from './collision';
-import { pointInRing, ringCentroid, bounds } from '../geo/geom';
+import { pointInRing, ringCentroid, ringArea, orient, bounds, type Pts } from '../geo/geom';
+import polygonClipping from 'polygon-clipping';
 import { toon, GRADIENT_3 } from '../render/toon';
 import { mulberry32, clamp } from '../core/math';
 import { localeAt } from '../geo/locale';
@@ -283,7 +284,7 @@ export function liftOverRoads(md: MapData) {
       along += L;
     }
   });
-  let lifted = 0;
+  let lifted = 0; const more: MapData['buildings'] = [];
   for (const b of md.buildings) {
     if (b.minHeight > 1 || b.solid || b.landmark) continue;
     const bb = bounds(b.outer);
@@ -304,12 +305,54 @@ export function liftOverRoads(md: MapData) {
     let best = 0;
     for (const e of per.values()) if (!e.dead) best = Math.max(best, e.hi - e.lo);
     if (best < RUN) continue;
+    // a driveway through a corner of a hall, a lane under an arch: the building stays where it is, and
+    // only what's over the road is left open. (A deck or a bridge is mostly road underneath.)
+    const inside = [...per.entries()].filter(([, e]) => !e.dead), share = inside.reduce((n, [ri, e]) => n + (e.hi - e.lo) * streets[ri].width, 0) / b.area;
     const h = isFinite(b.height) ? b.height : 0;
     // a slab of a deck keeps a few metres of itself; a taller building stands on the clearance
-    b.minHeight = h && h < CLEAR + 3 ? Math.max(3.2, h - 2.5) : CLEAR;
+    const clear = h && h < CLEAR + 3 ? Math.max(3.2, h - 2.5) : CLEAR;
+    if (share < 0.2 && !(h && h < clear + 0.4)) {
+      const cut = undercut(b, inside.map(([ri]) => streets[ri]), clear);
+      if (cut) { b.minHeight = clear; more.push(...cut); lifted++; continue; }
+      // (nothing but a service lane, and no way to cut it: that's a door to a yard, not a street)
+      if (inside.every(([ri]) => streets[ri].cls === 'service')) continue;
+    }
+    b.minHeight = clear;
     lifted++;
   }
+  md.buildings.push(...more);
   return lifted;
+}
+
+/**
+ * The ground floor of a building with streets running through it: its outline, courtyards and all, less
+ * a strip along each street. Null if that can't be worked out, or leaves next to nothing.
+ */
+function undercut(b: MapData['buildings'][number], streets: MapData['roads'], top: number): MapData['buildings'] | null {
+  type Ring = [number, number][];
+  const ring = (r: Pts): Ring => Array.from({ length: r.length / 2 }, (_, i) => [r[i * 2], r[i * 2 + 1]] as [number, number]), bb = bounds(b.outer), strips: Ring[][] = [];
+  for (const r of streets) {
+    const w = r.width / 2 + 1.3, p = r.pts;
+    for (let i = 2; i < p.length; i += 2) {
+      const ax = p[i - 2], az = p[i - 1], bx = p[i], bz = p[i + 1], L = Math.hypot(bx - ax, bz - az); if (L < 0.05) continue;
+      if (Math.max(ax, bx) < bb.minX - w || Math.min(ax, bx) > bb.maxX + w || Math.max(az, bz) < bb.minZ - w || Math.min(az, bz) > bb.maxZ + w) continue;
+      // each stretch a little long, so the bends join up
+      const ux = (bx - ax) / L, uz = (bz - az) / L, k = w * 0.55, c = (x: number, z: number, s: number): [number, number] => [x - uz * w * s, z + ux * w * s];
+      const x0 = ax - ux * k, z0 = az - uz * k, x1 = bx + ux * k, z1 = bz + uz * k;
+      strips.push([[c(x0, z0, 1), c(x1, z1, 1), c(x1, z1, -1), c(x0, z0, -1)]]);
+    }
+  }
+  if (!strips.length) return null;
+  let left: Ring[][];
+  try { left = polygonClipping.difference([ring(b.outer), ...b.holes.map(ring)], ...strips); } catch { return null; }
+  const out: MapData['buildings'] = [], way = ringArea(b.outer) > 0, flat = (r: Ring): Pts => r.slice(0, -1).flat(); let sum = 0;
+  for (const poly of left) {
+    const outer = flat(poly[0]), holes = poly.slice(1).map(flat).filter((h) => Math.abs(ringArea(h)) > 2), area = Math.abs(ringArea(outer)) - holes.reduce((n, h) => n + Math.abs(ringArea(h)), 0);
+    if (area < 12) continue;
+    sum += area;
+    out.push({ ...b, outer: orient(outer, way), holes: holes.map((h) => orient(h, b.holes.length ? ringArea(b.holes[0]) > 0 : !way)), area, height: top, minHeight: 0, tagged: true, part: true, roofShape: 'flat', roofHeight: undefined, roofIncluded: false, arena: false });
+  }
+  return sum > b.area * 0.4 ? out : null;
 }
 
 /**
