@@ -3,7 +3,7 @@ import { PHYS, STYLE, TUNE } from '../config';
 import { clamp, closestT, damp, dampAngle, hLen, wrapAngle } from '../core/math';
 import { GrindTricks } from './grindtricks';
 import { GroundTricks } from './groundtricks';
-import { Blades, bladesAt, CLIMB, CLIMB_MAX, HOP, ledge, SWAP, WALK } from './onfoot';
+import { Blades, bladesAt, CLIMB, CLIMB_MAX, HOP, ledge, letGo, SWAP, WALK } from './onfoot';
 import { Rail, WallSeg, type Updraft, type World } from '../world/collision';
 import { Booster } from './booster';
 import { CharacterModel, Look } from './character';
@@ -152,8 +152,14 @@ export class Skater {
     this.bankCombo(ctx); this.ground.stop(); this.mag = 0; this.boosting = false;
     this.foot = !this.foot; this.swapT = SWAP;
     this.blades ??= new Blades(this.def.look);
+    this.spareBoots();
     ctx.sfx('stroke', this.pos, 0.6);
     return true;
+  }
+  /** there already, blades on the belt (the same square again, on the full map) */
+  startOnFoot() {
+    this.foot = true; this.bladesWere = 'belt'; this.blades ??= new Blades(this.def.look);
+    this.changeBoots();
   }
   /** partway through: stood still, boots changed on the way */
   private changing(dt: number, ctx: SkateCtx) {
@@ -166,8 +172,7 @@ export class Skater {
     const q = bladesAt(this.foot, 1 - this.swapT / SWAP);
     if (q.at === this.bladesWere) return;
     this.bladesWere = q.at;
-    if (!!this.model.look.onFoot === q.boots) this.setLook(this.def.look);
-    this.blades?.put(this.model, q.at);
+    if (!!this.model.look.onFoot === q.boots) this.changeBoots(); else this.blades?.put(this.model, q.at);
     ctx.sfx(q.at === 'hands' ? 'unclip' : 'clip', this.pos);
   }
 
@@ -225,13 +230,40 @@ export class Skater {
    * keeping its pose, animation style and whatever rides on it (the glider, a ladder, the MAG aura).
    */
   setLook(look: Look) {
+    const old = this.model, boots = this.bladesWere === 'boots';
+    this.booster.detach(); this.dropSpare();
+    if (look.wheel !== this.def.look.wheel && this.blades) { this.blades.dispose(); this.blades = new Blades(look); }
+    this.def = { ...this.def, look };
+    this.adopt(new CharacterModel(boots ? look : { ...look, onFoot: true }));
+    disposeTree(old.root);
+    if (boots) this.booster.attach(this.model);
+  }
+  /** the model you're not in: with the blades off, or on */
+  private spare: CharacterModel | null = null;
+  /** have the other pair of boots ready, so that changing into them takes no time (it's a whole model to build) */
+  spareBoots() {
+    if (this.spare) return;
+    const on = !!this.model.look.onFoot, look = this.def.look;
+    this.spare = new CharacterModel(on ? look : { ...look, onFoot: true });
+    if (on) this.booster.attach(this.spare);
+  }
+  private dropSpare() { if (this.spare) disposeTree(this.spare.root); this.spare = null; }
+  private changeBoots() {
+    this.spareBoots();
+    const was = this.model;
+    this.adopt(this.spare!);
+    this.spare = was;
+    // (the jets go with the skates)
+    this.booster.away = !!this.model.look.onFoot;
+  }
+  dispose() { this.booster.detach(); this.dropSpare(); this.blades?.dispose(); }
+  /** another model in this one's place, in the pose it's in and carrying what it carries */
+  private adopt(m: CharacterModel) {
     const old = this.model;
-    this.booster.detach();
-    const boots = this.bladesWere === 'boots';
     for (const b of this.blades?.pair ?? []) b.removeFromParent();
-    const m = new CharacterModel(boots ? look : { ...look, onFoot: true });
     m.animator.style = old.animator.style;
     m.animator.dances = old.animator.dances;
+    m.animator.carryOn(old.animator);
     m.root.position.copy(old.root.position);
     m.root.quaternion.copy(old.root.quaternion);
     m.root.visible = old.root.visible;
@@ -242,11 +274,7 @@ export class Skater {
     }
     old.root.parent?.add(m.root);
     old.root.removeFromParent();
-    disposeTree(old.root);
-    if (look.wheel !== this.def.look.wheel && this.blades) { this.blades.dispose(); this.blades = new Blades(look); }
-    this.def = { ...this.def, look };
     this.model = m;
-    if (boots) this.booster.attach(m);
     this.blades?.put(m, this.bladesWere as 'boots' | 'hands' | 'belt');
   }
 
@@ -1297,6 +1325,7 @@ export class Skater {
       this.vel.set(vx, vy, vz);
       this.climbFwd.set(0, 1, 0);
     };
+    if (w.name === 'ledge' && letGo(world, p, w)) { out(0, Math.min(0, this.climbUp), 0); return; }
     // over the top: pop onto the roof
     if (p.y >= w.top - 0.05 && this.climbUp > 0) {
       p.y = w.top + (this.foot ? 0.06 : 0.2);

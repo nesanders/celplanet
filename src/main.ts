@@ -522,8 +522,12 @@ function guideKeys(f: typeof input.frame, dt: number) {
   if (Math.abs(f.moveY) > 0.3) guideView.scroll(-f.moveY * 900 * dt);
   if (Math.abs(f.moveX) > 0.5) { if (menuCd <= 0) { menuCd = 0.28; guideView.turn(Math.sign(f.moveX)); } } else if (Math.abs(f.moveX) < 0.2) menuCd = Math.min(menuCd, 0);
 }
+let shotRest = 0;
+/** (each is a whole frame more to draw: never two in one, nor in two running) */
 function takeShots() {
-  for (const q of shots.splice(0)) { const c = takeShot(q.cam, q.w, q.h); if (c) q.done(c); }
+  if (--shotRest > 0) return;
+  shotRest = 15;
+  const q = shots.shift()!, c = takeShot(q.cam, q.w, q.h); if (c) q.done(c);
 }
 /** a picture of the square from a camera, cut out of the middle of the frame, without you in it */
 function takeShot(cam: THREE.PerspectiveCamera, w: number, h: number, withMe = false) {
@@ -1305,6 +1309,7 @@ function teardown() {
   audio?.setRoom(0);
   abort?.abort();
   city?.near.dispose();
+  session?.player.dispose();
   if (scene) disposeTree(scene);
   mag?.dispose(); mag = null;
   clearNear();
@@ -1429,7 +1434,7 @@ function skateableRelief(t: Terrain) {
 
 /** what a skater takes along when the same square is rebuilt on the full map */
 interface Carry {
-  pos: THREE.Vector3; facing: number; free: boolean;
+  pos: THREE.Vector3; facing: number; free: boolean; foot: boolean;
   power: ReturnType<PowerTrade['pack']> | null; cans: number;
   style: number; best: number; route: RouteRecorder | null; waypoint: { x: number; z: number } | null;
 }
@@ -1442,7 +1447,7 @@ function switchToFullMap() {
   const pos = w.inWater(P.pos.x, P.pos.z, P.pos.y) ? P.safe.clone() : P.pos.clone();
   if (!P.grounded) pos.y = w.groundAt(pos.x, pos.z, pos.y);
   const carry: Carry = {
-    pos, facing: P.facing, free: !!powers?.free, power: powers && !powers.free ? powers.pack() : null, cans: graffiti?.held ?? 3,
+    pos, facing: P.facing, foot: P.foot, free: !!powers?.free, power: powers && !powers.free ? powers.pack() : null, cans: graffiti?.held ?? 3,
     style: session.styleTotal, best: session.bestCombo, route, waypoint: hud.waypoint ? { ...hud.waypoint } : null,
   };
   const { lat, lon, name } = here;
@@ -1817,6 +1822,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     if (carry) {
       session.player.spawn(session.standNear(carry.pos), carry.facing);
       session.camera.snapBehind(session.player);
+      if (carry.foot) session.player.startOnFoot();
       session.styleTotal = carry.style; session.bestCombo = carry.best;
       graffiti.held = carry.cans;
     } else if (kept?.had) {
@@ -1832,6 +1838,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       }
     }
     progress = kept;
+    session.player.spareBoots();
     // warm up shaders and the first few frames of street life
     for (let i = 0; i < 20; i++) session.update(1 / 60, null);
     prof.mark('warm-up sim');
@@ -2365,12 +2372,13 @@ if (toLanding) {
   const s = arrive?.shot;
   try { localStorage.setItem('celplanet.new', '1'); } catch { /* private browsing: they'll see it again */ }
   landing = new Landing(app, GAME_TITLE, { name: q.get('name')?.slice(0, 80) ?? '', photo: s ? { by: nameOf(s.who), clue: CLUES[s.clue] ?? '' } : null }, () => {
-    landing = null;
+    landing = null; viz.asleep = false;
     try { localStorage.setItem('celplanet.been', '1'); localStorage.removeItem('celplanet.new'); } catch { /* the same */ }
     // (this press is what lets there be sound)
     audio?.resume();
     if (mode === 'play') setPaused(false);
   });
+  viz.asleep = true;
   void startBoot();
 }
 boot.classList.add('ready');
@@ -2443,6 +2451,8 @@ function frame(now: number) {
   if (mode === 'globe' || mode === 'loading' || !scene || !session) {
     requestAnimationFrame(frame);
     fps.gap();
+    // (with the landing page in front, the globe's map needn't even go to the GPU)
+    if (landing) { input.poll(); input.consumeEdges(); return; }
     globe.update(dt, innerWidth, innerHeight);
     dmap.draw();
     // (behind the loading screen it's drawn again only when it has moved, or twice a second in case

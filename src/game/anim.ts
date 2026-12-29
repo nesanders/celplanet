@@ -257,6 +257,15 @@ export class Animator {
     body.scale.set(1 + sq * 0.6, 1 - sq, 1 + sq * 0.6);
   }
 
+  /** take over from another in the middle of whatever it was doing */
+  carryOn(o: Animator) {
+    const same = (a: Spring, b: Spring) => { a.x = b.x; a.v = b.v; a.t = b.t; };
+    for (const j of JOINTS) for (let i = 0; i < 3; i++) same(this.rot[j][i], o.rot[j][i]);
+    for (let i = 0; i < 3; i++) same(this.hip[i], o.hip[i]);
+    same(this.squash, o.squash);
+    this.ev = new Map(o.ev); this.evData = new Map(o.evData); this.t = o.t; this.idleT = o.idleT;
+  }
+
   /** currently dancing (for the HUD or tests) */
   get dancing(): Dance | null {
     if (!this.dances.length || this.idleT <= DANCE_AFTER) return null;

@@ -55,6 +55,8 @@ export class BuildViz {
     this.g = this.canvas.getContext('2d')!;
   }
 
+  /** something's in front of it: nothing's drawn till there's somebody to see it */
+  asleep = false;
   /** a new square: empty sheets, waiting for the map */
   begin() {
     this.stop();
@@ -71,7 +73,7 @@ export class BuildViz {
     this.last = performance.now();
     const loop = (now: number) => {
       if (!this.running) return;
-      this.tick(Math.min(0.1, (now - this.last) / 1000));
+      if (!this.asleep) this.tick(Math.min(0.1, (now - this.last) / 1000));
       this.last = now;
       this.raf = requestAnimationFrame(loop);
     };
@@ -85,6 +87,8 @@ export class BuildViz {
     this.layers.forEach((l) => { l.c.width = l.c.height = 0; });
     this.layers.clear();
     this.md = null;
+    // (these know the lie of the land: a couple of megabytes of it)
+    this.hy = this.ground = () => 0;
   }
 
   private layout() {

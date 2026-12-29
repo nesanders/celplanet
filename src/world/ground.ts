@@ -794,7 +794,6 @@ export class NearGround {
     uNearTiles: { value: Array.from({ length: 9 }, () => new THREE.Vector2(1e5, 1e5)) },
   };
   private tileCanvas = document.createElement('canvas');
-  private src: THREE.CanvasTexture;
   /** a piece of the tile on its way to the GPU, and the tile at half size, a quarter... */
   private strip = document.createElement('canvas');
   private halves: HTMLCanvasElement[] = [];
@@ -823,7 +822,6 @@ export class NearGround {
     this.atlas.needsUpdate = true;
     this.uniforms.uNear.value = this.atlas;
     this.uniforms.uNearT.value = this.T;
-    this.src = new THREE.CanvasTexture(this.strip);
     this.dot.width = this.dot.height = 1;
   }
 
@@ -872,7 +870,7 @@ export class NearGround {
     const dot = this.dot.getContext('2d')!;
     for (const _ of this.art.paint(P)) { dot.drawImage(this.tileCanvas, 0, 0, 1, 1, 0, 0, 1, 1); yield; }
     dot.drawImage(this.tileCanvas, 0, 0, 1, 1, 0, 0, 1, 1); yield;
-    const { S, strip } = this, budget = S * S / (S > 600 ? 8 : 4), at = new THREE.Vector2();
+    const { S, strip } = this, budget = S * S / (S > 600 ? 8 : 4);
     let from = this.tileCanvas, sent = 0;
     for (let l = 0; l <= this.even; l++) {
       const s = S >> l, rows = Math.min(s, budget / s);
@@ -884,7 +882,7 @@ export class NearGround {
         if (sent && sent + s * rows > budget) { sent = 0; yield; }
         if (strip.width !== s || strip.height !== rows) { strip.width = s; strip.height = rows; }
         strip.getContext('2d')!.drawImage(from, 0, y, s, rows, 0, 0, s, rows);
-        renderer.copyTextureToTexture(this.src, this.atlas, null, at.set(si * s, sj * s + y), 0, l);
+        this.send(renderer, si * s, sj * s + y, l);
         sent += s * rows;
       }
     }
@@ -894,8 +892,18 @@ export class NearGround {
     for (let l = 1; l <= SMALLEST; l++) {
       strip.width = strip.height = all.width >> l;
       const g = strip.getContext('2d')!; g.imageSmoothingQuality = 'high'; g.drawImage(all, 0, 0, strip.width, strip.width);
-      renderer.copyTextureToTexture(this.src, this.atlas, null, at.set(0, 0), 0, this.even + l);
+      this.send(renderer, 0, 0, this.even + l);
     }
+  }
+
+  /** the strip, to a place in one of the atlas's sizes. (three.js's own copy asks the GPU for five settings
+   *  first, to put back after: each time, everything stops till it has caught up and answered) */
+  private send(renderer: THREE.WebGLRenderer, x: number, y: number, level: number) {
+    const gl = renderer.getContext();
+    renderer.state.bindTexture(gl.TEXTURE_2D, (renderer.properties.get(this.atlas) as { __webglTexture: WebGLTexture }).__webglTexture);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.texSubImage2D(gl.TEXTURE_2D, level, x, y, gl.RGBA, gl.UNSIGNED_BYTE, this.strip);
+    renderer.state.unbindTexture();
   }
 
   /** paint the whole window now (loading) */
@@ -924,7 +932,7 @@ export class NearGround {
     return n;
   }
 
-  dispose() { this.atlas.dispose(); this.src.dispose(); for (const c of [this.tileCanvas, this.strip, this.small, ...this.halves]) if (c) c.width = c.height = 1; }
+  dispose() { this.atlas.dispose(); for (const c of [this.tileCanvas, this.strip, this.small, ...this.halves]) if (c) c.width = c.height = 1; }
 }
 
 /** Patch the terrain material to show the near tiles where they're valid (before the ground detail). */
