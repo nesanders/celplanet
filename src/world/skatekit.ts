@@ -1,4 +1,3 @@
-import { localeAt } from '../geo/locale';
 import * as THREE from 'three';
 import { nearOnly, type NearInstances } from '../render/nearinst';
 import type { MapData, Railway, Road } from '../geo/mapdata';
@@ -7,7 +6,7 @@ import type { Elevation } from './bridges';
 import { World, Oriented, Rail, qpProfile } from './collision';
 import { Batcher } from './batcher';
 import { toon } from '../render/toon';
-import { graffitiPiece } from '../render/textures';
+import { sprayed, townAt } from '../render/writers';
 import { mulberry32 } from '../core/math';
 import { pointInRing, bounds, offsetLine, ringCentroid } from '../geo/geom';
 import { RoadIndex, openGround } from './props';
@@ -84,15 +83,14 @@ export function* buildSkateKit(md: MapData, world: World, infos: BuildingInfo[],
   const pads: SpringPad[] = [];
 
   // ---- materials
-  // a couple of the kit's pieces carry a local word, when the locale has graffiti words of its own
-  const local = localeAt(md.proj.lat0, md.proj.lon0).tags.slice(0, 2);
-  const words = [...new Set(['CEL', 'PLANET', 'SKATE', ...local, 'FUNK', 'GO!', 'RIOT', 'WILD', ...md.label.toUpperCase().split(/[\s-]+/).filter((w) => /^[A-Z0-9!]{2,9}$/.test(w))])];
+  // (the ramps are painted by the same people as the walls: writers.ts)
+  const town = townAt(md.proj.lat0, md.proj.lon0);
   const artMats = Array.from({ length: 6 }, (_, i) => {
     // (a flat panel, a broad stripe of another colour across it, and the piece on that)
     const c = document.createElement('canvas'), g = c.getContext('2d')!, [base, band] = PANELS[i];
     c.width = 512; c.height = 256; g.fillStyle = base; g.fillRect(0, 0, 512, 256);
     g.fillStyle = band; g.beginPath(); g.moveTo(90 + i * 20, 0); g.lineTo(270 + i * 20, 0); g.lineTo(190 + i * 20, 256); g.lineTo(10 + i * 20, 256); g.fill();
-    g.drawImage(graffitiPiece(words[i % words.length], 900 + i * 13, 512, 256, i % 2 ? 'block' : 'tag'), 0, 0);
+    sprayed(g, town, town.list[(i * 3) % 8], i % 3 === 2 ? 'throw' : 'piece', mulberry32(900 + i * 13), 6, 10, 500, 236);
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     return toon(0xffffff, { map: t, bands: 3 });

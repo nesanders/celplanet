@@ -53,8 +53,9 @@ import { SCENES } from './render/windowscenes';
 import { Fauna } from './sim/fauna';
 import { Clutter } from './sim/clutter';
 import { Graffiti, CAN_MAX } from './game/graffiti';
-import { StreetPaint, RidingPaint } from './world/streetpaint';
+import { StreetPaint, RidingPaint, ThingPaint } from './world/streetpaint';
 import { Painters } from './sim/painters';
+import { seedFor } from './geo/seed';
 import { MagPower } from './game/magnet';
 import { LadderPower } from './game/ladder';
 import { PowerTrade, POWERS, POWER_BY_ID, TAG_POINTS } from './game/powers';
@@ -1372,12 +1373,6 @@ function teardown() {
 // shareable links: ?at=lat,lon (5 decimals ≈ 1 m) opens the same square for everyone
 // ---------------------------------------------------------------------------
 const round5 = (v: number) => Math.round(v * 1e5) / 1e5;
-/** a stable 32-bit seed for a location, so street life starts out the same for everyone */
-const seedFor = (lat: number, lon: number) => {
-  let h = 2166136261;
-  for (const ch of `${lat.toFixed(5)},${lon.toFixed(5)}`) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
-  return h >>> 0;
-};
 function setLink(lat: number | null, lon = 0, name = '') {
   const u = new URL(location.href);
   for (const k of ['at', 'name', 'go', ...LINK_KEYS]) u.searchParams.delete(k);
@@ -1684,6 +1679,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     prof.mark('graffiti');
     await breathe(); if (signal.aborted) return;
     clutter = new Clutter(md, c.world, c.roads, region.id, settings.quality ? 1 : 0.6, seedFor(p.lat, p.lon) ^ 0x2c1b3c6d, c.spawn, c.world.rooms.flatMap((r, room) => (r.loose ?? []).map((q) => ({ ...q, room }))));
+    if (street) clutter.group.add(new ThingPaint(street, clutter, seedFor(p.lat, p.lon)).mesh);
     prof.mark('clutter');
     await breathe(); if (signal.aborted) return;
     // one-of-a-kind characters: a few per square, never the same one twice in it

@@ -5,6 +5,7 @@ import { countryAt } from '../geo/country';
 import { crewsOf, CREW_DICE, type Crew } from '../sim/gangs';
 import { lay, run, type Hand, type Word } from './letters';
 import { INK } from './style';
+import { seedFor } from '../geo/seed';
 
 // The people who paint a town, and what they paint. A square has eight writers, in three crews (the
 // ones who skate there, sim/gangs.ts); each has a name, a hand (letters.ts), three colours, a number
@@ -86,6 +87,15 @@ export function makeWriters(lat: number, lon: number, seed: number): { list: Wri
     });
   }
   return { list, crews: crews.slice(0, 3), loc, scene };
+}
+
+export type Town = ReturnType<typeof makeWriters>;
+let known: { key: string; town: Town } | null = null;
+/** the writers of the square at a place (once the borders are loaded: geo/country.ts) */
+export function townAt(lat: number, lon: number): Town {
+  const seed = seedFor(lat, lon), key = `${seed}`;
+  if (known?.key !== key) known = { key, town: makeWriters(lat, lon, seed) };
+  return known.town;
 }
 
 // ---- the paint --------------------------------------------------------------------------------------
@@ -229,6 +239,19 @@ export function figure(g: G, w: Writer, r: R, s: number, mono?: string) {
   else if (L.hat === 5) for (let i = -2; i <= 2; i++) { g.beginPath(); g.moveTo(i * H * 0.24 - H * 0.12, top + H * 0.12); g.lineTo(i * H * 0.36, top - H * (0.65 - Math.abs(i) * 0.12)); g.lineTo(i * H * 0.24 + H * 0.12, top + H * 0.12); both(b); }
 }
 
+/** the font a town's own script is painted in */
+const paintFont = (loc: Locale) => (loc.script ? scriptFont(loc, '"Bungee", sans-serif') : '"Bungee", sans-serif');
+/** one of a writer's things straight onto a picture (the shop fronts, streetart.ts), its middle in a box */
+export function sprayed(g: G, town: Town, w: Writer, what: 'tag' | 'throw' | 'piece' | 'figure' | 'stencil', r: R, x: number, y: number, W: number, H: number) {
+  const font = paintFont(town.loc), chrome = r() < town.scene.chrome, bright = w.colours[0] === '#ffffff' ? w.colours[1] : w.colours[0], word = w.script && r() < 0.5 ? w.script : w.name;
+  g.save(); g.translate(x + W / 2, y + H / 2);
+  if (what === 'tag') tag(g, w, r, W, H, word, r() < 0.45 ? INK : bright, font);
+  else if (what === 'throw') { if (town.scene.brush && w.id % 2) brush(g, w, r, W, H, w.name, font); else throwUp(g, w, r, W, H, r() < 0.55 ? w.short : r() < 0.4 && w.script ? w.script : w.name.length < 6 ? w.name : w.initials, chrome, font); }
+  else if (what === 'piece') piece(g, w, r, W, H, word, chrome && r() < 0.4, font);
+  else { g.translate(0, H * 0.04); figure(g, w, r, Math.min(H * 0.84, W * 1.2), what === 'stencil' ? pick(r, ['#ff3d3d', '#ffd400', '#1ee3ff', '#ff2e88']) : undefined); }
+  g.restore();
+}
+
 // ---- the sheet --------------------------------------------------------------------------------------
 
 export type What = 'piece' | 'throw' | 'tag' | 'roll' | 'figure' | 'sticker' | 'stencil' | 'paste' | 'mural' | 'crew' | 'buff' | 'cross';
@@ -240,7 +263,7 @@ export const SHEET = 2048;
 export function* paintSheet(town: ReturnType<typeof makeWriters>, seed: number, size = SHEET): Generator<void, { tex: THREE.CanvasTexture; cells: Cell[] }> {
   const { list, loc, scene } = town, c = document.createElement('canvas'); c.width = c.height = size;
   const g = c.getContext('2d')!; g.scale(size / SHEET, size / SHEET);
-  const font = loc.script ? scriptFont(loc, '"Bungee", sans-serif') : '"Bungee", sans-serif', cells: Cell[] = [];
+  const font = paintFont(loc), cells: Cell[] = [];
   type Job = { what: What; by: Writer | null; w: number; h: number; draw: (g: G, r: R, w: number, h: number) => void };
   const jobs: Job[] = [], add = (what: What, by: Writer | null, w: number, h: number, draw: Job['draw']) => jobs.push({ what, by, w, h, draw });
   const pr = mulberry32(seed ^ 0x51ee7);

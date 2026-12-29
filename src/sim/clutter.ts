@@ -258,6 +258,11 @@ const KINDS: KindDef[] = [
       s.box(1.6, 0.55, 0.8, 0, 0, 0, '#cfc6b8'); s.box(1.44, 0.02, 0.64, 0, 0.53, 0, '#5a3a26');
       s.ball(0.3, -0.45, 0.72, 0, '#4fae58'); s.ball(0.34, 0.1, 0.76, 0.05, '#3f9a50'); s.ball(0.26, 0.55, 0.7, -0.05, '#6fc860'); s.ball(0.08, 0.3, 0.9, 0.2, '#ff7ab0'); s.ball(0.08, -0.2, 0.92, -0.15, '#ffd23f');
     } },
+  // the telephone company's, or the lights': a cabinet on a plinth, and nobody's idea of a thing to look at
+  { id: 'cabinet', behave: 'fixed', mat: 'metal', mass: 0, tint: ['#8fa39a', '#a3a7b4', '#7f9a86', '#c4bfae', '#8d95b8'], rails: [{ a: [-0.52, 1.27, 0.2], b: [0.52, 1.27, 0.2], kind: 'coping' }], shape: (s) => {
+    s.box(1.02, 0.1, 0.42, 0, 0, 0, '#7d7a88'); s.box(0.96, 1.1, 0.38, 0, 0.1, 0, WHITE); s.box(1.04, 0.07, 0.46, 0, 1.2, 0, '#d6d4de');
+    s.box(0.014, 1.02, 0.01, 0, 0.14, 0.19, DARK); s.box(0.03, 0.14, 0.02, 0.07, 0.62, 0.195, DARK); for (let i = 0; i < 3; i++) s.box(0.24, 0.02, 0.01, -0.28, 0.98 + i * 0.045, 0.19, DARK);
+  } },
   // ---------------------------------------------------------------- what's in the rooms (interiors.ts)
   { id: 'pin', behave: 'tumble', mat: 'wood', mass: 0.8, label: 'PIN DOWN', pts: 10, shape: (s) => {
     const at: [number, number][] = [[0.03, 0], [0.06, 0.12], [0.03, 0.25], [0.036, 0.32], [0.014, 0.375]];
@@ -313,7 +318,7 @@ const REGION_MIX: Partial<Record<RegionId, Partial<Record<string, number>>>> = {
 /** ten pins at the end of a lane: how many are down, since when, and when the last one went */
 interface Rack { pins: Item[]; down: number; t: number; said: boolean; x: number; z: number }
 
-interface Item {
+export interface Item {
   k: number; idx: number;
   x: number; y: number; z: number;
   vx: number; vy: number; vz: number;
@@ -582,6 +587,19 @@ export class Clutter implements Actor {
       }
     }
 
+    // ---- cabinets by the kerb on the bigger streets, dice of their own (the rest stays where it was)
+    {
+      const q = mulberry32(seed ^ 0x3ab1); let left = 70;
+      for (const r of md.roads) {
+        if (!r.car || r.bridge || !/primary|secondary|tertiary|residential/.test(r.cls)) continue;
+        for (let k = 0, d = 20 + q() * 90; k + 3 < r.pts.length && left > 0; k += 2) {
+          const ax = r.pts[k], az = r.pts[k + 1], dx = r.pts[k + 2] - ax, dz = r.pts[k + 3] - az, l = Math.hypot(dx, dz) || 1;
+          for (; d < l; d += 80 + q() * 150) { const e = q() < 0.5 ? 1 : -1, o = (r.width / 2 + 1.35) * e, x = ax + (dx * d - dz * o) / l, z = az + (dz * d + dx * o) / l, tint = q(); if (left > 0 && fits(K.cabinet, x, z, Math.atan2(dz, dx) + (e > 0 ? 0 : Math.PI))) { placed.push({ k: K.cabinet, x, z, ang: Math.atan2(dz, dx) + (e > 0 ? 0 : Math.PI), tint: KINDS[K.cabinet].tint![Math.floor(tint * 5)] }); left--; } }
+          d -= l;
+        }
+      }
+    }
+
     // ---- what the rooms have lying about, where they say
     for (const q of indoors) if (K[q.id] !== undefined) placed.push({ k: K[q.id], x: q.x, y: q.y, z: q.z, ang: q.ang, tint: q.tint ?? KINDS[K[q.id]].tint?.[0], rack: q.rack === undefined ? undefined : `${q.room}/${q.rack}` });
     const racks = new Map<string, Rack>();
@@ -643,6 +661,15 @@ export class Clutter implements Actor {
     }
   }
 
+  /** told when something's moved, and to where (its paint goes with it) */
+  onMove: ((it: Item, m: THREE.Matrix4) => void) | null = null;
+  /** everything there is of some kinds: which it is, where it stands (its own axes: x along it, z out of its front, y up from the ground) and, if it can move, the thing itself */
+  *all(ids: Set<string>): Generator<{ id: string; m: THREE.Matrix4; it?: Item; c: THREE.Vector3; hy: number }> {
+    const Y = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+    for (const f of this.fixed) { const id = KINDS[f.k].id; if (ids.has(id)) yield { id, m: new THREE.Matrix4().compose(new THREE.Vector3(f.x, f.y, f.z), new THREE.Quaternion().setFromAxisAngle(Y, -f.ang), one), c: new THREE.Vector3(), hy: 0 }; }
+    for (const it of this.items) { const id = KINDS[it.k].id; if (ids.has(id) && it.st !== 3) yield { id, it, m: new THREE.Matrix4().compose(new THREE.Vector3(it.x, it.y, it.z), it.q, one), c: this.center[it.k], hy: this.center[it.k].y }; }
+  }
+
   private boxes: THREE.Box3[] = [];
   private box(k: number) { return this.boxes[k]; }
 
@@ -673,6 +700,7 @@ export class Clutter implements Actor {
   private write(it: Item, mesh = this.meshes[it.k]) {
     if (it.st === 3) mtx.makeScale(0, 0, 0).setPosition(0, -999, 0);
     else mtx.compose(v1.set(it.x, it.y, it.z), it.q, scl.set(1, it.sy, 1));
+    this.onMove?.(it, mtx);
     const near = this.near[it.k];
     if (near && mesh === near.mesh) near.setMatrix(it.idx, mtx);
     else { mesh.setMatrixAt(it.idx, mtx); mesh.instanceMatrix.needsUpdate = true; }

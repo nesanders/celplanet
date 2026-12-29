@@ -17,6 +17,7 @@ import { gameFonts } from '../core/fonts';
 import { bigIndex, roomKindFor, STREET_LEVEL } from '../render/bigrooms';
 import { paintRooms } from '../render/roomart';
 import { FLATS_BY_REGION } from '../render/facades';
+import { townAt } from '../render/writers';
 import { facadeLayers, paintDesign, paintStorefronts, type Storefronts, roofTexture, shingleTexture, tinTexture, STORE, MONUMENT, type Facade } from '../render/streetart';
 import { dress, parkingDecks, USE_TINTS, face, obox } from './civic';
 import { planInteriors, type Interiors } from './interiors';
@@ -375,7 +376,7 @@ function designJob(k: string, d: number, nth: number, region: Region) {
 /** the shop fronts, seeded by the square, so each city's walls carry their own posters and tags; in the local language (a little) */
 function storeJob(lat: number, lon: number) {
   const seed = 53 + ((Math.round(lat * 100) * 7919 + Math.round(lon * 100) * 31) & 0xffff);
-  return { key: `${lat},${lon}`, paint: () => paintStorefronts(seed, localeAt(lat, lon)) };
+  return { key: `${lat},${lon}`, paint: () => paintStorefronts(seed, localeAt(lat, lon), townAt(lat, lon)) };
 }
 async function slowly<T>(it: Generator<void, T>, stop?: AbortSignal): Promise<T | null> {
   for (;;) { const r = it.next(); if (r.done) return r.value; await pause(); if (stop?.aborted) return null; }

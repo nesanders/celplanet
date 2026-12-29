@@ -6,7 +6,8 @@ import { mulberry32 } from '../core/math';
 import { pointInRing } from '../geo/geom';
 import { toon } from '../render/toon';
 import { uploadUsed } from '../render/instdirty';
-import { makeWriters, paintSheet, type Cell, type What, type Writer } from '../render/writers';
+import { townAt, paintSheet, type Town, type Cell, type What, type Writer } from '../render/writers';
+import type { Clutter, Item } from '../sim/clutter';
 import { Grid, Oriented } from './collision';
 
 // Where the town's writers (render/writers.ts) have been: on the backs and sides of buildings, walls that
@@ -50,7 +51,7 @@ interface Face { x: number; z: number; nx: number; nz: number; len: number; top:
 export class StreetPaint {
   readonly group = new THREE.Group();
   readonly placed: Placed[] = [];
-  readonly town: ReturnType<typeof makeWriters>;
+  readonly town: Town;
   cells: Cell[] = []; tex!: THREE.CanvasTexture; mat!: THREE.MeshToonMaterial;
   /** walls left for later: whoever's seen painting (sim/painters.ts) paints these */
   readonly spare: Placed[] = [];
@@ -61,7 +62,7 @@ export class StreetPaint {
 
   constructor(private city: City, private spots: Spot[], private dens: DensityMap, private seed: number, lat: number, lon: number) {
     this.group.name = 'street paint';
-    this.town = makeWriters(lat, lon, seed);
+    this.town = townAt(lat, lon);
     const r = mulberry32(seed ^ 0x7e1f), H = city.world.half;
     this.turf = [0, 1, 2].map((i) => { const a = (i / 3 + r() * 0.2) * Math.PI * 2; return { x: Math.cos(a) * H * 0.42, z: Math.sin(a) * H * 0.42 }; });
     this.taken = new Grid<Placed>(-H - 1, H * 2 + 2, 24);
@@ -106,7 +107,7 @@ export class StreetPaint {
   }
 
   /** how thick the paint is round here, 0 to about 1.6 */
-  private busyAt(x: number, z: number): number {
+  busyAt(x: number, z: number): number {
     const d = this.dens, h = (i: number, j: number) => mulberry32(this.seed ^ (i * 374761 + j * 668265))(), gx = x / 110, gz = z / 110, i = Math.floor(gx), j = Math.floor(gz), fx = gx - i, fz = gz - j;
     const n = (h(i, j) * (1 - fx) + h(i + 1, j) * fx) * (1 - fz) + (h(i, j + 1) * (1 - fx) + h(i + 1, j + 1) * fx) * fz;
     return Math.min(1, 0.25 + d.far[d.idx(x, z)] * 0.6) * Math.max(0, (n - 0.22) * 2.4);
@@ -359,4 +360,53 @@ export class RidingPaint {
     if (l) for (const q of l) { if (this.n >= this.most) return; this.mesh.setMatrixAt(this.n, this.m.multiplyMatrices(body, q.m)); this.at.setXYZW(this.n, q.cell.u0, q.cell.v0, q.cell.u1, q.cell.v1); this.glow.setX(this.n++, q.glow); }
   }
   end() { this.mesh.count = this.n; this.mesh.visible = this.n > 0; if (this.n) { uploadUsed(this.mesh); this.at.needsUpdate = this.glow.needsUpdate = true; } }
+}
+
+/** the sides of street things there's room to paint: which way it faces (quarter turns from the front), its middle, how much room; `odds` for a busy street */
+type Panel = [turn: number, x: number, y: number, z: number, w: number, h: number];
+const PANELS: Record<string, { odds: number; at: Panel[]; what: What[] }> = {
+  cabinet: { odds: 1, at: [[0, 0, 0.65, 0.2, 0.9, 1.02], [2, 0, 0.65, -0.2, 0.9, 1.02], [1, 0.49, 0.65, 0, 0.34, 0.8], [3, -0.49, 0.65, 0, 0.34, 0.8]], what: ['throw', 'tag', 'figure', 'paste', 'sticker', 'stencil', 'tag', 'throw'] },
+  mailbox: { odds: 0.6, at: [[1, 0.23, 0.86, 0, 0.36, 0.44], [3, -0.23, 0.86, 0, 0.36, 0.44], [2, 0, 0.86, -0.21, 0.4, 0.44]], what: ['tag', 'sticker', 'sticker', 'tag'] },
+  pillarbox: { odds: 0.5, at: [[2, 0, 0.75, -0.262, 0.18, 0.4], [0, 0, 0.45, 0.262, 0.16, 0.3]], what: ['sticker'] },
+  vending: { odds: 0.7, at: [[1, 0.51, 1, 0, 0.64, 1.5], [3, -0.51, 1, 0, 0.64, 1.5], [0, -0.04, 0.55, 0.375, 0.6, 0.2]], what: ['sticker', 'tag', 'sticker', 'throw', 'figure'] },
+  newsbox: { odds: 0.75, at: [[1, 0.25, 0.62, 0, 0.4, 0.6], [3, -0.25, 0.62, 0, 0.4, 0.6], [2, 0, 0.62, -0.23, 0.44, 0.6], [0, 0, 0.42, 0.23, 0.4, 0.18]], what: ['tag', 'sticker', 'sticker', 'throw'] },
+  phonebooth: { odds: 0.7, at: [[0, 0, 0.5, 0.49, 0.8, 0.5], [1, 0.49, 0.5, 0, 0.8, 0.5], [2, 0, 0.5, -0.49, 0.8, 0.5], [3, -0.49, 0.5, 0, 0.8, 0.5]], what: ['tag', 'sticker', 'throw'] },
+  planter: { odds: 0.5, at: [[0, 0, 0.28, 0.41, 1.4, 0.44], [2, 0, 0.28, -0.41, 1.4, 0.44]], what: ['tag', 'throw'] },
+  shelter: { odds: 0.7, at: [[2, 0.2, 1.3, -0.675, 2.4, 0.9], [0, -0.6, 1.4, -0.625, 0.9, 0.5]], what: ['tag', 'throw', 'tag'] },
+  wheelie: { odds: 0.6, at: [[0, 0, 0.58, 0.34, 0.5, 0.6], [1, 0.29, 0.58, 0, 0.58, 0.6], [3, -0.29, 0.58, 0, 0.58, 0.6]], what: ['tag', 'sticker', 'throw', 'sticker'] },
+  trashcan: { odds: 0.5, at: [[0, 0, 0.5, 0.262, 0.17, 0.3], [2, 0, 0.55, -0.262, 0.17, 0.3]], what: ['sticker'] },
+};
+
+/** what's been put on the street's boxes and bins: stays on them if they're knocked flying. One draw call */
+export class ThingPaint {
+  readonly mesh: THREE.InstancedMesh;
+  readonly count: Record<string, number> = {};
+  private of = new Map<Item, { i: number; m: THREE.Matrix4 }[]>(); private m = new THREE.Matrix4();
+  constructor(from: StreetPaint, things: Clutter, seed: number) {
+    const put: { m: THREE.Matrix4; cell: Cell; it?: Item; l: THREE.Matrix4 }[] = [], P = new THREE.Vector3();
+    for (const q of things.all(new Set(Object.keys(PANELS)))) {
+      P.setFromMatrixPosition(q.m); const D = PANELS[q.id], r = mulberry32(seed ^ Math.round(P.x * 8) * 73856093 ^ Math.round(P.z * 8) * 19349663), busy = 0.25 + from.busyAt(P.x, P.z); if (r() > D.odds * Math.min(1.1, busy)) continue;
+      let any = false;
+      for (const [turn, x, y, z, w, h] of D.at) {
+        if (r() > 0.45 + 0.3 * busy) continue;
+        // a big thing in the middle, or a few stickers wherever
+        let what = D.what[Math.floor(r() * D.what.length)]; const n = what === 'sticker' ? 1 + Math.floor(r() * 3 * Math.min(1.5, from.town.scene.sticker)) : 1, by = from.writerAt(P.x, P.z, r);
+        for (let k = 0; k < n; k++) {
+          const l = from.cellsOf(what, k ? from.writerAt(P.x, P.z, r) : by), pool = l.length ? l : from.cellsOf(what), cell = pool[Math.floor(r() * pool.length)]; if (!cell) continue;
+          let W = what === 'sticker' ? Math.min(0.17, w * 0.9) : w * 0.94, H = W / cell.aspect; if (H > h * 0.94) { H = h * 0.94; W = H * cell.aspect; }
+          const du = (r() - 0.5) * (w - W), dv = (r() - 0.5) * (h - H), a = (turn * Math.PI) / 2, off = 0.006 + k * 0.004, c = Math.cos(a), s = Math.sin(a);
+          // (its own axes: across the panel is x turned by the quarter turns; out of it, z)
+          const m = new THREE.Matrix4().makeRotationY(a).multiply(new THREE.Matrix4().makeRotationZ(what === 'sticker' ? (r() - 0.5) * 0.7 : 0)).setPosition(x + c * du + s * off - q.c.x, y + dv - q.hy, z - s * du + c * off - q.c.z).scale(new THREE.Vector3(W, H, 1));
+          put.push({ m: new THREE.Matrix4().multiplyMatrices(q.m, m), l: m, cell, it: q.it }); any = true;
+        }
+      }
+      if (any) this.count[q.id] = (this.count[q.id] ?? 0) + 1;
+    }
+    const n = Math.max(1, put.length), g = new THREE.PlaneGeometry(1, 1), at = new Float32Array(n * 4);
+    put.forEach((p, i) => at.set([p.cell.u0, p.cell.v0, p.cell.u1, p.cell.v1], i * 4));
+    g.setAttribute('aCell', new THREE.InstancedBufferAttribute(at, 4)); g.setAttribute('aGlow', new THREE.InstancedBufferAttribute(new Float32Array(n), 1));
+    this.mesh = new THREE.InstancedMesh(g, paintMaterial(from.tex, true), n); this.mesh.name = 'paint on things'; this.mesh.count = put.length; this.mesh.visible = put.length > 0; this.mesh.frustumCulled = false; this.mesh.userData.noSun = true;
+    put.forEach((p, i) => { this.mesh.setMatrixAt(i, p.m); if (p.it) { let l = this.of.get(p.it); if (!l) this.of.set(p.it, l = []); l.push({ i, m: p.l }); } });
+    things.onMove = (it, m) => { const l = this.of.get(it); if (!l) return; for (const q of l) this.mesh.setMatrixAt(q.i, this.m.multiplyMatrices(m, q.m)); this.mesh.instanceMatrix.needsUpdate = true; };
+  }
 }

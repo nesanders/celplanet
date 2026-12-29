@@ -726,11 +726,8 @@ an icon. Every wall you've hit shows your current tag.
   poster, and brick walls that everybody has tagged. Posters come in twelve layouts (sunbursts,
   stacked type, halftone suns, band lineups, record sleeves, stripes, photocopied flyers with tear-off
   numbers, big dates, icons, duotones, targets, lost cats and dogs) over about fifty headlines and
-  twenty colourways. Background graffiti has eight styles: marker tags, bubble throw-ups (some
-  chrome), stencils, drippy tags with crowns and stars, HELLO MY NAME IS slaps and vinyl stickers,
-  little painted characters with speech bubbles, spray marks (arrows, X's, scribbles, hearts) and
-  small pieces, over sixty tag names plus the local ones. All of it is in the one shop-front
-  texture: no extra draw calls.
+  twenty colourways. The paint on them is by the town's writers (below), with a few stray stencils, stickers and spray
+  marks about it. All of it is in the one shop-front texture: no extra draw calls.
 - **The town's writers** (`src/render/writers.ts`, `src/render/letters.ts`, `src/world/streetpaint.ts`, `src/sim/painters.ts`):
   every square has eight writers in three crews (the ones who skate there), and it's their paint you see away from the shop
   fronts. A writer is a made-up name in the sounds of the local language, a number, three colours, a character put together
@@ -741,7 +738,8 @@ an icon. Every wall you've hit shows your current tag.
   painters' brushwork in Mexico and India. All they ever paint is on one sheet drawn at the start; `streetpaint.ts` puts it
   where it'd go: side walls and yards (over a coat of old paint where there'd be windows), gable-end murals, rollers over
   the roof next door, the legs and edges of flyovers, hoardings, containers, quays, stickers on lamp posts, trains and
-  vans. A few pieces glow after dark. Names go through a filter (`NEVER`, `TAKEN`, `BAD_NUMBERS`) for rude words, known
+  vans, and the street's boxes and bins (`ThingPaint`: it stays on them when they're knocked flying). The same eight paint
+  the shutters and walls between the shops, and the skate ramps. A few pieces glow after dark. Names go through a filter (`NEVER`, `TAKEN`, `BAD_NUMBERS`) for rude words, known
   writers and numbers that mean something ugly: add to it, don't thin it. Now and then there's somebody at a wall painting;
   get close and they skate off, dropping a can you can keep. Paint a spot and one of them may answer beside it, never on
   it: `bare()` keeps everything clear of the player's spots, painted or not. `?paint=0` for a town without.

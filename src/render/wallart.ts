@@ -374,9 +374,9 @@ const WEIGHT = [5, 4, 2, 4, 2, 1.5, 1.5, 1];
 const WSUM = WEIGHT.reduce((a, b) => a + b, 0);
 
 /** One bit of background graffiti, of any style, into a box on `g`. */
-export function wallTag(g: CanvasRenderingContext2D, r: R, x: number, y: number, w: number, h: number, seed: number, loc: Locale, only?: number) {
+export function wallTag(g: CanvasRenderingContext2D, r: R, x: number, y: number, w: number, h: number, seed: number, loc: Locale, only?: number, name?: string) {
   let k = only ?? 0;
   if (only === undefined) { let t = r() * WSUM; while (t > WEIGHT[k]) { t -= WEIGHT[k]; k++; } }
-  const word = tagWordOf(r, loc);
+  const word = name ?? tagWordOf(r, loc);
   g.drawImage(STYLES[Math.min(k, STYLES.length - 1)](word, r, seed), x, y, w, h);
 }
