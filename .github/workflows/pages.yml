@@ -6,6 +6,7 @@ name: Deploy to GitHub Pages
 
 on:
   push:
+    branches: ['**']
   workflow_dispatch:
 
 permissions:
@@ -28,6 +29,12 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # the presets' maps as last refreshed (presets.yml); without them, the ones in the repository
+      - name: Newest preset maps
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/preset_maps.sh "$RUNNER_TEMP/maps"
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         if: github.ref_name == github.event.repository.default_branch

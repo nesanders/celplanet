@@ -623,7 +623,10 @@ an icon. Every wall you've hit shows your current tag.
   writes `public/presets/<slug>.json.gz` (about 0.2–0.5 MB each). Picking a preset loads that file
   instead of waiting on a map server; re-run the tool (`npx tsx tools/fetch_presets.ts <slug>…`)
   to refresh them, or with `--traced` to only look again for buildings OpenStreetMap lacks. The *Refresh preset maps* workflow (`.github/workflows/presets.yml`) does that
-  for every preset on the 9th of each month: changed maps are committed and the site redeployed;
+  for every preset on the 9th of each month. What it fetches isn't committed, or git would keep every month's copy of every map:
+  it goes up as a release with one file on it, the newest three of which are kept, and the site's build lays the newest
+  over the maps in the repository (`tools/preset_maps.mjs`; one committed since then is newer, and stays). For a few only,
+  run the workflow by hand with their slugs;
   a preset that no server will serve keeps its old map and opens a "Preset map refresh failed"
   issue, which the next clean run closes. Mount Everest is flagged as bare land and goes straight to the bare hills.
   Presets ship their topography too: `tools/bake_elevation.ts` samples the elevation tiles through
@@ -1742,7 +1745,8 @@ src/game/     skater, chase camera, crew, play session
 src/audio/    synth engine, sequencer, Walkman tape, the townsfolk's voices
 src/ui/       globe picker + detail map, HUD + minimap, Walkman deck, touch controls
 src/render/   toon materials, post-processing, sky, effects (from the original engine)
-tools/        fetch_presets.ts: bundles the menu presets' map data into public/presets
+tools/        fetch_presets.ts: bundles the menu presets' map data into public/presets;
+              preset_maps.mjs: the monthly refresh of them, kept in releases rather than git
 ```
 
 ## Known limitations
