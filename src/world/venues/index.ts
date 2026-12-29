@@ -14,6 +14,7 @@ import { pools } from './pools';
 import { buildRuins } from './ruins';
 import { buildFeats } from './feats';
 import { Fleet } from './fleet';
+import { buildSurf, type Surf } from './surf';
 import { site } from './sites';
 import { skatepark } from './skatepark';
 import { dogs, graves, gym } from './yards';
@@ -24,7 +25,7 @@ import type { RegionId } from '../../geo/region';
 // before the ground is painted (it's marked out to suit) and before anything else is put down.
 
 export interface Venues {
-  crops: Plants; group: THREE.Group; big: THREE.Group; small: THREE.Group; movers: THREE.Object3D[]; fleet: Fleet; springs: SpringPad[]; pads: SpringPad[]; counts: Record<string, number>;
+  crops: Plants; group: THREE.Group; big: THREE.Group; small: THREE.Group; movers: THREE.Object3D[]; fleet: Fleet; surf: Surf; springs: SpringPad[]; pads: SpringPad[]; counts: Record<string, number>;
   update(dt: number, who: THREE.Vector3 | null): void;
   setNight(k: number): void;
 }
@@ -91,6 +92,7 @@ export function* buildVenues(md: MapData, world: World, roads: RoadIndex, seed: 
   const water = new THREE.MeshBasicMaterial({ map: waterTex() });
   for (const m of c.A.build(water)) { m.userData.detail = false; big.add(m); }
   c.crew.build(mat); c.fleet.build(mat);
+  const surf = yield* buildSurf(md, world); if (surf.mesh) big.add(surf.mesh);
   const fine = mat.clone(), leafy = mat.clone();
   // (no depth from the fine ones, or every blade would be inked round)
   fine.side = THREE.DoubleSide; fine.depthWrite = false;
@@ -101,8 +103,8 @@ export function* buildVenues(md: MapData, world: World, roads: RoadIndex, seed: 
   lamp.color.setScalar(0.72);
   let clock = 0;
   return {
-    crops, group, big, small, movers: [...c.crew.movers, ...c.fleet.movers, ...crops.movers], fleet: c.fleet, springs: c.springs, pads: c.pads, counts: c.counts,
-    update(dt, who) { water.map!.offset.x = (water.map!.offset.x + dt * 0.02) % 1; water.map!.offset.y = Math.sin((clock += dt) * 0.5) * 0.05; c.crew.update(dt, who); crops.update(who); },
-    setNight(k) { c.crew.setNight(k); lamp.color.setScalar(0.72 + 0.9 * k); water.color.setRGB(1 - 0.5 * k, 1 - 0.38 * k, 1 - 0.15 * k); },
+    crops, group, big, small, movers: [...c.crew.movers, ...c.fleet.movers, ...crops.movers], fleet: c.fleet, surf, springs: c.springs, pads: c.pads, counts: c.counts,
+    update(dt, who) { water.map!.offset.x = (water.map!.offset.x + dt * 0.02) % 1; water.map!.offset.y = Math.sin((clock += dt) * 0.5) * 0.05; c.crew.update(dt, who); crops.update(who); surf.update(dt); },
+    setNight(k) { c.crew.setNight(k); surf.setNight(k); lamp.color.setScalar(0.72 + 0.9 * k); water.color.setRGB(1 - 0.5 * k, 1 - 0.38 * k, 1 - 0.15 * k); },
   };
 }

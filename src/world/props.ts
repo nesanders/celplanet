@@ -669,7 +669,7 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
   for (let j = 0; j < hf.n; j++) for (let i = 0; i < hf.n; i++) {
     const y = world.waterY[j * hf.n + i];
     if (isNaN(y)) continue;
-    const x = hf.x0 + i * hf.step, z = hf.z0 + j * hf.step, s = hf.step * 0.75;
+    const x = hf.x0 + i * hf.step, z = hf.z0 + j * hf.step, s = hf.step * (world.beach?.near[j * hf.n + i] ? 1 : 0.75); // (right in under the sand of a beach)
     const x0 = Math.max(-md.half, x - s), x1 = Math.min(md.half, x + s), z0 = Math.max(-md.half, z - s), z1 = Math.min(md.half, z + s);
     if (x1 <= x0 || z1 <= z0) continue;
     if (world.brink) {

@@ -1,3 +1,4 @@
+import type { Beach } from './beach';
 import type { Fall } from './falls';
 import * as THREE from 'three';
 import { clamp } from '../core/math';
@@ -249,6 +250,8 @@ export class World {
   falls: Fall[] = []; brink: Uint8Array | null = null;
   /** which of those samples are the sea (1) */
   sea: Uint8Array | null = null;
+  /** the lie of the beaches (beach.ts) */
+  beach?: Beach;
   /** what the ground is made of, per 2 m cell (surfaces.ts); null until built */
   rough: Uint8Array | null = null;
   /** the surface class at a point on the ground (0 = unknown) */

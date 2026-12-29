@@ -1419,7 +1419,8 @@ Parks everywhere come from the map (`src/geo/parks.ts`): the grounds (`tourism=t
   - *Power* (`power.ts`): pylons and poles with wires to grind, wind turbines, solar rows as ramps, substations.
   - *Zoos* (`zoo.ts`): an enclosure for each animal mapped, with that animal in it (`sim/fauna.ts`); a zoo with
     few of them mapped gets some made up.
-  - *Golf* (`golf.ts`), *beaches* (`shore.ts`, with waves to ride), *locks, geysers and hot springs* (`waters.ts`:
+  - *Golf* (`golf.ts`), *beaches* (`shore.ts`, with waves to ride; `src/world/beach.ts` lays the sand as a gentle
+    slope down to a smooth waterline, and `surf.ts` runs the wash up and down it), *locks, geysers and hot springs* (`waters.ts`:
     a geyser throws you as high as it goes, up to 24 m).
   - What goes round by itself is in `fleet.ts`: one instanced mesh a kind, tops you can stand on, belts, geysers.
     It's all the same on every quality setting.

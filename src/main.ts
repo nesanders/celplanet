@@ -2486,6 +2486,8 @@ function frame(now: number) {
     // world only when it was very long (doing it all twice makes the next one long too)
     const steps = dt > 1 / 20 ? 2 : 1;
     if (city?.falls.list.length) { const [loud, deep] = city.falls.roar(session.player.pos); audio?.loop('falls', loud * 0.55, 1.15 - deep * 0.45, 900 + loud * 9000); }
+    // waves on a beach: a hush that rises as each runs up the sand
+    if (city?.venues.surf.mesh) { const [loud, up] = city.venues.surf.hear(session.player.pos); audio?.loop('surf', loud * (0.05 + 0.17 * up * up), 0.8 + 0.3 * up, 500 + 2600 * up); }
     if (flights && audio) for (const [k, g, rate, cut] of flights.hear(session.camera.cam)) audio.loop(k, g, rate, cut);
     // under the lamps of a room at night, whoever's in it is lit up too
     if (city && hemi && city.world.rooms.length) {

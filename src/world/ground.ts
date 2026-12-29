@@ -1,3 +1,4 @@
+import { gradeBeaches } from './beach';
 import { carveCliffs, edges, terraces } from './falls';
 import * as THREE from 'three';
 import { hasField, zone } from '../geo/aero';
@@ -306,6 +307,7 @@ export function* carveWater(world: World, md: MapData, terrain: Terrain): Genera
     }
     if (ink.length) md.cliffInk = ink;
   }
+  gradeBeaches(md, world, urban);
   return urban;
 }
 
