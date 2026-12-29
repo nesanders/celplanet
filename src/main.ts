@@ -80,7 +80,8 @@ import { askName, asking, cancelAsk } from './ui/askname';
 import { dropFav, favSimple, favorites, favSaved, storeFav, MAX_FAVS } from './geo/favorites';
 import { makeCloud } from './cloud/sync';
 import { forgetHunts, huntsBy, huntsIn, newHunts } from './cloud/hunts';
-import { huntId, myName, nameOf, newName, squareFor, type Hunt } from './game/hunts';
+import { CLUES, huntId, huntView, myName, nameOf, newName, squareFor, type Hunt } from './game/hunts';
+import { Landing } from './ui/landing';
 import { LINK_KEYS, linkTo, mailOut, readLink, sendOut } from './game/sharelink';
 import { PLACES, PLACE_TYPES, REGION_LABELS, presetAt, type Place } from './ui/places';
 import { startView } from './game/startview';
@@ -111,6 +112,8 @@ type TimeOfDay = 'live' | 'day' | 'sunset' | 'night';
 interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; view: number; detailDist: number; lean: boolean; safe: number; keyHints: boolean; fps: boolean; trade: boolean; free: boolean; rooms: boolean; /** the townsfolk talk (audio/babble.ts) */ voices: boolean; /** always take the quick map (overture.ts) over waiting for the full one */ quick: boolean; /** street map: what's been switched on or off in its legend */ map: Record<string, boolean> }
 const mobile = matchMedia('(pointer: coarse)').matches;
 const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile, safe: 0, keyHints: !mobile, fps: false, trade: true, free: false, rooms: true, voices: true, quick: false, map: {} };
+/** never been here before: nothing of ours is kept in this browser yet (or only since the landing page came up, which they've not got past) */
+const newHere = (() => { try { return !!localStorage.getItem('celplanet.new') || !Object.keys(localStorage).some((k) => /^cel(planet)?[.-]/.test(k)); } catch { return false; } })();
 const settings: Settings = (() => {
   try { return { ...defaults, ...JSON.parse(localStorage.getItem('celplanet-settings') ?? '{}') }; } catch { return { ...defaults }; }
 })();
@@ -168,6 +171,10 @@ if (q.has('mode')) { const own = settings.free; settings.free = q.get('mode') ==
 // ?interiors=1 cuts rooms to skate into, whatever the setting; ?interiors=0 leaves them out
 if (q.has('interiors')) settings.rooms = q.get('interiors') !== '0';
 if (['live', 'day', 'sunset', 'night'].includes(q.get('time') ?? '')) { const own = settings.time; settings.time = q.get('time') as TimeOfDay; lent.set('time', [settings.time, own]); }
+/** a link opened for the first time ever: they get a page saying what this is, with a picture of where it goes (ui/landing.ts) */
+const toLanding = !!q.get('at') && q.get('go') !== '0' && (q.has('landing') || (newHere && !q.has('bot')));
+// (by daylight that first time, unless the link says when: half of all links would open on the dark)
+if (toLanding && !lent.has('time') && settings.time === 'live') { settings.time = 'day'; lent.set('time', ['day', 'live']); }
 /** the rest of what's in the link, for the square it's to (sharelink.ts) */
 let arrive: ReturnType<typeof readLink> | null = readLink(q);
 
@@ -519,10 +526,10 @@ function takeShots() {
   for (const q of shots.splice(0)) { const c = takeShot(q.cam, q.w, q.h); if (c) q.done(c); }
 }
 /** a picture of the square from a camera, cut out of the middle of the frame, without you in it */
-function takeShot(cam: THREE.PerspectiveCamera, w: number, h: number) {
+function takeShot(cam: THREE.PerspectiveCamera, w: number, h: number, withMe = false) {
   if (!scene || !session) return null;
   const me = session.player.model.root, was = me.visible, sh = session.player.shadow, wasSh = sh.visible, src = renderer.domElement, asp = w / h, full = src.width / src.height, v0 = cam.fov;
-  me.visible = sh.visible = false; sunlight?.own(false);
+  if (!withMe) { me.visible = sh.visible = false; sunlight?.own(false); }
   cam.aspect = full;
   if (full < asp) cam.fov = (2 * Math.atan((Math.tan((v0 * Math.PI) / 360) * asp) / full) * 180) / Math.PI;
   cam.updateProjectionMatrix(); cam.updateMatrixWorld();
@@ -1243,7 +1250,9 @@ const busy = new BusyPanel((on) => loadBox.classList.toggle('isbusy', on));
 loadBox.querySelector('.gbusyslot')!.replaceWith(busy.el);
 /** skating on the quick map: the tries for the full one (null on a full map) */
 let fullMap: FullMapWatch | null = null;
-const status = (m: string, p?: number) => { loadMsg.textContent = m.toUpperCase(); if (p !== undefined) loadFill.style.transform = `scaleX(${p})`; };
+/** up for somebody new who's come by a link, till they press the button */
+let landing: Landing | null = null;
+const status = (m: string, p?: number) => { landing?.status(m, p); loadMsg.textContent = m.toUpperCase(); if (p !== undefined) loadFill.style.transform = `scaleX(${p})`; };
 
 function localHour(lon: number) {
   const d = new Date();
@@ -1426,7 +1435,7 @@ interface Carry {
 }
 /** swap the quick map for the full one, just downloaded: the same square again, with you where you were */
 function switchToFullMap() {
-  if (mode !== 'play' || !session || !city) return;
+  if (mode !== 'play' || !session || !city || landing) return;
   const P = session.player, w = city.world;
   P.bankCombo(session);
   // in the air, on a wall or a rail: the ground underneath; in the water: the last dry spot
@@ -1456,6 +1465,15 @@ async function readyShaders(cam: THREE.PerspectiveCamera, stop: AbortSignal) {
   }
 }
 
+/** the square's ready behind the page they landed on: stop it there, and take its picture for them */
+function holdForLanding(l: Landing, c: City, shot: Hunt | null) {
+  if (!session) return;
+  paused = session.paused = true; audio?.suspend();
+  stillFrame();
+  const v = shot && huntView(c, shot), [w, h] = l.size;
+  const pic = v ? shotFrom(v.eye, v.at, v.fov, w, h) : takeShot(session.camera.cam, w, h, true);
+  if (pic) l.picture(pic);
+}
 async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
   if (mode === 'loading') return;
   if (setup) showSetup(false);
@@ -1529,6 +1547,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     await breathe(); if (signal.aborted) return;
     const empty = md.buildings.length + md.roads.length < 3 && !md.aero.runways.some((r) => r.here);
     if (!here.name) here.name = md.label || (empty ? 'The Wilds' : 'Somewhere');
+    if (landing) { const a = arrive?.shot ? null : arrive?.pos; landing.name(here.name); landing.sketch(md, a ? md.proj.x(a.lon) : 0, a ? md.proj.z(a.lat) : 0); }
     status('reading the topography…', 0.3);
     // (rooftops taken back out of the topography, where the tiles carry them)
     const relief = await terrainP;
@@ -1546,7 +1565,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     await loadCountries();
     const c = await buildCity(md, terrain, { detail: settings.quality ? 1 : 0.6, texSize: settings.quality ? 4096 : GPU.safe ? 1024 : 2048, sunDir: DAYSKY.sunDir, sunlit: !GPU.safe, split: detailDist() < Infinity, lean: settings.lean, ring, interiors: settings.rooms }, (pp, m) => { status(m, 0.35 + pp * 0.55); viz.activate(pp < 0.1 ? 'water' : pp < 0.4 ? 'buildings' : pp < 0.65 ? 'streets' : pp < 0.75 ? 'trees' : 'skate'); });
     viz.setSkate(c.world.allRails.filter((r) => r.name !== 'roof edge' && r.name !== 'train track'), c.kit.spots);
-    if (!q.has('bot')) await viz.finish();
+    if (!q.has('bot') && !landing) await viz.finish();
     if (signal.aborted) return;
     // presets start you looking at their landmark (before anything settles round the spawn)
     const view = startView(c, presetAt(p.lat, p.lon));
@@ -1880,9 +1899,10 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     if (q.has('prof')) console.log(prof.report());
     hud.setPlace(here.name, p.lat, p.lon);
     mode = 'play';
+    let shotSent: Hunt | null = null;
     setLink(p.lat, p.lon, here.name);
     if (!carry) {
-      const a = arrive, md1 = c.md; arrive = null;
+      const a = arrive, md1 = c.md; arrive = null; shotSent = a?.shot ?? null;
       if (a?.way) setWaypoint({ x: md1.proj.x(a.way.lon), z: md1.proj.z(a.way.lat) });
       huntsHere = [];
       // (what other players have hidden here; and the one that was picked, or came in the link)
@@ -1890,6 +1910,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       else if (a?.shot) say('THAT PHOTO ISN’T FROM HERE', '#ff9ac8', '', 'chat');
       if (cloud.available) void huntsIn(p.lat, p.lon, HALF).then((l) => { if (here.lat === p.lat && here.lon === p.lon) huntsHere = l.filter((h) => !cloud.uid || !h.id.startsWith(`${cloud.uid}_`)); });
     }
+    if (landing) holdForLanding(landing, c, shotSent);
     gscreen.classList.add('hidden');
     viz.stop();
     globe.show(false);
@@ -1909,6 +1930,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     mode = 'globe';
     loadCancel.classList.add('hidden');
     loadMsg.textContent = e instanceof MapError ? e.title : 'COULD NOT BUILD THIS SQUARE';
+    landing?.failed(e instanceof MapError ? e.title.toLowerCase() : 'it couldn’t be drawn');
     loadFill.style.transform = 'scaleX(0)';
     loadErr.innerHTML = `${(e as Error).message || 'Something went wrong loading this square.'}<br/><button class="chip retry">TRY AGAIN</button><button class="chip back">BACK TO THE GLOBE</button>`;
     loadErr.querySelector('.back')!.addEventListener('click', backToGlobe);
@@ -2338,6 +2360,19 @@ async function startBoot() {
   // link that drops straight into a square starts its own region-picked tune instead
   if (mode === 'globe' && settings.menuMusic && !q.has('bot') && walkman && !walkman.playing) walkman.play();
 }
+// the square's on its way behind it (anyone who's been here before goes straight in)
+if (toLanding) {
+  const s = arrive?.shot;
+  try { localStorage.setItem('celplanet.new', '1'); } catch { /* private browsing: they'll see it again */ }
+  landing = new Landing(app, GAME_TITLE, { name: q.get('name')?.slice(0, 80) ?? '', photo: s ? { by: nameOf(s.who), clue: CLUES[s.clue] ?? '' } : null }, () => {
+    landing = null;
+    try { localStorage.setItem('celplanet.been', '1'); localStorage.removeItem('celplanet.new'); } catch { /* the same */ }
+    // (this press is what lets there be sound)
+    audio?.resume();
+    if (mode === 'play') setPaused(false);
+  });
+  void startBoot();
+}
 boot.classList.add('ready');
 boot.querySelector<HTMLElement>('.bmsg')!.textContent = mobile ? 'TAP TO START' : 'CLICK OR PRESS ANY KEY';
 boot.addEventListener('pointerdown', () => void startBoot());
@@ -2436,6 +2471,7 @@ function frame(now: number) {
     return;
   }
   fps.tick(now);
+  if (landing) { fps.gap(); input.poll(); input.consumeEdges(); park(); return; }
   if (q.has('bot')) bot(dt);
   input.poll();
   const f = input.frame;

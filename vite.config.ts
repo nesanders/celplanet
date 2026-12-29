@@ -22,7 +22,7 @@ function precacheManifest(): Plugin {
         for (const f of readdirSync(dir)) {
           const p = join(dir, f), rel = relative(outDir, p).split('\\').join('/');
           if (statSync(p).isDirectory()) { if (rel !== 'dev') walk(p); continue; }
-          if (rel === 'sw.js' || rel === 'precache.json' || rel.endsWith('.md') || rel.startsWith('critics') || rel.startsWith('assets/critics')) continue;
+          if (rel === 'sw.js' || rel === 'precache.json' || rel === 'og.jpg' || rel.endsWith('.md') || rel.startsWith('critics') || rel.startsWith('assets/critics')) continue;
           const buf = readFileSync(p), hash = createHash('sha1').update(buf).digest('hex').slice(0, 12);
           if (rel.endsWith('.wav')) wav[rel] = hash;
           else { files[rel] = hash; bytes += buf.length; }

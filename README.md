@@ -1294,6 +1294,12 @@ until you ask.
   from their own copy of the square, so there's nothing to upload and nothing to moderate. FIND ONE starts one of those
   hidden in this square, people with cameras hand them out too, and the globe screen lists the latest from anywhere.
   Finding one pays the same as any photo, and whoever hid it sees how many have.
+- **Landing** (`src/ui/landing.ts`): somebody who opens a link and has never been here gets a page with a picture of
+  where it goes, what this is, and a button. The square's built behind it on their own device: its streets are roughed
+  out as soon as the map arrives, then comes a screenshot from the spot in the link (or, for a photo to find, the photo).
+  The button works from the start. That first visit is by daylight unless the link says otherwise; anyone who's been
+  before goes straight in. `?landing` shows it regardless. `public/og.jpg` is the picture a chat shows beside any link
+  (the site is static, so it's the same one for every place).
 - **Sharing** (`src/game/sharelink.ts`): SHARE in the pause menu makes a link to this square with what you choose in it:
   game mode or free skate, starting right where you are, the time of day, your waypoint, the photo you're looking for.
   SEND… opens the phone's own share sheet (where the browser has one), EMAIL IT starts an email, COPY LINK copies it.
