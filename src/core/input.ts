@@ -1,6 +1,6 @@
 // Unified input: keyboard + mouse, gamepad and touch all feed the same action state.
 
-export type Action = 'jump' | 'shoot' | 'pass' | 'boost' | 'trick' | 'spray' | 'power' | 'ladder' | 'rocket' | 'map' | 'pause' | 'confirm' | 'back' | 'camReset' | 'track';
+export type Action = 'jump' | 'shoot' | 'pass' | 'boost' | 'trick' | 'spray' | 'power' | 'ladder' | 'rocket' | 'feet' | 'map' | 'pause' | 'confirm' | 'back' | 'camReset' | 'track';
 
 export interface Frame {
   moveX: number; moveY: number; // -1..1, y = forward
@@ -10,7 +10,7 @@ export interface Frame {
   released: Record<Action, boolean>;
 }
 
-const ACTIONS: Action[] = ['jump', 'shoot', 'pass', 'boost', 'trick', 'spray', 'power', 'ladder', 'rocket', 'map', 'pause', 'confirm', 'back', 'camReset', 'track'];
+const ACTIONS: Action[] = ['jump', 'shoot', 'pass', 'boost', 'trick', 'spray', 'power', 'ladder', 'rocket', 'feet', 'map', 'pause', 'confirm', 'back', 'camReset', 'track'];
 const blank = (): Record<Action, boolean> => Object.fromEntries(ACTIONS.map((a) => [a, false])) as Record<Action, boolean>;
 
 // ---------------------------------------------------------------------------
@@ -31,27 +31,27 @@ export interface KeyLayout {
 export const LAYOUTS: KeyLayout[] = [
   {
     id: 'mouse', name: 'KEYS + MOUSE', mouse: true,
-    blurb: 'WASD skate, Space jump, Shift boost (AIR DASH in the air), left click or Q trick (or HITCH behind a car), F or middle click spray paint, E fires a power-up, G puts up a ladder, C fires the rocket jump, mouse looks, R recentres the camera, T skips to the next tune on the Walkman.',
+    blurb: 'WASD skate, Space jump, Shift boost (AIR DASH in the air), left click or Q trick (or HITCH behind a car), F or middle click spray paint, E fires a power-up, G puts up a ladder, C fires the rocket jump, X takes the blades off (and puts them on), mouse looks, R recentres the camera, T skips to the next tune on the Walkman.',
     move: { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'] },
     keys: {
-      Space: ['jump', 'confirm'], ShiftLeft: ['boost'], KeyQ: ['trick'], KeyR: ['camReset'], KeyT: ['track'], KeyE: ['power'], KeyG: ['ladder'], KeyC: ['rocket'], KeyF: ['spray'], KeyP: ['pause'],
+      Space: ['jump', 'confirm'], ShiftLeft: ['boost'], KeyQ: ['trick'], KeyR: ['camReset'], KeyT: ['track'], KeyE: ['power'], KeyG: ['ladder'], KeyC: ['rocket'], KeyX: ['feet'], KeyF: ['spray'], KeyP: ['pause'],
     },
   },
   {
     id: 'twohand', name: 'TWO-HAND', mouse: false,
-    blurb: 'Both hands on the keys. Left: WASD skate, Space jump, Shift boost (AIR DASH in the air). Right: J or I trick, K or L spray paint, H power-up, N ladder, Y rocket jump, U / O turn the camera, ; recentres, T next tune.',
+    blurb: 'Both hands on the keys. Left: WASD skate, Space jump, Shift boost (AIR DASH in the air). Right: J or I trick, K or L spray paint, H power-up, N ladder, Y rocket jump, B blades off and on, U / O turn the camera, ; recentres, T next tune.',
     move: { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'] },
     keys: {
-      Space: ['jump', 'confirm'], ShiftLeft: ['boost'], KeyJ: ['trick'], KeyI: ['trick'], KeyK: ['spray'], KeyL: ['spray'], KeyH: ['power'], KeyN: ['ladder'], KeyY: ['rocket'], KeyT: ['track'],
+      Space: ['jump', 'confirm'], ShiftLeft: ['boost'], KeyJ: ['trick'], KeyI: ['trick'], KeyK: ['spray'], KeyL: ['spray'], KeyH: ['power'], KeyN: ['ladder'], KeyY: ['rocket'], KeyB: ['feet'], KeyT: ['track'],
       KeyU: ['camLeft'], KeyO: ['camRight'], Semicolon: ['camReset'], KeyP: ['pause'],
     },
   },
   {
     id: 'arrows', name: 'ARROWS', mouse: false,
-    blurb: 'Classic arcade. Arrow keys skate; Space jump, Shift boost (AIR DASH in the air), Z or A trick, C or S spray paint, V power-up, B ladder, D rocket jump, Q / E turn the camera, W recentres, T next tune.',
+    blurb: 'Classic arcade. Arrow keys skate; Space jump, Shift boost (AIR DASH in the air), Z or A trick, C or S spray paint, V power-up, B ladder, D rocket jump, F blades off and on, Q / E turn the camera, W recentres, T next tune.',
     move: { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'] },
     keys: {
-      KeyZ: ['trick'], KeyA: ['trick'], KeyX: ['trick'], KeyC: ['spray'], KeyS: ['spray'], KeyV: ['power'], KeyB: ['ladder'], KeyD: ['rocket'], Space: ['jump', 'confirm'], ShiftLeft: ['boost'], KeyT: ['track'],
+      KeyZ: ['trick'], KeyA: ['trick'], KeyX: ['trick'], KeyC: ['spray'], KeyS: ['spray'], KeyV: ['power'], KeyB: ['ladder'], KeyD: ['rocket'], KeyF: ['feet'], Space: ['jump', 'confirm'], ShiftLeft: ['boost'], KeyT: ['track'],
       KeyQ: ['camLeft'], KeyE: ['camRight'], KeyW: ['camReset'], KeyP: ['pause'],
     },
   },
@@ -194,7 +194,7 @@ export class Input {
       if (b(11)) down.camReset = true;
       if (b(10)) down.ladder = true; // left stick click puts up a ladder
       if (b(12)) down.rocket = true; // d-pad up: rocket jump
-      if (b(13)) my -= 1;
+      if (b(13)) down.feet = true; // d-pad down: blades off, blades on
       if (b(14)) mx -= 1;
       if (b(15)) mx += 1;
     }

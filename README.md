@@ -53,6 +53,7 @@ Needs a WebGL2 browser and network access to the map services below.
 | Next Walkman tune | T | RB | ⏭ on the Walkman |
 | Peek at the map (hold) | Tab or M | Back / Select | hold the minimap to peek; tap or click it to open the full map |
 | Pause / menu | Esc or P | Start | II |
+| Blades off / on | X (B two-hand, F arrows) | d-pad down | ON FOOT / BLADES |
 | What's this? | pause menu, then tap | | hold a finger still on the view (away from the buttons) |
 
 Other keyboard layouts (two-hand, arrows) are under Settings in the pause menu (Controls › Layout, along with Invert camera Y).
@@ -72,6 +73,13 @@ jumping, braking, boosting or grabbing a car ends it. They're worth a little, an
 keep a combo alive from one jump to the next (the same one again within 20 s pays nothing). Standing
 still it's a dance that goes on till you skate off, for no points. (`src/game/groundtricks.ts`; the
 poses are in `anim.ts`.)
+
+**On foot.** The blades come off (X, d-pad down, or the ON FOOT button: about a second, and the same to
+put them back). You're a third as fast, jump knee high, and there are no tricks, boost or power-ups; but
+you can climb anything with a side to it by walking into it, as much as five storeys at a time, counted
+from wherever you last stood (the boost bar shows what's left in your arms). Stick along the wall to go
+sideways, away to come down, jump to let go. Fences and rails you go over. You can still paint, take
+photos and talk to people. (`src/game/onfoot.ts`; the poses are in `anim.ts`.)
 
 **Tricks on a rail.** TRICK while grinding hops you into another way of standing on it (frontside,
 soul, royale, makio, unity, fishbrain); pull back as you press for a low one (coffin slide, superman,

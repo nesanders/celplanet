@@ -288,6 +288,9 @@ export class Session implements SkateCtx {
       case 'train': a.fx('whoosh', 0.7 * v, 0.55, pan); a.fx('sfxRattle', 0.5 * v, 0.6, pan); a.fx('ahh', 0.35 * v, 1.25, pan); break;
       case 'jump': a.fx('sfxPop', 0.6 * v, 1, pan); a.fx('thump', 0.15 * v, 1.4, pan); break;
       case 'land': a.fx('sfxWheels', 0.75 * v, 1.1 - vol * 0.2, pan); a.fx('land', 0.3 * v, 1, pan); break;
+      case 'step': a.fx('thump', 0.2 * v, 1.9, pan); break;
+      case 'unclip': a.fx('tick', 0.35 * v, 1.3, pan); a.fx('sfxPop', 0.25 * v, 1.5, pan); break;
+      case 'clip': a.fx('clank', 0.22 * v, 1.7, pan); a.fx('tick', 0.3 * v, 0.9, pan); break;
       case 'bonk': a.fx('clank', 0.35 * v, 0.7, pan); a.fx('thump', 0.5 * v, 0.8, pan); break;
       case 'bail': a.fx('sfxSwat', 0.6 * v, 0.6, pan); a.fx('land', 0.8 * v, 0.8, pan); break;
       case 'trick': a.fx('whoosh', 0.45 * v, 1.2, pan); break;
@@ -340,7 +343,7 @@ export class Session implements SkateCtx {
    */
   private wheels(dt: number) {
     const p = this.player, a = this.audio;
-    const on = p.grounded && p.state === 'skate';
+    const on = p.grounded && p.state === 'skate' && !p.foot;
     const hs = on ? Math.hypot(p.vel.x, p.vel.z) : 0;
     const k = p.rough;
     if (a?.ready) {
@@ -386,6 +389,9 @@ export class Session implements SkateCtx {
       if (m > 1) { it.moveX /= m; it.moveZ /= m; }
       it.jump = f.down.jump; it.jumpPressed = f.pressed.jump;
       it.boost = f.down.boost; it.trickPressed = f.pressed.trick; it.trick = f.down.trick;
+      if (f.pressed.feet && this.canAct() && this.respawnT <= 0) p.toggleFoot(this);
+      // (no power-ups on foot, nor any use for boost)
+      if (p.foot || p.swapT > 0) f.pressed.power = f.pressed.ladder = f.pressed.rocket = f.pressed.boost = it.boost = false;
     } else { it.moveX = it.moveZ = 0; it.jump = it.jumpPressed = it.boost = it.trickPressed = it.trick = false; }
 
     this.world.focus(p.pos.x, p.pos.z, 26);

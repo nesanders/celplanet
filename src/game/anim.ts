@@ -59,6 +59,10 @@ export interface AnimInput {
   ground?: { id: GroundPose; t: number; side: 1 | -1 } | null;
   /** walking rather than skating: where in the stride (radians, a step every π) */
   walk?: number;
+  /** climbing by hand: which hand's up (radians, a reach every π) */
+  climb?: number;
+  /** bent down over your boots, changing: how far through it, 0..1 */
+  swap?: number;
 }
 
 const _ka = new THREE.Vector3(), _kb = new THREE.Vector3(), _kc = new THREE.Vector3(), _kd = new THREE.Vector3();
@@ -194,7 +198,7 @@ export class Animator {
     this.dribbleContact = false;
     for (const j of JOINTS) this.set(j, 0, 0, 0);
     this.hipT[0] = 0; this.hipT[1] = 0; this.hipT[2] = 0;
-    const idle = a.state === 'skate' && a.speed < 0.9 && !a.hasBall && !a.guard;
+    const idle = a.state === 'skate' && a.swap === undefined && a.speed < 0.9 && !a.hasBall && !a.guard;
     this.idleT = idle ? this.idleT + dt : 0;
 
     const speedK = clamp(a.speed / 11, 0, 1.4);
@@ -204,7 +208,9 @@ export class Animator {
     // ---------------- lower body / locomotion
     const trick = a.state === 'skate' ? a.ground ?? null : null;
     this.free = null; this.heel[0] = this.heel[1] = 0;
-    if (trick) this.onGround(dt, trick, beat, beatPh, a.lean);
+    if (a.climb !== undefined) this.climbing(a.climb);
+    else if (a.swap !== undefined) this.changing(a.swap);
+    else if (trick) this.onGround(dt, trick, beat, beatPh, a.lean);
     else if (a.state === 'skate') this.locomotion(dt, a, speedK, beat, beatPh);
     else if (a.state === 'air') this.air(a);
     else if (a.state === 'grind') this.grind(a);
@@ -465,6 +471,28 @@ export class Animator {
     this.set('torso', 0.05, s * 0.24, -c * 0.05);
     this.set('armL', 0.05 + s * 0.6, 0, 0.16); this.set('armR', 0.05 - s * 0.6, 0, -0.16);
     this.set('foreL', -0.45 + Math.min(0, s) * 0.4, 0, 0); this.set('foreR', -0.45 - Math.max(0, s) * 0.4, 0, 0);
+  }
+
+  /** flat to the wall, hand over hand, the knee on the other side coming up after it */
+  private climbing(ph: number) {
+    const s = Math.sin(ph), l = (1 + s) / 2, r = 1 - l;
+    this.set('body', 0.05, 0, s * 0.07); this.set('torso', -0.06, 0, -s * 0.12); this.set('head', -0.28, 0, 0);
+    this.set('armL', -2.05 - l * 0.85, 0, 0.12 + r * 0.22); this.set('armR', -2.05 - r * 0.85, 0, -0.12 - l * 0.22);
+    this.set('foreL', -0.25 - r * 1.05, 0, 0); this.set('foreR', -0.25 - l * 1.05, 0, 0);
+    this.set('legL', -0.35 - r * 1.15, 0.35, 0.18); this.set('legR', -0.35 - l * 1.15, -0.35, -0.18);
+    this.set('shinL', 0.6 + r * 1.2, 0, 0); this.set('shinR', 0.6 + l * 1.2, 0, 0);
+    this.hipT[2] = 0.06;
+  }
+
+  /** down on your haunches with a hand to each boot, a tug at them, and up again */
+  private changing(u: number) {
+    const k = clamp(Math.min(u / 0.24, (1 - u) / 0.24), 0, 1), e = k * k * (3 - 2 * k), tug = Math.sin(u * 42) * 0.09 * e;
+    this.hipT[1] = -0.5 * e; this.hipT[2] = -0.12 * e;
+    this.set('legL', -1.95 * e, 0.25 * e, 0.22 * e); this.set('legR', -1.95 * e, -0.25 * e, -0.22 * e);
+    this.set('shinL', 2.15 * e, 0, 0); this.set('shinR', 2.15 * e, 0, 0);
+    this.set('body', 0.18 * e, 0, 0); this.set('torso', 0.72 * e, 0, tug * 0.5); this.set('head', 0.2 * e, 0, 0);
+    this.set('armL', -0.85 * e + tug, 0, 0.1); this.set('armR', -0.85 * e - tug, 0, -0.1);
+    this.set('foreL', -0.25 * e, 0, 0); this.set('foreR', -0.25 * e, 0, 0);
   }
 
   /** the arms are taken up by what's being carried, whatever the legs do */

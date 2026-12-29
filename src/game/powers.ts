@@ -267,7 +267,7 @@ export class PowerTrade implements Actor {
     const P = ses.player, f = ses.frame;
     P.towed = !!this.hitched;
     if (!this.hitched) {
-      if (f?.pressed.trick && this.on('hitch') && ses.canAct() && !ses.lock && P.grounded && P.state === 'skate') {
+      if (f?.pressed.trick && this.on('hitch') && ses.canAct() && !ses.lock && P.grounded && P.state === 'skate' && !P.foot && P.swapT <= 0) {
         const c = this.carToGrab(ses);
         if (c) {
           this.hitched = c; this.hitchT = 0; P.towed = true; P.ground.stop();

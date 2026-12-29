@@ -260,8 +260,8 @@ function drawKeyHints() {
   const rows: [string, string, string?][] = !on ? [] : [
     [keysFor(L, 'move').join(''), 'skate'],
     [k('jump'), 'jump'],
-    [k('boost'), 'boost'],
-    [L.mouse ? `${k('trick')} / CLICK` : k('trick'), 'trick, in the air or rolling'],
+    [k('feet'), session?.player.foot ? 'blades on' : 'blades off: climb walls', session?.player.foot ? 'lit' : ''],
+    ...(session?.player.foot ? [] : [[k('boost'), 'boost'], [L.mouse ? `${k('trick')} / CLICK` : k('trick'), 'trick, in the air or rolling']] as [string, string][]),
     [k('spray') + (L.mouse ? ' / MID' : ''), 'spray paint', near ? 'lit' : ''],
     ...(mag?.held ? [[k('power'), 'MAG power-up', 'lit'] as [string, string, string]] : []),
     ...(powers?.on('rocket') ? [[k('rocket'), 'rocket jump', powers.rocketCharge >= 1 ? 'lit' : ''] as [string, string, string]] : []),
@@ -1310,7 +1310,7 @@ function teardown() {
   chatter?.dispose(); chatter = null;
   fullMap?.dispose(); fullMap = null;
   busy.stop();
-  document.body.classList.remove('has-mag', 'has-ladder', 'has-rocket');
+  document.body.classList.remove('has-mag', 'has-ladder', 'has-rocket', 'on-foot');
   audio?.loop('roll', 0); audio?.loop('falls', 0); audio?.loop('jet', 0); audio?.loop('prop', 0);
   scene = null; city = null; session = null; traffic = null; trains = null; boats = null; flights = null; crowd = null; locals = null; fauna = null; clutter = null; graffiti = null; hud.forget(); sky = null;
   // (the lights know their scene: holding them kept the whole old square alive on the globe)
@@ -2524,6 +2524,7 @@ function frame(now: number) {
   if (mag) {
     mag.keyLabel = input.lastDevice === 'touch' ? 'MAG' : input.lastDevice === 'gamepad' ? 'Y' : (keysFor(input.layout, 'power')[0] ?? 'E');
     document.body.classList.toggle('has-mag', mag.held);
+    document.body.classList.toggle('on-foot', !!session?.player.foot); touch.setFeet(!!session?.player.foot);
   }
   if (stores) stores.keys = input.lastDevice === 'touch' ? 'TAP TO TRADE · ✕ TO LEAVE' : input.lastDevice === 'gamepad' ? 'A: TRADE · B: LEAVE' : 'ENTER / SPACE: TRADE · ESC: LEAVE';
   // HITCH: say so when there's a car to grab

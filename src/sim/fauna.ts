@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../core/math';
 import { View } from '../render/view';
 import { uploadUsed } from '../render/instdirty';
@@ -300,8 +301,18 @@ const none = () => ({ limb: bake([{ g: sphere(0.01, 0, 0, 0, 1, 1, 1, 5), c: EYE
 function pelican() {
   const b = bird({ s: 3.5, c: 0xf6efe0, wing: 0x8a7c84, tail: 0x5a4e5c, head: 0xfff2c8, beak: 0xff9a3a, neck: 0.15, legs: 0.09 }), P: Part[] = [], add = (g: THREE.BufferGeometry, c: number) => P.push({ g, c, paint: false }), s = 3.5, by = 0.19, hy = by + 0.23, hz = 0.17;
   add(sphere(0.11 * s, 0, by * s, 0, 1, 0.95, 1.45, 12), 0xf6efe0); add(box(0.12 * s, 0.03 * s, 0.16 * s, 0, (by + 0.02) * s, -0.19 * s).rotateX(0.2), 0x5a4e5c); add(strut(0.034 * s, 0.055 * s, by * s, 0.08 * s, hy * s, (hz - 0.01) * s, 8), 0xf6efe0); add(sphere(0.066 * s, 0, hy * s, hz * s, 1, 1, 1.1, 9), 0xfff2c8);
-  add(new THREE.ConeGeometry(0.024 * s, 0.3 * s, sides(6)).scale(1.25, 1, 0.6).rotateX(Math.PI / 2 + 0.42).translate(0, (hy - 0.07) * s, (hz + 0.185) * s), 0xff9a3a); add(sphere(0.055 * s, 0, (hy - 0.095) * s, (hz + 0.13) * s, 0.62, 0.8, 2, 9).rotateX(0), 0xffc05a);
-  for (const sx of [-1, 1]) { add(sphere(0.018 * s, sx * 0.05 * s, (hy + 0.015) * s, (hz + 0.03) * s, 1, 1, 1, 6), 0xffffff); add(sphere(0.011 * s, sx * 0.058 * s, (hy + 0.017) * s, (hz + 0.036) * s, 1, 1, 1, 5), EYE); add(new THREE.CylinderGeometry(0.03, 0.03, 0.34, sides(5)).translate(sx * 0.13, 0.17, 0), 0xff8a3c); add(box(0.16, 0.03, 0.22, sx * 0.13, 0.015, 0.06), 0xff8a3c); }
+  // the bill: a long flat top with a hook at its tip, and the pouch slung under it from the tip back to the throat
+  const Y = hy * s - 0.03, Z = hz * s + 0.12, L = 0.98, dip = 0.3, at = (t: number): [number, number] => [Y - t * L * dip, Z + t * L];
+  /** skin over rings along the bill: how wide, how far above its line and how far below at each */
+  const loft = (n: number, ring: (t: number) => [w: number, up: number, down: number]) => {
+    const K = 10, P3: number[] = [], pt = (i: number, k: number): number[] => { const t = i / n, [w, u, d] = ring(t), [y, z] = at(t), a = (k / K) * Math.PI * 2, sn = Math.sin(a); return [Math.cos(a) * w, y + (sn > 0 ? sn * u : sn * d), z]; };
+    for (let i = 0; i < n; i++) for (let k = 0; k < K; k++) { const A = pt(i, k), B = pt(i, k + 1), C = pt(i + 1, k), D = pt(i + 1, k + 1); P3.push(...A, ...B, ...C, ...B, ...D, ...C); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P3, 3)); const m = mergeVertices(g, 1e-4); m.computeVertexNormals(); return m;
+  };
+  add(loft(8, (t) => { const k = Math.sqrt(Math.min(1, (1 - t) * 6)); return [(0.105 - 0.045 * t) * k, 0.05 * (1 - 0.55 * t) * k, 0.012]; }), 0xffd25a);
+  add(loft(9, (t) => { const u = Math.min(1, t / 0.94), k = Math.sin(Math.PI * Math.pow(u, 0.62)); return [Math.max(0.004, 0.095 * Math.pow(Math.max(0, 1 - u), 0.45) * Math.min(1, 0.55 + u * 3)), 0.004, 0.06 * (1 - u) + 0.2 * Math.max(0, k)]; }), 0xff7f3a);
+  { const [y, z] = at(1); add(new THREE.ConeGeometry(0.027, 0.085, sides(6)).rotateX(Math.PI * 0.9).translate(0, y - 0.022, z - 0.034), 0xe8452f); }
+  for (const sx of [-1, 1]) { add(sphere(0.018 * s, sx * 0.05 * s, (hy + 0.02) * s, (hz + 0.03) * s, 1, 1, 1, 6), 0xffffff); add(sphere(0.011 * s, sx * 0.058 * s, (hy + 0.017) * s, (hz + 0.036) * s, 1, 1, 1, 5), EYE); add(new THREE.CylinderGeometry(0.03, 0.03, 0.34, sides(5)).translate(sx * 0.13, 0.17, 0), 0xff8a3c); add(box(0.16, 0.03, 0.22, sx * 0.13, 0.015, 0.06), 0xff8a3c); }
   return { ...b, body: bake(P) };
 }
 /** hauled out on its belly, head up, flippers at its sides */

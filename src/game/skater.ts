@@ -3,6 +3,7 @@ import { PHYS, STYLE, TUNE } from '../config';
 import { clamp, closestT, damp, dampAngle, hLen, wrapAngle } from '../core/math';
 import { GrindTricks } from './grindtricks';
 import { GroundTricks } from './groundtricks';
+import { Blades, bladesAt, CLIMB, CLIMB_MAX, HOP, ledge, SWAP, WALK } from './onfoot';
 import { Rail, WallSeg, type Updraft, type World } from '../world/collision';
 import { Booster } from './booster';
 import { CharacterModel, Look } from './character';
@@ -132,6 +133,44 @@ export class Skater {
   private climbCd = 0;
   /** the way the body faces on the wall (for the model), smoothed */
   private readonly climbFwd = new THREE.Vector3(0, 1, 0);
+  /** out of the blades (onfoot.ts); and while that's changing, how many seconds are left of it */
+  foot = false;
+  swapT = 0;
+  private blades: Blades | null = null;
+  private bladesWere = 'boots';
+  /** on foot: the height you last stood at, that five storeys are counted from */
+  private climbFrom = 0;
+  private pressed = 0; private pressAt = -1; private stride = 0;
+  /** what's left in your arms, 0..1 */
+  get reach() { return this.state === 'climb' && this.wall?.name !== 'ladder' ? clamp(1 - (this.pos.y - this.climbFrom) / CLIMB_MAX, 0, 1) : 1; }
+  /** anything there is to hold on to can be climbed: MAG's on, there's a ladder about, or you're on foot */
+  private grips(ctx: SkateCtx) { return this.foot || this.mag > 0 || ctx.world.ladders > 0; }
+
+  /** take the blades off, or put them on again: only standing on something (it takes a second) */
+  toggleFoot(ctx: SkateCtx): boolean {
+    if (this.swapT > 0 || !this.grounded || this.state !== 'skate' || this.stun > 0 || this.towed) return false;
+    this.bankCombo(ctx); this.ground.stop(); this.mag = 0; this.boosting = false;
+    this.foot = !this.foot; this.swapT = SWAP;
+    this.blades ??= new Blades(this.def.look);
+    ctx.sfx('stroke', this.pos, 0.6);
+    return true;
+  }
+  /** partway through: stood still, boots changed on the way */
+  private changing(dt: number, ctx: SkateCtx) {
+    const it = this.intent;
+    // (knocked over in the middle of it: they're off, or on, and that's that)
+    this.swapT = this.stun > 0 ? 0 : Math.max(0, this.swapT - dt);
+    it.moveX = it.moveZ = 0; it.jump = it.jumpPressed = it.boost = it.trick = it.trickPressed = false;
+    this.jumpBuffer = 0;
+    if (this.grounded) { const k = Math.exp(-7 * dt); this.vel.x *= k; this.vel.z *= k; }
+    const q = bladesAt(this.foot, 1 - this.swapT / SWAP);
+    if (q.at === this.bladesWere) return;
+    this.bladesWere = q.at;
+    if (!!this.model.look.onFoot === q.boots) this.setLook(this.def.look);
+    this.blades?.put(this.model, q.at);
+    ctx.sfx(q.at === 'hands' ? 'unclip' : 'clip', this.pos);
+  }
+
   /** what's left of the power-up's show spin, radians */
   private flourish = 0;
   /** a trick on the ground: a leg up, backwards, a dance */
@@ -171,6 +210,7 @@ export class Skater {
   constructor(public def: SkaterDef) {
     this.model = new CharacterModel(def.look);
     this.booster.attach(this.model);
+    this.booster.off = this.pos;
     this.model.animator.style = def.tricks ?? DEFAULT_STYLE;
     const sg = new THREE.PlaneGeometry(1.5, 1.5);
     sg.rotateX(-Math.PI / 2);
@@ -187,7 +227,9 @@ export class Skater {
   setLook(look: Look) {
     const old = this.model;
     this.booster.detach();
-    const m = new CharacterModel(look);
+    const boots = this.bladesWere === 'boots';
+    for (const b of this.blades?.pair ?? []) b.removeFromParent();
+    const m = new CharacterModel(boots ? look : { ...look, onFoot: true });
     m.animator.style = old.animator.style;
     m.animator.dances = old.animator.dances;
     m.root.position.copy(old.root.position);
@@ -201,9 +243,11 @@ export class Skater {
     old.root.parent?.add(m.root);
     old.root.removeFromParent();
     disposeTree(old.root);
+    if (look.wheel !== this.def.look.wheel && this.blades) { this.blades.dispose(); this.blades = new Blades(look); }
     this.def = { ...this.def, look };
     this.model = m;
-    this.booster.attach(m);
+    if (boots) this.booster.attach(m);
+    this.blades?.put(m, this.bladesWere as 'boots' | 'hands' | 'belt');
   }
 
   /** how high above whatever is below (for the glider: it needs room to open) */
@@ -355,6 +399,8 @@ export class Skater {
 
   update(dt: number, ctx: SkateCtx) {
     const it = this.intent;
+    if (this.swapT > 0) this.changing(dt, ctx);
+    if (this.grounded) this.climbFrom = this.pos.y;
     this.keepInside(ctx.world.half);
     this.unstick(ctx);
     this.railCd -= dt; this.wallBonk -= dt; this.wallCd -= dt; this.padCd -= dt; this.climbCd -= dt;
@@ -461,20 +507,27 @@ export class Skater {
     const mx = canControl ? it.moveX : 0, mz = canControl ? it.moveZ : 0;
     const mag = Math.min(1, Math.hypot(mx, mz));
 
-    this.boosting = canControl && it.boost && !this.exhausted && this.boost > 0.02 && mag > 0.2;
+    this.boosting = canControl && it.boost && !this.foot && !this.exhausted && this.boost > 0.02 && mag > 0.2;
     this.braking = false;
     this.pushing = mag > 0.15 ? (this.boosting ? 1 : mag) : 0;
     if (this.grounded) {
       this.coyote = 0.12;
       this.airTime = 0;
       // under MAG traction the wheels hold on anything short of a wall
-      const steep = this.normal.y < (this.mag > 0 ? 0.2 : 0.82);
+      const steep = this.normal.y < (this.mag > 0 ? 0.2 : this.foot ? 0.55 : 0.82);
       this.parked = false;
       const hs = hLen(this.vel);
       // what's under the wheels (on the open ground; roofs, decks and ramps skate as they always have)
       this.rough = (w.roughAt(this.pos.x, this.pos.z) as SurfaceClass) && !w.surfaceAt(this.pos.x, this.pos.z, this.pos.y + 0.1) ? w.roughAt(this.pos.x, this.pos.z) as SurfaceClass : 0;
       const feel = SURFACE_FEEL[this.rough];
-      if (!steep) {
+      if (this.foot && !steep) {
+        // on your own two feet you go where you're told, and stop when you're told
+        const k = 1 - Math.exp(-13 * dt);
+        this.vel.x += (mx * WALK - this.vel.x) * k; this.vel.z += (mz * WALK - this.vel.z) * k;
+        this.parked = mag <= 0.1 && hLen(this.vel) < 0.3;
+        if (this.parked) this.vel.set(0, 0, 0);
+        this.vel.y = -(this.normal.x * this.vel.x + this.normal.z * this.vel.z) / this.normal.y;
+      } else if (!steep) {
         const maxS = (this.boosting ? PHYS.boostSpeed * Math.min(1, feel.max + 0.15) : PHYS.maxSpeed * PHYS.cruise * (1 - 0.18 * this.tired) * feel.max * Math.max(0.35, mag));
         let speed = hs;
         let yaw = hs > 0.6 ? Math.atan2(this.vel.x, this.vel.z) : this.facing;
@@ -516,7 +569,7 @@ export class Skater {
         this.vel.z += mz * 6 * dt;
       }
       const hsNow = hLen(this.vel);
-      if (canControl && it.trickPressed && !this.towed && !this.boosting && !this.braking && this.normal.y > LEVEL) this.ground.press(hsNow, this.model.animator.dances);
+      if (canControl && it.trickPressed && !this.foot && !this.towed && !this.boosting && !this.braking && this.normal.y > LEVEL) this.ground.press(hsNow, this.model.animator.dances);
       if (hsNow > 1) this.facing = dampAngle(this.facing, Math.atan2(this.vel.x, this.vel.z), 18, dt);
       else if (mag > 0.2) this.facing = dampAngle(this.facing, Math.atan2(mx, mz), 10, dt);
     } else {
@@ -525,7 +578,7 @@ export class Skater {
       // jump again in the air: open the glider (with room below), or let go of it
       if (canControl && it.jumpPressed && this.state === 'air' && this.coyote <= 0) {
         if (this.gliding) this.setGlide(false, ctx);
-        else if (this.canGlide && this.airTime > 0.15 && this.heightAbove(ctx) > 2.5) this.setGlide(true, ctx);
+        else if (this.canGlide && !this.foot && this.airTime > 0.15 && this.heightAbove(ctx) > 2.5) this.setGlide(true, ctx);
         this.jumpBuffer = 0;
       }
     }
@@ -566,17 +619,17 @@ export class Skater {
         this.vel.x += mx * ac * dt;
         this.vel.z += mz * ac * dt;
         const after = hLen(this.vel);
-        const cap = Math.max(before, PHYS.maxSpeed);
+        const cap = Math.max(before, this.foot ? WALK : PHYS.maxSpeed);
         if (after > cap) { this.vel.x *= cap / after; this.vel.z *= cap / after; }
       }
-      if (canControl && it.trickPressed) this.doTrick(ctx);
+      if (canControl && it.trickPressed && !this.foot) this.doTrick(ctx);
       if (this.boosting) { this.vel.x *= 1 + 0.4 * dt; this.vel.z *= 1 + 0.4 * dt; }
     }
 
     if (canControl && this.jumpBuffer > 0 && (this.grounded || this.coyote > 0) && this.state !== 'stun') {
       this.jumpBuffer = 0;
       this.coyote = 0;
-      const j = PHYS.jumpSpeed * (this.jumpScale?.('ground') ?? 1);
+      const j = this.foot ? HOP : PHYS.jumpSpeed * (this.jumpScale?.('ground') ?? 1);
       if (this.normal.y > 0.8) this.vel.y = Math.max(this.vel.y, 0) + j;
       else { this.vel.addScaledVector(this.normal, j * 0.55); this.vel.y += j * 0.55; }
       this.leaveGround(ctx, false);
@@ -594,10 +647,10 @@ export class Skater {
     if (this.state === 'climb') return;
     if (this.state !== 'grind') this.pushOut(ctx);
 
-    if (!this.grounded && this.state === 'air') this.railAssist(dt, w, ctx);
+    if (!this.grounded && this.state === 'air' && !this.foot) this.railAssist(dt, w, ctx);
     // under traction, pressing into a wall close by (the body keeps you a hand's width off it) grabs it
-    if ((this.state === 'air' || this.state === 'skate') && (this.mag > 0 || ctx.world.ladders > 0) && this.climbCd <= 0 && this.tryClimb(ctx)) return;
-    if (!this.grounded && this.state === 'air' && this.wallCd <= 0) this.tryWallRide(ctx);
+    if ((this.state === 'air' || this.state === 'skate') && this.grips(ctx) && this.climbCd <= 0 && this.tryClimb(ctx)) return;
+    if (!this.grounded && this.state === 'air' && !this.foot && this.wallCd <= 0) this.tryWallRide(ctx);
   }
 
   /** blocked by a wall: slide along it (any angle), bouncing off a little if hit head on */
@@ -630,12 +683,12 @@ export class Skater {
     }
     if (this.grounded) {
       // traction: the slope barely drags (you can stop and stand on a pyramid's face)
-      v.y -= PHYS.gravity * h * (this.mag > 0 ? 0.12 : 1);
+      v.y -= PHYS.gravity * h * (this.mag > 0 || this.foot ? 0.12 : 1);
       const vn = v.dot(this.normal);
       v.addScaledVector(this.normal, -vn);
       let nx = p.x + v.x * h, nz = p.z + v.z * h;
       let gNew = w.groundAt(nx, nz, p.y);
-      if (gNew - p.y > PHYS.stepHeight && (this.mag > 0 || w.ladders > 0) && this.tryClimb(ctx)) return;
+      if (gNew - p.y > PHYS.stepHeight && this.grips(ctx) && this.tryClimb(ctx)) return;
       if (gNew - p.y > PHYS.stepHeight) {
         if (this.slide(ctx, nx, nz, true)) { nx = p.x + v.x * h; nz = p.z + v.z * h; gNew = w.groundAt(nx, nz, p.y); }
         if (gNew - p.y > PHYS.stepHeight) {
@@ -659,7 +712,7 @@ export class Skater {
       const disp = Math.hypot(nx - p.x, nz - p.z);
       const predY = p.y + v.y * h;
       // (rolled up to the lip of a bowl you drop in; jump it to clear it or land on the coping)
-      if (predY > gNew + 0.02 + disp * (this.mag > 0 ? 2.5 : 0.6) && !w.dropsIn(nx, nz, v)) {
+      if (predY > gNew + 0.02 + disp * (this.mag > 0 ? 2.5 : this.foot ? 1.3 : 0.6) && !w.dropsIn(nx, nz, v)) {
         p.set(nx, predY, nz);
         this.leaveGround(ctx, true);
         return;
@@ -675,7 +728,7 @@ export class Skater {
       let nx = p.x + v.x * h, nz = p.z + v.z * h;
       let ny = p.y + v.y * h;
       let gNew = w.groundAt(nx, nz, Math.max(ny, p.y));
-      if (gNew - Math.max(ny, p.y) > PHYS.stepHeight && (this.mag > 0 || w.ladders > 0) && this.tryClimb(ctx)) return;
+      if (gNew - Math.max(ny, p.y) > PHYS.stepHeight && this.grips(ctx) && this.tryClimb(ctx)) return;
       if (gNew - Math.max(ny, p.y) > PHYS.stepHeight) {
         if (this.slide(ctx, nx, nz, false)) { nx = p.x + v.x * h; nz = p.z + v.z * h; gNew = w.groundAt(nx, nz, Math.max(ny, p.y)); }
         if (gNew - Math.max(ny, p.y) > PHYS.stepHeight) {
@@ -769,6 +822,17 @@ export class Skater {
       const ry = r.a.y + (r.b.y - r.a.y) * t;
       const above = ry - p.y;
       if (above < 0.1 || above > 1.7) continue;
+      if (this.foot) {
+        // a rail in your way: a hand on it and over
+        if (this.railCd > 0) continue;
+        const it = this.intent, sg = (Math.abs(sPrev) > 1e-3 ? sPrev : sNow) >= 0 ? 1 : -1, into = -(it.moveX * lx + it.moveZ * lz) * sg;
+        if (into > 0.45 && above < 1.4 && t > 0 && t < 1 && this.stun <= 0) {
+          this.leaveGround(ctx, false); this.railCd = 0.7;
+          v.set(it.moveX * WALK, Math.sqrt(2 * PHYS.gravity * (above + 0.18)), it.moveZ * WALK);
+          this.model.animator.trigger('jump'); ctx.sfx('jump', p, 0.4);
+          return;
+        }
+      }
       if (crossed || (Math.abs(sPrev) > 1e-3 && t > 0 && t < 1)) { const sg = sPrev >= 0 ? 1 : -1; nx = lx * sg; nz = lz * sg; }
       else if (d > 1e-4) { nx /= d; nz /= d; } else { nx = lx; nz = lz; }
       const vn = v.x * nx + v.z * nz;
@@ -791,7 +855,7 @@ export class Skater {
   }
 
   private bonk(ctx: SkateCtx, impact: number) {
-    if (impact > 6 && this.wallBonk <= 0) {
+    if (impact > 6 && this.wallBonk <= 0 && !this.foot) {
       this.wallBonk = 0.3;
       ctx.sfx('bonk', this.pos, Math.min(1, impact / 15));
     }
@@ -1121,7 +1185,9 @@ export class Skater {
     if (this.climbCd > 0 || this.state === 'stun' || this.state === 'grind') return false;
     const p = this.pos, v = this.vel, it = this.intent;
     let best: WallSeg | null = null, bd = Infinity;
-    const ladderOnly = this.mag <= 0;
+    const ladderOnly = this.mag <= 0 && !this.foot;
+    // (on foot only what you walk into and keep on walking into)
+    if (this.foot && (!ctx.canAct() || Math.hypot(it.moveX, it.moveZ) < 0.5)) return false;
     for (const w of ctx.world.walls) {
       if (ladderOnly && w.name !== 'ladder') continue;
       if (w.top - w.base < 2.5) continue;
@@ -1129,16 +1195,30 @@ export class Skater {
       if (along < 0.15 || along > w.len - 0.15 || across < -0.3 || across > 1.1) continue;
       if (p.y < w.base - 0.6 || p.y > w.top - 0.5) continue;
       const into = -(v.x * w.nx + v.z * w.nz), push = -(it.moveX * w.nx + it.moveZ * w.nz);
-      if (into < 0.5 && push < 0.3) continue;
+      if (this.foot ? push < 0.45 : into < 0.5 && push < 0.3) continue;
       // (nor one with the building next door hard up against it there)
       if (buried(ctx.world, p.x + w.nx * (0.38 - across), p.y, p.z + w.nz * (0.38 - across))) continue;
       if (Math.abs(across - 0.38) < bd) { bd = Math.abs(across - 0.38); best = w; }
+    }
+    if (this.foot) {
+      best ??= ledge(ctx.world, p, it.moveX, it.moveZ);
+      if (!best) return false;
+      // (room for you between it and what's behind)
+      const back = 0.38 - best.across(p);
+      if (buried(ctx.world, p.x + best.nx * back, p.y, p.z + best.nz * back)) return false;
+      if (this.grounded) {
+        if (ctx.time - this.pressAt > 0.1) this.pressed = ctx.time;
+        this.pressAt = ctx.time;
+        if (ctx.time - this.pressed < 0.14) return false;
+      } else this.climbFrom = Math.min(this.climbFrom, p.y);
+      if (best.name !== 'ladder' && p.y >= this.climbFrom + CLIMB_MAX) return false;
     }
     if (!best) return false;
     const w = best;
     const into = Math.max(0, -(v.x * w.nx + v.z * w.nz));
     this.climbAlong = v.x * w.dx + v.z * w.dz;
-    this.climbUp = Math.max(v.y, into * 0.9, 4);
+    this.climbUp = this.foot ? CLIMB * 0.6 : Math.max(v.y, into * 0.9, 4);
+    if (this.foot) this.climbAlong = 0;
     this.state = 'climb';
     this.wall = w;
     this.grounded = false;
@@ -1147,8 +1227,8 @@ export class Skater {
     p.x += w.nx * (0.38 - w.across(p)); p.z += w.nz * (0.38 - w.across(p));
     p.y = Math.max(p.y, w.base + 0.05);
     this.facing = Math.atan2(-w.nx, -w.nz);
-    this.model.animator.trigger('land', 4);
-    ctx.sfx(w.name === 'ladder' ? 'grindStart' : 'magGrab', p);
+    this.model.animator.trigger('land', this.foot ? 1 : 4);
+    ctx.sfx(w.name === 'ladder' ? 'grindStart' : this.foot ? 'step' : 'magGrab', p);
     return true;
   }
 
@@ -1164,11 +1244,14 @@ export class Skater {
     const into = canControl ? -(it.moveX * w.nx + it.moveZ * w.nz) : 0;
     const up = ladder ? (into < -0.3 ? into : canControl ? Math.min(1, Math.hypot(it.moveX, it.moveZ)) : 0) : into;
     const side = canControl && !ladder ? it.moveX * w.dx + it.moveZ * w.dz : 0;
-    this.boosting = canControl && it.boost && !this.exhausted && this.boost > 0.02 && Math.hypot(up, side) > 0.2;
-    const top = ladder ? (this.boosting ? 7 : 4.5) : this.boosting ? 16 : 10;
+    this.boosting = canControl && it.boost && !this.foot && !this.exhausted && this.boost > 0.02 && Math.hypot(up, side) > 0.2;
+    const top = this.foot ? CLIMB : ladder ? (this.boosting ? 7 : 4.5) : this.boosting ? 16 : 10;
     // magnetic grip: with nothing on the stick you hold still where you are
-    this.climbUp = damp(this.climbUp, clamp(up, -1, 1) * top, Math.abs(up) > 0.1 ? 3 : 6, dt);
-    this.climbAlong = damp(this.climbAlong, clamp(side, -1, 1) * top * 0.8, Math.abs(side) > 0.1 ? 3 : 6, dt);
+    const grip = this.foot ? 14 : 3;
+    this.climbUp = damp(this.climbUp, clamp(up, -1, 1) * top, Math.abs(up) > 0.1 ? grip : Math.max(6, grip), dt);
+    this.climbAlong = damp(this.climbAlong, clamp(side, -1, 1) * top * 0.8, Math.abs(side) > 0.1 ? grip : Math.max(6, grip), dt);
+    // five storeys, and your arms have had enough: along, or down, or off
+    if (this.foot && !ladder && this.climbUp > 0 && p.y + this.climbUp * dt > this.climbFrom + CLIMB_MAX) this.climbUp = 0;
     this.pushing = Math.min(1, Math.hypot(up, side));
     p.y += this.climbUp * dt;
     let along = w.along(p) + this.climbAlong * dt;
@@ -1216,7 +1299,8 @@ export class Skater {
     };
     // over the top: pop onto the roof
     if (p.y >= w.top - 0.05 && this.climbUp > 0) {
-      p.y = w.top + 0.2;
+      p.y = w.top + (this.foot ? 0.06 : 0.2);
+      if (this.foot) { out(-w.nx * 2.5, 2.3, -w.nz * 2.5); ctx.sfx('step', p); return; }
       out(-w.nx * 4.5 + w.dx * this.climbAlong * 0.5, Math.min(this.climbUp, 9) * 0.55 + 2, -w.nz * 4.5 + w.dz * this.climbAlong * 0.5);
       if (this.wallTime > 0.4) this.addTrick(ctx, ladder ? 'LADDER' : 'WALL CLIMB', ladder ? 40 : Math.round(60 + this.wallTime * 50));
       ctx.sfx('jump', p);
@@ -1235,6 +1319,13 @@ export class Skater {
     }
     // (inside something, and at the foot of the wall: off it)
     if (this.climbUp < 0 && p.y < w.base && g - p.y >= BURIED) { p.y = w.base; out(w.nx * 2.5, 0, w.nz * 2.5); return; }
+    if (jump && this.foot) {
+      this.jumpBuffer = 0;
+      out(w.nx * 3 + it.moveX, HOP * 0.8, w.nz * 3 + it.moveZ);
+      this.facing = Math.atan2(w.nx, w.nz);
+      this.model.animator.trigger('jump'); ctx.sfx('jump', p, 0.5);
+      return;
+    }
     if (jump) {
       this.jumpBuffer = 0;
       out(w.nx * 7 + it.moveX * 2, PHYS.jumpSpeed * 0.8 * (this.jumpScale?.('wall') ?? 1), w.nz * 7 + it.moveZ * 2);
@@ -1245,7 +1336,7 @@ export class Skater {
       return;
     }
     // the charge ran out: the wheels let go
-    if (this.mag <= 0 && !ladder) {
+    if (this.mag <= 0 && !ladder && !this.foot) {
       out(w.nx * 2.5, Math.max(0, this.climbUp * 0.5), w.nz * 2.5);
       this.facing = Math.atan2(w.nx, w.nz);
     }
@@ -1253,7 +1344,7 @@ export class Skater {
 
   /** ROCKET JUMP: straight up `heightK` times as high as a jump, from the ground only (false: not now) */
   rocket(ctx: SkateCtx, heightK: number) {
-    if (!this.grounded || this.state !== 'skate' || this.stun > 0) return false;
+    if (this.foot || this.swapT > 0 || !this.grounded || this.state !== 'skate' || this.stun > 0) return false;
     this.coyote = 0; this.jumpBuffer = 0;
     this.vel.y = Math.max(this.vel.y, 0) + PHYS.jumpSpeed * Math.sqrt(heightK);
     this.leaveGround(ctx, false);
@@ -1285,6 +1376,7 @@ export class Skater {
   // ---- style ---------------------------------------------------------------
 
   addTrick(ctx: SkateCtx, name: string, pts: number) {
+    if (this.foot) return;
     const c = this.combo;
     if (!c.active) { c.active = true; c.names = []; c.points = 0; }
     c.timer = 0;
@@ -1294,6 +1386,7 @@ export class Skater {
   }
 
   private addContinuous(pts: number) {
+    if (this.foot) return;
     const c = this.combo;
     if (!c.active) { c.active = true; c.names = []; c.points = 0; }
     c.timer = 0;
@@ -1321,7 +1414,7 @@ export class Skater {
       let clear = Infinity;
       for (const f of [m.footL, m.footR]) {
         for (const z of [-0.105, 0.195]) {
-          tmp.set(0, -0.248, z); f.localToWorld(tmp);
+          tmp.set(0, this.model.look.onFoot ? -0.17 : -0.248, z); f.localToWorld(tmp);
           const g = w.groundAt(tmp.x, tmp.z, this.pos.y + 0.3);
           if (g - this.pos.y > 1) continue;
           clear = Math.min(clear, tmp.y - g);
@@ -1344,7 +1437,12 @@ export class Skater {
     if (this.sndBrakeT > 0.1 && !this.sndBrake && ground && hs > 6 && this.sndSkidCd <= 0) { ctx.sfx('skid', this.pos, Math.min(1, hs / 12)); this.sndBrake = true; this.sndSkidCd = 1.2; }
     if (!this.braking) this.sndBrake = false;
     const st = this.model.animator.strokes;
-    if (st !== this.sndStrokes && ground && !this.boosting) ctx.sfx('stroke', this.pos, Math.min(1, 0.5 + hs / 20));
+    if (this.foot && this.swapT <= 0) {
+      // steps, and hands on the wall
+      const was = Math.floor(this.stride / Math.PI), up = this.state === 'climb';
+      if (ground || up) this.stride += dt * (up ? Math.hypot(this.climbUp, this.climbAlong) * 6.5 : hs * 3.9);
+      if (Math.floor(this.stride / Math.PI) !== was) ctx.sfx('step', this.pos, up ? 0.5 : 0.8);
+    } else if (st !== this.sndStrokes && ground && !this.boosting) ctx.sfx('stroke', this.pos, Math.min(1, 0.5 + hs / 20));
     this.sndStrokes = st;
   }
 
@@ -1368,7 +1466,7 @@ export class Skater {
       this.flip += (this.flipTarget - this.flip) * k;
       this.roll += (this.rollTarget - this.roll) * k;
     }
-    if (this.state === 'climb' && this.wall) {
+    if (this.state === 'climb' && this.wall && !this.foot) {
       // feet on the facade: body up is the wall's normal, forward is the way up (or across)
       const w = this.wall;
       tmp.set(w.nx, 0, w.nz);
@@ -1396,8 +1494,12 @@ export class Skater {
     const yawRate = wrapAngle(this.facing - this.prevYaw) / Math.max(dt, 1e-4);
     this.prevYaw = this.facing;
     // climbing reads as skating (strides up the wall)
-    a.state = this.state === 'climb' ? 'skate' : this.state;
+    const byHand = this.foot && this.state === 'climb';
+    a.state = byHand ? 'air' : this.state === 'climb' ? 'skate' : this.state;
     a.speed = this.state === 'climb' ? Math.hypot(this.climbUp, this.climbAlong) : hs;
+    a.walk = this.foot && this.state === 'skate' && this.swapT <= 0 ? this.stride : undefined;
+    a.climb = byHand ? this.stride : undefined;
+    a.swap = this.swapT > 0 && this.stun <= 0 ? 1 - this.swapT / SWAP : undefined;
     a.push = this.pushing;
     a.boost = this.boosting;
     a.tired = this.tired;

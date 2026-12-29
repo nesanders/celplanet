@@ -12,6 +12,7 @@ export class TouchControls {
 
   private holdTimer = 0;
   private act: HTMLElement;
+  private feet: HTMLElement;
   private spray = false;
   private holdAt = { x: 0, y: 0 };
 
@@ -49,6 +50,7 @@ export class TouchControls {
     btn('power', 'MAG', 'b-mag');
     btn('ladder', 'LADDER', 'b-ladder');
     btn('rocket', 'ROCKET', 'b-rocket');
+    this.feet = btn('feet', 'ON FOOT', 'b-feet');
     const pause = document.createElement('div');
     pause.className = 'tpause';
     pause.textContent = 'II';
@@ -115,6 +117,11 @@ export class TouchControls {
     this.spray = on;
     this.act.textContent = on ? 'SPRAY' : 'TRICK';
     this.act.classList.toggle('spray', on);
+  }
+
+  setFeet(foot: boolean) {
+    const t = foot ? 'BLADES' : 'ON FOOT';
+    if (this.feet.textContent !== t) this.feet.textContent = t;
   }
 
   show(on: boolean) { this.root.classList.toggle('hidden', !on); this.parent.classList.toggle('touch-on', on); }

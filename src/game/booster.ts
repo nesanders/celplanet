@@ -232,5 +232,7 @@ export class Booster {
   }
 
   /** where a jet leaves the boot, in the world */
-  heel(i: number, out: THREE.Vector3) { return this.legs[i % 2].jet.getWorldPosition(out); }
+  heel(i: number, out: THREE.Vector3) { return this.legs[i % 2]?.jet.getWorldPosition(out) ?? out.copy(this.off); }
+  /** (with the blades off there are none: wherever the skater is) */
+  off = new THREE.Vector3();
 }

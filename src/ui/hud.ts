@@ -647,9 +647,9 @@ export class HUD {
 
   update(dt: number, s: Session) {
     const p = s.player;
-    const bf = `scaleX(${p.boost.toFixed(3)})`;
+    const bf = `scaleX(${(p.foot ? p.reach : p.boost).toFixed(3)})`;
     if (bf !== this.lastBoost) { this.boostFill.style.transform = bf; this.lastBoost = bf; }
-    this.boostFill.parentElement!.parentElement!.classList.toggle('on', p.boosting);
+    this.boostFill.parentElement!.parentElement!.classList.toggle('on', p.boosting || (p.foot && p.state === 'climb'));
     const live = s.styleTotal + (p.combo.active ? Math.round(p.combo.points) : 0);
     this.shownScore += (live - this.shownScore) * Math.min(1, dt * 8);
     const sc = Math.round(this.shownScore);
