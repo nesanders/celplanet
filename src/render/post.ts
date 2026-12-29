@@ -1,3 +1,4 @@
+import { MIRROR_GLSL, PUDDLE_ALPHA, WET } from './wet';
 import * as THREE from 'three';
 import { INK_GLSL } from './style';
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
@@ -58,6 +59,8 @@ export class Post {
   /** the square has coaster track or the like, marked so the lines fade off it sooner (toon's `thin`) */
   thin = false;
   settings: PostSettings = { msaa: 0, bloom: true, edges: true };
+  /** the colour of the sky, for a puddle with nothing else in it */
+  readonly skyIn = new THREE.Color(0.4, 0.6, 1);
   /** 0..1 extra punch on big moments (dunks, funk) */
   hype = 0;
   /** photo-mode filter: 0 none, 1 manga, 2 film, 3 vivid, 4 neon night */
@@ -119,6 +122,7 @@ export class Post {
         uTexel: { value: new THREE.Vector2() }, uInk: { value: 1 }, uNear: { value: 0.1 }, uFar: { value: 1500 },
         uBloom: { value: 0.4 }, uEdges: { value: 1 }, uFilter: { value: 0 }, uUseBloom: { value: 1 }, uHype: { value: 0 }, uTime: { value: 0 }, uDebug: { value: 0 },
         uPaper: { value: 0 }, uPaperNight: { value: 0 }, uKeep: { value: new THREE.Vector3() }, uUnproject: { value: new THREE.Matrix4() }, uThin: { value: 0 },
+        ...WET, uProject: { value: new THREE.Matrix4() }, uEye: { value: new THREE.Vector3() }, uSkyIn: { value: this.skyIn },
       },
       vertexShader: FS_VERT,
       fragmentShader: /* glsl */ `
@@ -130,9 +134,12 @@ export class Post {
         float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
         vec3 sat(vec3 c, float s) { float l = dot(c, vec3(0.299, 0.587, 0.114)); return mix(vec3(l), c, s); }
+        ${MIRROR_GLSL}
         void main() {
-          vec3 col = texture2D(tDiffuse, vUv).rgb;
+          vec4 px = texture2D(tDiffuse, vUv); vec3 col = px.rgb;
           if (any(isnan(col)) || any(isinf(col))) col = vec3(0.0);
+          // --- what's in the puddles (wet.ts)
+          if (uWet.y > 0.0 && abs(px.a - ${PUDDLE_ALPHA.toFixed(2)}) < 0.02) col = mirror(col, vUv, texture2D(tDepth, vUv).r);
           // --- the last metres of the square turn to paper, meeting the sketch past the edge
           if (uPaper > 0.5) {
             float dz = texture2D(tDepth, vUv).r;
@@ -346,7 +353,9 @@ export class Post {
     u.uFilter.value = this.filter;
     u.uTime.value = t;
     u.uPaper.value = this.paperEdge; u.uThin.value = this.thin ? 1 : 0;
-    if (this.paperEdge) (u.uUnproject.value as THREE.Matrix4).copy(camera.matrixWorld).multiply(camera.projectionMatrixInverse);
+    const wet = WET.uWet.value.y > 0;
+    if (wet) { (u.uProject.value as THREE.Matrix4).multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); (u.uEye.value as THREE.Vector3).setFromMatrixPosition(camera.matrixWorld); }
+    if (this.paperEdge || wet) (u.uUnproject.value as THREE.Matrix4).copy(camera.matrixWorld).multiply(camera.projectionMatrixInverse);
     this.quad.material = this.compMat;
     const fxaa = this.settings.fxaa ?? true;
     r.setRenderTarget(fxaa ? this.ldr : null);

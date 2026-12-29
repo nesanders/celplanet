@@ -1,3 +1,4 @@
+import { addWet } from '../render/wet';
 import { gradeBeaches } from './beach';
 import { carveCliffs, edges, terraces } from './falls';
 import * as THREE from 'three';
@@ -1013,6 +1014,7 @@ export function* terrainMeshes(world: World, tex: THREE.Texture, near?: NearGrou
   const mat = toon(0xffffff, { map: tex, bands: 3 });
   addGroundDetail(mat);
   if (near) addNearGround(mat, near);
+  addWet(mat);
   const per = Math.ceil((hf.n - 1) / chunks), loose = { pos: [] as number[], nor: [] as number[], uv: [] as number[] };
   for (let cj = 0; cj < chunks; cj++) for (let ci = 0; ci < chunks; ci++) {
     const i0 = ci * per, j0 = cj * per;

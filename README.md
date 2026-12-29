@@ -1176,6 +1176,13 @@ an icon. Every wall you've hit shows your current tag.
   slopes, else a few green leaves, thicker the more trees there are, and flung aside as you skate through. All of it is
   worked out on the GPU, about 3% of a frame at the most. `?drift=autumn|petals|seeds|snow|leaves` for another season,
   `?wind=0` and `?clouds=0` for none.
+- **Showers** (`src/sim/weather.ts`, `src/render/wet.ts`): every 10 minutes or so in the wet tropics to every 30 where
+  it's dry, the clouds close over, it pours for a minute, and it's gone. Umbrellas go up, wheels throw up spray, and puddles
+  spread over whatever's paved and take two minutes to dry; by day there's a rainbow opposite the sun. What's in a
+  puddle is what's really there: the ground only marks where the water is, and the last pass over the picture follows the
+  light back from those pixels, through the picture's own depths, to the neon, the windows and you. 3–5% of a frame while
+  it's wet and nothing when it's dry. RAIN SHOWERS in the settings; off to begin with on phones. `?rain=1` for one right
+  away, `?rain=0` for none. Snowy places have snow in the air instead.
 - **Flocks, steam, fireflies**: pigeons by the squareful (`src/sim/flocks.ts`, up to eight flocks of 15–34 on the bigger
   squares and city parks) peck about till you come through too fast, then go up all at once, wheel round over the roofs and come down
   again when it's quiet. Steam comes up through iron covers in the streets of built-up towns that aren't hot all year

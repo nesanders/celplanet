@@ -327,8 +327,8 @@ export class AudioEngine {
     if (!l) {
       const c = this.ctx;
       const src = c.createBufferSource();
-      // (the sea's a waterfall heard through a filter)
-      src.buffer = this.bank[name === 'surf' ? 'falls' : name];
+      // (the sea's a waterfall heard through a filter, and so is the rain)
+      src.buffer = this.bank[name === 'surf' || name === 'rain' ? 'falls' : name];
       src.loop = true;
       const g = c.createGain(); g.gain.value = 0;
       const f = stereo(c.createBiquadFilter()); f.type = 'lowpass'; f.frequency.value = cutoff;

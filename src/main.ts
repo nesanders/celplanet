@@ -1,3 +1,4 @@
+import { Weather, rainbow } from './sim/weather';
 import { Flocks } from './sim/flocks';
 import { Fireflies } from './sim/fireflies';
 import { Steam, steamVents } from './world/steam';
@@ -113,9 +114,9 @@ prof.onMark = pumpMusic;
 // settings
 // ---------------------------------------------------------------------------
 type TimeOfDay = 'live' | 'day' | 'sunset' | 'night';
-interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; view: number; detailDist: number; lean: boolean; safe: number; keyHints: boolean; fps: boolean; trade: boolean; free: boolean; rooms: boolean; /** the townsfolk talk (audio/babble.ts) */ voices: boolean; /** always take the quick map (overture.ts) over waiting for the full one */ quick: boolean; /** street map: what's been switched on or off in its legend */ map: Record<string, boolean> }
+interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; /** showers and puddles */ rain: boolean; view: number; detailDist: number; lean: boolean; safe: number; keyHints: boolean; fps: boolean; trade: boolean; free: boolean; rooms: boolean; /** the townsfolk talk (audio/babble.ts) */ voices: boolean; /** always take the quick map (overture.ts) over waiting for the full one */ quick: boolean; /** street map: what's been switched on or off in its legend */ map: Record<string, boolean> }
 const mobile = matchMedia('(pointer: coarse)').matches;
-const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile, safe: 0, keyHints: !mobile, fps: false, trade: true, free: false, rooms: true, voices: true, quick: false, map: {} };
+const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, rain: !mobile, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile, safe: 0, keyHints: !mobile, fps: false, trade: true, free: false, rooms: true, voices: true, quick: false, map: {} };
 /** never been here before: nothing of ours is kept in this browser yet (or only since the landing page came up, which they've not got past) */
 const newHere = (() => { try { return !!localStorage.getItem('celplanet.new') || !Object.keys(localStorage).some((k) => /^cel(planet)?[.-]/.test(k)); } catch { return false; } })();
 const settings: Settings = (() => {
@@ -1209,7 +1210,9 @@ let crowd: Crowd | null = null;
 let locals: Locals | null = null;
 let fauna: Fauna | null = null;
 /** flocks on the squares, steam from under the street, and fireflies after dark */
-let flocks: Flocks | null = null, steam: Steam | null = null, flies: Fireflies | null = null;
+let flocks: Flocks | null = null, steam: Steam | null = null, flies: Fireflies | null = null, weather: Weather | null = null;
+/** showers are wanted (in a link: ?rain=0 none, ?rain=1 one straight away) */
+const rainOn = () => (q.has('rain') ? q.get('rain') !== '0' : settings.rain);
 let clutter: Clutter | null = null;
 let graffiti: Graffiti | null = null;
 let mag: MagPower | null = null;
@@ -1274,19 +1277,39 @@ function themeFor(t: TimeOfDay, lon: number): { sky: SkyTheme; night: number; na
   if (t === 'live') { const hr = localHour(lon); k = hr < 5.5 || hr >= 19.5 ? 'night' : hr >= 17 || hr < 7 ? 'sunset' : 'day'; } else k = t;
   return k === 'night' ? { sky: NIGHT, night: 1, name: k } : k === 'sunset' ? { sky: SUNSET, night: 0.55, name: k } : { sky: DAYSKY, night: 0, name: k };
 }
+/** the sky, the haze and the clouds going grey for a shower, and back */
+const overcast = {
+  was: [] as [THREE.Color, THREE.Color, THREE.Color][], k: -1,
+  take(t: SkyTheme) {
+    this.k = -1; this.was = []; if (!sky) return;
+    const u = (sky.material as THREE.ShaderMaterial).uniforms, dark = t === NIGHT, to = (day: number, night: number) => new THREE.Color(dark ? night : day);
+    const put = (c: THREE.Color, d: number, n: number) => this.was.push([c, c.clone(), to(d, n)]);
+    put(u.uTop.value, 0x5a659c, 0x16163a); put(u.uMid.value, 0x7d8abb, 0x201f4a); put(u.uHor.value, 0xa3aed2, 0x2c2a5a); put(u.uSun.value, 0x9aa5cc, 0x2a2954);
+    for (const c of sky.children[0].children) put(((c as THREE.Sprite).material).color, 0x8d95c0, 0x7a7ab0);
+  },
+  put() {
+    const k = weather?.gloom ?? 0; if (sky) { const b = sky.children.find((c) => c.name === 'rainbow') as THREE.Mesh | undefined; if (b) { b.visible = (weather?.bow ?? 0) > 0; (b.material as THREE.ShaderMaterial).uniforms.uK.value = weather?.bow ?? 0; } }
+    if (k === this.k) return; this.k = k;
+    for (const [c, a, b] of this.was) c.lerpColors(a, b, k);
+    if (sky) { const u = (sky.material as THREE.ShaderMaterial).uniforms; (scene?.fog as THREE.Fog | null)?.color.copy(this.haze).lerp(u.uHor.value, k * 0.85); post.skyIn.copy(u.uMid.value); }
+  },
+  haze: new THREE.Color(),
+};
 function applyTime() {
   if (!scene || !city) return;
   const th = themeFor(settings.time, here.lon);
   if (sky) { scene.remove(sky); disposeTree(sky); }
   sky = makeSky(th.sky);
   sky.add(makeClouds(th.name === 'night' ? CLOUDS_NIGHT : th.name === 'sunset' ? CLOUDS_SUNSET : CLOUDS_DAY, 14, (seedFor(here.lat, here.lon) & 0xffff) + 1));
+  sky.add(rainbow(th.sky.sunDir));
   sky.scale.setScalar(2.4);
+  overcast.take(th.sky);
   scene.add(sky);
   CLOUD.uCloud.value.w = q.get('clouds') === '0' ? 0 : th.name === 'night' ? 0.6 : 1;
   const near = th.name === 'night' ? 160 : 260;
   // (a shorter view distance brings the fog in, so what's culled past it never pops)
   const far = Math.min(th.name === 'night' ? 1100 : 1500, viewDist());
-  scene.fog = new THREE.Fog(th.sky.fog, Math.min(near, far * 0.35), far);
+  scene.fog = new THREE.Fog(th.sky.fog, Math.min(near, far * 0.35), far); overcast.haze.set(th.sky.fog); overcast.put();
   // warm sun, cool sky fill: shaded sides read blue-violet like painted cels
   hemi!.color.set(th.name === 'night' ? 0x8f96ff : th.name === 'sunset' ? 0xe0c8ff : 0xcbd4ff);
   hemi!.groundColor.set(th.name === 'night' ? 0x2a2050 : 0x7a68b0);
@@ -1306,7 +1329,7 @@ function applyTime() {
   sunlight?.sun(from);
   cast.sun(from, th.name === 'night' ? 0.32 : 0.46, th.name === 'night' ? 0x060420 : 0x160c40);
   city.setNight(th.night);
-  trains?.setNight(th.night); steam?.setNight(th.night); flies?.setNight(th.night);
+  trains?.setNight(th.night); steam?.setNight(th.night); flies?.setNight(th.night); weather?.setNight(th.night);
   boats?.setNight(th.night);
   flights?.setNight(th.night);
   post.paperNight = th.night;
@@ -1334,7 +1357,7 @@ function teardown() {
   busy.stop();
   document.body.classList.remove('has-mag', 'has-ladder', 'has-rocket', 'on-foot');
   audio?.loop('roll', 0); audio?.loop('falls', 0); audio?.loop('jet', 0); audio?.loop('prop', 0);
-  scene = null; city = null; session = null; traffic = null; trains = null; boats = null; flights = null; crowd = null; locals = null; fauna = null; flocks = null; steam = null; flies = null; clutter = null; graffiti = null; hud.forget(); sky = null;
+  scene = null; city = null; session = null; traffic = null; trains = null; boats = null; flights = null; crowd = null; locals = null; fauna = null; flocks = null; steam = null; flies = null; weather?.stop(); weather = null; clutter = null; graffiti = null; hud.forget(); sky = null;
   // (the lights know their scene: holding them kept the whole old square alive on the globe)
   hemi = null; sun = null;
   sunlight?.dispose(); sunlight = null;
@@ -1641,6 +1664,8 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     flocks = new Flocks(md, c.world, c.roads, dens, seedFor(p.lat, p.lon) ^ 0x3b1d);
     steam = new Steam(steamVents(md, c.world, dens, seedFor(p.lat, p.lon) ^ 0x57ea), c.world, seedFor(p.lat, p.lon));
     flies = new Fireflies(md, c.world, c.props, c.roads);
+    weather = new Weather(md, c.world, c.roads, crowd!, !settings.quality); weather.on = rainOn();
+    if (q.get('rain') === '1') setTimeout(() => weather?.start(), 2500);
     prof.mark('flocks, steam, fireflies');
     await breathe(); if (signal.aborted) return;
     graffiti = await steps(new Graffiti(c, design, { lat: p.lat, lon: p.lon, name: here.name, seed: seedFor(p.lat, p.lon) }, dens.richness).build()); if (signal.aborted) return;
@@ -1803,7 +1828,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       if (kept.had && !kept.had.map) for (const sp of graffiti.spots) if (sp.tagged) uncover.see(sp.c.x, sp.c.z, 70);
       session.actors.push(uncover);
     }
-    session.actors.push(secrets, traffic, trains, boats, flights, c.venues.fleet, c.high.hoists, c.lifts, crowd, fauna, flocks, steam, flies, graffiti, clutter, locals, districts, new GlassRoofs(c.world), ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, boomboxes, sights, gapScorer);
+    session.actors.push(secrets, traffic, trains, boats, flights, c.venues.fleet, c.high.hoists, c.lifts, crowd, fauna, flocks, steam, flies, weather, graffiti, clutter, locals, districts, new GlassRoofs(c.world), ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, boomboxes, sights, gapScorer);
     if (babble) {
       const ch = chatter = new Chatter(babble, crowd);
       ch.hush = () => !!graffiti?.painting;
@@ -1815,7 +1840,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       if (settings.voices && settings.sound) void babble.load();
     }
     { const cr = crowd, gg = gangs, ss = session; ss.witnesses.unshift((at, k) => { cr.witness(at, k, ss); gg.witness(at, k); }); }
-    scene.add(session.group, traffic.group, trains.group, boats.group, flights.group, crowd.group, fauna.group, flocks.group, steam.group, flies.group, graffiti.group, clutter.group, locals.group, mag.group, ladder.group, gangs.group, boomboxes.group, photos.group);
+    scene.add(session.group, traffic.group, trains.group, boats.group, flights.group, crowd.group, fauna.group, flocks.group, steam.group, flies.group, weather.group, graffiti.group, clutter.group, locals.group, mag.group, ladder.group, gangs.group, boomboxes.group, photos.group);
     if (stores) scene.add(stores.group);
     await fontReady(design); await graffiti.setDesign(design);
     prof.mark('tag design');
@@ -2254,6 +2279,7 @@ function buildMenu(page: typeof menuPage) {
       } }] : []),
       { label: 'GRAPHICS', head: true },
       { label: 'QUALITY', value: () => (settings.quality ? 'HIGH' : 'LOW'), change: () => { settings.quality = settings.quality ? 0 : 1; save(); resetPR(); postFor(); post.setSize(); fauna?.setQuality(settings.quality); } },
+      { label: 'RAIN SHOWERS', value: () => (settings.rain ? 'NOW AND THEN' : 'OFF'), change: () => { settings.rain = !settings.rain; save(); if (weather) { weather.on = rainOn(); weather.update(0, session!); overcast.put(); } } },
       { label: 'VIEW DISTANCE', value: () => VIEW_NAMES[settings.view] ?? 'FAR', change: (d) => { settings.view = cycle(VIEW_NAMES.length, settings.view, d); save(); applyTime(); applyCull(); } },
       { label: 'DETAIL DISTANCE', value: () => DETAIL_NAMES[settings.detailDist] ?? 'ALL', change: (d) => { settings.detailDist = cycle(DETAIL_NAMES.length, settings.detailDist, d); save(); applyCull(); } },
       { label: 'MEMORY SAVER', note: 'next square', value: () => (settings.lean ? 'ON' : 'OFF'), change: () => { settings.lean = !settings.lean; save(); } },
@@ -2550,7 +2576,7 @@ function frame(now: number) {
     // world only when it was very long (doing it all twice makes the next one long too)
     const steps = dt > 1 / 20 ? 2 : 1;
     if (city?.falls.list.length) { const [loud, deep] = city.falls.roar(session.player.pos); audio?.loop('falls', loud * 0.55, 1.15 - deep * 0.45, 900 + loud * 9000); }
-    if (city) { windOn(dt); city.drift.update(dt, session.player.pos, session.player.vel); if (sky) sky.children[0].rotation.y += dt * 0.0011; }
+    if (city) { windOn(dt); city.drift.update(dt, session.player.pos, session.player.vel); if (sky) sky.children[0].rotation.y += dt * 0.0011; overcast.put(); }
     // waves on a beach: a hush that rises as each runs up the sand
     if (city?.venues.surf.mesh) { const [loud, up] = city.venues.surf.hear(session.player.pos); audio?.loop('surf', loud * (0.05 + 0.17 * up * up), 0.8 + 0.3 * up, 500 + 2600 * up); }
     if (flights && audio) for (const [k, g, rate, cut] of flights.hear(session.camera.cam)) audio.loop(k, g, rate, cut);
@@ -2631,4 +2657,4 @@ requestAnimationFrame(frame);
 setTimeout(() => void cloud.start(), 1200);
 document.addEventListener('visibilitychange', () => cloud.nudge(document.hidden ? 45 : 120));
 addEventListener('online', () => cloud.nudge(5));
-(window as unknown as Record<string, unknown>).cel = { fps, cloud, get sunlight() { return sunlight; }, get babble() { return babble; }, get chatter() { return chatter; }, get flights() { return flights; }, get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get flocks() { return flocks; }, get steam() { return steam; }, get flies() { return flies; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get trains() { return trains; }, get boats() { return boats; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, get uncover() { return uncover; }, get guide() { return guide; }, get photos() { return photos; }, readPhotos, guideView, shots, stamps, readGuide, ENTRIES, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };
+(window as unknown as Record<string, unknown>).cel = { fps, cloud, get sunlight() { return sunlight; }, get babble() { return babble; }, get chatter() { return chatter; }, get flights() { return flights; }, get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get flocks() { return flocks; }, get weather() { return weather; }, get steam() { return steam; }, get flies() { return flies; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get trains() { return trains; }, get boats() { return boats; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, get uncover() { return uncover; }, get guide() { return guide; }, get photos() { return photos; }, readPhotos, guideView, shots, stamps, readGuide, ENTRIES, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };
