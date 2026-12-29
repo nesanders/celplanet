@@ -5,7 +5,7 @@ import type { Room } from '../world/interiors';
 import { apart } from './progress';
 import { ringCentroid } from '../geo/geom';
 import type { FeatKind } from '../geo/features';
-import { ANIMALS, homeOf, rangeOf, type Fauna } from '../sim/fauna';
+import { ANIMALS, byTheSea, homeOf, rangeOf, type Fauna } from '../sim/fauna';
 import { BOAT_KINDS, type BoatKind } from '../sim/boatkit';
 import type { PlaneKind } from '../sim/planekit';
 import { TRAIN_SORTS, type Trains } from '../sim/trains';
@@ -39,7 +39,7 @@ const SPOT: Record<SpotKind, string> = {
   plaza: 'a square', park: 'a park', ped: 'a street without cars', street: 'an ordinary street', crossing: 'a crossing', food: 'somewhere to eat', water: 'the water', beach: 'the beach', tall: 'a tall building', wild: 'the wilds', station: 'a station', arena: 'a stadium',
 };
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
-const NAMES: Record<string, string> = { sika: 'Sika deer', lizard: 'Monitor lizard', heron: 'Heron', buffalo: 'Water buffalo', polarbear: 'Polar bear' };
+const NAMES: Record<string, string> = { sika: 'Sika deer', lizard: 'Monitor lizard', heron: 'Heron', buffalo: 'Water buffalo', polarbear: 'Polar bear', piper: 'Sandpiper', shell: 'Seashells' };
 
 type Row = [key: string, name: string, clue: string];
 const BOAT: Record<BoatKind, [string, string]> = {
@@ -64,7 +64,7 @@ const SCENE: Row[] = [
   ['busstop', 'Bus queue', 'A line, waiting'], ['chess', 'Chess', 'Two thinking, some watching'], ['market', 'Street market', 'Stalls, and people picking things over'], ['fishing', 'Fishing', 'Rods over the water'],
 ];
 const ROOM: Row[] = [
-  ['station', 'Station hall', 'A great room with trains to catch'], ['gallery', 'Gallery', 'Pictures on white walls'], ['market', 'Arcade', 'A way through, with shops along it'], ['warehouse', 'Warehouse', 'Crates and ramps, behind a roller door'],
+  ['station', 'Station hall', 'A great room with trains to catch'], ['gallery', 'Gallery', 'Pictures on white walls'], ['market', 'Arcade', 'A way through, with shops along it'], ['warehouse', 'Loading bay', 'Crates and ramps, behind a roller door'], ['depot', 'Warehouse', 'Racks to the roof, and a belt going up'],
   ['garage', 'Parking garage', 'Round and round, up and up'], ['mall', 'Mall', 'Escalators and a fountain under glass'], ['lobby', 'Lobby', 'At the foot of a very tall building'],
   ['skate', 'Skate hall', 'Ramps, with a roof on'], ['bowling', 'Bowling alley', 'Ten pins to a lane, and no rule about how'], ['games', 'Game centre', 'Dark, loud and flashing'], ['court', 'Sports hall', 'A hoop at each end and a game going'], ['baths', 'Empty baths', 'Somebody let the water out'],
   ['food', 'Food hall', 'Long tables under lanterns'], ['theatre', 'Picture house', 'Red seats and one film'], ['garden', 'Winter garden', 'Palms under glass'], ['servers', 'Data centre', 'Rows of machines, winking'], ['library', 'Library', 'Shelves, lamps and quiet'], ['secret', 'Secret room', 'A lamp and an arrow, where there should be nothing'],
@@ -92,7 +92,7 @@ const FEAT: Partial<Record<FeatKind, [id: string, near: number, up?: number]>> =
 const row = (cat: Cat, l: Row[]): Entry[] => l.map(([key, name, clue]) => ({ id: `${cat}:${key}`, cat, key, name, clue }));
 const range = (id: string) => { const r = rangeOf(id); return r.length > 6 ? 'many parts of the world' : r.map((x) => LANDS[x] ?? x).join(', ').replace(/, ([^,]*)$/, ' and $1'); };
 export const ENTRIES: Entry[] = [
-  ...row('animal', ANIMALS.map((id) => { if (!rangeOf(id).length) return [id, NAMES[id] ?? cap(id), 'In a zoo'] as Row; const h = [...new Set(homeOf(id).map((k) => HOME[k]).filter(Boolean))].slice(0, 2); return [id, NAMES[id] ?? cap(id), `${cap(h.join(' or '))}, in ${range(id)}`] as Row; })),
+  ...row('animal', ANIMALS.map((id) => { if (!rangeOf(id).length) return [id, NAMES[id] ?? cap(id), byTheSea(id) ? 'On a beach, near the waves' : 'In a zoo'] as Row; const h = [...new Set(homeOf(id).map((k) => HOME[k]).filter(Boolean))].slice(0, 2); return [id, NAMES[id] ?? cap(id), `${cap(h.join(' or '))}, in ${range(id)}`] as Row; })),
   ...row('folk', CHARACTERS.map((c) => [c.id, c.name.replace(/^The /, ''), `Try ${c.where.slice(0, 2).map((w) => SPOT[w]).join(' or ')}`] as Row)),
   ...row('crew', CREWS.map((c) => [c.name, cap(c.name.toLowerCase()).replace(/ \w/g, (m) => m.toUpperCase()), `“${cap(c.motto)}”`] as Row)),
   ...row('radio', KINDS.map((k) => [k.id, ({ strutter: 'Box on the shoulder', cruiser: 'Rolling tube', holder: 'Box in the air', backpack: 'Speaker stack', carrier: 'Box by the handle' } as Record<string, string>)[k.id] ?? cap(k.id), k.skates ? 'Music, coming past on skates' : 'Follow the music'] as Row)),

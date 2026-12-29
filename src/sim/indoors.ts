@@ -243,7 +243,7 @@ export function* planIndoors(rooms: Room[], world: World, seed: number, full: nu
           : room.look === 'lobby' ? (k < 0.4 ? 'case' : k < 0.62 ? 'phone' : k < 0.8 ? 'cup' : 'none')
           : room.look === 'library' ? (k < 0.4 ? 'parcel' : k < 0.5 ? 'phone' : 'none') : room.look === 'food' || room.look === 'theatre' ? (k < 0.35 ? 'cup' : k < 0.5 ? 'bags' : 'none') : room.look === 'garden' ? (k < 0.3 ? 'camera' : k < 0.4 ? 'cup' : 'none') : room.look === 'servers' || room.look === 'games' || room.look === 'bowling' ? (k < 0.3 ? 'phone' : k < 0.45 ? 'cup' : 'none') : room.look === 'skate' || room.look === 'court' || room.look === 'baths' ? (k < 0.2 ? 'cup' : 'none')
           : room.look === 'gallery' ? (k < 0.35 ? 'camera' : k < 0.5 ? 'phone' : 'none') : k < 0.55 ? 'parcel' : 'none';
-        const look: Look | undefined = room.look === 'warehouse' && room.kind === 'hall' ? 'apron' : room.look === 'baths' ? 'swim' : (room.look === 'court' || room.look === 'skate') && r() < 0.6 ? 'sport' : undefined;
+        const look: Look | undefined = (room.look === 'warehouse' && room.kind === 'hall' || room.look === 'depot') ? 'apron' : room.look === 'baths' ? 'swim' : (room.look === 'court' || room.look === 'skate') && r() < 0.6 ? 'sport' : undefined;
         g.slots.push({ role: 'passer', x: lp.x[0], y: lp.y[0], z: lp.z[0], yaw: 0, loop: lp, s: off, lat: side, carry, look });
         if (pair) g.slots.push({ role: 'passer', x: lp.x[0], y: lp.y[0], z: lp.z[0], yaw: 0, loop: lp, s: off + (side < 0.3 ? 0.75 : 0.15), lat: -side, look: kid ? 'kid' : look });
       }

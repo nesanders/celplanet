@@ -562,15 +562,17 @@ function snapFor(t: Thing) {
   shots.push({ cam, w: 240, h: 168, done: (c) => { void toJpeg(c, 0.8).then((b) => { if (b) void putPic(`guide:${t.id}`, b); }); } });
 }
 let viewPick = false;
+/** come to by pressing on the view while skating: out of it, and you're skating again */
+let viewQuick = false;
 const pickHint = h('<div class="wtpick hidden"><span>TAP ANYTHING TO LOOK IT UP</span><button>◂ BACK</button></div>');
 app.appendChild(pickHint);
 const pickPin = h('<div class="wtpin hidden"></div>');
 app.appendChild(pickPin);
-whatsThis.onClose = () => { pickPin.classList.add('hidden'); wake(); };
+whatsThis.onClose = () => { pickPin.classList.add('hidden'); if (viewPick && viewQuick) endViewPick(); wake(); };
 pickHint.querySelector('button')!.addEventListener('click', () => endViewPick());
 function startViewPick() {
   if (!session) return;
-  viewPick = true;
+  viewPick = true; viewQuick = false;
   menu.classList.add('hidden');
   pickHint.classList.remove('hidden');
   app.classList.add('picking');
@@ -580,7 +582,9 @@ function endViewPick() {
   whatsThis.close();
   pickHint.classList.add('hidden'); pickPin.classList.add('hidden');
   app.classList.remove('picking');
-  if (paused && !mapOpen) { menu.classList.remove('hidden'); drawMenu(); }
+  const quick = viewQuick; viewQuick = false;
+  if (quick && paused && !mapOpen) setPaused(false);
+  else if (paused && !mapOpen) { menu.classList.remove('hidden'); drawMenu(); }
 }
 /** look up the real place at local (x, z): the game's own names for it travel along */
 function lookUp(x: number, z: number) {
@@ -629,6 +633,7 @@ function holdLookUp(x: number, y: number) {
   if (mode !== 'play' || !session || mapOpen || viewPick || paused) return;
   setPaused(true);
   startViewPick();
+  viewQuick = true;
   pickAt(x, y);
 }
 {
@@ -1599,6 +1604,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       session.camera.setView(view.pitch);
     }
     fauna = new Fauna(md, c.world, region, settings.quality ? 260 : 130, seedFor(p.lat, p.lon) ^ 0x51ed27, settings.quality);
+    if (c.venues.surf.mesh) fauna.tide = (x, z) => c.venues.surf.up(x, z);
     prof.mark('fauna');
     await breathe(); if (signal.aborted) return;
     graffiti = await steps(new Graffiti(c, design, { lat: p.lat, lon: p.lon, name: here.name, seed: seedFor(p.lat, p.lon) }, dens.richness).build()); if (signal.aborted) return;

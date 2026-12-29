@@ -47,6 +47,10 @@ interface Spec {
   w?: number;
   /** only ever in a zoo */
   zoo?: boolean;
+  /** lives along the edge of the sea: how far down the beach it keeps (0 the back of it, 0.5 the water's edge), how many of them to a hundred metres and at most, and only this far from the equator */
+  shore?: { from: number; to: number; per: number; most: number; lat?: number };
+  /** stays where it is */
+  fixed?: boolean;
   /** livestock: only on farmland or a big open field, not in a town park */
   pasture?: boolean;
   geo: () => { body: THREE.BufferGeometry; limb: THREE.BufferGeometry; mounts: number[][] };
@@ -204,7 +208,7 @@ const SPECIES: Record<string, Spec> = {
   pigeon: { id: 'pigeon', w: 1.4, body: 'bird', habitat: ['park', 'grass', 'plaza'], group: [4, 9], walk: 0.5, run: 1.5, flee: 7, flies: true, geo: () => bird({ s: 1, c: 0x9aa0b8, wing: 0x8a90a8, head: 0x5a6a8a, tail: 0x4a4e66, beak: 0x3a3848 }) },
   crow: { id: 'crow', body: 'bird', habitat: ['park', 'grass', 'wood', 'plaza'], group: [1, 3], walk: 0.6, run: 2, flee: 6, flies: true, geo: () => bird({ s: 1.35, c: 0x2a2838, beak: 0x302a5c }) },
   magpie: { id: 'magpie', body: 'bird', habitat: PARK, group: [1, 3], walk: 0.6, run: 2, flee: 6, flies: true, geo: () => bird({ s: 1.3, c: 0x302a5c, belly: 0xfaf8ff, wing: 0x2a2838, beak: 0x302a5c }) },
-  gull: { id: 'gull', sink: 0.12, body: 'bird', habitat: ['water', 'sand', 'plaza', 'grass'], group: [2, 6], walk: 0.6, run: 2, flee: 7, flies: true, swims: true, geo: () => bird({ s: 1.55, c: 0xfaf8ff, wing: 0xb8c0d4, tail: 0x3a3848, beak: 0xffc23a, long: true }) },
+  gull: { id: 'gull', shore: { from: 0.08, to: 0.48, per: 2.6, most: 30 }, sink: 0.12, body: 'bird', habitat: ['water', 'sand', 'plaza', 'grass'], group: [2, 6], walk: 0.6, run: 2, flee: 7, flies: true, swims: true, geo: () => bird({ s: 1.55, c: 0xfaf8ff, wing: 0xb8c0d4, tail: 0x3a3848, beak: 0xffc23a, long: true }) },
   duck: { id: 'duck', sink: 0.13, body: 'bird', habitat: ['water', 'park', 'wetland'], group: [2, 6], walk: 0.4, run: 1.6, flee: 6, flies: true, swims: true, geo: () => bird({ s: 1.6, c: 0x9a7a5a, wing: 0x7a5a40, head: 0x2f7a4a, beak: 0xffc23a, neck: 0.03 }) },
   swan: { id: 'swan', w: 0.6, sink: 0.25, body: 'bird', habitat: ['water'], group: [1, 2], walk: 0.4, run: 1.2, flee: 5, swims: true, geo: () => bird({ s: 2.7, c: 0xffffff, beak: 0xff8a3c, neck: 0.2 }) },
   goose: { id: 'goose', sink: 0.18, body: 'bird', habitat: ['water', 'grass', 'park', 'wetland'], group: [3, 8], walk: 0.5, run: 1.8, flee: 6, flies: true, swims: true, geo: () => bird({ s: 2.2, c: 0x9a8a78, wing: 0x7a6a5a, head: 0x302a5c, belly: 0xe8e0d0, beak: 0x302a5c, neck: 0.14 }) },
@@ -251,6 +255,12 @@ const SPECIES: Record<string, Spec> = {
   baboon: { id: 'baboon', w: 0.5, body: 'quad', habitat: ['park', 'wood', 'scrub', 'grass'], group: [3, 7], walk: 0.8, run: 5, flee: 6, geo: () => quad({ L: 0.8, R: 0.2, leg: 0.4, head: 0.13, snout: 0.12, tail: 'thin', ears: 'round', c: 0x8a7a5a, face: 0x4a3a3a }) },
   iguana: { id: 'iguana', w: 0.6, body: 'quad', habitat: ['park', 'grass', 'wood'], group: [1, 2], walk: 0.4, run: 3, flee: 4, geo: () => quad({ L: 0.9, R: 0.11, leg: 0.1, head: 0.08, snout: 0.1, tail: 'trail', ears: 'none', c: 0x5aa04a, dark: 0x2a5a2a }) },
   turtle: { id: 'turtle', w: 0.5, sink: 0.12, body: 'quad', habitat: ['water', 'wetland', 'park'], group: [1, 4], walk: 0.15, run: 0.5, flee: 3, behave: 'placid', swims: true, geo: () => quad({ L: 0.42, R: 0.15, leg: 0.06, head: 0.06, snout: 0.05, tail: 'short', ears: 'none', c: 0x4a6a3a, face: 0x8aa06a, dark: 0x2a3a2a }) },
+  piper: { id: 'piper', shore: { from: 0.33, to: 0.497, per: 5, most: 54 }, body: 'bird', habitat: ['sand'], group: [5, 9], walk: 1, run: 3, flee: 5, flies: true, geo: () => bird({ s: 1.05, c: 0xc8a888, wing: 0xa88868, belly: 0xffffff, head: 0xd8bc9c, beak: 0x302a5c, legs: 0.13, long: true, neck: 0.055 }) },
+  pelican: { id: 'pelican', shore: { from: 0.2, to: 0.47, per: 0.9, most: 14, lat: 0 }, body: 'bird', habitat: ['sand'], group: [2, 4], walk: 0.4, run: 1.4, flee: 5, flies: true, geo: () => pelican() },
+  seal: { id: 'seal', shore: { from: 0.22, to: 0.46, per: 1, most: 14, lat: 26 }, body: 'quad', habitat: ['sand'], group: [4, 7], walk: 0.35, run: 1.3, flee: 3.2, behave: 'placid', hop: true, geo: () => seal() },
+  crab: { id: 'crab', shore: { from: 0.12, to: 0.48, per: 2.4, most: 30 }, body: 'quad', habitat: ['sand'], group: [1, 3], walk: 0.5, run: 2.6, flee: 4.5, geo: () => crab() },
+  shell: { id: 'shell', shore: { from: 0.2, to: 0.485, per: 4, most: 56 }, fixed: true, body: 'quad', habitat: ['sand'], group: [1, 3], walk: 0, run: 0, flee: 0, geo: () => shells() },
+  starfish: { id: 'starfish', shore: { from: 0.38, to: 0.492, per: 1.6, most: 24 }, fixed: true, body: 'quad', habitat: ['sand'], group: [1, 2], walk: 0, run: 0, flee: 0, geo: () => starfish() },
   elephant: { id: 'elephant', zoo: true, body: 'quad', habitat: ['park'], group: [2, 3], walk: 0.6, run: 2.4, flee: 3, behave: 'placid', geo: () => quad({ L: 3.1, R: 0.95, leg: 1.25, neck: 0.55, tilt: 1.1, head: 0.52, snout: 0.2, tail: 'thin', trunk: true, c: 0x9a94b4, dark: 0x857ea4 }) },
   giraffe: { id: 'giraffe', zoo: true, body: 'quad', habitat: ['park'], group: [2, 3], walk: 0.7, run: 4, flee: 4, behave: 'placid', geo: () => quad({ L: 1.9, R: 0.46, leg: 1.9, neck: 2.3, tilt: 0.32, head: 0.21, snout: 0.3, tail: 'thin', ears: 'round', horns: 'antler', patches: true, c: 0xf4c060, dark: 0xb0683a }) },
   zebra: { id: 'zebra', zoo: true, body: 'quad', habitat: ['park'], group: [3, 5], walk: 0.7, run: 5, flee: 5, geo: () => quad({ L: 1.65, R: 0.38, leg: 0.85, neck: 0.6, tilt: 0.7, head: 0.17, snout: 0.26, tail: 'drop', ears: 'up', c: 0xfaf6ff, stripes: 0x2a2448, dark: 0x2a2448 }) },
@@ -285,6 +295,45 @@ const EXTRA: Record<string, string[]> = {
 };
 
 export const ANIMALS = Object.keys(SPECIES);
+const none = () => ({ limb: bake([{ g: sphere(0.01, 0, 0, 0, 1, 1, 1, 5), c: EYE, paint: false }]), mounts: [[0, 0.02, 0, 0.01]] });
+/** a gull's cousin with a bag under its beak */
+function pelican() {
+  const b = bird({ s: 3.5, c: 0xf6efe0, wing: 0x8a7c84, tail: 0x5a4e5c, head: 0xfff2c8, beak: 0xff9a3a, neck: 0.15, legs: 0.09 }), P: Part[] = [], add = (g: THREE.BufferGeometry, c: number) => P.push({ g, c, paint: false }), s = 3.5, by = 0.19, hy = by + 0.23, hz = 0.17;
+  add(sphere(0.11 * s, 0, by * s, 0, 1, 0.95, 1.45, 12), 0xf6efe0); add(box(0.12 * s, 0.03 * s, 0.16 * s, 0, (by + 0.02) * s, -0.19 * s).rotateX(0.2), 0x5a4e5c); add(strut(0.034 * s, 0.055 * s, by * s, 0.08 * s, hy * s, (hz - 0.01) * s, 8), 0xf6efe0); add(sphere(0.066 * s, 0, hy * s, hz * s, 1, 1, 1.1, 9), 0xfff2c8);
+  add(new THREE.ConeGeometry(0.024 * s, 0.3 * s, sides(6)).scale(1.25, 1, 0.6).rotateX(Math.PI / 2 + 0.42).translate(0, (hy - 0.07) * s, (hz + 0.185) * s), 0xff9a3a); add(sphere(0.055 * s, 0, (hy - 0.095) * s, (hz + 0.13) * s, 0.62, 0.8, 2, 9).rotateX(0), 0xffc05a);
+  for (const sx of [-1, 1]) { add(sphere(0.018 * s, sx * 0.05 * s, (hy + 0.015) * s, (hz + 0.03) * s, 1, 1, 1, 6), 0xffffff); add(sphere(0.011 * s, sx * 0.058 * s, (hy + 0.017) * s, (hz + 0.036) * s, 1, 1, 1, 5), EYE); add(new THREE.CylinderGeometry(0.03, 0.03, 0.34, sides(5)).translate(sx * 0.13, 0.17, 0), 0xff8a3c); add(box(0.16, 0.03, 0.22, sx * 0.13, 0.015, 0.06), 0xff8a3c); }
+  return { ...b, body: bake(P) };
+}
+/** hauled out on its belly, head up, flippers at its sides */
+function seal() {
+  const C = 0x7a86a8, B = 0xb4bed4, P: Part[] = [], add = (g: THREE.BufferGeometry, c: number) => P.push({ g, c, paint: false });
+  add(sphere(0.34, 0, 0.3, 0.12, 1, 0.92, 1.75, 13), C); add(sphere(0.3, 0, 0.23, 0.16, 0.95, 0.78, 1.7, 12), B); add(sphere(0.24, 0, 0.2, -0.5, 0.95, 0.78, 1.7, 10), C); add(strut(0.21, 0.29, 0.34, 0.5, 0.68, 0.78, 9), C); add(sphere(0.21, 0, 0.74, 0.86, 1, 0.95, 1.1, 11), C); add(sphere(0.125, 0, 0.68, 1.03, 1.15, 0.8, 0.9, 8), B); add(sphere(0.045, 0, 0.73, 1.13, 1.2, 0.8, 0.8, 6), EYE);
+  for (const sx of [-1, 1]) { add(sphere(0.052, sx * 0.12, 0.8, 1.02, 1, 1.1, 0.8, 7), EYE); add(sphere(0.016, sx * 0.13, 0.825, 1.055, 1, 1, 1, 5), 0xffffff); add(box(0.2, 0.05, 0.34, 0, 0, 0).rotateY(sx * 0.5).translate(sx * 0.14, 0.14, -1.02), 0x5f6a8c); for (const q of [0, 1, 2]) add(new THREE.CylinderGeometry(0.006, 0.006, 0.2, 3).rotateZ(Math.PI / 2 + sx * (q - 1) * 0.22).translate(sx * 0.2, 0.68 + (q - 1) * 0.03, 1.05), 0xffffff); }
+  for (let i = 0; i < 7; i++) add(sphere(0.05 + (i % 3) * 0.015, (i % 2 ? 1 : -1) * (0.12 + (i % 3) * 0.06), 0.56 - (i % 3) * 0.05, -0.4 + i * 0.15, 1.2, 0.35, 1.1, 6), 0x5f6a8c);
+  const limb = bake([{ g: sphere(0.17, 0, -0.12, 0, 0.35, 1.05, 0.85, 7).rotateZ(0.5), c: 0x5f6a8c, paint: false }]);
+  return { body: bake(P), limb, mounts: [[0.3, 0.24, 0.42, 1], [-0.3, 0.24, 0.42, -1]] };
+}
+/** it goes sideways, so it's built that way round */
+function crab() {
+  const C = 0xf0502f, P: Part[] = [], add = (g: THREE.BufferGeometry, c: number) => P.push({ g, c, paint: false });
+  add(sphere(0.14, 0, 0.13, 0, 0.85, 0.5, 1.2, 10), C); add(sphere(0.12, 0.01, 0.1, 0, 0.8, 0.4, 1.15, 9), 0xffb08a);
+  for (const z of [-1, 1]) { add(new THREE.CylinderGeometry(0.01, 0.012, 0.09, 4).translate(0.09, 0.22, z * 0.05), C); add(sphere(0.026, 0.09, 0.275, z * 0.05, 1, 1, 1, 7), 0xffffff); add(sphere(0.014, 0.11, 0.28, z * 0.05, 1, 1, 1, 5), EYE); add(sphere(0.045, 0.12, 0.12, z * 0.18, 1.4, 0.8, 0.9, 7), C); add(sphere(0.062, 0.2, 0.15, z * 0.15, 1.35, 0.9, 0.8, 8), 0xff6a42); add(new THREE.ConeGeometry(0.025, 0.09, 5).rotateZ(-1.3).translate(0.29, 0.17, z * 0.13), C); }
+  const limb = bake([{ g: new THREE.CylinderGeometry(0.014, 0.008, 0.15, 5).translate(0, -0.06, 0), c: 0xd83f22, paint: false }]);
+  return { body: bake(P), limb, mounts: [-0.09, 0, 0.09].flatMap((x) => [[x, 0.12, 0.17, 1], [x, 0.12, -0.17, 1]]) };
+}
+/** a scallop, a whelk and a cockle, as the tide left them */
+function shells() {
+  const P: Part[] = [], add = (g: THREE.BufferGeometry, c: number) => P.push({ g, c, paint: false });
+  for (let i = 0; i < 7; i++) { const a = (i - 3) * 0.3; add(sphere(0.06, 0, 0, 0.1, 0.55, 0.42, 1.55, 6).rotateY(a).translate(-0.16, 0.03, 0), i % 2 ? 0xff9ab4 : 0xffd2dc); } add(box(0.09, 0.04, 0.05, -0.16, 0.03, -0.01), 0xff9ab4);
+  for (let i = 0; i < 5; i++) add(sphere(0.075 - i * 0.014, 0.2, 0.05, -0.1 + i * 0.065, 1, 0.9, 0.7, 7), i % 2 ? 0xfff2d8 : 0xe8a868); add(new THREE.ConeGeometry(0.025, 0.09, 6).rotateX(Math.PI / 2).translate(0.2, 0.05, 0.22), 0xe8a868);
+  add(sphere(0.08, 0.02, 0.02, 0.28, 1.1, 0.55, 0.9, 8), 0xb49af0); add(sphere(0.055, 0.02, 0.035, 0.28, 1.05, 0.55, 0.85, 7), 0xe0d4ff);
+  return { body: bake(P), ...none() };
+}
+function starfish() {
+  const P: Part[] = [], add = (g: THREE.BufferGeometry, c: number) => P.push({ g, c, paint: false }); add(sphere(0.1, 0, 0.03, 0, 1, 0.5, 1, 9), 0xff7a2a);
+  for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2; add(new THREE.ConeGeometry(0.075, 0.27, sides(6)).scale(1, 1, 0.5).rotateX(Math.PI / 2).translate(0, 0.028, 0.17).rotateY(a), 0xff7a2a); for (const d of [0.08, 0.15, 0.21]) add(sphere(0.017, 0, 0.066 - d * 0.1, d, 1, 0.7, 1, 5).rotateY(a), 0xffe08a); }
+  return { body: bake(P), ...none() };
+}
 /** upright, in a dinner jacket (its flippers are a bird's wings) */
 function penguin() {
   const b = bird({ s: 1.9, c: 0x2a2850, wing: 0x3a3870, beak: 0xff9a2a, legs: 0.13 }), P: Part[] = [], add = (g: THREE.BufferGeometry, c: number) => P.push({ g, c, paint: false });
@@ -295,6 +344,8 @@ function penguin() {
 }
 /** where an animal likes to be, the likeliest first; and the parts of the world it lives in */
 export const homeOf = (id: string): AreaKind[] => SPECIES[id].habitat;
+/** seen only where the waves come in */
+export const byTheSea = (id: string) => !!SPECIES[id].shore;
 export const rangeOf = (id: string) => (Object.keys(REGIONS) as RegionId[]).filter((r) => REGIONS[r].fauna.includes(id) || EXTRA[r]?.includes(id));
 /** one of them, standing still, by itself (for its picture) */
 export function animalModel(id: string) {
@@ -315,7 +366,7 @@ export function animalShape(sp: string | Spec, d: number) {
 
 type State = 'idle' | 'walk' | 'flee' | 'fly' | 'chase';
 
-interface Habitat { area: Area; kind: AreaKind; b: { x0: number; z0: number; x1: number; z1: number } }
+interface Habitat { /** for what lives along the sea's edge: how far down the beach, and the places there are to stand */ shore?: { from: number; to: number; at: [number, number][] }; area: Area; kind: AreaKind; b: { x0: number; z0: number; x1: number; z1: number } }
 
 /**
  * A wing at its shoulder. The span runs along +x. Folded, it is turned back towards the tail and
@@ -402,6 +453,7 @@ export class Fauna implements Actor {
       for (let k = 0; k < p.n; k++) { const at = this.sample(h, s); if (!at) continue; const a = new Animal(s, h, 5000 + kept, 0.85 + this.rnd() * 0.3); a.x = at[0]; a.z = at[1]; a.yaw = this.rnd() * 6.28; a.t = this.rnd() * 4; a.phase = this.rnd() * 10; a.y = this.groundY(a); this.animals.push(a); }
       kept++;
     }
+    this.shoreline(Math.abs(md.proj.lat0));
     max += this.animals.length;
     // shuffle so the budget is spread over the whole map
     for (let i = plans.length - 1; i > 0; i--) { const j = Math.floor(this.rnd() * (i + 1)); [plans[i], plans[j]] = [plans[j], plans[i]]; }
@@ -459,6 +511,29 @@ export class Fauna implements Actor {
     }
   }
 
+  /** which way the last wave went up the beach by (x, z): 0 out, 1 all the way up (venues/surf.ts) */
+  tide: ((x: number, z: number) => number) | null = null;
+  /** 0 at the back of the beach, a half at the water's edge */
+  private down(x: number, z: number) {
+    const b = this.world.beach, t = this.world.terrain; if (!b) return 0;
+    const u = (x - t.x0) / t.step, v = (z - t.z0) / t.step, i = Math.floor(u), j = Math.floor(v), n = t.n; if (i < 0 || j < 0 || i + 1 >= n || j + 1 >= n) return 0;
+    const p = u - i, q = v - j, k = j * n + i; return (b.f[k] * (1 - p) + b.f[k + 1] * p) * (1 - q) + (b.f[k + n] * (1 - p) + b.f[k + n + 1] * p) * q;
+  }
+  /** the ones that live where the waves come in: as many as there's beach for, over and above the rest */
+  private shoreline(lat: number) {
+    const b = this.world.beach, t = this.world.terrain; if (!b) return;
+    const spots: [number, number, number][] = []; let edge = 0;
+    for (let k = 0; k < b.near.length; k++) { if (!b.near[k] || b.f[k] < 0.1 || b.f[k] > 0.6) continue; const x = t.x0 + (k % t.n) * t.step, z = t.z0 + Math.floor(k / t.n) * t.step; if (Math.abs(x) > this.md.half - 12 || Math.abs(z) > this.md.half - 12) continue; for (let q = 0; q < 3; q++) { const px = x + (this.rnd() - 0.5) * t.step, pz = z + (this.rnd() - 0.5) * t.step; spots.push([px, pz, this.down(px, pz)]); } if (b.f[k] > 0.4 && b.f[k] <= 0.5) edge++; }
+    // (about one sample in every step of shore falls in that band)
+    const long = edge * t.step, H = this.md.half; if (spots.length < 12) return; let g = 8000;
+    for (const sp of Object.values(SPECIES)) {
+      const s = sp.shore; if (!s || (s.lat ?? 0) > lat) continue; const at = spots.filter((p) => p[2] > s.from && p[2] < s.to).map(([x, z]): [number, number] => [x, z]); if (!at.length) continue;
+      const h: Habitat = { shore: { from: s.from, to: s.to, at }, area: { kind: 'sand', outer: [-H, -H, H, -H, H, H, -H, H], holes: [] }, kind: 'sand', b: { x0: -H, z0: -H, x1: H, z1: H } }; this.habitats.push(h);
+      let left = Math.min(s.most, Math.round((long / 100) * s.per + this.rnd()));
+      for (let tries = 0; left > 0 && tries < 60; tries++) { const c = this.sample(h, sp); if (!c) break; g++; const n = Math.min(left, sp.group[0] + Math.floor(this.rnd() * (sp.group[1] - sp.group[0] + 1))), wide = sp.id === 'seal' ? 4.5 : sp.id === 'piper' ? 4 : 3; for (let k = 0; k < n; k++) { const x = c[0] + (this.rnd() - 0.5) * wide * 2, z = c[1] + (this.rnd() - 0.5) * wide * 2; if (!this.ok(sp, h, x, z) || this.animals.some((o) => o.home === h && Math.hypot(o.x - x, o.z - z) < (sp.id === 'seal' ? 1.7 : 0.5))) continue; const a = new Animal(sp, h, g, 0.85 + this.rnd() * 0.3); a.x = x; a.z = z; a.yaw = this.rnd() * 6.28; a.t = this.rnd() * 4; a.phase = this.rnd() * 10; a.y = this.groundY(a); this.animals.push(a); left--; } }
+    }
+  }
+
   private view = new View();
   get count() { return this.animals.length; }
   /** species present, for the HUD/tests */
@@ -467,7 +542,8 @@ export class Fauna implements Actor {
   private ok(sp: Spec, h: Habitat, x: number, z: number) {
     if (!pointInRing(x, z, h.area.outer) || h.area.holes.some((r) => pointInRing(x, z, r))) return false;
     const w = this.world.waterAt(x, z);
-    if (isFinite(w) && !sp.swims) return false;
+    if (h.shore) { const d = this.down(x, z); if (d < h.shore.from || d > h.shore.to) return false; }
+    else if (isFinite(w) && !sp.swims) return false;
     if (h.kind === 'water' && !isFinite(w)) return false;
     // not on a roof or a deck
     const t = this.world.terrainAt(x, z);
@@ -475,6 +551,7 @@ export class Fauna implements Actor {
   }
 
   private sample(h: Habitat, sp: Spec): [number, number] | null {
+    if (h.shore) { for (let i = 0; i < 14; i++) { const p = h.shore.at[Math.floor(this.rnd() * h.shore.at.length)]; if (this.ok(sp, h, p[0], p[1])) return p; } return null; }
     const { x0, z0, x1, z1 } = h.b;
     for (let i = 0; i < 20; i++) {
       const x = x0 + this.rnd() * (x1 - x0), z = z0 + this.rnd() * (z1 - z0);
@@ -492,6 +569,8 @@ export class Fauna implements Actor {
 
   /** a landing spot for a bird: another habitat it likes within reach, or a point further off */
   private landing(a: Animal, fx: number, fz: number): [number, number, Habitat] {
+    // (along the beach a way, for one that lives on it)
+    if (a.home.shore) for (let i = 0; i < 40; i++) { const p = a.home.shore.at[Math.floor(this.rnd() * a.home.shore.at.length)], d = Math.hypot(p[0] - a.x, p[1] - a.z); if (d > 16 && d < 75 && this.ok(a.sp, a.home, p[0], p[1])) return [p[0], p[1], a.home]; }
     for (let i = 0; i < 8; i++) {
       const h = this.habitats[Math.floor(this.rnd() * this.habitats.length)];
       if (!a.sp.habitat.includes(h.kind) || (h.kind === 'water' && !a.sp.swims)) continue;
@@ -522,6 +601,7 @@ export class Fauna implements Actor {
     for (const a of this.animals) {
       const dx = a.x - px, dz = a.z - pz, d = Math.hypot(dx, dz) || 1;
       if (d > 200) continue;
+      if (a.sp.fixed) continue;
       a.t -= dt;
       a.phase += dt;
       if ((a.state === 'idle' || a.state === 'walk') && scared.has(a.group) && d < a.sp.flee * 3) {
@@ -534,7 +614,11 @@ export class Fauna implements Actor {
         } else { a.state = 'flee'; a.t = 1.5 + this.rnd() * 2; }
       }
       let mv = 0;
-      if (a.state === 'idle') {
+      if (a.sp.id === 'piper' && this.tide && (a.state === 'idle' || a.state === 'walk')) {
+        // down after each wave as it goes out, pecking, and back up the sand ahead of the next
+        const up = this.tide(a.x, a.z), f = this.down(a.x, a.z), want = 0.486 - 0.1 * up - (Math.round(a.scale * 40) % 5) * 0.006, off = want - f;
+        if (Math.abs(off) > (a.state === 'walk' ? 0.006 : 0.016)) { const gx = this.down(a.x + 1, a.z) - this.down(a.x - 1, a.z), gz = this.down(a.x, a.z + 1) - this.down(a.x, a.z - 1), s = Math.sign(off); this.turn(a, Math.atan2(gx * s, gz * s) + Math.sin(a.scale * 90) * 0.4, dt * 14); a.state = 'walk'; mv = off < 0 ? 3 : 2; a.t = 1; } else { a.state = 'idle'; a.t = 1; }
+      } else if (a.state === 'idle') {
         a.speed = 0;
         if (a.t <= 0) {
           const r = 3 + this.rnd() * (a.sp.body === 'bird' ? 4 : 10);

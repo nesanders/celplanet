@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { minRect, pointInRing } from '../../geo/geom';
 import type { Feat } from '../../geo/features';
 import type { Structure } from '../../geo/mapdata';
-import { Oriented, Rail } from '../collision';
+import { Oriented, Rail, WallSeg } from '../collision';
 import { clamp, mulberry32 } from '../../core/math';
 import { V, along, at01, clear, drum, feats, hoop, inside, lengthOf, spring } from './common';
 import { CREAM, DARK, INKY, PAL, STEEL, TAU, areaOf, count, stands, Frame, type Ctx } from './kit';
@@ -12,7 +12,7 @@ import { pathOf } from './fleet';
 // quay, carriers trundling round with a box on their back, storage tanks with a stair winding up
 // them, silos, pipelines on their trestles and conveyors that carry you along.
 
-const BOXES = [0xe8503a, 0x2f8cf0, 0xffb020, 0x2fae7a, 0x8a5ae8, 0xff7ac0, 0x24b8c8, 0xd8d0e8], RED = 0xe83a4a, YEL = 0xffc628, BL = 12.2, BW = 2.44, BH = 2.6;
+const BOXES = [0xe8503a, 0x2f8cf0, 0xffb020, 0x2fae7a, 0x8a5ae8, 0xff7ac0, 0x24b8c8, 0xd8d0e8], RED = 0xe83a4a, YEL = 0xffc628, BL = 12.2, BW = 2.44, BH = 2.6, /** between one container and the next, end to end and side to side */ END = 0.24, GAP = 0.12;
 
 export function* port(c: Ctx, seed: number): Generator<void> {
   for (const s of c.md.structures) s.done = undefined;
@@ -122,7 +122,7 @@ function crane(c: Ctx, s: Structure) {
 }
 /** blocks of containers in rows with lanes between, their heights in steps you can get up */
 function* stacks(c: Ctx, f: Feat, seed: number, left: number): Generator<number> {
-  const m = minRect(f.pts), rnd = mulberry32(seed ^ Math.round(f.pts[0] * 3 + f.pts[1])), v = { outer: f.pts, holes: f.holes }, g = new Frame(c, m.cx, m.cz, m.ang, 0), bays = 4, rows = 5, bu = (bays * (BL + 0.5)) / 2, bv = (rows * (BW + 0.12)) / 2, blocks: { u: number; v: number }[] = [];
+  const m = minRect(f.pts), rnd = mulberry32(seed ^ Math.round(f.pts[0] * 3 + f.pts[1])), v = { outer: f.pts, holes: f.holes }, g = new Frame(c, m.cx, m.cz, m.ang, 0), bays = 4, rows = 5, bu = (bays * (BL + END)) / 2, bv = (rows * (BW + GAP)) / 2, blocks: { u: number; v: number }[] = [];
   c.ink.push({ t: 'poly', outer: f.pts, holes: f.holes, fill: '#b4acc4' });
   // (sidings run through most yards: nothing's stacked on the tracks)
   const rails = c.md.railways.filter((r) => !r.tunnel).flatMap((r) => along(r.pts, 6)).filter((p) => pointInRing(p.x, p.z, f.pts)), onTrack = (u: number, w: number) => rails.some((p) => { const dx = p.x - m.cx, dz = p.z - m.cz; return Math.abs(dx * g.c + dz * g.s - u) < bu + 5.5 && Math.abs(-dx * g.s + dz * g.c - w) < bv + 2.6; });
@@ -134,25 +134,46 @@ function* stacks(c: Ctx, f: Feat, seed: number, left: number): Generator<number>
     if (onTrack(u, w)) continue;
     const p = g.p(u, 0, w), at = { x: p.x, z: p.z, ang: m.ang, hu: bu, hv: bv }, base = stands(c, v, at, { slope: 1.6, road: 1, gap: 2 }); if (base === null) continue;
     c.used.push(at); blocks.push({ u, v: w }); const q = new Frame(c, p.x, p.z, m.ang, base); let made = 0;
-    const top = 1 + Math.floor(rnd() * 4.4), end = rnd() < 0.5 ? 1 : -1;
+    const top = 1 + Math.floor(rnd() * 4.4), end = rnd() < 0.5 ? 1 : -1, z0 = (rnd() - 0.5) * bv, ramp = clamp(Math.floor((z0 + bv) / (BW + GAP)), 0, rows - 1);
+    // (one row in some blocks is open from end to end: a tunnel, never a box with one way in)
+    const tunnel = rnd() < 0.4 ? (ramp + 2 + Math.floor(rnd() * 2)) % rows : -1;
+    // lower towards one end: that's the way up. Only the lowest end may have a gap in it, where it's
+    // open to the yard: nowhere inside a block is there a hole to fall down
+    const hs = Array.from({ length: bays }, (_, i) => Array.from({ length: rows }, () => { const step = end > 0 ? i : bays - 1 - i; return Math.max(step ? 1 : 0, Math.min(top, step + 1) - (rnd() < 0.25 ? 1 : 0)); }));
+    if (tunnel >= 0) for (let i = 0; i < bays; i++) hs[i][tunnel] = Math.max(1, hs[i][tunnel]);
+    { const i = end > 0 ? 0 : bays - 1; hs[i][ramp] = Math.max(1, hs[i][ramp]); } // (the ramp has to go up to something)
+    const H = (i: number, j: number) => (i < 0 || j < 0 || i >= bays || j >= rows ? 0 : hs[i][j]), U = (i: number) => -bu + i * (BL + END), Z = (j: number) => -bv + j * (BW + GAP);
     for (let i = 0; i < bays; i++) for (let j = 0; j < rows; j++) {
-      // (lower towards one end: that's the way up)
-      const step = end > 0 ? i : bays - 1 - i, h = Math.max(0, Math.min(top, step + 1) - (rnd() < 0.25 ? 1 : 0)), cu = -bu + (i + 0.5) * (BL + 0.5), cv = -bv + (j + 0.5) * (BW + 0.12); if (!h) continue;
+      const h = hs[i][j], cu = (U(i) + U(i + 1)) / 2, cv = (Z(j) + Z(j + 1)) / 2, hu = (BL + END) / 2, hv = (BW + GAP) / 2; if (!h) continue;
       for (let k = 0; k < h; k++) {
-        const hex = BOXES[Math.floor(rnd() * 8)], y = k * BH, open = k === 0 && rnd() < 0.07;
-        if (open) { for (const s of [-1, 1]) q.box(c.P, cu, y + BH / 2, cv + (s * BW) / 2 - s * 0.05, BL, BH, 0.1, hex); q.box(c.P, cu, y + BH - 0.06, cv, BL, 0.12, BW, hex); }
-        else { q.box(c.P, cu, y + BH / 2, cv, BL, BH - 0.04, BW, hex); if (j === 0 || j === rows - 1 || rnd() < 0.2) { for (const s of j === 0 ? [-1] : j === rows - 1 ? [1] : [-1, 1]) for (let r = 0; r < 5; r++) q.box(c.D, cu - BL / 2 + 1.2 + r * 2.45, y + BH / 2, cv + s * (BW / 2 + 0.02), 0.5, BH - 0.4, 0.05, dim(hex)); } for (const s of [-1, 1]) q.box(c.D, cu + s * (BL / 2 + 0.02), y + BH / 2, cv, 0.05, BH - 0.35, 0.1, DARK); }
-        if (open) { for (const s of [-1, 1]) q.solid(cu, cv + (s * BW) / 2 - s * 0.05, BL / 2, 0.06, BH, 'container'); }
-        made++;
-        if (open && h > 1) { q.surf(cu - BL / 2, cu + BL / 2, cv - BW / 2, cv + BW / 2, () => h * BH, 'container', { deck: true, under: (h - 1) * BH + 0.12 }); }
-        else if (open) q.surf(cu - BL / 2, cu + BL / 2, cv - BW / 2, cv + BW / 2, () => BH, 'container', { deck: true, under: 0.12 });
-        else if (k === 0) q.solid(cu, cv, BL / 2, BW / 2, h * BH, 'container');
+        const hex = BOXES[Math.floor(rnd() * 8)], y = k * BH, open = k === 0 && j === tunnel; made++;
+        if (open) {
+          for (const e of [-1, 1]) q.box(c.P, cu, y + BH / 2, cv + e * (BW / 2 - 0.05), BL + END, BH, 0.1, hex); q.box(c.P, cu, y + BH - 0.05, cv, BL + END, 0.1, BW, hex); q.box(c.P, cu, y + 0.02, cv, BL + END, 0.04, BW - 0.2, dim(hex));
+          q.box(c.G, cu, BH - 0.14, cv, BL * 0.7, 0.05, 0.16, 0xfff2b8); for (const e of [-1, 1]) q.box(c.G, cu, 0.5, cv + e * (BW / 2 - 0.12), BL - 0.6, 0.06, 0.03, [0xff3fa4, 0x22e4ff, 0xffd23a][i % 3]);
+          for (const e of [-1, 1]) if (!H(i + e, j)) { q.box(c.P, cu + e * (BL / 2 + 0.05), BH / 2, cv + BW / 2 + 0.55, 0.1, BH - 0.2, 1.1, hex); q.box(c.P, cu + e * (BL / 2 + 0.05), BH - 0.02, cv, 0.12, 0.2, BW, YEL); }
+          for (const e of [-1, 1]) q.surf(cu - hu, cu + hu, Math.min(cv + e * (hv - 0.16), cv + e * hv), Math.max(cv + e * (hv - 0.16), cv + e * hv), () => h * BH, 'container');
+          q.surf(cu - hu, cu + hu, cv - hv, cv + hv, () => h * BH, 'container', { deck: true, under: (h - 1) * BH + 0.12 });
+        } else {
+          q.box(c.P, cu, y + BH / 2, cv, BL, BH - 0.04, BW, hex);
+          for (const e of [-1, 1]) { if (H(i, j + e) <= k) for (let r = 0; r < 5; r++) q.box(c.D, cu - BL / 2 + 1.2 + r * 2.45, y + BH / 2, cv + e * (BW / 2 + 0.02), 0.5, BH - 0.4, 0.05, dim(hex)); if (H(i + e, j) <= k) for (const o of [-0.62, 0, 0.62]) q.box(c.D, cu + e * (BL / 2 + 0.02), y + BH / 2, cv + o, 0.05, BH - 0.35, 0.1, o ? STEEL : DARK); }
+        }
       }
-      for (const s of j === 0 ? [-1] : j === rows - 1 ? [1] : []) q.rail([cu - BL / 2, h * BH + 0.05, cv + (s * BW) / 2], [cu + BL / 2, h * BH + 0.05, cv + (s * BW) / 2], 'container', 'coping');
-      for (const s of [-1, 1]) if (i === (s < 0 ? 0 : bays - 1)) q.rail([cu + (s * BL) / 2, h * BH + 0.05, cv - BW / 2], [cu + (s * BL) / 2, h * BH + 0.05, cv + BW / 2], 'container', 'coping');
+      // (solid right up to the next one, so there's no slot between two to drop into)
+      if (j !== tunnel) q.solid(cu, cv, hu, hv, h * BH, 'container');
+      // the dark between them
+      if (H(i + 1, j)) q.box(c.P, U(i + 1), (Math.min(h, H(i + 1, j)) * BH) / 2 - 0.08, cv, END + 0.02, Math.min(h, H(i + 1, j)) * BH - 0.16, BW * 0.96, DARK);
+      if (H(i, j + 1)) q.box(c.P, cu, (Math.min(h, H(i, j + 1)) * BH) / 2 - 0.08, Z(j + 1), BL * 0.99, Math.min(h, H(i, j + 1)) * BH - 0.16, GAP + 0.02, DARK);
+      // edges to grind wherever it stands above what's beside it
+      for (const e of [-1, 1]) { if (H(i, j + e) < h) q.rail([cu - hu, h * BH + 0.05, cv + e * hv], [cu + hu, h * BH + 0.05, cv + e * hv], 'container', 'coping'); if (H(i + e, j) < h) q.rail([cu + e * hu, h * BH + 0.05, cv - hv], [cu + e * hu, h * BH + 0.05, cv + hv], 'container', 'coping'); }
+    }
+    // and faces to ride: a face goes on for as long as there's a container that high in the row, over whatever's lower beside it
+    const wall = (a: [number, number], b: [number, number], lo: number, hi: number, nu: number, nv: number) => { const A = q.p(a[0], 0, a[1]), B = q.p(b[0], 0, b[1]), n = q.p(nu, 0, nv).sub(q.p(0, 0, 0)); c.world.addWall(new WallSeg(A.x, A.z, B.x, B.z, base + lo * BH, base + hi * BH, -(B.z - A.z) * n.x + (B.x - A.x) * n.z > 0 ? 1 : -1, 'container')); };
+    for (const e of [-1, 1]) {
+      for (let j = 0; j < rows; j++) for (let l = 1; l <= 5; l++) for (let i = 0; i < bays; i++) { const on = (x: number) => x >= 0 && x < bays && H(x, j) >= l && H(x, j + e) < l; if (!on(i) || on(i - 1)) continue; let z = i; while (on(z + 1)) z++; let lo = 0; for (let x = i; x <= z; x++) lo = Math.max(lo, H(x, j + e)); const v = Z(j + (e > 0 ? 1 : 0)); wall([U(i), v], [U(z + 1), v], lo, l, 0, e); }
+      for (let i = 0; i < bays; i++) for (let l = 1; l <= 5; l++) for (let j = 0; j < rows; j++) { const on = (x: number) => x >= 0 && x < rows && H(i, x) >= l && H(i + e, x) < l && !(l === 1 && x === tunnel); if (!on(j) || on(j - 1)) continue; let z = j; while (on(z + 1)) z++; const u = U(i + (e > 0 ? 1 : 0)); if (Z(z + 1) - Z(j) > 4) wall([u, Z(j)], [u, Z(z + 1)], l - 1, l, e, 0); }
     }
     // a plank up onto the low end
-    const ru = -end * (bu + 2.6), z0 = (rnd() - 0.5) * bv; q.surf(Math.min(ru - 2.6, ru + 2.6), Math.max(ru - 2.6, ru + 2.6), z0 - 1.1, z0 + 1.1, (x) => BH * clamp(0.5 + ((x - ru) * end) / 5.2, 0, 1), 'loading ramp'); { const A = q.p(ru - end * 2.6, 0, z0 - 1.1), B = q.p(ru - end * 2.6, 0, z0 + 1.1), C = q.p(ru + end * 2.6, BH, z0 + 1.1), E = q.p(ru + end * 2.6, BH, z0 - 1.1); c.P.quad(...((end > 0 ? [A, B, C, E] : [B, A, E, C]) as [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3]), YEL); c.P.quad(...((end > 0 ? [E, C, B, A] : [C, E, A, B]) as [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3]), INKY); }
+    const ru = -end * (bu + 2.6); q.surf(Math.min(ru - 2.6, ru + 2.6), Math.max(ru - 2.6, ru + 2.6), z0 - 1.1, z0 + 1.1, (x) => BH * clamp(0.5 + ((x - ru) * end) / 5.2, 0, 1), 'loading ramp'); { const A = q.p(ru - end * 2.6, 0, z0 - 1.1), B = q.p(ru - end * 2.6, 0, z0 + 1.1), C = q.p(ru + end * 2.6, BH, z0 + 1.1), E = q.p(ru + end * 2.6, BH, z0 - 1.1); c.P.quad(...((end > 0 ? [A, B, C, E] : [B, A, E, C]) as [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3]), YEL); c.P.quad(...((end > 0 ? [E, C, B, A] : [C, E, A, B]) as [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3]), INKY); }
     q.keep(bu + 1, bv + 1, 'container yard'); n += made; count(c, 'containers', made); yield made;
   }
   // carriers going round the blocks

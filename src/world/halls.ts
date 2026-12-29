@@ -3,18 +3,18 @@ import * as THREE from 'three';
 import type { Building, MapData } from '../geo/mapdata';
 import { Oriented, Rail, qpProfile, type World } from './collision';
 import { Pit } from './pits';
-import { bench, type Kit, type C3, type Own, type Palette, type RoomPlan, type V2 } from './interiors';
+import { bench, wallRide, type Kit, type C3, type Own, type Palette, type RoomPlan, type V2 } from './interiors';
 
-// Ten more kinds of room, each with a shape and a light of its own: an indoor skatepark, a bowling
+// Eleven more kinds of room, each with a shape and a light of its own: an indoor skatepark, a bowling
 // alley you can bowl in, a game centre, a sports hall with a game on, baths with the water let out,
-// a food hall, a picture house, a winter garden, a hall of servers and a library. They're planned
+// a food hall, a picture house, a winter garden, a hall of servers, a library and a warehouse. They're planned
 // after everything else (interiors.ts), from what the map says a building is or by turns, and range
 // from a dozen metres across to the best part of fifty.
 
 const hex = (h: string): C3 => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
 
-export type NewLook = 'skate' | 'bowling' | 'games' | 'court' | 'baths' | 'food' | 'theatre' | 'garden' | 'servers' | 'library';
-export const NEW_LOOKS: NewLook[] = ['skate', 'bowling', 'games', 'court', 'baths', 'food', 'theatre', 'garden', 'servers', 'library'];
+export type NewLook = 'skate' | 'bowling' | 'games' | 'court' | 'baths' | 'food' | 'theatre' | 'garden' | 'servers' | 'library' | 'depot';
+export const NEW_LOOKS: NewLook[] = ['skate', 'bowling', 'games', 'court', 'baths', 'food', 'theatre', 'garden', 'servers', 'library', 'depot'];
 export const isNew = (l: string): l is NewLook => (NEW_LOOKS as string[]).includes(l);
 
 /** how big each likes to be: the most and the least along and across, the building it needs, half its doorway, and its height */
@@ -30,18 +30,19 @@ export const FITS: Record<NewLook, Fit> = {
   garden: { maxU: 38, maxV: 24, minU: 14, minV: 10.5, area: 450, dw: 2.7, clear: 11, need: 7 },
   servers: { maxU: 32, maxV: 16, minU: 14, minV: 8.8, area: 380, dw: 2.4, clear: 5.2, need: 5.4 },
   library: { maxU: 34, maxV: 19, minU: 15, minV: 10.4, area: 480, dw: 2.6, clear: 10, need: 7 },
+  depot: { maxU: 48, maxV: 27, minU: 21, minV: 12, area: 760, dw: 3, clear: 11, need: 7.2 },
 };
 
 /** the shell round it: what light there is, what's overhead, what's underfoot */
 export interface Style { windows: 'tall' | 'high' | 'none'; roof: 'vault' | 'panels' | 'glass' | 'truss'; floor: 'tiles' | 'boards' | 'carpet' | 'plates' | 'paving'; balcony?: boolean }
 export const STYLES: Record<NewLook, Style> = {
-  skate: { windows: 'high', roof: 'truss', floor: 'plates' }, bowling: { windows: 'none', roof: 'panels', floor: 'carpet' }, games: { windows: 'none', roof: 'panels', floor: 'carpet' },
+  depot: { windows: 'high', roof: 'truss', floor: 'plates' }, skate: { windows: 'high', roof: 'truss', floor: 'plates' }, bowling: { windows: 'none', roof: 'panels', floor: 'carpet' }, games: { windows: 'none', roof: 'panels', floor: 'carpet' },
   court: { windows: 'high', roof: 'truss', floor: 'boards' }, baths: { windows: 'high', roof: 'glass', floor: 'tiles' }, food: { windows: 'tall', roof: 'truss', floor: 'tiles', balcony: true },
   theatre: { windows: 'none', roof: 'vault', floor: 'carpet' }, garden: { windows: 'tall', roof: 'glass', floor: 'paving' }, servers: { windows: 'none', roof: 'panels', floor: 'plates' }, library: { windows: 'tall', roof: 'vault', floor: 'boards', balcony: true },
 };
 /** what it says over the door, on what colour */
 export const SIGNS: Record<NewLook, [string, string]> = {
-  skate: ['SKATE HALL', '#1f8a8a'], bowling: ['BOWLING', '#b8247a'], games: ['GAME CENTRE', '#4a2ad0'], court: ['SPORTS HALL', '#d8541c'], baths: ['BATHS', '#1a7ab8'],
+  depot: ['WAREHOUSE', '#d8601c'], skate: ['SKATE HALL', '#1f8a8a'], bowling: ['BOWLING', '#b8247a'], games: ['GAME CENTRE', '#4a2ad0'], court: ['SPORTS HALL', '#d8541c'], baths: ['BATHS', '#1a7ab8'],
   food: ['FOOD HALL', '#b8401f'], theatre: ['PICTURE HOUSE', '#8a1a34'], garden: ['WINTER GARDEN', '#1f7a4a'], servers: ['DATA CENTRE', '#143a78'], library: ['LIBRARY', '#5a3420'],
 };
 
@@ -54,6 +55,7 @@ export function mapped(b: Building, tags: string[]): NewLook | null {
   if (/food_court|food_hall/.test(t)) return 'food';
   if (/amusement_arcade|adult_gaming/.test(t)) return 'games';
   if (/data_cent/.test(t)) return 'servers';
+  if (/warehouse|distribution|logistics|storage_rental|wholesale/.test(t)) return 'depot';
   if (/swimming|public_bath|water_park/.test(t)) return 'baths';
   if (/sports_hall|sports_centre|fitness_centre|gymnasium/.test(t)) return /swim|pool|aquat|bath/.test(n) ? 'baths' : 'court';
   if (/conservatory|botanical/.test(t)) return 'garden';
@@ -203,6 +205,7 @@ export function fillHall(f: Fill, C: Palette): Filled {
     case 'theatre': return theatre(f, C);
     case 'garden': return garden(f, C);
     case 'servers': return servers(f, C);
+    case 'depot': return depot(f, C);
     default: return library(f, C);
   }
 }
@@ -538,6 +541,57 @@ function servers(f: Fill, C: Palette): Filled {
   for (let i = 0; i < 4; i++) k.sights.push(k.stop(-L + 2 + (i * (2 * L - 7)) / 3, (i % 2 ? 1 : -1) * (W - 1.1), 5, 0, i % 2 ? -1 : 1));
   k.can(L - 3.9, -W + 1.2, y + 1.7); k.can(-L + 1.4, W - 1.2, y + 1.7);
   return { covered: [t.side] };
+}
+
+// --- a warehouse: racks nearly to the roof with aisles between, belts, docks, and robots under foot
+function depot(f: Fill, C: Palette): Filled {
+  const t = turn(f, front(f)), { k, L, W } = t, { y, ys } = f, POST = hex('#ff6a2a'), BEAM = hex('#2f7af0'), KRAFT = ['#e0a868', '#d0925a', '#eab878'].map(hex), GOODS = ['#ff4f8a', '#22b8e8', '#ffcc2a', '#3ac87a', '#8a5ae8'].map(hex), YELL = hex('#ffd21a'), DARKS = hex('#2a2450');
+  const RH = Math.min(6.3, ys - y - 1.1), levels = Math.max(2, Math.floor(RH / 1.5)), LV = RH / levels, bay = 2.7, HV = 1.05;
+  // aisles down the length of it, wide enough to get up some speed in
+  const n = Math.max(1, Math.floor((2 * W - 3.2) / 5.1)), gap = (2 * W - 3.2) / n, u0 = -L + 3.4, u1 = L - 5.4, lane = Math.floor(n / 2), run = Math.min(9, RH * 1.55);
+  /** boxes on a shelf: a row of them facing one way, some missing */
+  const load = (u: number, v: number, g: number, h: number, id: number) => { let a = -bay / 2 + 0.14; for (let i = 0; a < bay / 2 - 0.3; i++) { const w = Math.min(bay / 2 - 0.12 - a, 0.55 + dice(i, id, 1) * 0.65), z = dice(i, id, 2); if (w > 0.25 && z > 0.13) { const b = LV * (0.42 + dice(i, id, 3) * 0.34), c = z > 0.62 ? GOODS[Math.floor(dice(i, id, 4) * 5)] : KRAFT[Math.floor(dice(i, id, 5) * 3)]; k.box(u + a + w / 2, v + g * 0.55, w / 2 - 0.03, 0.42, h, h + b, c); if (z < 0.62) { const o = v + g * 0.975; k.quad([k.W(u + a + w / 2 - 0.05, o, h), k.W(u + a + w / 2 + 0.05, o, h), k.W(u + a + w / 2 + 0.05, o, h + b), k.W(u + a + w / 2 - 0.05, o, h + b)], WHITE, 0.95); } } a += w + 0.05; } };
+  let up = false;
+  for (let r = 0; r < n; r++) {
+    const v = -W + 1.6 + (r + 0.5) * gap; let from = NaN, first = true;
+    const row = (a: number, b: number) => {
+      let s0 = a; const belt = !up && r === lane && b - a > run + bay * 2 + 1 && t.open(a + 1, v, 4); if (belt) s0 = a + run;
+      const m = Math.floor((b - s0) / bay); if (m < 1) return; const s = s0, e = s + m * bay, mid = (s + e) / 2;
+      for (let i = 0; i <= m; i++) for (const o of [-1, 0, 1]) k.box(s + i * bay, v + o * (HV - 0.05), 0.06, 0.05, y, y + RH + (o ? 0.12 : 0), POST);
+      for (let l = 0; l <= levels; l++) { const h = y + l * LV; if (l) for (const g of [-1, 1]) k.box(mid, v + g * (HV - 0.03), (e - s) / 2, 0.035, h - 0.13, h, BEAM); if (l) k.box(mid, v, (e - s) / 2, HV - 0.08, h - 0.05, h - 0.01, l === levels ? C.trim : C.dado); if (l < levels) for (let i = 0; i < m; i++) for (const g of [-1, 1]) load(s + (i + 0.5) * bay, v, g, h + 0.02, r * 97 + l * 13 + i * 5 + (g > 0 ? 3 : 0)); }
+      // (you can't get in among the boxes: the racks are walls to ride, with a run along the top)
+      stand(f, k, mid, v, (e - s) / 2, HV, RH, 'racking', 'long');
+      for (const g of [-1, 1]) { const A = k.W(s, v + g * HV, 0), B = k.W(e, v + g * HV, 0), N = [k.W(0, g, 0), k.W(0, 0, 0)]; wallRide(f.world, A[0], A[2], B[0], B[2], N[0][0] - N[1][0], N[0][2] - N[1][2], y, y + RH); patch(k, s - 0.4, e + 0.4, v + g * (HV + 0.3) - 0.06, v + g * (HV + 0.3) + 0.06, y + 0.025, YELL); }
+      for (const q of [s, e]) { const g = q === s ? -1 : 1; k.box(q + g * 0.2, v, 0.1, HV + 0.12, y, y + 0.45, YELL); for (let i = 0; i < 4; i++) k.box(q + g * 0.21, v - HV + 0.3 + i * 0.55, 0.1, 0.1, y + 0.02, y + 0.44, DARKS); }
+      // the aisle's number, hung over its end
+      if (first) { first = false; const h = y + RH + 0.2; k.box(s + 0.5, v, 0.05, 0.7, h, h + 0.7, GOODS[r % 5]); k.box(s + 0.44, v, 0.02, 0.1, h + 0.15, h + 0.55, WHITE); }
+      if (belt) { // a belt from the floor to the top of the racks: it carries you up
+        up = true; const a0 = s - run, [x, , z] = k.W(a0, v, 0), h = (u: number) => 0.35 + ((RH - 0.33) * u) / run, w = 0.72;
+        const on = f.own(Object.assign(new Oriented(x, z, k.ang, y, 0, run, -w, w, h, 'conveyor', false, true), { under: 0.3 })); f.world.belts.push({ on, v0: -w, v1: w, dx: k.c, dz: k.n, speed: 3.4 });
+        for (let i = 0; i < 18; i++) { const p = (run * i) / 18, q = (run * (i + 1)) / 18; k.quad([k.W(a0 + p, v - w, y + h(p)), k.W(a0 + p, v + w, y + h(p)), k.W(a0 + q, v + w, y + h(q)), k.W(a0 + q, v - w, y + h(q))], i % 2 ? DARKS : hex('#40386e'), 1); }
+        for (const g of [-1, 1]) { const o = v + g * (w + 0.06), A: C3 = [a0, o, y + h(0) + 0.16], B: C3 = [s, o, y + h(run) + 0.16], R = new Rail(new THREE.Vector3(...(k.W(...A) as C3)), new THREE.Vector3(...(k.W(...B) as C3)), 'conveyor'); R.lift = 6; f.world.addRail(R); for (const [d0, d1, c] of [[0.18, 0, YELL], [0, -0.22, POST]] as [number, number, C3][]) k.quad([k.W(a0, o, y + h(0) + d1), k.W(s, o, y + h(run) + d1), k.W(s, o, y + h(run) + d0), k.W(a0, o, y + h(0) + d0)], c); for (let i = 1; i < 5; i++) { const p = (run * i) / 5; k.box(a0 + p, o, 0.06, 0.05, y, y + h(p) - 0.2, C.rib); } }
+        for (let i = 1; i < 4; i++) { const p = run * (0.18 + i * 0.2); k.box(a0 + p, v + (i % 2 ? 0.2 : -0.22), 0.26, 0.26, y + h(p), y + h(p) + 0.42, KRAFT[i % 3]); }
+      }
+      for (let i = 1; i < m; i += 2) if (dice(i, r, 7) < 0.6) { const g = dice(r, i) < 0.5 ? -1 : 1; k.who(dice(i, r) < 0.5 ? 'vendor' : 'gazer', s + (i + 0.5) * bay, v + g * (HV + 0.75), y, 0, -g, { v: i % 2, p: 0.8, carry: 'parcel', look: 'apron' }); }
+      k.can(e - 0.9, v, y + RH + 1.1);
+    };
+    for (let u = u0; u <= u1 + 0.01; u += 0.45) { const ok = t.open(u, v, 4.4) && t.open(u, v - 1.7, 3.6) && t.open(u, v + 1.7, 3.6) && u < u1 - 0.2; if (ok && isNaN(from)) from = u; if (!isNaN(from) && (!ok || u - from > 21)) { row(from, u); from = ok ? u + 3.4 : NaN; } }
+  }
+  // the packing line along the far wall: a belt at bench height, a lamp to every place
+  { const u = L - 2.1, hv = W - 2.4; if (hv > 2) { k.box(u, 0, 0.5, hv, y + 0.62, y + 0.82, C.rib); k.box(u, 0, 0.44, hv - 0.05, y + 0.82, y + 0.85, DARKS); for (let v = -hv + 0.5; v < hv; v += 1.6) k.box(u, v, 0.42, 0.06, y, y + 0.62, POST); stand(f, k, u, 0, 0.5, hv, 0.86, 'packing line', 'long'); for (let v = -hv + 0.9, i = 0; v < hv - 0.5; v += 1.7, i++) { k.box(u, v, 0.28, 0.34, y + 0.85, y + 1.15 + dice(i, 8) * 0.25, i % 3 ? KRAFT[i % 3] : GOODS[i % 5]); if (i % 2 === 0) k.who('clerk', u + 0.95, v, y, -1, 0, { v: i % 3, look: 'apron' }); else if (dice(i, 9) < 0.7) k.who('vendor', u - 0.95, v, y, 1, 0, { v: 1, p: 0.8, carry: 'parcel', look: 'apron' }); } } }
+  // roller doors with their numbers, on whatever wall is clear
+  f.walls.forEach((w, i) => { if (i === t.side) return; for (const [a, b] of w.spans) for (let s = a + 2.4, q = 0; s < b - 1.9; s += 4.4, q++) { const D = 1.45, h = 3; strip(k, w, s - D - 0.14, s + D + 0.14, y, y + h + 0.14, 0.04, YELL); for (let z = 0; z < 7; z++) strip(k, w, s - D, s + D, y + 0.03 + (z * h) / 7, y + ((z + 1) * h) / 7 - 0.03, 0.06, z % 2 ? C.trim : C.dado); strip(k, w, s - 0.4, s + 0.4, y + 1.7, y + 2.4, 0.075, DARKS); for (let z = 0; z <= (q + i) % 3; z++) strip(k, w, s - 0.24 + z * 0.18, s - 0.14 + z * 0.18, y + 1.82, y + 2.28, 0.09, YELL); strip(k, w, s - 0.22, s + 0.22, y + h + 0.3, y + h + 0.44, 0.1, q % 2 ? NEON[3] : NEON[5]); } });
+  // forklifts, and pallets to hop up on, wherever there's room by the way in
+  let parked = 0; for (const [u, v, a] of [[-L + 1.9, -W + 2.6, 0.5], [-L + 2, W - 2.6, -0.4], [L - 4.4, -W + 1.7, 1.57], [L - 4.4, W - 1.7, 1.57], [-L + 1.9, 0, 0.2]] as C3[]) {
+    if (parked > 3 || !t.open(u, v, 4.6)) continue; parked++; const co = Math.cos(a), si = Math.sin(a), B = (x: number, z: number, hu: number, hv: number, h0: number, h1: number, c: C3) => k.box(u + x * co - z * si, v + x * si + z * co, hu, hv, y + h0, y + h1, c, a);
+    if (parked % 2) { B(-0.2, 0, 0.75, 0.48, 0.18, 0.85, POST); B(-0.75, 0, 0.25, 0.46, 0.85, 1.15, DARKS); for (const g of [-1, 1]) { B(0.62, g * 0.32, 0.05, 0.05, 0.1, 2.35, C.rib); B(1.15, g * 0.24, 0.5, 0.06, 0.1, 0.16, C.trim); B(-0.65, g * 0.42, 0.04, 0.04, 1, 2.05, DARKS); B(0.35, g * 0.42, 0.04, 0.04, 0.8, 2.05, DARKS); for (const x of [-0.7, 0.35]) B(x, g * 0.5, 0.22, 0.07, 0, 0.42, DARKS); } B(-0.15, 0, 0.62, 0.5, 2.05, 2.13, YELL); B(1.15, 0, 0.45, 0.45, 0.17, 0.95, KRAFT[0]); stand(f, k, u, v, 0.95, 0.52, 2.13, 'forklift', 'long', y, a); }
+    else { B(0, 0, 0.62, 0.62, 0, 0.14, KRAFT[1]); B(0, 0, 0.56, 0.56, 0.14, 0.86, KRAFT[2]); B(0.1, 0.05, 0.4, 0.4, 0.86, 1.3, GOODS[parked % 5]); stand(f, k, u, v, 0.6, 0.6, 0.9, 'pallet', 'all', y, a); }
+  }
+  // little robots, each on its line with a light on
+  for (let i = 0; i < 5; i++) { const u = -L + 4 + i * ((2 * L - 9) / 4), v = -W + 1.6 + (i % (n + 1)) * gap; if (!t.open(u, v, 4)) continue; k.drum(u, v, 0.42, 0.42, y + 0.05, y + 0.26, C.trim, 12); k.drum(u, v, 0.3, 0.3, y + 0.26, y + 0.3, NEON[i % 2 ? 1 : 3], 12); k.box(u, v, 0.27, 0.27, y + 0.3, y + 0.75, KRAFT[i % 3]); stand(f, k, u, v, 0.34, 0.34, 0.75, 'robot'); }
+  for (let i = 0; i < 5; i++) k.sights.push(k.stop(-L + 2.2 + (i * (2 * L - 7.4)) / 4, (i % 2 ? 1 : -1) * (W - 1), 5, 0, i % 2 ? -1 : 1));
+  k.can(-L + 1.3, W - 1.2, y + 1.7); k.can(L - 3.4, 0, y + 1.7);
+  return { covered: [0, 1, 2, 3] };
 }
 
 // --- a library: shelves of coloured spines, long tables with lamps, and a globe

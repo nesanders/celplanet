@@ -14,6 +14,8 @@ export interface Surf {
   setNight(k: number): void;
   /** how loud it is from here (0..1), and how far up the sand the nearest wave is (0 out, 1 all the way up) */
   hear(p: THREE.Vector3): [loud: number, up: number];
+  /** how far up the sand the wave nearest (x, z) is */
+  up(x: number, z: number): number;
 }
 
 /** across the strip: metres from the water's edge, inland positive (as shares of a wave's run once on the sand) */
@@ -56,7 +58,7 @@ const FRAG = /* glsl */ `
   }`;
 
 export function* buildSurf(md: MapData, world: World): Generator<void, Surf> {
-  const still: Surf = { mesh: null, update() {}, setNight() {}, hear: () => [0, 0] };
+  const still: Surf = { mesh: null, update() {}, setNight() {}, hear: () => [0, 0], up: () => 0 };
   if (!world.beach) return still;
   const t = world.terrain, n = t.n, half = md.half, { f, near } = world.beach, lines = trace(f, near, n, 0.5).map((l) => l.map(([i, j]) => [t.x0 + i * t.step, t.z0 + j * t.step] as [number, number]));
   yield;
@@ -88,6 +90,7 @@ export function* buildSurf(md: MapData, world: World): Generator<void, Surf> {
   mesh.name = 'surf'; mesh.renderOrder = 2;
   return {
     mesh, update(dt) { time.value = (time.value + dt) % 3600; }, setNight(k) { night.value = k; },
+    up(x, z) { let d = Infinity, u = 0; for (const e of ears) { const q = (e.x - x) ** 2 + (e.z - z) ** 2; if (q < d) { d = q; u = e.u; } } const k = (time.value / EVERY + noise(u * 0.011, 3) * 1.1) % 1; return k < 0.36 ? k / 0.36 : 1 - (k - 0.36) / 0.64; },
     hear(p) {
       let d = Infinity, u = 0; for (const e of ears) { const q = Math.hypot(e.x - p.x, (e.y - p.y) * 0.7, e.z - p.z); if (q < d) { d = q; u = e.u; } }
       if (d > 90) return [0, 0]; const k = (time.value / EVERY + noise(u * 0.011, 3) * 1.1) % 1; return [1 / (1 + (d / 20) ** 2), k < 0.36 ? k / 0.36 : 1 - (k - 0.36) / 0.64];

@@ -15,14 +15,14 @@ import { clamp, lerp } from '../core/math';
 export const JOINTS = ['body', 'torso', 'head', 'armL', 'armR', 'foreL', 'foreR', 'handL', 'handR', 'legL', 'legR', 'shinL', 'shinR', 'footL', 'footR'] as const;
 export type Joint = typeof JOINTS[number];
 
-export type AnimEvent = 'jump' | 'land' | 'pass' | 'swipe' | 'catch' | 'release' | 'celebrate' | 'bail' | 'grindOn' | 'dunkSlam' | 'trick' | 'block' | 'wave' | 'ignite';
+export type AnimEvent = 'jump' | 'land' | 'pass' | 'swipe' | 'catch' | 'release' | 'celebrate' | 'bail' | 'grindOn' | 'grindSwitch' | 'dunkSlam' | 'trick' | 'block' | 'wave' | 'ignite';
 
 /** idle dances: each crew member has their own couple (see crew.ts) */
 export type Dance = 'toprock' | 'runningman' | 'wave' | 'twostep' | 'hops' | 'cheer' | 'nod' | 'robot';
 /** how long standing still before the dancing starts (s), and how long each dance lasts */
 const DANCE_AFTER = 2.5, DANCE_LEN = 9;
 
-export type GrindStyle = 'frontside' | 'soul' | 'royale';
+export type GrindStyle = 'frontside' | 'soul' | 'royale' | 'makio' | 'unity' | 'fishbrain' | 'coffin' | 'superman' | 'handstand';
 export type Grab = AirPose;
 
 export interface AnimInput {
@@ -778,8 +778,57 @@ export class Animator {
         this.set('armL', -1.6 + w, 0, 1.0); this.set('armR', 0.4 - w, 0, -1.1);
         this.hipT[1] = -0.42;
         break;
+      // one foot down, sat on the heel, the other leg out along the rail and held
+      case 'makio':
+        this.set('body', 0, side * 0.35, 0);
+        this.set('legL', -1.75, 0, 0.1); this.set('shinL', 2.35, 0, 0);
+        this.set('legR', -1.55, 0, -0.12); this.set('shinR', 0.1, 0, 0);
+        this.set('torso', 0.7, 0, w2); this.set('armR', -1.55, 0, -0.1); this.set('armL', -0.9 + w, 0, 1.5);
+        this.hipT[1] = -0.55;
+        break;
+      // the same, turned side on, the free leg tucked up behind and grabbed
+      case 'fishbrain':
+        this.set('body', 0, side * 1.45, 0);
+        this.set('legL', -1.35, 0, 0.2); this.set('shinL', 2.1, 0, 0);
+        this.set('legR', 0.75, 0, -0.55); this.set('shinR', 2.0, 0, 0);
+        this.set('torso', 0.5, -side * 0.7, -0.35 + w2); this.set('armR', 0.9, 0, -0.35); this.set('armL', -0.5 + w, 0, 1.9);
+        this.hipT[1] = -0.45;
+        break;
+      // sat low between crossed legs
+      case 'unity':
+        this.set('body', 0, side * 1.2, 0);
+        this.set('legL', -1.3, 0, -0.35); this.set('legR', -1.05, 0, 0.35);
+        this.set('shinL', 1.75, 0, 0); this.set('shinR', 1.95, 0, 0);
+        this.set('torso', 0.5, -side * 0.5, w2); this.set('armL', -0.7 + w, 0, 1.55); this.set('armR', -0.7 - w, 0, -1.55);
+        this.hipT[1] = -0.48;
+        break;
+      // on your back along it, feet first, arms folded
+      case 'coffin':
+        this.set('body', -1.22, 0, w * 0.4);
+        this.set('legL', -0.32, 0, 0.06); this.set('legR', -0.32, 0, -0.06); this.set('shinL', 0.12, 0, 0); this.set('shinR', 0.12, 0, 0);
+        this.set('torso', 0.2, 0, w2); this.set('armL', -0.75, 0.5, -0.25); this.set('armR', -0.75, -0.5, 0.25);
+        this.hipT[1] = -0.7;
+        break;
+      // flat out on your front, arms ahead
+      case 'superman':
+        this.set('body', 1.42, 0, w * 0.5);
+        this.set('legL', 0.12, 0, 0.12); this.set('legR', 0.12, 0, -0.12); this.set('shinL', 0.25 + w * 0.5, 0, 0); this.set('shinR', 0.25 - w * 0.5, 0, 0);
+        this.set('torso', -0.22, 0, w2); this.set('armL', -2.9, 0, 0.16); this.set('armR', -2.9, 0, -0.16);
+        this.hipT[1] = -0.66;
+        break;
+      // on your hands
+      case 'handstand':
+        this.set('body', Math.PI, 0, w * 0.5);
+        this.set('legL', -0.25 + w, 0, 0.3); this.set('legR', 0.45 - w, 0, -0.2); this.set('shinL', 0.35, 0, 0); this.set('shinR', 0.8, 0, 0);
+        this.set('torso', -0.08, 0, w2 * 0.6); this.set('armL', -3.0, 0, 0.14); this.set('armR', -3.0, 0, -0.14);
+        this.hipT[1] = 0.3;
+        break;
     }
-    this.set('foreL', -0.25, 0, 0); this.set('foreR', -0.25, 0, 0);
+    const low = a.grindStyle === 'coffin', long = a.grindStyle === 'superman' || a.grindStyle === 'handstand';
+    this.set('foreL', low ? -1.7 : long ? -0.05 : -0.25, 0, 0); this.set('foreR', low ? -1.7 : long ? -0.05 : -0.25, 0, 0);
+    // a hop from one to the next
+    const hop = this.since('grindSwitch');
+    if (hop < 0.32) this.hipT[1] += Math.sin((hop / 0.32) * Math.PI) * 0.42;
     // settle onto the rail
     const on = this.since('grindOn');
     if (on < 0.25) this.hipT[1] -= (1 - on / 0.25) * 0.12;

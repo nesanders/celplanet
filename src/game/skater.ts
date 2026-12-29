@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PHYS, STYLE, TUNE } from '../config';
 import { clamp, closestT, damp, dampAngle, hLen, wrapAngle } from '../core/math';
+import { GrindTricks } from './grindtricks';
 import { GroundTricks } from './groundtricks';
 import { Rail, WallSeg, type Updraft, type World } from '../world/collision';
 import { Booster } from './booster';
@@ -117,6 +118,7 @@ export class Skater {
     return (vy + Math.sqrt(Math.max(0, vy * vy + 2 * g * h))) / g;
   }
   grindStyle: GrindStyle = 'frontside';
+  private rails = new GrindTricks();
   grindSide = 1;
   wall: WallSeg | null = null;
   wallSide = 1;
@@ -940,7 +942,7 @@ export class Skater {
     this.grounded = false;
     this.grindTime = 0;
     this.grindSide = Math.random() < 0.5 ? 1 : -1;
-    this.grindStyle = (['frontside', 'soul', 'royale'] as GrindStyle[])[Math.floor(Math.random() * 3)];
+    this.grindStyle = this.rails.start();
     this.model.animator.trigger('grindOn');
     this.clearRot();
     if (this.airTricks.length) this.addTrick(ctx, this.airTricks.join(' + '), 60 * this.airTricks.length);
@@ -960,6 +962,18 @@ export class Skater {
     const it = this.intent;
     const canControl = ctx.canAct();
     this.grindTime += dt;
+    this.rails.tick(dt);
+    if (canControl && it.trickPressed) {
+      const sn = Math.sin(this.facing), cs = Math.cos(this.facing), q = this.rails.press(it.moveX * sn + it.moveZ * cs, it.moveX * cs - it.moveZ * sn);
+      if (q) {
+        if (q.style) { this.grindStyle = q.style; this.grindSide = -this.grindSide; }
+        if (q.spin) { this.spinTarget += q.spin * Math.PI * 2; this.rotRate = 11; }
+        this.model.animator.trigger('grindSwitch');
+        ctx.sfx(q.spin ? 'trick' : 'bonk', this.pos);
+        for (let i = 0; i < 8; i++) { tmp2.set((Math.random() - 0.5) * 2, 0.8 + Math.random() * 1.4, (Math.random() - 0.5) * 2); ctx.sparks(this.pos, tmp2, 1); }
+        if (q.pts) this.addTrick(ctx, q.name, q.pts); else ctx.styleEvent(q.name, 0);
+      }
+    }
     const slope = r.dir.y * this.railSign;
     // a lift rail carries you up at its own speed; any other rail slows you going uphill
     if (r.lift && slope > 0) this.railSpeed = Math.max(this.railSpeed - PHYS.grindFriction * dt, r.lift);
@@ -995,6 +1009,7 @@ export class Skater {
       this.jumpBuffer = 0;
       this.rail = null;
       this.lastRail = r;
+      this.clearRot();
       this.leftRailAt = ctx.time;
       this.railCd = 0.45;
       this.state = 'air';

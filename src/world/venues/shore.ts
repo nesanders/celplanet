@@ -29,7 +29,7 @@ export function* shore(c: Ctx, seed: number): Generator<void> {
     if (!guards.some((g) => pointInRing(g.x, g.z, s.outer))) for (let i = 0, n = clamp(Math.round(edge.length / 22), 1, 5); i < n; i++) { const e = edge[Math.floor(((i + 0.5) / n) * edge.length)]; tower(c, e.x - Math.cos(e.a) * 9, e.z - Math.sin(e.a) * 9, rnd, e.a); }
     for (let i = 0; i < clamp(Math.round(A / 5000), 1, 5); i++) place(9.5, 5.4, 60, net);
     for (let i = 0; i < spots; i++) { const t = rnd(); place(1.9, 1.7, 45, t < 0.72 ? (f) => patch(f, rnd) : t < 0.86 ? (f) => boards(f, rnd) : (f) => castle(f, rnd)); if (i % 12 === 11) yield; }
-    count(c, 'beaches'); waves(c, edge, rnd);
+    count(c, 'beaches'); waves(c, edge, rnd); gulls(c, edge, rnd);
   }
 }
 /** a parasol, two loungers or towels, whoever's on them */
@@ -63,4 +63,14 @@ function waves(c: Ctx, edge: { x: number; z: number; a: number }[], rnd: () => n
     const m = pts.length; pts.forEach((p, i) => { p.y += -1.7 * (1 - clamp(Math.min(i / 2.5, (m - 1 - i) / 1.6), 0, 1)); }); const l = pathOf(pts, () => 5.2), r = rnd(); c.fleet.run('wave', l, r); if (n % 3 !== 2) c.fleet.run(`surfer${n % 4}`, l, r, undefined, rnd() * 6 - 3); n++;
   }
   if (n) count(c, 'waves', n);
+}
+/** gulls wheeling over the water's edge */
+function gulls(c: Ctx, edge: { x: number; z: number; a: number }[], rnd: () => number) {
+  c.fleet.kind('gull', { name: 'gull', paint(q) {
+    q.geo(new THREE.SphereGeometry(0.17, 9, 7).scale(1, 0.95, 2.1), 0xfaf8ff); q.geo(new THREE.SphereGeometry(0.12, 8, 6), 0xfaf8ff, new THREE.Matrix4().setPosition(0, 0.04, 0.38)); q.geo(new THREE.ConeGeometry(0.04, 0.17, 6).rotateX(Math.PI / 2 + 0.15), 0xffa83a, new THREE.Matrix4().setPosition(0, 0.02, 0.55)); q.box(0.2, 0.03, 0.26, 0, 0.02, -0.42, 0xfaf8ff);
+    for (const s of [-1, 1]) { const A = V(s * 0.1, 0.05, 0.17), B = V(s * 0.1, 0.05, -0.16), C = V(s * 0.72, 0.3, -0.06), D = V(s * 0.68, 0.3, 0.24), E = V(s * 1.42, 0.16, -0.2); for (const f of [0, 1]) { const T = (a: THREE.Vector3, b: THREE.Vector3, d: THREE.Vector3, h: number) => (f ? q.tri(a, b, d, h) : q.tri(a, d, b, h)); T(A, D, C, 0xc4ccde); T(A, C, B, 0xc4ccde); T(D, E, C, 0x4a4668); } q.box(0.03, 0.03, 0.03, s * 0.09, 0.08, 0.46, 0x2a2448); }
+  } });
+  const n = clamp(Math.round(edge.length / 12), 2, 9);
+  for (let i = 0; i < n; i++) { const e = edge[Math.floor(rnd() * edge.length)], R = 9 + rnd() * 16, H = 7 + rnd() * 11, w = (rnd() < 0.5 ? -1 : 1) * (0.32 + rnd() * 0.2), o = rnd() * 6.28, y = c.world.terrainAt(e.x, e.z), E = new THREE.Euler(0, 0, 0, 'YXZ'), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(1.15, 1.15, 1.15); c.fleet.add('gull', e.x, e.z, R + 4, (t, m) => { const a = t * w + o, h = Math.sin(t * 0.37 + o) * 1.8; E.set(-Math.cos(t * 0.37 + o) * 0.12, Math.atan2(-Math.sin(a) * w, Math.cos(a) * w), (w > 0 ? 1 : -1) * 0.32 + Math.sin(t * 1.3 + o) * 0.1); m.compose(P.set(e.x + Math.cos(a) * R, y + H + h, e.z + Math.sin(a) * R * 0.7), Q.setFromEuler(E), S); }); }
+  count(c, 'gulls overhead', n);
 }

@@ -59,7 +59,9 @@ class Top implements Surface {
 interface Unit { kind: string; /** where it goes, and how far from there */ x: number; z: number; r: number; move(t: number, m: THREE.Matrix4): void; pose: Pose; rise: number; v: number; fresh: number; tops: Top[]; tint?: THREE.Color }
 
 const M4 = new THREE.Matrix4(), P = new THREE.Vector3(), Q = new THREE.Quaternion(), ONE = new THREE.Vector3(1, 1, 1), F = new THREE.Vector3(), D = new THREE.Vector3();
-export interface Belt { ax: number; az: number; bx: number; bz: number; w: number; v: number; /** it only takes you if you're about this high there */ y(k: number): number }
+
+/** a moving belt outdoors: it only takes you if you're about this high there */
+export interface Belt { ax: number; az: number; bx: number; bz: number; w: number; v: number; y(k: number): number }
 
 export class Fleet implements Actor {
   readonly group = new THREE.Group();

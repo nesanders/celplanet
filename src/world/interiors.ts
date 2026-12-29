@@ -255,12 +255,12 @@ export function* planInteriors(md: MapData, world: World, taken: Map<Building, u
   const built = builtUp(md), want = roomsFor(built), count = (...kinds: RoomPlan['kind'][]) => [...out.values()].filter((p) => kinds.includes(p.kind)).length;
 
   /** n more rooms of the new kinds, each what the map says it is or else whichever there's least of that will go in */
-  const addMore = function* (n: number, tally: Record<NewLook, number>) {
+  const addMore = function* (n: number, tally: Record<NewLook, number>, only?: NewLook) {
     const list = md.buildings.filter((b) => b.area >= 330 && !b.part && !b.solid && !b.landmark && b.minHeight <= 0.5 && !b.arena && !taken.has(b) && !out.has(b)
       && !/^(church|mosque|temple|parking|fuel|greenhouse|hospital|fire|park|school)$/.test(b.use ?? '')
       && !/^(roof|house|detached|semidetached_house|bungalow|terrace|farm|church|cathedral|chapel|mosque|temple|synagogue|shrine|prison|garage|garages|parking|hut|shed)$/.test(b.kind)
       && (!b.roofShape || b.roofShape === 'flat') && !(b.height < 5.6))
-      .map((b) => { const [x, z] = ringCentroid(b.outer), look = mapped(b, tagsIn.get(b) ?? []), die = ownDie(b, md, x, z); return { b, look, die, failed: new Set<NewLook>(), s: (look ? 60 : 0) - away(b) / 40 + Math.min(b.area, 2400) / 400 + (isFinite(b.height) ? 0 : -4) + (b.name ? 2 : 0) + die * 6 }; })
+      .map((b) => { const [x, z] = ringCentroid(b.outer), look = mapped(b, tagsIn.get(b) ?? []), die = ownDie(b, md, x, z); return { b, look, die, failed: new Set<NewLook>(), s: (look ? 60 : 0) - away(b) / 40 + Math.min(b.area, 2400) / 400 + (isFinite(b.height) ? 0 : -4) + (b.name ? 2 : 0) + die * 6 }; }).filter((c) => !only || c.look === only)
       .sort((a, c) => c.s - a.s).slice(0, 420);
     let made = 0, tries = 0;
     for (const gap of [150, 95, 60, 38]) for (const c of list) {
@@ -365,6 +365,8 @@ export function* planInteriors(md: MapData, world: World, taken: Map<Building, u
   const tally = Object.fromEntries(NEW_LOOKS.map((l) => [l, 0])) as Record<NewLook, number>;
   for (const [b, p] of out) if (p.kind === 'hall') { const l = mapped(b, tagsIn.get(b) ?? []), h = p.hall!; if (l && h.hl * 2 >= FITS[l].minU && h.hw * 2 >= FITS[l].minV) { p.look = l; p.clear = FITS[l].clear; tally[l]++; } }
   yield* addMore(Math.ceil(out.size * 0.5), tally);
+  // (docks and industrial estates have few rooms by that reckoning: where warehouses are mapped, three of them can be gone into)
+  if (tally.depot < 3) yield* addMore(3 - tally.depot, tally, 'depot');
   for (const p of out.values()) settle(p, world);
   return out;
 }
@@ -579,6 +581,7 @@ export const LOOKS: Record<Look | 'arcade', Palette> = {
   food: pal({ floorA: '#f6e2c0', floorB: '#d8694a', edge: '#6a3a2a', dado: '#2f7a5a', wall: '#ffe9b8', trim: '#fff8e8', ceil: '#6a4438', rib: '#3a2a34', glow: '#fff0b8', accent: '#ffb52e', bench: '#b8743c' }),
   theatre: pal({ floorA: '#5a1430', floorB: '#8a2444', edge: '#ffc83a', dado: '#6a1a3a', wall: '#a83050', trim: '#ffd87a', ceil: '#3a1840', rib: '#e8a83a', glow: '#fff0b0', accent: '#d8283c', bench: '#8a4a2a' }),
   garden: pal({ floorA: '#ece4d0', floorB: '#d4cbb0', edge: '#a89c7c', dado: '#5aa078', wall: '#d8f0dc', trim: '#fffdf2', ceil: '#90d4f8', rib: '#f8fff8', glow: '#e8fcf4', accent: '#ff7a9a', bench: '#b87a44' }),
+  depot: pal({ floorA: '#aeb4d0', floorB: '#a2a8c6', edge: '#5a5f8a', dado: '#7a88c0', wall: '#e4e8f8', trim: '#ffffff', ceil: '#4a5488', rib: '#39407a', glow: '#fff6cc', accent: '#ff6a2a', bench: '#e0a868' }),
   servers: pal({ floorA: '#5a70b8', floorB: '#7d92d4', edge: '#26326a', dado: '#2f49a8', wall: '#6f8ee8', trim: '#e0ecff', ceil: '#34468e', rib: '#5a78d0', glow: '#c8f4ff', accent: '#22e4ff', bench: '#4a5a9a' }),
   library: pal({ floorA: '#a8683c', floorB: '#94582f', edge: '#4a2a1c', dado: '#1f6a54', wall: '#f4e4c0', trim: '#fff4d8', ceil: '#c8925a', rib: '#6a3f24', glow: '#ffeeb0', accent: '#d8453a', bench: '#8a4c28' }),
 };
@@ -1280,7 +1283,7 @@ function doorSigns(p: RoomPlan): THREE.Mesh | null {
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 96;
   const g = cv.getContext('2d'); if (!g) return null;
   const own = isNew(p.look) ? SIGNS[p.look] : null, bg = own ? own[1] : p.kind === 'arcade' ? '#4a2a78' : p.look === 'station' ? '#1f5a50' : p.look === 'gallery' ? '#2c3c8a' : p.look === 'market' ? '#a8362a' : p.look === 'garage' ? '#1f4fc0' : p.look === 'mall' ? '#b82a72' : p.look === 'lobby' ? '#2c2470' : '#3a3440';
-  const text = (p.name && p.name.length <= 30 ? p.name : own ? own[0] : p.kind === 'arcade' ? 'ARCADE' : p.look === 'station' ? 'STATION' : p.look === 'gallery' ? 'GALLERY' : p.look === 'market' ? 'MARKET HALL' : p.look === 'garage' ? 'PARKING' : p.look === 'mall' ? 'SHOPPING MALL' : p.look === 'lobby' ? 'SKY LOBBY' : 'WAREHOUSE').toUpperCase();
+  const text = (p.name && p.name.length <= 30 ? p.name : own ? own[0] : p.kind === 'arcade' ? 'ARCADE' : p.look === 'station' ? 'STATION' : p.look === 'gallery' ? 'GALLERY' : p.look === 'market' ? 'MARKET HALL' : p.look === 'garage' ? 'PARKING' : p.look === 'mall' ? 'SHOPPING MALL' : p.look === 'lobby' ? 'SKY LOBBY' : 'LOADING BAY').toUpperCase();
   g.fillStyle = bg; g.fillRect(0, 0, 512, 96); g.strokeStyle = '#ffd84a'; g.lineWidth = 7; g.strokeRect(6, 6, 500, 84);
   g.fillStyle = '#fff6d8'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '700 56px "Bungee", "Arial Black", sans-serif';
   const w = g.measureText(text).width; if (w > 452) g.font = `700 ${Math.floor((56 * 452) / w)}px "Bungee", "Arial Black", sans-serif`;
