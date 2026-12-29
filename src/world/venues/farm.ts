@@ -1,3 +1,4 @@
+import { blow } from '../../render/wind';
 import * as THREE from 'three';
 import type { Venue } from '../../geo/venues';
 import { minRect, pointInRing } from '../../geo/geom';
@@ -202,6 +203,7 @@ export class Plants {
         #endif`);
     };
     m.customProgramCacheKey = () => 'toon|crop';
+    blow(m, 'crop');
   }
   build(mat: THREE.Material, fine: THREE.Material) {
     this.bow(mat); this.bow(fine);

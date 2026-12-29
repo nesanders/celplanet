@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { COLORS } from '../config';
 import { keepAlive } from './dispose';
+import { blow, type Blown } from './wind';
 
 // ---------------------------------------------------------------------------
 // Cel shading kit: hard-banded toon materials, flat wear, inverted-hull ink (the look: style.ts).
@@ -91,6 +92,8 @@ export interface ToonOpts {
   paintMask?: boolean;
   /** spindly things (coaster track): the ink lines let go of them early, so they keep their colour from afar */
   thin?: boolean;
+  /** instanced things the wind gets at, and how (render/wind.ts) */
+  wind?: Blown;
 }
 
 /** how brightly `thin` things are floodlit in their own colours (rides at night) */
@@ -106,7 +109,7 @@ export function toon(color: THREE.ColorRepresentation, opts: ToonOpts = {}): THR
   const volume = opts.volume ?? false;
   const mask = opts.paintMask ?? false;
   const key = !opts.map && !opts.transparent
-    ? `${new THREE.Color(color).getHex()}|${opts.bands ?? 2}|${opts.emissive ?? ''}|${opts.emissiveIntensity ?? ''}|${opts.side ?? 0}|${opts.vertexColors ? 1 : 0}|${detail ? 1 : 0}|${volume ? 1 : 0}|${mask ? 1 : 0}|${opts.thin ? 1 : 0}`
+    ? `${new THREE.Color(color).getHex()}|${opts.bands ?? 2}|${opts.emissive ?? ''}|${opts.emissiveIntensity ?? ''}|${opts.side ?? 0}|${opts.vertexColors ? 1 : 0}|${detail ? 1 : 0}|${volume ? 1 : 0}|${mask ? 1 : 0}|${opts.thin ? 1 : 0}|${opts.wind ?? ''}`
     : '';
   if (key && matCache.has(key)) return matCache.get(key)!;
   const m = new THREE.MeshToonMaterial({
@@ -175,9 +178,10 @@ export function toon(color: THREE.ColorRepresentation, opts: ToonOpts = {}): THR
     m.customProgramCacheKey = () => `toon|d${detail ? 1 : 0}|v${volume ? 1 : 0}|m${mask ? 1 : 0}`;
   }
   // nothing but its colour sets it apart: whatever wears it can be merged with others, coloured by vertex
-  if (key && !mask && !opts.thin && !opts.vertexColors && opts.emissive === undefined) {
+  if (key && !mask && !opts.wind && !opts.thin && !opts.vertexColors && opts.emissive === undefined) {
     m.userData.painted = () => toon(0xffffff, { ...opts, bands: opts.bands ?? 2, detail, volume, vertexColors: true });
   }
+  if (opts.wind) blow(m, opts.wind);
   if (key) matCache.set(key, keepAlive(m));
   return m;
 }

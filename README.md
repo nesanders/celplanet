@@ -1169,6 +1169,13 @@ an icon. Every wall you've hit shows your current tag.
   into strokes (a blueprint at night), and the last 7 m of the square turn to paper to meet it
   (`src/render/post.ts`); you keep your colours. It is 60,000 to 100,000 triangles in four meshes,
   one a side, adds 0.1-0.2 s to a load, and nothing in it collides.
+- **Wind** (`src/render/wind.ts`): one breeze to a square, with gusts that travel. Treetops lean and shiver, long grass,
+  reeds and crops bow in waves, flags and bunting (`src/world/flags.ts`) stream out, the shadows of clouds slide over
+  streets, roofs and hills (`sunlight.ts`), and a white line with a curl in it marks a gust here and there. It carries
+  what's in season (`src/world/drift.ts`): gold leaves in autumn, blossom in spring, seeds over summer meadows, snow on the
+  slopes, else a few green leaves, thicker the more trees there are, and flung aside as you skate through. All of it is
+  worked out on the GPU, about 3% of a frame at the most. `?drift=autumn|petals|seeds|snow|leaves` for another season,
+  `?wind=0` and `?clouds=0` for none.
 - **Wildlife** (`src/sim/fauna.ts`): groups of local animals in parks, woods, fields, beaches and
   ponds, about one group per 3000 m² of green or blue, up to 260 animals (130 on low quality): geese,
   raccoons and turtles in New York, hedgehogs and herons in London, sika deer and tanuki in Japan,

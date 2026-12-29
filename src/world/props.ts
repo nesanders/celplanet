@@ -147,7 +147,9 @@ export class Thicket implements Surface {
 
 export interface Props { group: THREE.Group; update(dt: number, t: number): void; setNight(k: number): void; trees: number;
   /** would leaves hide b from a? (they're not solid, but you can't see through them) */
-  leaves(a: THREE.Vector3, b: THREE.Vector3): boolean }
+  leaves(a: THREE.Vector3, b: THREE.Vector3): boolean;
+  /** how many leafy trees, and tufts of long grass, there are within twenty-odd metres (as good as) */
+  leafy(x: number, z: number): number; grassy(x: number, z: number): number }
 
 /** a round head of leaves, `n` fine: clumps piled on one another, dark underneath, that shade as one mass */
 function canopy(n: number): THREE.BufferGeometry {
@@ -202,6 +204,13 @@ const BARRIER_AS: Record<string, string> = {
   wall: 'wall', city_wall: 'wall', retaining_wall: 'retaining_wall', hedge: 'hedge', fence: 'fence', railing: 'fence', handrail: 'fence',
   guard_rail: 'guard_rail', jersey_barrier: 'jersey', block: 'jersey',
 };
+
+/** counts of things by where they are, on a coarse grid */
+function about(l: readonly (readonly [number, number, ...unknown[]])[]) {
+  const n = new Map<number, number>(), C = 16, at = (x: number, z: number) => Math.floor(x / C) * 4099 + Math.floor(z / C);
+  for (const [x, z] of l) { const k = at(x, z); n.set(k, (n.get(k) ?? 0) + 1); }
+  return (x: number, z: number) => { let c = 0; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) c += n.get(at(x + i * C, z + j * C)) ?? 0; return c; };
+}
 
 export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundRoads: Road[], B: Batcher, detail: number, treeOk: (x: number, z: number) => boolean = () => true): Generator<void, Props> {
   const group = new THREE.Group();
@@ -395,9 +404,9 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
     world.add(new Oriented(x, z, 0, y, -r, r, -r, r, () => 2.4 * sc, 'tree'));
   }
   const nBroad = trees.filter((t) => !t[3]).length, nPine = trees.length - nBroad;
-  const trunks = new THREE.InstancedMesh(trunkGeo, toon(0x7a4a3a), trees.length);
-  const crowns = new THREE.InstancedMesh(crownGeo, toon(0xffffff, { bands: 3, vertexColors: true, detail: true}), Math.max(1, nBroad));
-  const pines = new THREE.InstancedMesh(pineGeo, toon(0xffffff, { bands: 3, vertexColors: true, detail: true}), Math.max(1, nPine));
+  const trunks = new THREE.InstancedMesh(trunkGeo, toon(0x7a4a3a, { wind: 'trunk' }), trees.length);
+  const crowns = new THREE.InstancedMesh(crownGeo, toon(0xffffff, { bands: 3, vertexColors: true, detail: true, wind: 'tree' }), Math.max(1, nBroad));
+  const pines = new THREE.InstancedMesh(pineGeo, toon(0xffffff, { bands: 3, vertexColors: true, detail: true, wind: 'tree' }), Math.max(1, nPine));
   crowns.count = nBroad; pines.count = nPine;
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
   const greens = ['#5fbf5a', '#4fae58', '#7fd060', '#3f9a50', '#8ccf5a', '#f08ab0'];
@@ -442,7 +451,7 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
     const blades: THREE.BufferGeometry[] = [];
     for (let k = 0; k < 9; k++) { const h = 0.5 + (k % 4) * 0.14, a = k * 0.7; const g = new THREE.ConeGeometry(0.07, h, 3, 1, true); g.rotateZ(0.12 + (k % 3) * 0.12); g.rotateY(a); g.translate(0.22 * Math.cos(a), h / 2, 0.22 * Math.sin(a)); blades.push(g.toNonIndexed()); }
     const tg = mergeTris(blades, true);
-    const tm = new THREE.InstancedMesh(tg, toon(0xffffff, { bands: 2 }), tufts.length);
+    const tm = new THREE.InstancedMesh(tg, toon(0xffffff, { bands: 2, wind: 'grass' }), tufts.length);
     (tm.material as THREE.Material).side = THREE.DoubleSide;
     // drawn after the solids without writing depth, so the ink-edge pass doesn't scribble over every blade
     (tm.material as THREE.Material).depthWrite = false; tm.renderOrder = 2;
@@ -463,7 +472,7 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
       const stalk = new THREE.CylinderGeometry(0.02, 0.03, h, 3, 1, true); stalk.translate(Math.cos(a) * r, h / 2, Math.sin(a) * r); parts.push(stalk.toNonIndexed());
       if (k % 2 === 0) { const head = new THREE.CylinderGeometry(0.05, 0.05, 0.28, 4); head.translate(Math.cos(a) * r, h - 0.1, Math.sin(a) * r); parts.push(head.toNonIndexed()); }
     }
-    const rm = new THREE.InstancedMesh(mergeTris(parts, true), toon(0xffffff, { bands: 2 }), reeds.length);
+    const rm = new THREE.InstancedMesh(mergeTris(parts, true), toon(0xffffff, { bands: 2, wind: 'grass' }), reeds.length);
     (rm.material as THREE.Material).side = THREE.DoubleSide;
     (rm.material as THREE.Material).depthWrite = false; rm.renderOrder = 2;
     const reedCols = ['#8aa858', '#a8b868', '#c0b870', '#7a9850'];
@@ -711,7 +720,7 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
   let crownsAt: Grid<number> | null = null;
   const hit: number[] = [];
   return {
-    group, trees: trees.length,
+    group, trees: trees.length, leafy: about(trees.filter((t) => !t[3])), grassy: about(tufts),
     leaves(a, b) {
       if (!crownsAt) { crownsAt = new Grid<number>(-md.half, md.half * 2, 16); trees.forEach(([x, z, s], i) => crownsAt!.add(i, x - 2.2 * s, z - 2.2 * s, x + 2.2 * s, z + 2.2 * s)); }
       hit.length = 0; crownsAt.query(Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z), hit);

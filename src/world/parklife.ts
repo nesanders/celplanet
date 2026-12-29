@@ -1,3 +1,4 @@
+import { hang } from './flags';
 import * as THREE from 'three';
 import type { MapData, Road } from '../geo/mapdata';
 import { pointInRing, ringArea } from '../geo/geom';
@@ -200,8 +201,7 @@ export function buildParks(md: MapData, world: World, roads: RoadIndex, pads: Sp
     for (let k = 0; k < n; k++) {
       const p = at(k / n), q = at((k + 1) / n), m = at((k + 0.5) / n);
       D.bar(p, q, 0.02, CREAM, 3);
-      const e = 0.27, A = V(m.x - ux * e, m.y, m.z - uz * e), B = V(m.x + ux * e, m.y, m.z + uz * e), C = V(m.x, m.y - 0.6, m.z), hex = PAL[k % 8];
-      D.tri(A, B, C, hex); D.tri(B, A, C, hex);
+      hang(m.x, m.y, m.z, Math.atan2(uz, ux), 0.54, 0.6, PAL[k % 8]);
       if (k % 2) L.geo(new THREE.OctahedronGeometry(0.17), [0xffe08a, 0xff8ab8, 0x8ae4ff][k % 3], new THREE.Matrix4().setPosition(q.x, q.y - 0.05, q.z));
     }
     // (tight enough to grind)

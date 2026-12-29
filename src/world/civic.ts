@@ -1,3 +1,4 @@
+import { fly } from './flags';
 import * as THREE from 'three';
 import type { Building } from '../geo/mapdata';
 import { World, Oriented, WallSeg, Rail } from './collision';
@@ -334,16 +335,9 @@ function school(d: Dressing) {
   const H = 9;
   shaft(d.a, fx, fz, 0.08, 0.05, g - 0.2, g + H, 6, [0.86, 0.87, 0.92]);
   shaft(d.a, fx, fz, 0.14, 0.14, g + H, g + H + 0.18, 6, GOLD);
-  const fc = [hex('#e8473c'), hex('#2d6fd6'), hex('#1f9e5a'), hex('#f2c84a'), hex('#7a3fc0')][Math.floor(d.rnd() * 5)];
-  // the flag, out along the wall, with a white band
-  const t = [e.dx, e.dz];
-  const F = (s: number, y: number) => [fx + t[0] * (0.08 + s * 1.7), y, fz + t[1] * (0.08 + s * 1.7)];
-  face(d.a, [F(0, g + H - 1.1), F(1, g + H - 1.1), F(1, g + H - 0.1), F(0, g + H - 0.1)], [e.nx, 0, e.nz], fc);
-  face(d.a, [F(0, g + H - 1.1), F(1, g + H - 1.1), F(1, g + H - 0.1), F(0, g + H - 0.1)], [-e.nx, 0, -e.nz], fc);
-  for (const sn of [1, -1]) {
-    const o = (p: V) => [p[0] + e.nx * 0.01 * sn, p[1], p[2] + e.nz * 0.01 * sn];
-    face(d.a, [o(F(0, g + H - 0.72)), o(F(1, g + H - 0.72)), o(F(1, g + H - 0.48)), o(F(0, g + H - 0.48))], [e.nx * sn, 0, e.nz * sn], WHITE);
-  }
+  const fc = [0xe8473c, 0x2d6fd6, 0x1f9e5a, 0xf2c84a, 0x7a3fc0][Math.floor(d.rnd() * 5)];
+  // the flag, out on the wind, with a white band
+  fly(fx, g + H - 0.1, fz, 1.7, 1, fc, true);
   d.world.add(new Oriented(fx, fz, 0, g, -0.1, 0.1, -0.1, 0.1, () => H, 'flagpole'));
 }
 

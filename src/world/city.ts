@@ -1,3 +1,6 @@
+import { raiseFlags, strikeFlags } from './flags';
+import { Drift, carriedAt, type Carried } from './drift';
+import { setWind } from '../render/wind';
 import { buildFalls, type Falls } from './falls';
 import { freezeStatic } from '../render/freeze';
 import { Interiors } from './interiors';
@@ -41,6 +44,8 @@ export interface City {
   md: MapData;
   world: World;
   group: THREE.Group;
+  /** what the wind carries */
+  drift: Drift;
   el: Elevation;
   buildings: BuildingSet;
   props: Props;
@@ -97,7 +102,11 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   ring?: MapData | null;
   /** rooms to skate into, cut into buildings: how many of each kind */
   interiors?: boolean;
+  /** what's in the air, whatever the season (tests) */
+  carried?: Carried;
 }, progress: (p: number, msg: string) => void): Promise<City> {
+  strikeFlags();
+  setWind(Math.abs(Math.round(md.proj.lat0 * 1e4) * 7 ^ Math.round(md.proj.lon0 * 1e4) * 3));
   const world = new World(md.half, terrain.hf);
   const group = new THREE.Group();
   group.name = 'city';
@@ -233,6 +242,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   if (interiors) { interiors.propUp(world); group.add(interiors.group); }
   prof.mark('high route');
   await pause();
+  for (const f of raiseFlags()) group.add(f);
   const smalls = new THREE.Group(), bigs = new THREE.Group();
   smalls.name = 'small'; bigs.name = 'big';
   await steps(B.build(smalls)); await steps(BF.build(bigs));
@@ -270,9 +280,11 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   if (opts.lean) stats.released = releaseAfterUpload(group);
   prof.mark('cull setup');
   progress(0.9, 'ready');
+  const drift = new Drift(world, opts.carried ?? carriedAt(md, terrain.base + spawn.y), props.leafy, props.grassy, Math.abs(hseed));
+  group.add(drift.group);
   return {
-    md, world, group, el, buildings, props, kit, features, parks, play, venues, field, high, falls, lifts: new Lifts(world, interiors?.lifts ?? []), roads, spawn, stats, near: nearGround, extras: [...street.where, ...banners.where], cull,
+    md, world, group, drift, el, buildings, props, kit, features, parks, play, venues, field, high, falls, lifts: new Lifts(world, interiors?.lifts ?? []), roads, spawn, stats, near: nearGround, extras: [...street.where, ...banners.where], cull,
     update(dt, t, who) { props.update(dt, t); kit.update(dt, t); features.update(dt, t); parks.update(dt, t, who ?? null, cull.view); play.update(dt, who ?? null); venues.update(dt, who ?? null); field.update(dt, who ?? null); boards.update(t); high.update(dt); falls.update(dt); if (who) interiors?.update(who); interiors?.tick(dt); },
-    setNight(k) { ring?.setNight(k); buildings.setNight(k); props.setNight(k); features.setNight(k); parks.setNight(k); play.setNight(k); venues.setNight(k); field.setNight(k); falls.setNight(k); signs.setNight(k); boards.setNight(k); },
+    setNight(k) { ring?.setNight(k); buildings.setNight(k); props.setNight(k); features.setNight(k); parks.setNight(k); play.setNight(k); venues.setNight(k); field.setNight(k); falls.setNight(k); signs.setNight(k); boards.setNight(k); drift.setNight(k); },
   };
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { keepAlive } from './dispose';
 import { nearSets } from './nearinst';
+import { CLOUD } from './wind';
 
 // Sunlight with real shadows, cheap enough for a phone. The city hardly moves, so it isn't drawn
 // from the sun every frame: one picture of the whole square is made as it loads, one sharp one of
@@ -30,11 +31,20 @@ export const SUN = {
   uSunOn: { value: 0 },
   /** how far apart the looks at the sharp one are (none: just the one) */
   uSunSoft: { value: 0.0005 },
+  /** the clouds between it and the ground (wind.ts) */
+  ...CLOUD,
 };
 
 export const SUN_GLSL = /* glsl */ `
 uniform highp sampler2DShadow uSunFar; uniform highp sampler2DShadow uSunNear; uniform highp sampler2DShadow uSunMe;
-uniform highp vec4 uSunD, uSunF, uSunN, uSunM; uniform float uSunOn, uSunSoft;
+uniform highp vec4 uSunD, uSunF, uSunN, uSunM, uCloud; uniform float uSunOn, uSunSoft;
+/** 0 under a cloud: big flat shapes with an edge a stride wide, sliding by */
+float clearAt(highp vec2 s) {
+  highp vec2 p = s - uCloud.xy, q = p + vec2(sin(p.y * 0.0131 + 1.3), sin(p.x * 0.0107)) * 42.0;
+  // (long slow shapes, their edges in scallops)
+  float v = sin(q.x * 0.0117) + sin(q.y * 0.0143 + 0.7) + 0.34 * sin(q.x * 0.037 + q.y * 0.021) + 0.46 * abs(sin(q.x * 0.034 - q.y * 0.043)) + 0.4 * abs(sin(q.y * 0.031 + q.x * 0.055 + 0.9)) - 0.5;
+  return 1.0 - smoothstep(uCloud.z - 0.015, uCloud.z + 0.015, v);
+}
 /** 1 in the sun, 0 in the shade: v from the point to the eye (view space), n its normal, k how squarely it faces the sun */
 float sunAt(vec3 v, vec3 n, float k) {
   if (uSunOn <= 0.0) return 1.0;
@@ -44,6 +54,7 @@ float sunAt(vec3 v, vec3 n, float k) {
     highp vec3 p = cameraPosition - (vec4(v, 0.0) * viewMatrix).xyz, w = (vec4(n, 0.0) * viewMatrix).xyz;
     highp vec3 q = p + w * 0.09;
     highp vec2 s = q.xz - q.y * uSunD.xy, a = (s - uSunN.xy) * uSunN.z;
+    if (uCloud.w > 0.0) lit *= mix(1.0, clearAt(s), uCloud.w);
     if (uSunN.w > 0.0 && max(abs(a.x), abs(a.y)) < 0.49) {
       // (four looks close together: the edge is drawn between them, clean at any slant)
       highp vec3 c = vec3(a + 0.5, (uSunD.z - q.y - 0.05) * uSunD.w); highp vec2 e = vec2(uSunSoft, uSunSoft * 0.42);

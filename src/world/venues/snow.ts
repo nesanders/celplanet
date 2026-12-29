@@ -1,3 +1,4 @@
+import { fly } from '../flags';
 import * as THREE from 'three';
 import { minRect, offsetLine, pointInRing, type Pts } from '../../geo/geom';
 import type { Feat } from '../../geo/features';
@@ -34,7 +35,7 @@ function box(c: Ctx, x: number, z: number, a: number, L: number, k: number) {
   else shaped(c, x, z, a, L, 0.45, () => h, 'park box', { nu: 3, hex }), c.world.addRail(new Rail(A.clone().setY(A.y + 0.04), B.clone().setY(B.y + 0.04), 'park box', 'coping'));
   shaped(c, x - co * 2.4, z - si * 2.4, a, 2.2, 0.9, (u) => ((h - 0.1) * u) / 2.2, 'snow jump', { nu: 2, edge: false }); count(c, 'park rails and boxes');
 }
-function flag(c: Ctx, x: number, z: number, h: number, hex: number) { const y = c.world.terrainAt(x, z); c.D.bar(V(x, y - 0.2, z), V(x, y + h, z), 0.035, INKY, 4); c.D.box(0.5, 0.34, 0.03, x + 0.26, y + h - 0.2, z, hex); }
+function flag(c: Ctx, x: number, z: number, h: number, hex: number) { const y = c.world.terrainAt(x, z); c.D.bar(V(x, y - 0.2, z), V(x, y + h, z), 0.035, INKY, 4); fly(x, y + h - 0.03, z, 0.56, 0.36, hex); }
 
 export function* snow(c: Ctx, seed: number): Generator<void> {
   const runs = feats(c, 'piste');

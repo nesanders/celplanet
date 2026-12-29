@@ -1,3 +1,4 @@
+import { fly } from '../flags';
 import * as THREE from 'three';
 import { minRect, ringCentroid, simplifyRing, type Pts } from '../../geo/geom';
 import type { Feat } from '../../geo/features';
@@ -20,7 +21,7 @@ export function* golf(c: Ctx, seed: number): Generator<void> {
   let n = 0; for (const f of area(/^bunker$/).sort((a, b) => b.area - a.area).slice(0, 150)) { bunker(c, f); if (++n % 12 === 0) yield; }
   // a flag in every hole (in the middle of the green, where it isn't said)
   const pins = l.filter((f) => f.sub === 'pin').map((f) => [f.x, f.z]); for (const g of greens) if (/^green$/.test(g.sub) && !pins.some(([x, z]) => Math.hypot(x - g.x, z - g.z) < 24)) pins.push(ringCentroid(g.pts));
-  pins.slice(0, 90).forEach(([x, z], i) => { if (!clear(c, x, z, 0.3)) return; const y = c.world.terrainAt(x, z), a = seed % 6; c.P.bar(V(x, y - 0.1, z), V(x, y + 2.3, z), 0.035, 0xffffff, 5); const p = V(x, y + 2.25, z), q = V(x, y + 1.7, z), t = V(x + Math.cos(a) * 0.95, y + 1.97, z + Math.sin(a) * 0.95), hue = [0xe83a4a, 0xffc628, 0x2f8cf0][i % 3]; c.P.tri(p, t, q, hue); c.P.tri(p, q, t, hue); c.D.geo(new THREE.CylinderGeometry(0.11, 0.11, 0.02, 10), 0x2a2448, new THREE.Matrix4().setPosition(x, y + 0.02, z)); c.D.geo(new THREE.SphereGeometry(0.06, 7, 5), 0xffffff, new THREE.Matrix4().setPosition(x + 1.3, y + 0.06, z + 0.6)); count(c, 'golf holes'); });
+  pins.slice(0, 90).forEach(([x, z], i) => { if (!clear(c, x, z, 0.3)) return; const y = c.world.terrainAt(x, z); c.P.bar(V(x, y - 0.1, z), V(x, y + 2.3, z), 0.035, 0xffffff, 5); fly(x, y + 2.27, z, 0.95, 0.56, [0xe83a4a, 0xffc628, 0x2f8cf0][i % 3]); c.D.geo(new THREE.CylinderGeometry(0.11, 0.11, 0.02, 10), 0x2a2448, new THREE.Matrix4().setPosition(x, y + 0.02, z)); c.D.geo(new THREE.SphereGeometry(0.06, 7, 5), 0xffffff, new THREE.Matrix4().setPosition(x + 1.3, y + 0.06, z + 0.6)); count(c, 'golf holes'); });
   yield;
   // tee markers, a bag, and somebody about to hit it
   area(/^tee$/).slice(0, 70).forEach((f, i) => { const m = minRect(f.pts), g = new Frame(c, m.cx, m.cz, m.ang, c.world.terrainAt(m.cx, m.cz)); if (!clear(c, m.cx, m.cz, 0.3)) return; for (const s of [-1, 1]) g.geo(c.D, new THREE.SphereGeometry(0.16, 8, 6), PAL[i % 3], 0.5, 0.14, s * Math.min(m.hw * 0.7, 2.4)); if (i % 2) return; c.crew.still(i % 4 ? 'stand' : 'shovel', i % 4, g.p(0, 0, 0), at01(m.cx, m.cz) * TAU, (t) => [0, Math.sin(t * 0.8 + i) * 0.5]); const u = 1.8; g.bar(c.D, [u, 0, 0.8], [u + 0.25, 0.95, 0.8], 0.17, PAL[(i * 3) % 8], 8); for (let k = 0; k < 4; k++) g.bar(c.D, [u + 0.25, 0.9, 0.74 + k * 0.05], [u + 0.36, 1.2 + (k % 2) * 0.1, 0.7 + k * 0.08], 0.022, 0xe8e4f4, 4); g.solid(u, 0.8, 0.25, 0.25, 1, 'golf bag'); });

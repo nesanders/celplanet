@@ -1,3 +1,4 @@
+import { CLOUD, WIND, windOn } from './render/wind';
 import './cloud/carry';
 import '@fontsource/bungee';
 import '@fontsource/permanent-marker';
@@ -167,6 +168,7 @@ if (q.has('ddist')) settings.detailDist = Number(q.get('ddist'));
 if (q.has('lean')) settings.lean = q.get('lean') === '1';
 if (q.has('safe')) settings.safe = Number(q.get('safe'));
 GPU.safe = settings.safe;
+if (q.get('wind') === '0') WIND.uWind.value.z = 0;
 if (q.has('mode')) { const own = settings.free; settings.free = q.get('mode') === 'free'; lent.set('free', [settings.free, own]); }
 // ?interiors=1 cuts rooms to skate into, whatever the setting; ?interiors=0 leaves them out
 if (q.has('interiors')) settings.rooms = q.get('interiors') !== '0';
@@ -1275,6 +1277,7 @@ function applyTime() {
   sky.add(makeClouds(th.name === 'night' ? CLOUDS_NIGHT : th.name === 'sunset' ? CLOUDS_SUNSET : CLOUDS_DAY, 14, (seedFor(here.lat, here.lon) & 0xffff) + 1));
   sky.scale.setScalar(2.4);
   scene.add(sky);
+  CLOUD.uCloud.value.w = q.get('clouds') === '0' ? 0 : th.name === 'night' ? 0.6 : 1;
   const near = th.name === 'night' ? 160 : 260;
   // (a shorter view distance brings the fog in, so what's culled past it never pops)
   const far = Math.min(th.name === 'night' ? 1100 : 1500, viewDist());
@@ -1568,7 +1571,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     }
     // which country (and so which regional character): the grid is a chunk of its own, fetched once
     await loadCountries();
-    const c = await buildCity(md, terrain, { detail: settings.quality ? 1 : 0.6, texSize: settings.quality ? 4096 : GPU.safe ? 1024 : 2048, sunDir: DAYSKY.sunDir, sunlit: !GPU.safe, split: detailDist() < Infinity, lean: settings.lean, ring, interiors: settings.rooms }, (pp, m) => { status(m, 0.35 + pp * 0.55); viz.activate(pp < 0.1 ? 'water' : pp < 0.4 ? 'buildings' : pp < 0.65 ? 'streets' : pp < 0.75 ? 'trees' : 'skate'); });
+    const c = await buildCity(md, terrain, { carried: (['leaves', 'autumn', 'petals', 'snow', 'seeds'] as const).find((k) => k === q.get('drift')), detail: settings.quality ? 1 : 0.6, texSize: settings.quality ? 4096 : GPU.safe ? 1024 : 2048, sunDir: DAYSKY.sunDir, sunlit: !GPU.safe, split: detailDist() < Infinity, lean: settings.lean, ring, interiors: settings.rooms }, (pp, m) => { status(m, 0.35 + pp * 0.55); viz.activate(pp < 0.1 ? 'water' : pp < 0.4 ? 'buildings' : pp < 0.65 ? 'streets' : pp < 0.75 ? 'trees' : 'skate'); });
     viz.setSkate(c.world.allRails.filter((r) => r.name !== 'roof edge' && r.name !== 'train track'), c.kit.spots);
     if (!q.has('bot') && !landing) await viz.finish();
     if (signal.aborted) return;
@@ -2538,6 +2541,7 @@ function frame(now: number) {
     // world only when it was very long (doing it all twice makes the next one long too)
     const steps = dt > 1 / 20 ? 2 : 1;
     if (city?.falls.list.length) { const [loud, deep] = city.falls.roar(session.player.pos); audio?.loop('falls', loud * 0.55, 1.15 - deep * 0.45, 900 + loud * 9000); }
+    if (city) { windOn(dt); city.drift.update(dt, session.player.pos, session.player.vel); if (sky) sky.children[0].rotation.y += dt * 0.0011; }
     // waves on a beach: a hush that rises as each runs up the sand
     if (city?.venues.surf.mesh) { const [loud, up] = city.venues.surf.hear(session.player.pos); audio?.loop('surf', loud * (0.05 + 0.17 * up * up), 0.8 + 0.3 * up, 500 + 2600 * up); }
     if (flights && audio) for (const [k, g, rate, cut] of flights.hear(session.camera.cam)) audio.loop(k, g, rate, cut);
