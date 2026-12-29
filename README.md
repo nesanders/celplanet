@@ -73,6 +73,11 @@ keep a combo alive from one jump to the next (the same one again within 20 s pay
 still it's a dance that goes on till you skate off, for no points. (`src/game/groundtricks.ts`; the
 poses are in `anim.ts`.)
 
+**Tricks on a rail.** TRICK while grinding hops you into another way of standing on it (frontside,
+soul, royale, makio, unity, fishbrain); pull back as you press for a low one (coffin slide, superman,
+handstand), push to a side for a 360 back onto the rail. Each counts once a grind, a spin three times,
+and each is worth more for the ones before it. (`src/game/grindtricks.ts`.)
+
 **Feel.** A grind catches with a clank pitched by what it's on (wires ring high, ledges and coping
 thud), a spray of sparks and a nudge of the camera. Landings after more than a second in the air
 come down with weight: a ring of dust, a punch and shake of the lens, and from the biggest
@@ -281,8 +286,8 @@ desktop. **ROOMS INSIDE** in the settings turns them off from the next square (`
   both sides, benches to grind and planters to dodge down the middle.
 - **A hall**: one big room with two or three ways in. A station gets a clock, departure boards and
   rows of benches; a market gets stalls with counters to grind; a museum or library gets a gallery;
-  a warehouse gets crates, ledges and ramps. High ones have a balcony with stairs and rails.
-- **Ten more kinds of room** (`src/world/halls.ts`), a third of all the rooms there are, from a dozen
+  a factory's loading bay gets crates, ledges and ramps. High ones have a balcony with stairs and rails.
+- **Eleven more kinds of room** (`src/world/halls.ts`), a third of all the rooms there are, from a dozen
   metres long to nearly fifty, each with its own floor, roof and light:
   - *A skate hall*: a big quarter pipe, a funbox with a rail and a hubba, a spine and ledges.
   - *A bowling alley*: every pin's real. Put a ball, yourself or anything else down a lane; all ten is
@@ -295,6 +300,8 @@ desktop. **ROOMS INSIDE** in the settings turns them off from the next square (`
   - *A winter garden*: palms and flower beds under glass, a fountain, a class on mats.
   - *A data centre*: racks of lights, and cable trays that ramp up from the floor to grind along the top.
   - *A library*: bookcases, reading tables, a globe.
+  - *A warehouse*: racks of boxes nearly to the roof, to ride the sides of and skate along the top of, a belt that
+    carries you up there, forklifts, robots and a packing line. Where the map has warehouses, up to three have one.
   What the map calls a library, a cinema, a sports centre and so on gets the room to match.
 - **A shopping mall**: one in a city, two in the densest or where the map has several. Two or three floors of shops round
   an open middle under a glass roof. Escalators run in pairs, up and down, to a bridge across the
@@ -1162,7 +1169,9 @@ an icon. Every wall you've hit shows your current tag.
   (`ANIMAL_DETAIL`) and changes them at once. 260 animals on HIGH come to about 280–330k triangles
   and 0.1–0.2 ms of CPU a frame on average, with odd frames of 1–2 ms. They graze and wander;
   skate at them and birds take off and land elsewhere, ducks paddle off, deer bound away and dogs
-  chase you for a bit.
+  chase you for a bit. Beaches have their own on top of that, the same number on every quality setting, by how much
+  shore there is: sandpipers that run down after each wave and back up ahead of the next, gulls (more of them
+  overhead), pelicans, crabs, shells and starfish, and seals away from the tropics.
 - **Graffiti** (`src/game/graffiti.ts`, `tagdesign.ts`, `src/ui/tagmaker.ts`): spots are picked
   from building walls that face open, reachable ground near a street, and from flat roofs, spaced
   out and seeded by the location. Tags and pieces are drawn on canvases from your design and
@@ -1237,7 +1246,8 @@ an icon. Every wall you've hit shows your current tag.
 
 ### What's this?
 
-Pause and choose **WHAT'S THIS?**, then tap anything in the frozen view; or open the street map,
+Pause and choose **WHAT'S THIS?**, then tap anything in the frozen view; or, on a touch screen, hold a
+finger still on the view (closing the card puts you straight back to skating); or open the street map,
 press **?** and tap the map. A card shows what's really there: the name and address from
 OpenStreetMap's Nominatim, the Wikipedia summary when the place has an article (from its OSM
 `wikipedia`/`wikidata` tags, else the nearest article within ~70 m), photos taken there from Wikimedia
@@ -1409,7 +1419,8 @@ Parks everywhere come from the map (`src/geo/parks.ts`): the grounds (`tourism=t
   - *Snow* (`snow.ts`): three or more downhill runs in the square make it winter there. Runs have poles in the
     colour of how hard they are, jumps, boxes, rails, slalom gates and skiers; snow parks get half pipes. Chairs,
     cabins, drag lifts and moving carpets all run, and can be ridden; so can their cables, uphill.
-  - *Ports and industry* (`port.ts`): container stacks with a way up each, quay and gantry cranes, carriers, storage
+  - *Ports and industry* (`port.ts`): container stacks with a way up each, sides to ride and here and there
+    a tunnel through (nothing between them to fall into), quay and gantry cranes, carriers, storage
     tanks with a stair round them, silos, pipelines, conveyors that carry you.
   - *Castles* (`castle.ts`): city walls that aren't in ruins are whole, with battlements and a walk along the top;
     gates, forts, cannons.

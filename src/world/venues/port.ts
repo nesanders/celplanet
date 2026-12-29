@@ -133,6 +133,8 @@ function* stacks(c: Ctx, f: Feat, seed: number, left: number): Generator<number>
     if (n >= left) break;
     if (onTrack(u, w)) continue;
     const p = g.p(u, 0, w), at = { x: p.x, z: p.z, ang: m.ang, hu: bu, hv: bv }, base = stands(c, v, at, { slope: 1.6, road: 1, gap: 2 }); if (base === null) continue;
+    // (room to skate all the way round: up against a building there'd be a corner to be caught in)
+    if ([0.8, 1.7].some((d) => { for (let k = 0; k < 72; k++) { const a = (k / 72) * Math.PI * 2, r = 1 / Math.max(Math.abs(Math.cos(a)) / (bu + d), Math.abs(Math.sin(a)) / (bv + d)), y = g.p(u + Math.cos(a) * r, 0, w + Math.sin(a) * r); if (c.world.groundAt(y.x, y.z) - c.world.terrainAt(y.x, y.z) > 0.3) return true; } return false; })) continue;
     c.used.push(at); blocks.push({ u, v: w }); const q = new Frame(c, p.x, p.z, m.ang, base); let made = 0;
     const top = 1 + Math.floor(rnd() * 4.4), end = rnd() < 0.5 ? 1 : -1, z0 = (rnd() - 0.5) * bv, ramp = clamp(Math.floor((z0 + bv) / (BW + GAP)), 0, rows - 1);
     // (one row in some blocks is open from end to end: a tunnel, never a box with one way in)
