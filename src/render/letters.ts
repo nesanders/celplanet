@@ -27,6 +27,8 @@ export interface Hand {
   angular: boolean;
   /** a flick on the ends of the strokes, and an arrow off the last */
   flick: number; arrow: boolean;
+  /** the room between letters, in parts of their height (fat letters need more, or they hide each other) */
+  gap?: number;
   seed: number;
 }
 /** one letter, as lines to stroke (or a bit of local script, as text) */
@@ -40,7 +42,7 @@ export function lay(word: string, hand: Hand, h: number, scriptFont = 'sans-seri
     measure.font = font; const w = measure.measureText(word).width;
     return { letters: [{ lines: [], text: word, x: 0, y: 0, w, turn: 0 }], w, h, font };
   }
-  let x = 0;
+  let x = 0; const gap = hand.gap ?? 0.14;
   const chars = [...word];
   chars.forEach((ch, i) => {
     if (ch === ' ' || ch === "'") { x += h * hand.wide * 0.35; return; }
@@ -61,9 +63,9 @@ export function lay(word: string, hand: Hand, h: number, scriptFont = 'sans-seri
       return { p, curve: s[0] !== 's' && !hand.angular, closed: s[0] === 'o' };
     });
     out.push({ lines, x: x + w / 2, y: (r() - 0.5) * hand.bounce * h, w, turn: (r() - 0.5) * hand.bounce * 0.7 });
-    x += w * (1 - hand.lap) + h * 0.14;
+    x += w * (1 - hand.lap) + h * gap;
   });
-  const wide = x - h * 0.14 + (out.length ? out[out.length - 1].w * hand.lap : 0);
+  const wide = x - h * gap + (out.length ? out[out.length - 1].w * hand.lap : 0);
   for (const l of out) l.x -= wide / 2;
   return { letters: out, w: wide, h, font };
 }

@@ -166,7 +166,7 @@ export class StreetPaint {
   /** paint along a wall at arm's reach: what fits, more of it where the street's thick with it */
   private cover(f: Face, r: () => number, max = 9) {
     if (f.busy < 0.12) return;
-    const { scene } = this.town, N = new THREE.Vector3(f.nx, 0, f.nz), U = new THREE.Vector3(f.nz, 0, -f.nx); let made = 0, from = 0, to = f.len;
+    const { scene } = this.town, N = new THREE.Vector3(f.nx, 0, f.nz), U = new THREE.Vector3(f.nz, 0, -f.nx), up = new Set<Cell>(); let made = 0, from = 0, to = f.len;
     if (!f.plain) {
       // windows: a stretch of the ground floor's been painted out, over and over, and that's what they write on
       const L = Math.min(f.len - 0.3, 5 + r() * 11), s = 0.15 + r() * (f.len - 0.3 - L), g = f.floor(s + L / 2), h = Math.min(3.05, f.top - g - 0.2), c = new THREE.Vector3(f.x + U.x * (s + L / 2) + f.nx * f.off, g + h / 2 - 0.1, f.z + U.z * (s + L / 2) + f.nz * f.off);
@@ -183,7 +183,10 @@ export class StreetPaint {
       else if (k > 3.4 && k < 3.4 + scene.stencil) { what = 'stencil'; w = 0.8 + r() * 0.3; low = 0.7; }
       else if (k >= 3.4 + scene.stencil && k < 3.4 + scene.stencil + scene.paste) { what = 'paste'; w = 0.8; low = 0.85; }
       else if (k >= 3.4 + scene.stencil + scene.paste && left > 1.4) { what = 'figure'; w = 1.1 + r() * 0.8; low = 0.25; }
-      const pool = what === 'stencil' || what === 'paste' ? this.cellsOf(what) : this.cellsOf(what, who).length ? this.cellsOf(what, who) : this.cellsOf(what), cell = pool[Math.floor(r() * pool.length)];
+      const pool = what === 'stencil' || what === 'paste' ? this.cellsOf(what) : this.cellsOf(what, who).length ? this.cellsOf(what, who) : this.cellsOf(what); let cell = pool[Math.floor(r() * pool.length)];
+      // (nobody puts the same thing up twice on one wall)
+      if (up.has(cell)) { const o = this.cellsOf(what).filter((q) => !up.has(q)); if (o.length) cell = o[Math.floor(r() * o.length)]; }
+      up.add(cell);
       let h = w / cell.aspect; if (low + h > room) { h = Math.max(0.5, room - low); w = h * cell.aspect; }
       const n = what === 'paste' ? Math.min(1 + Math.floor(r() * 4), Math.floor(left / (w + 0.03))) : 1, wide = n * (w + 0.03), c = at(wide, floor + low + h / 2);
       // (the ground has to stay about level under it)
