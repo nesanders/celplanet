@@ -56,6 +56,7 @@ import { Graffiti, CAN_MAX } from './game/graffiti';
 import { StreetPaint, RidingPaint, ThingPaint } from './world/streetpaint';
 import { Painters } from './sim/painters';
 import { seedFor } from './geo/seed';
+import { handheld } from './core/device';
 import { MagPower } from './game/magnet';
 import { LadderPower } from './game/ladder';
 import { PowerTrade, POWERS, POWER_BY_ID, TAG_POINTS } from './game/powers';
@@ -118,7 +119,7 @@ prof.onMark = pumpMusic;
 // ---------------------------------------------------------------------------
 type TimeOfDay = 'live' | 'day' | 'sunset' | 'night';
 interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; /** showers and puddles */ rain: boolean; view: number; detailDist: number; lean: boolean; safe: number; keyHints: boolean; fps: boolean; trade: boolean; free: boolean; rooms: boolean; /** the townsfolk talk (audio/babble.ts) */ voices: boolean; /** always take the quick map (overture.ts) over waiting for the full one */ quick: boolean; /** street map: what's been switched on or off in its legend */ map: Record<string, boolean> }
-const mobile = matchMedia('(pointer: coarse)').matches;
+const mobile = handheld();
 const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, rain: !mobile, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile, safe: 0, keyHints: !mobile, fps: false, trade: true, free: false, rooms: true, voices: true, quick: false, map: {} };
 /** never been here before: nothing of ours is kept in this browser yet (or only since the landing page came up, which they've not got past) */
 const newHere = (() => { try { return !!localStorage.getItem('celplanet.new') || !Object.keys(localStorage).some((k) => /^cel(planet)?[.-]/.test(k)); } catch { return false; } })();
@@ -216,6 +217,8 @@ const postFor = () => post.configure({ msaa: 0, bloom: true, edges: true, fxaa: 
 postFor();
 post.setSize();
 const input = new Input(renderer.domElement);
+/** the buttons on the screen, whenever it's fingers you're playing with (and not when it isn't): asked at the start, and each time that changes */
+const touchSide = () => touch.show(mode === 'play' && input.lastDevice === 'touch');
 input.layout = LAYOUTS[settings.keys] ?? LAYOUTS[0];
 input.invertY = settings.invertY;
 
@@ -1199,6 +1202,7 @@ pickBox.querySelector('.go')!.addEventListener('click', () => { if (globe.pick) 
 // ---------------------------------------------------------------------------
 type Mode = 'boot' | 'globe' | 'loading' | 'play';
 let mode: Mode = 'boot';
+input.onDevice = touchSide;
 let paused = false;
 let scene: THREE.Scene | null = null;
 let city: City | null = null;
@@ -1961,7 +1965,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     viz.stop();
     globe.show(false);
     hud.show(true);
-    touch.show(input.lastDevice === 'touch');
+    touchSide();
     walkman?.show(true);
     if (walkman) { const was = walkman.playing; if (!carry) walkman.shuffleFor(region.id); if (!was) walkman.play(); }
     if (carry && !osm.fromTiles) say('FULL MAP', '#b4ff3a', '', 'chat');

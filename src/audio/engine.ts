@@ -1,3 +1,4 @@
+import { handheld } from '../core/device';
 import { buildSampleBank, SampleBank } from './samples';
 import { SIDE_D_ROOTS } from './samples4';
 
@@ -147,7 +148,7 @@ export class AudioEngine {
   constructor() {
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     // on a phone a little more is mixed ahead, so a busy moment isn't heard (a twentieth of a second: too short to notice)
-    this.ctx = new AC({ latencyHint: matchMedia('(pointer: coarse)').matches ? 0.05 : 'interactive' });
+    this.ctx = new AC({ latencyHint: handheld() ? 0.05 : 'interactive' });
     const c = this.ctx;
     const comp = c.createDynamicsCompressor();
     comp.threshold.value = -14; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.18; comp.knee.value = 8;

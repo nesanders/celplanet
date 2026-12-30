@@ -57,8 +57,15 @@ export class TouchControls {
     pause.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); onPause(); }, { passive: false });
     this.root.appendChild(pause);
 
+    // a finger we never heard the last of (a call came in, the app went away): forget it, or the stick's stuck
+    const gone = () => { this.stickId = this.camId = null; clearTimeout(this.holdTimer); this.knob.style.transform = ''; this.stick.classList.remove('on'); for (const b of this.root.querySelectorAll('.tbtn.on')) b.classList.remove('on'); this.input.letGo(); };
+    this.reset = gone;
+    document.addEventListener('visibilitychange', gone); window.addEventListener('blur', gone); window.addEventListener('pagehide', gone);
     zone.addEventListener('touchstart', (e) => {
       e.preventDefault();
+      const here = new Set(Array.from(e.touches, (t) => t.identifier));
+      if (this.stickId !== null && !here.has(this.stickId)) { this.stickId = null; this.input.setTouchMove(0, 0); }
+      if (this.camId !== null && !here.has(this.camId)) this.camId = null;
       for (const t of Array.from(e.changedTouches)) {
         if (t.clientX < innerWidth * 0.45 && this.stickId === null) {
           this.stickId = t.identifier;
@@ -124,5 +131,6 @@ export class TouchControls {
     if (this.feet.textContent !== t) this.feet.textContent = t;
   }
 
-  show(on: boolean) { this.root.classList.toggle('hidden', !on); this.parent.classList.toggle('touch-on', on); }
+  private reset = () => {};
+  show(on: boolean) { if (!on) this.reset(); this.root.classList.toggle('hidden', !on); this.parent.classList.toggle('touch-on', on); }
 }

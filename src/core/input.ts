@@ -1,4 +1,5 @@
 // Unified input: keyboard + mouse, gamepad and touch all feed the same action state.
+import { handheld } from './device';
 
 export type Action = 'jump' | 'shoot' | 'pass' | 'boost' | 'trick' | 'spray' | 'power' | 'ladder' | 'rocket' | 'feet' | 'map' | 'pause' | 'confirm' | 'back' | 'camReset' | 'track';
 
@@ -80,7 +81,15 @@ export type Device = 'keyboard' | 'gamepad' | 'touch';
 
 export class Input {
   frame: Frame = { moveX: 0, moveY: 0, camX: 0, camY: 0, down: blank(), pressed: blank(), released: blank() };
-  lastDevice: Device = 'keyboard';
+  /** what's being played with now; `onDevice` hears when it changes */
+  get lastDevice(): Device { return this.device; }
+  private device: Device = 'keyboard';
+  onDevice: ((d: Device) => void) | null = null;
+  private use(d: Device) { if (d === this.device) return; this.device = d; this.onDevice?.(d); }
+  /** when a finger was last on the screen: the browser sends a pretend mouse click after a tap, which isn't a mouse */
+  private fingerAt = -1e9;
+  /** how each gamepad's sticks sat when it was first seen, till something on it's been moved */
+  private idlePads = new Map<string, number[] | null>();
   private keys = new Set<string>();
   /** keys pressed since the last poll: a tap shorter than one frame still registers */
   private taps = new Set<string>();
@@ -106,15 +115,15 @@ export class Input {
       if (e.repeat || typing(e)) return;
       this.keys.add(e.code);
       this.taps.add(e.code);
-      this.lastDevice = 'keyboard';
+      if (e.code && !/^(Audio|Media|Browser|Volume|Power|Launch)/.test(e.code)) this.use('keyboard'); // (a phone's volume buttons are keys too)
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => { this.keys.clear(); this.mouseBtn.clear(); this.taps.clear(); this.mouseTaps.clear(); });
     canvas.addEventListener('mousedown', (e) => {
+      if (performance.now() - this.fingerAt < 1500) return; // (a tap's echo)
       this.mouseBtn.add(e.button);
       this.mouseTaps.add(e.button);
-      this.lastDevice = 'keyboard';
     });
     window.addEventListener('mouseup', (e) => { this.mouseBtn.delete(e.button); if (e.button === 3 || e.button === 4) e.preventDefault(); /* side buttons: no browser back */ });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -122,8 +131,12 @@ export class Input {
       if (this.pointerLocked) { this.mouseDX += e.movementX; this.mouseDY += e.movementY; }
     });
     document.addEventListener('pointerlockchange', () => { this.pointerLocked = document.pointerLockElement === canvas; });
-    if (matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window) this.lastDevice = 'touch';
-    window.addEventListener('touchstart', () => { this.lastDevice = 'touch'; }, { passive: true });
+    if (handheld() || 'ontouchstart' in window) this.device = 'touch';
+    // (a real mouse: a tap's echo never calls itself one here)
+    window.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') this.use('keyboard'); }, { passive: true, capture: true });
+    // (caught on the way down, so nothing on the page can keep it from us)
+    window.addEventListener('touchstart', () => { this.fingerAt = performance.now(); this.use('touch'); }, { passive: true, capture: true });
+    for (const t of ['touchend', 'touchcancel'] as const) window.addEventListener(t, () => { this.fingerAt = performance.now(); }, { passive: true, capture: true });
   }
 
   requestPointerLock() {
@@ -133,6 +146,7 @@ export class Input {
   exitPointerLock() { if (document.pointerLockElement) document.exitPointerLock(); }
 
   // --- touch hooks (wired by TouchControls)
+  letGo() { this.touchMove.x = this.touchMove.y = 0; this.touchBtns.clear(); }
   setTouchMove(x: number, y: number) { this.touchMove.x = x; this.touchMove.y = y; }
   addTouchCam(dx: number, dy: number) { this.touchCam.x += dx; this.touchCam.y += dy; }
   setTouchButton(a: Action, on: boolean) { if (on) { this.touchBtns.add(a); this.touchTaps.add(a); } else this.touchBtns.delete(a); }
@@ -174,12 +188,16 @@ export class Input {
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     for (const p of pads) {
       if (!p || !p.connected) continue;
+      // some phones say they've a gamepad when they haven't: one doesn't count till something on it's moved
+      const was = this.idlePads.get(p.id);
+      if (was === undefined) { this.idlePads.set(p.id, [...p.axes]); continue; }
+      if (was) { if (!p.buttons.some((x) => x.pressed) && !p.axes.some((v, i) => Math.abs(v - (was[i] ?? 0)) > 0.35)) continue; this.idlePads.set(p.id, null); }
       const dz = (v: number) => (Math.abs(v) < 0.18 ? 0 : (v - Math.sign(v) * 0.18) / 0.82);
       const lx = dz(p.axes[0] ?? 0), ly = dz(p.axes[1] ?? 0);
       const rx = dz(p.axes[2] ?? 0), ry = dz(p.axes[3] ?? 0);
       const b = (i: number) => !!p.buttons[i] && (p.buttons[i].pressed || p.buttons[i].value > 0.5);
       const any = Math.abs(lx) + Math.abs(ly) + Math.abs(rx) + Math.abs(ry) > 0 || p.buttons.some((x) => x.pressed);
-      if (any) this.lastDevice = 'gamepad';
+      if (any) this.use('gamepad');
       mx += lx; my -= ly;
       cx += rx * 0.055; cy += ry * 0.04 * (this.invertY ? -1 : 1);
       if (b(0)) { down.jump = true; down.confirm = true; }
