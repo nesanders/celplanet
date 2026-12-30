@@ -544,9 +544,11 @@ street map):
   20 m downtown. (They're picked after the original spots, from dice of their own, so the walls
   you painted before they came along are still the same walls.)
 - **Yellow pins: pieces**, and **cyan pins: rooftop pieces.** Three cans. You stop and spray to the
-  beat of whatever's playing on the Walkman (a metronome counts it in when the music's off): four
-  notes slide into the ring, press on each. All four fresh is a *burner*; miss them all and it gets
-  buffed.
+  beat of whatever's playing on the Walkman (a metronome counts it in when the music's off).
+  Every one's a different routine: shake the can (tap fast), sketch it (push the way the arrows
+  point), fill it (hold, let go at the end), outline it (tap the rhythm) and sign it with one big
+  spray. More stages, and harder, the higher up you are. All of it fresh is a *burner*; miss nearly
+  everything and it gets buffed. JUMP leaves it and you keep the paint.
 - **Cans** sit on handrails, rooftop wires, roofs and street corners, and also hang in the air
   over kickers and quarter pipes (launch to grab them), stand in parks and school yards, on steps,
   along footpaths and by the water; you carry up to ten, and they come back a while after you take
@@ -1216,6 +1218,13 @@ an icon. Every wall you've hit shows your current tag.
   chase you for a bit. Beaches have their own on top of that, the same number on every quality setting, by how much
   shore there is: sandpipers that run down after each wave and back up ahead of the next, gulls (more of them
   overhead), pelicans, crabs, shells and starfish, and seals away from the tropics.
+- **Doing a piece** (`src/game/piece.ts` for the rules, `graffiti.ts` for the paint, `hud.ts` for the strip): a few stages in time
+  to the tune, dealt out differently each time: SHAKE IT (tap fast), SKETCH (push the way the arrows point), FILL (hold, and
+  let go at the end), OUTLINE (taps, on the beat and off it), and SIGN IT, one big one to finish. A street wall gets two and
+  the signature, somewhere high three, the top of the square four, and the patterns get trickier on the way up; the same
+  stages are never dealt twice running. The paint goes on in coats to match (chalk lines, flat colour, the finished thing),
+  the skater has a stance for each (`painting` in `anim.ts`) and moves along the wall with the can, and the camera stands off
+  to one side (`scene` in `camera.ts`). Very fast tunes are counted in half time. JUMP leaves it, and you keep the paint.
 - **Graffiti** (`src/game/graffiti.ts`, `tagdesign.ts`, `src/ui/tagmaker.ts`): spots are picked
   from building walls that face open, reachable ground near a street, and from flat roofs, spaced
   out and seeded by the location. Tags and pieces are drawn on canvases from your design and

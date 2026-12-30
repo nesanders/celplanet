@@ -132,7 +132,7 @@ export class HUD {
     this.paint = el('div', 'paint', this.root);
     this.cansEl = el('div', 'cans', this.paint);
     this.beatBar = el('canvas', 'beatbar', this.root) as HTMLCanvasElement;
-    this.beatBar.width = 640; this.beatBar.height = 150;
+    this.beatBar.width = 660; this.beatBar.height = 206;
   }
 
   show(on: boolean) { this.root.classList.toggle('hidden', !on); }
@@ -594,27 +594,64 @@ export class HUD {
     const r = gr.rhythm;
     this.beatBar.classList.toggle('show', !!r);
     if (!r) return;
-    const c = this.beatBar, g = c.getContext('2d')!, W = c.width, H = c.height;
-    g.clearRect(0, 0, W, H);
-    g.fillStyle = 'rgba(20,11,51,0.85)'; g.strokeStyle = '#fffbe0'; g.lineWidth = 5;
-    g.beginPath(); g.roundRect(6, 40, W - 12, 80, 16); g.fill(); g.stroke();
-    const lineX = 110, px = 120; // pixels per beat
-    g.font = '22px "Rubik Mono One", sans-serif'; g.textAlign = 'center'; g.fillStyle = '#ffd400';
-    g.fillText(r.label, W / 2, 28);
-    g.save(); g.beginPath(); g.roundRect(9, 43, W - 18, 74, 14); g.clip();
-    for (const nt of r.notes) {
-      const x = lineX + nt.d * px;
-      if (x < 0 || x > W + 30) continue;
-      const col = nt.j === 2 ? '#5cff6a' : nt.j === 1 ? '#1ee3ff' : nt.j === 0 ? '#6a5a8a' : '#ffd400';
-      g.fillStyle = col; g.strokeStyle = '#140b33'; g.lineWidth = 5;
-      g.beginPath(); g.arc(x, 80, nt.j < 0 ? 24 : 18, 0, 7); g.fill(); g.stroke();
-      // a spray can on the open notes
-      if (nt.j < 0) { g.fillStyle = '#140b33'; g.fillRect(x - 6, 70, 12, 20); g.fillRect(x - 3, 64, 6, 6); }
+    this.drawBeats(r);
+  }
+
+  /**
+   * The strip a piece is played on: notes slide in from the right to the ring. A can's a tap, a long bar is
+   * held till its end, an arrow's a push that way, a zigzag's a can to shake, the big star's the signature.
+   */
+  private drawBeats(r: NonNullable<Graffiti['rhythm']>) {
+    const c = this.beatBar, g = c.getContext('2d')!, W = c.width, H = c.height, INK = '#14082b', CREAM = '#fffbe0', T = 92, B = 78, Y = T + B / 2, X = 118, PX = 118;
+    const [A, A2] = r.colours, font = (n: number) => `${n}px "Rubik Mono One", sans-serif`, key = this.sprayKey, bump = Math.max(0, 1 - r.ph * 3.2);
+    const inked = (text: string, x: number, y: number, size: number, col: string, line = 7) => { g.font = font(size); g.lineJoin = 'round'; g.lineWidth = line; g.strokeStyle = INK; g.strokeText(text, x, y); g.fillStyle = col; g.fillText(text, x, y); };
+    g.clearRect(0, 0, W, H); g.textAlign = 'center'; g.textBaseline = 'middle';
+    if (r.end) {
+      // what it came to: stamped across the lot
+      const t = r.end.t, k = t < 0.16 ? 2.2 - (t / 0.16) * 1.2 : 1; g.save(); g.translate(W / 2, Y - 8); g.rotate(-0.045); g.scale(k, k); g.globalAlpha = Math.min(1, t / 0.08);
+      g.font = font(54); const w = Math.min(W * 0.9, g.measureText(r.end.text).width), q = w / g.measureText(r.end.text).width; g.scale(q, q); inked(r.end.text, 5, 6, 54, INK, 18); inked(r.end.text, 0, 0, 54, r.end.good ? '#ffd400' : '#ff6a5a', 14); g.restore(); return;
+    }
+    // the stages, the one it's at lit; and what to do in it
+    const NAME: Record<string, string> = { shake: 'SHAKE IT', sketch: 'SKETCH', fill: 'FILL', outline: 'OUTLINE', sign: 'SIGN IT' }, HOW: Record<string, string> = { shake: `TAP ${key} FAST`, sketch: 'PUSH THE WAY IT POINTS', fill: `HOLD ${key}, LET GO AT THE END`, outline: `TAP ${key} ON THE BEAT`, sign: `ONE BIG ${key}` };
+    const n = r.stages.length, sw = Math.min(118, (W - 40) / n);
+    r.stages.forEach((id, i) => { const x = W / 2 + (i - (n - 1) / 2) * sw, on = i === r.at; g.fillStyle = on ? '#ffd400' : i < r.at ? A2 : 'rgba(20,8,43,0.72)'; g.strokeStyle = INK; g.lineWidth = 4; g.beginPath(); g.roundRect(x - sw / 2 + 4, 8 - (on ? 3 : 0), sw - 8, on ? 30 : 24, 7); g.fill(); g.stroke(); g.font = font(on ? 14 : 11); g.fillStyle = on ? INK : i < r.at ? INK : CREAM; g.fillText(NAME[id], x, on ? 21 : 21); });
+    inked(HOW[r.stage], W / 2, 62, 19, r.soon && r.ph < 0.5 ? '#ffd400' : CREAM);
+    // the strip, jumping a little on the beat
+    g.fillStyle = 'rgba(20,8,43,0.88)'; g.strokeStyle = CREAM; g.lineWidth = 5; g.beginPath(); g.roundRect(6, T - bump * 2, W - 12, B + bump * 4, 18); g.fill(); g.stroke();
+    g.save(); g.beginPath(); g.roundRect(9, T, W - 18, B, 15); g.clip();
+    g.fillStyle = 'rgba(255,251,224,0.14)'; for (let k = -1; k < 6; k++) g.fillRect(X + (k + 1 - r.ph) * PX - 1.5, T, 3, B);
+    const col = (j: number, live: string) => (j === 2 ? '#5cff6a' : j === 1 ? '#1ee3ff' : j === 0 ? '#5a4a7a' : live);
+    for (let k = r.notes.length - 1; k >= 0; k--) {
+      const q = r.notes[k], x = X + q.d * PX, end = x + q.len * PX; if (end < -40 || x > W + 60) continue;
+      g.lineJoin = g.lineCap = 'round'; g.strokeStyle = INK; g.lineWidth = 5;
+      if (q.kind === 'hold') {
+        // a bar of paint, used up as it's held
+        const from = q.on ? Math.max(x, X) : x; g.fillStyle = col(q.j, A); g.beginPath(); g.roundRect(from - 20, Y - 20, Math.max(40, end - from + 40), 40, 20); g.fill(); g.stroke();
+        if (q.j < 0) { g.fillStyle = 'rgba(255,255,255,0.5)'; g.fillRect(from, Y - 11, Math.max(0, end - from), 6); }
+        // (where to let go)
+        g.fillStyle = CREAM; g.beginPath(); g.arc(end, Y, 11, 0, 7); g.fill(); g.stroke(); if (q.on) { g.strokeStyle = CREAM; g.lineWidth = 4; g.beginPath(); g.arc(X, Y, 36 + Math.random() * 6, 0, 7); g.stroke(); }
+      } else if (q.kind === 'shake') {
+        const m = Math.max(4, Math.round(q.len * 4)), from = x, fill = Math.min(1, q.got / q.need), zig = (a: number, wide: number, cc: string) => { g.strokeStyle = cc; g.lineWidth = wide; g.beginPath(); for (let i = 0; i <= m * a; i++) g.lineTo(from + (i / m) * (end - from), Y + (i % 2 ? 15 : -15)); g.stroke(); };
+        zig(1, 17, INK); zig(1, 8, '#6a5a8a'); if (fill > 0) zig(fill, 8, q.got >= q.need ? '#5cff6a' : '#ffd400');
+        if (q.j < 0 && q.d < 0.3) inked(q.got >= q.need ? 'MIXED!' : `${q.need - q.got}`, X, Y + 1, q.got >= q.need ? 16 : 28, '#ffffff', 9);
+      } else if (q.kind === 'dir') {
+        // an arrow, a colour for each way
+        g.save(); g.translate(x, Y); g.rotate([Math.PI, -Math.PI / 2, 0, Math.PI / 2][q.dir]); g.fillStyle = col(q.j, ['#ff2e88', '#ffd400', '#1ee3ff', '#ff8a3d'][q.dir]); g.beginPath(); g.moveTo(-24, -10); g.lineTo(2, -10); g.lineTo(2, -25); g.lineTo(28, 0); g.lineTo(2, 25); g.lineTo(2, 10); g.lineTo(-24, 10); g.closePath(); g.stroke(); g.fill(); g.restore();
+      } else if (q.kind === 'big') {
+        g.save(); g.translate(x, Y); g.rotate(r.ph * 0.4); g.fillStyle = col(q.j, '#ffd400'); g.beginPath(); for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2, m = (i % 2 ? 21 : 34) + bump * 3; g.lineTo(Math.cos(a) * m, Math.sin(a) * m); } g.closePath(); g.stroke(); g.fill(); g.restore();
+      } else {
+        g.fillStyle = col(q.j, A2); g.beginPath(); g.arc(x, Y, q.j < 0 ? 23 : 17, 0, 7); g.fill(); g.stroke();
+        if (q.j < 0) { g.fillStyle = INK; g.fillRect(x - 6, Y - 9, 12, 19); g.fillRect(x - 3, Y - 15, 6, 6); }
+      }
     }
     g.restore();
-    // the target: notes slot into this ring
-    g.strokeStyle = '#14082b'; g.lineWidth = 10; g.beginPath(); g.arc(lineX, 80, 31, 0, 7); g.stroke();
-    g.strokeStyle = '#ff2e88'; g.lineWidth = 5; g.beginPath(); g.arc(lineX, 80, 31, 0, 7); g.stroke();
+    // the ring they're for, swelling on the beat; how the last one went over it
+    for (const [cc, w] of [[INK, 11], ['#ff2e88', 6]] as const) { g.strokeStyle = cc; g.lineWidth = w; g.beginPath(); g.arc(X, Y, 32 + bump * 4, 0, 7); g.stroke(); }
+    const L = r.last; if (L && L.t < 0.6) {
+      if (L.j) { g.strokeStyle = L.j === 2 ? '#5cff6a' : '#1ee3ff'; g.globalAlpha = Math.max(0, 1 - L.t * 2.6); g.lineWidth = 8 - L.t * 10 > 1 ? 8 - L.t * 10 : 1; g.beginPath(); g.arc(X, Y, 34 + L.t * 110, 0, 7); g.stroke(); }
+      g.globalAlpha = L.t > 0.4 ? 1 - (L.t - 0.4) / 0.2 : 1; g.textAlign = 'left'; inked(L.text, 16, T + B + 22 - Math.min(1, L.t * 9) * 4, 24, L.j === 2 ? '#5cff6a' : L.j ? '#1ee3ff' : '#ff6a5a', 8); g.globalAlpha = 1; g.textAlign = 'center';
+    }
+    if (r.streak > 2) { g.textAlign = 'right'; inked(`${r.streak} IN A ROW`, W - 16, T + B + 20, 17, '#ffd400'); }
   }
 
   /** the trick just landed, on one line under the score: the next one takes its place */

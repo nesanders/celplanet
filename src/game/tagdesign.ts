@@ -165,9 +165,10 @@ function fitFont(g: CanvasRenderingContext2D, d: TagDesign, maxW: number, size: 
 
 /**
  * Paint a design onto a transparent canvas. `tag` is the quick one-can scrawl; `piece` the full
- * production. Same seed, same drips and sparkles.
+ * production. Same seed, same drips and sparkles. `layer`: a piece half done, the letters roughed out in
+ * chalky lines, or the first flat coat of colour on them.
  */
-export function drawTag(d: TagDesign, kind: 'tag' | 'piece', w = 1024, h = 512, seed = 7): HTMLCanvasElement {
+export function drawTag(d: TagDesign, kind: 'tag' | 'piece', w = 1024, h = 512, seed = 7, layer?: 'sketch' | 'fill'): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   const g = c.getContext('2d')!;
@@ -197,7 +198,7 @@ export function drawTag(d: TagDesign, kind: 'tag' | 'piece', w = 1024, h = 512, 
   }
 
   const [fillA, fillB, ink, hi, drop] = [d.fill, d.fill2, d.outline, d.shine, d.shadow];
-  if (d.haze) {
+  if (d.haze && layer !== 'sketch') {
     haze(g, w * 0.5, h * 0.55, w * 0.46, fillB, 0.3);
     haze(g, w * (0.25 + r() * 0.15), h * 0.45, w * 0.24, fillA, 0.25);
     haze(g, w * (0.65 + r() * 0.15), h * 0.6, w * 0.2, hi, 0.18);
@@ -231,6 +232,19 @@ export function drawTag(d: TagDesign, kind: 'tag' | 'piece', w = 1024, h = 512, 
   const font = `${size}px ${fam}`;
   g.font = font;
   const marker = d.style === 'marker';
+  if (layer === 'sketch') {
+    // twice round, not quite in the same place, and the lines they sit on
+    g.strokeStyle = '#fffbe8'; g.lineWidth = Math.max(2.5, size * 0.028);
+    for (const k of [-1, 1]) each((l) => { g.save(); g.rotate(k * 0.012); g.strokeText(l.ch, k * size * 0.012, k * size * 0.009); g.restore(); });
+    g.lineWidth = Math.max(2, size * 0.014); g.setLineDash([size * 0.12, size * 0.07]);
+    for (const y of [-0.5, 0.42]) { g.beginPath(); g.moveTo(-w * 0.43, y * size); g.lineTo(w * 0.43, y * size); g.stroke(); }
+    g.restore(); return c;
+  }
+  if (layer === 'fill') {
+    g.strokeStyle = fillB; g.lineWidth = size * 0.17; each((l) => g.strokeText(l.ch, 0, 0));
+    g.strokeStyle = fillA; g.lineWidth = size * 0.05; each((l) => { g.strokeText(l.ch, 0, 0); g.fillStyle = fillA; g.fillText(l.ch, 0, 0); });
+    g.restore(); return c;
+  }
   // 3D drop: stacked copies down and to the right
   const depth = marker ? 0 : Math.round(d.depth * 16);
   if (depth) {

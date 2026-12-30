@@ -181,7 +181,7 @@ export class LadderPower implements Actor {
 
     if (this.stock !== null) this.held = this.stock > 0 && this.equipped;
     if (f?.pressed.ladder && this.held && this.cool <= 0 && ses.canAct() && !ses.lock) this.put(ses);
-    this.carried.visible = this.held && P.state !== 'climb';
+    this.carried.visible = this.held && P.state !== 'climb' && !P.paint; // (put down while you paint)
   }
 
   /** lean it on the wall in front of you, if there is one it reaches the top of */

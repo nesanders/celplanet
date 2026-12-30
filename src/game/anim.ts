@@ -63,6 +63,8 @@ export interface AnimInput {
   climb?: number;
   /** bent down over your boots, changing: how far through it, 0..1 */
   swap?: number;
+  /** painting a piece: at which part of it, and where the can's pointing: across and up from the shoulder (about -1..1); on a roof it's down at your feet */
+  paint?: { at: 'wait' | 'shake' | 'sketch' | 'fill' | 'outline' | 'sign' | 'done' | 'flop'; x: number; y: number; roof: boolean; /** the can's on */ on: boolean } | null;
 }
 
 const _ka = new THREE.Vector3(), _kb = new THREE.Vector3(), _kc = new THREE.Vector3(), _kd = new THREE.Vector3();
@@ -198,7 +200,7 @@ export class Animator {
     this.dribbleContact = false;
     for (const j of JOINTS) this.set(j, 0, 0, 0);
     this.hipT[0] = 0; this.hipT[1] = 0; this.hipT[2] = 0;
-    const idle = a.state === 'skate' && a.swap === undefined && a.speed < 0.9 && !a.hasBall && !a.guard;
+    const idle = a.state === 'skate' && a.swap === undefined && !a.paint && a.speed < 0.9 && !a.hasBall && !a.guard;
     this.idleT = idle ? this.idleT + dt : 0;
 
     const speedK = clamp(a.speed / 11, 0, 1.4);
@@ -209,6 +211,7 @@ export class Animator {
     const trick = a.state === 'skate' ? a.ground ?? null : null;
     this.free = null; this.heel[0] = this.heel[1] = 0;
     if (a.climb !== undefined) this.climbing(a.climb);
+    else if (a.paint) this.painting(a.paint, beatPh);
     else if (a.swap !== undefined) this.changing(a.swap);
     else if (trick) this.onGround(dt, trick, beat, beatPh, a.lean);
     else if (a.state === 'skate') this.locomotion(dt, a, speedK, beat, beatPh);
@@ -503,6 +506,51 @@ export class Animator {
     this.set('armL', -0.85 * e + tug, 0, 0.1); this.set('armR', -0.85 * e - tug, 0, -0.1);
     this.set('foreL', -0.25 * e, 0, 0); this.set('foreR', -0.25 * e, 0, 0);
   }
+
+  /** at the wall with a can: a stance and a way of moving for each part of it, all of it on the beat */
+  private painting(p: NonNullable<AnimInput['paint']>, ph: number) {
+    const bob = Math.sin(ph * Math.PI), t = this.t, /* (from here on, over 0 is to the left of the body) */ x = -clamp(p.x, -1.2, 1.2), y = clamp(p.y, -1, 1), down = p.roof ? 1 : 0;
+    // feet apart, knees loose, down a little on every beat; the lower the paint the deeper the crouch
+    const deep = 0.1 + 0.07 * bob + (p.roof ? 0.12 : Math.max(0, -y) * 0.3) + (p.at === 'sketch' ? 0.06 : 0);
+    const legs = (k: number, wide: number, lean = 0) => { const a = Math.acos(clamp(1 - k, 0.2, 1)); this.hipT[1] = -k * 0.85; this.set('legL', -a, 0.15, wide + lean); this.set('legR', -a, -0.15, -wide + lean); this.set('shinL', a * 2, 0, 0); this.set('shinR', a * 2, 0, 0); };
+    /** the can arm out at the paint: up and down it, across it */
+    const aim = (stretch = 0) => { this.set('armR', lerp(-1.62 - y * 0.62, -0.85 - y * 0.25, down), 0, 0.1 + x * 0.55); this.set('foreR', -0.42 + stretch, 0, 0); this.set('handR', 0.15, 0, x * 0.3); };
+    if (p.at === 'shake') {
+      // the can going by your ear, the other hand on your hip, all of you in it
+      legs(0.1 + 0.05 * bob, 0.17); const s = Math.sin(t * 36) * (p.on ? 1 : 0.35);
+      this.set('torso', 0.05, 0.22, 0.1 + s * 0.02); this.set('armR', -1.15 + s * 0.16, 0, -0.42); this.set('foreR', -1.75 - s * 0.34, 0, 0); this.set('handR', s * 0.35, 0, 0);
+      this.set('armL', 0.35, 0, 0.75); this.set('foreL', -1.45, 0, 0); this.set('head', 0.05, -0.35, -0.12 + s * 0.03);
+    } else if (p.at === 'sketch') {
+      // quick and loose from the shoulder, up on the toes for the high ones, your weight going with the line
+      legs(deep, 0.24, -x * 0.12); aim(0.2); this.hipT[0] = x * 0.09;
+      this.set('torso', 0.12 + down * 0.45, x * 0.3, -x * 0.12); this.set('armL', 0.35, 0, 0.55 - x * 0.3); this.set('foreL', -0.6, 0, 0);
+      if (y > 0.3 && !p.roof) this.heel[0] = this.heel[1] = (y - 0.3) * 0.9;
+    } else if (p.at === 'fill') {
+      // long sweeps from the hips, side to side, the free arm out for balance
+      const sway = p.on ? x : Math.sin(t * 2) * 0.2;
+      legs(deep + 0.08, 0.34, -sway * 0.2); aim(0.34); this.hipT[0] = sway * 0.16;
+      this.set('torso', 0.1 + down * 0.5, sway * 0.45, -sway * 0.24); this.set('armL', -0.15, 0, 1.15 + sway * 0.35); this.set('foreL', -0.35, 0, 0); this.set('head', 0, 0, -sway * 0.12);
+    } else if (p.at === 'outline') {
+      // in close, a hand on the wall, nothing moving but the wrist
+      legs(deep + 0.05, 0.2); aim(-0.45); this.set('handR', 0.2 + Math.sin(t * 9) * 0.1, 0, x * 0.4);
+      this.set('torso', 0.3 + down * 0.35, -0.12, 0.05); this.set('head', 0.05, 0, -0.16);
+      if (p.roof) { this.set('armL', -0.7, 0, 0.2); this.set('foreL', -0.5, 0, 0); } else { this.set('armL', -1.45, 0, 0.42); this.set('foreL', -0.5, 0, 0); this.set('handL', -0.75, 0, 0); }
+    } else if (p.at === 'sign') {
+      // wound up, then the whole arm goes across
+      const w = p.on ? 1 : -1; legs(0.14, 0.3, -w * 0.12); this.hipT[0] = -w * 0.1;
+      this.set('torso', 0.08 + down * 0.4, -w * 0.5, w * 0.14); this.set('armR', lerp(-1.7, -0.95, down), 0, p.on ? -0.7 : 0.75); this.set('foreR', p.on ? -0.1 : -1.1, 0, 0); this.set('armL', 0.3, 0, 0.8 + w * 0.25); this.set('foreL', -0.6, 0, 0);
+    } else if (p.at === 'done') {
+      // a step back, arms folded, a nod at it
+      legs(0.03 + 0.03 * bob, 0.16, 0.05); this.set('torso', -0.09, 0.12, 0.03); this.set('armL', -0.75, 0.2, -0.42); this.set('armR', -0.75, -0.2, 0.42); this.set('foreL', -1.5, 0.75, 0); this.set('foreR', -1.5, -0.75, 0); this.set('head', 0.02 + bob * 0.16, 0.08, -0.08);
+    } else if (p.at === 'flop') {
+      // a hand to the forehead
+      legs(0.05, 0.12); this.set('torso', 0.32, 0, 0); this.set('armR', -1.6, 0, -0.35); this.set('foreR', -2.05, 0.4, 0); this.set('armL', 0.1, 0, 0.12); this.set('foreL', -0.2, 0, 0); this.set('head', 0.42, Math.sin(t * 7) * 0.18, 0);
+    } else {
+      legs(0.05 + 0.05 * bob, 0.18); this.set('torso', 0.06, 0, Math.sin(t * 1.6) * 0.04); this.set('armR', -0.5, 0, -0.2); this.set('foreR', -1.1, 0, 0); this.set('armL', 0.1, 0, 0.3); this.set('foreL', -0.4, 0, 0); this.set('head', -0.12, 0.1, 0);
+    }
+  }
+  /** a jolt through the can arm and the shoulders: a note landed, or it went wrong */
+  jab(hard = 1, x = 0) { this.kick('armR', 0, -5 * hard); this.kick('foreR', 0, 5 * hard); this.kick('torso', 1, -x * 4); this.kick('torso', 0, 1.5 * hard); this.squash.v += 1.6 * hard; }
 
   /** the arms are taken up by what's being carried, whatever the legs do */
   private carrying(how: 'shoulder' | 'hand' | 'overhead') {

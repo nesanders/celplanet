@@ -13,6 +13,7 @@ export class TouchControls {
   private holdTimer = 0;
   private act: HTMLElement;
   private feet: HTMLElement;
+  private jump: HTMLElement;
   private spray = false;
   private holdAt = { x: 0, y: 0 };
 
@@ -43,7 +44,7 @@ export class TouchControls {
       this.root.appendChild(b);
       return b;
     };
-    btn('jump', 'JUMP', 'b-jump');
+    this.jump = btn('jump', 'JUMP', 'b-jump');
     // TRICK, or SPRAY when there's a wall to paint in reach (or a piece under way)
     this.act = btn(() => (this.spray ? 'spray' : 'trick'), 'TRICK', 'b-trick');
     btn('boost', 'BOOST', 'b-boost');
@@ -128,6 +129,9 @@ export class TouchControls {
 
   /** on foot there are no tricks: the button's only there when there's something to spray, or somebody to answer */
   setIdle(on: boolean) { this.act.classList.toggle('idle', on); }
+
+  /** painting a piece: only the stick, SPRAY, and a way out of it */
+  setPainting(on: boolean) { const t = on ? 'LEAVE' : 'JUMP'; if (this.jump.textContent !== t) this.jump.textContent = t; }
 
   setFeet(foot: boolean) {
     const t = foot ? 'BLADES' : 'ON FOOT';

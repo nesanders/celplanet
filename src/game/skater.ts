@@ -135,6 +135,8 @@ export class Skater {
   private readonly climbFwd = new THREE.Vector3(0, 1, 0);
   /** out of the blades (onfoot.ts); and while that's changing, how many seconds are left of it */
   foot = false;
+  /** painting a piece (graffiti.ts says how) */
+  paint: AnimInput['paint'] = null;
   swapT = 0;
   private blades: Blades | null = null;
   private bladesWere = 'boots';
@@ -1528,6 +1530,7 @@ export class Skater {
     a.speed = this.state === 'climb' ? Math.hypot(this.climbUp, this.climbAlong) : hs;
     a.walk = this.foot && this.state === 'skate' && this.swapT <= 0 ? this.stride : undefined;
     a.climb = byHand ? this.stride : undefined;
+    a.paint = this.paint;
     a.swap = this.swapT > 0 && this.stun <= 0 ? 1 - this.swapT / SWAP : undefined;
     a.push = this.pushing;
     a.boost = this.boosting;

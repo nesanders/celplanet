@@ -4,6 +4,8 @@ import type { World } from '../world/collision';
 import type { Skater } from './skater';
 
 /** Third-person chase camera with auto-follow, manual orbit and collision against the city. */
+const _gaze = new THREE.Vector3();
+
 export class ChaseCamera {
   readonly cam: THREE.PerspectiveCamera;
   yaw = 0;
@@ -24,6 +26,10 @@ export class ChaseCamera {
   private yawV = 0;
   /** a squeezed boom widens the lens instead (0..1, smoothed) */
   private squeeze = 0;
+
+  /** somewhere to watch from for a while instead (a piece going up): eased to, and back again when it's let go */
+  scene: { eye: THREE.Vector3; at: THREE.Vector3 } | null = null;
+  private sceneK = 0; private sEye = new THREE.Vector3(); private sAt = new THREE.Vector3();
 
   constructor(aspect: number) {
     this.cam = new THREE.PerspectiveCamera(62, aspect, 0.1, 2600);
@@ -149,6 +155,16 @@ export class ChaseCamera {
     this.lift?.(this.pos);
     this.cam.position.copy(this.pos);
 
+    // (off to one side of a wall to see it painted)
+    let gaze = this.look;
+    if (this.scene || this.sceneK > 0.001) {
+      const S = this.scene;
+      if (S) { if (this.sceneK < 0.001) { this.sEye.copy(S.eye); this.sAt.copy(S.at); } const k = 1 - Math.exp(-dt * 3.2); this.sEye.lerp(S.eye, k); this.sAt.lerp(S.at, k); }
+      this.sceneK = S ? Math.min(1, this.sceneK + dt * 1.9) : Math.max(0, this.sceneK - dt * 2.4);
+      const k = this.sceneK * this.sceneK * (3 - 2 * this.sceneK);
+      this.cam.position.lerp(this.sEye, k); gaze = _gaze.copy(this.look).lerp(this.sAt, k);
+    }
+
     if (this.shakeT > 0) {
       this.shakeT -= dt;
       const a = this.shakeAmp * (this.shakeT > 0 ? 1 : 0);
@@ -156,8 +172,8 @@ export class ChaseCamera {
       this.cam.position.y += (Math.random() - 0.5) * a;
       if (this.shakeT <= 0) this.shakeAmp = 0;
     }
-    this.cam.lookAt(this.look);
-    if (tilt > 0) this.cam.rotateX(tilt);
+    this.cam.lookAt(gaze);
+    if (tilt > 0) this.cam.rotateX(tilt * (1 - this.sceneK));
     this.punchV = Math.max(0, this.punchV - dt * 4);
     const fov = (62 + this.fovKick * 5 + this.squeeze * 10) * (1 - 0.12 * this.punchV);
     if (Math.abs(this.cam.fov - fov) > 0.05) { this.cam.fov = this.punchV > 0 ? fov : damp(this.cam.fov, fov, 4, dt); this.cam.updateProjectionMatrix(); }

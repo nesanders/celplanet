@@ -2,7 +2,7 @@ import { stepped } from '../render/style';
 import type { Room } from '../world/interiors';
 import type { Say } from '../ui/voice';
 import * as THREE from 'three';
-import { mulberry32 } from '../core/math';
+import { dampAngle, mulberry32 } from '../core/math';
 import { bounds, pointInRing, ringCentroid } from '../geo/geom';
 import { GRADIENT_3, toon } from '../render/toon';
 import { nearOnly, type NearInstances } from '../render/nearinst';
@@ -10,6 +10,7 @@ import { bake, type Part } from '../sim/meshes';
 import type { City } from '../world/city';
 import type { BuildingInfo } from '../world/buildings';
 import type { Actor, Session } from './session';
+import { deal, PieceGame, type Dir, type NoteKind, type StageId } from './piece';
 import { drawTag, fontReady, type TagDesign } from './tagdesign';
 import { MONUMENT } from '../render/streetart';
 import { openGround } from '../world/props';
@@ -65,10 +66,17 @@ export const HIGH = 12, HIGHER = 35, CROWN_PAYS = 5;
 /** and what the big board inside a room pays */
 export const ROOM_PAYS = 2;
 const COST: Record<SpotKind, number> = { tag: 1, piece: 3, roof: 3 };
-const NOTES = 4;
 
 /** what the HUD needs to draw the beat bar during a piece */
-export interface Rhythm { notes: { d: number; j: number }[]; label: string; spot: SpotKind }
+export interface Rhythm {
+  /** `d`: beats till it's due (under 0: gone by) */
+  notes: { d: number; len: number; kind: NoteKind; dir: Dir; j: number; on: boolean; got: number; need: number }[];
+  /** the stage it's at, all of them, and how far into the beat it is */
+  stage: StageId; stages: StageId[]; at: number; ph: number; soon: boolean;
+  /** how the last one went, and how long ago; how many in a row; what it came to, when it's done */
+  last: { text: string; j: number; t: number } | null; streak: number; end: { text: string; good: boolean; t: number } | null;
+  colours: [string, string]; spot: SpotKind;
+}
 
 const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
 
@@ -158,7 +166,21 @@ export class Graffiti implements Actor {
   private texPiece: THREE.CanvasTexture;
   private canMesh!: THREE.InstancedMesh;
   private canNear!: NearInstances;
-  private piece: { spot: Spot; first: number; judged: number[]; bpm: number; clock: 'music' | 'own'; /** beats so far, the music's own count when last looked at, and how long that's stood still */ now: number; heard: number; still: number; ticks: number } | null = null;
+  private piece: {
+    spot: Spot; game: PieceGame; /** the beat its first note falls on */ first: number; bpm: number; by: number; clock: 'music' | 'own';
+    /** beats so far, the music's own count when last looked at, and how long that's stood still */
+    now: number; heard: number; still: number; ticks: number;
+    /** the painting half done: how much of each coat's on, a flash, and a sweep of light over it at the end */
+    work: { uCoat: { value: THREE.Vector3 }; uPop: { value: number }; uSweep: { value: number }; tSketch: { value: THREE.Texture }; tFill: { value: THREE.Texture } };
+    /** where the can's pointing on it (-0.5..0.5 each way), which way it was last pushed, the side it's watched from */
+    tip: { x: number; y: number }; push: { x: number; y: number }; side: number; stage: number; dir: Dir | -1; idle: boolean;
+    last: { text: string; j: number; t: number } | null; hiss: number; end: { text: string; good: boolean; t: number; fresh: boolean } | null;
+  } | null = null;
+  private paints: THREE.Color[];
+  /** the stages of the last one, so the next is something else */
+  private lastDeal = '';
+  private coats: { sketch: THREE.CanvasTexture; fill: THREE.CanvasTexture } | null = null;
+  private hand: THREE.Mesh | null = null;
   /** busy with a piece */
   get painting() { return !!this.piece; }
   private quick: { spot: Spot; t: number } | null = null;
@@ -169,7 +191,7 @@ export class Graffiti implements Actor {
   private legacy: Spot[] = [];
 
   constructor(private city: City, design: TagDesign, private place: { lat: number; lon: number; name: string; seed: number }, private richness = 1) {
-    this.design = design;
+    this.design = design; this.paints = [design.fill, design.fill2, design.shine].map((c) => new THREE.Color(c));
     this.group.name = 'graffiti';
     this.texTag = new THREE.CanvasTexture(drawTag(design, 'tag', 512, 256, 3));
     this.texPiece = new THREE.CanvasTexture(drawTag(design, 'piece', 1024, 512, 3));
@@ -558,6 +580,8 @@ export class Graffiti implements Actor {
   async setDesign(d: TagDesign) {
     this.design = d;
     await fontReady(d);
+    if (this.coats && !this.piece) { this.coats.sketch.dispose(); this.coats.fill.dispose(); this.coats = null; }
+    this.paints = [d.fill, d.fill2, d.shine].map((c) => new THREE.Color(c));
     this.texTag.image = drawTag(d, 'tag', 512, 256, 3);
     this.texPiece.image = drawTag(d, 'piece', 1024, 512, 3);
     this.texTag.needsUpdate = this.texPiece.needsUpdate = true;
@@ -842,10 +866,10 @@ export class Graffiti implements Actor {
   }
 
   private beatNow(ses: Session) {
-    const b = this.beat();
-    if (b && b.bpm > 0) return { beats: b.beats, bpm: b.bpm, clock: 'music' as const };
-    const bpm = 100;
-    return { beats: (ses.time * bpm) / 60, bpm, clock: 'own' as const };
+    const b = this.beat(), on = !!b && b.bpm > 0, bpm = on ? b.bpm : 100;
+    // (a fast tune's counted in half time, a slow one double: nobody can tap between beats at 170 a minute)
+    const by = bpm > 128 ? 0.5 : bpm < 66 ? 2 : 1;
+    return { beats: (on ? b.beats : (ses.time * bpm) / 60) * by, bpm: bpm * by, by, clock: on ? 'music' as const : 'own' as const };
   }
 
   update(dt: number, ses: Session) {
@@ -869,12 +893,12 @@ export class Graffiti implements Actor {
     this.poseCans();
     for (const s of this.spots) if (!s.tagged) {
       s.marker.position.y += Math.sin(this.time * 2.5 + s.id) * 0.004;
-      s.marker.visible = Math.abs(s.c.y - P.pos.y) < 90 && Math.abs(s.c.x - P.pos.x) < 140 && Math.abs(s.c.z - P.pos.z) < 140;
+      s.marker.visible = !this.piece && Math.abs(s.c.y - P.pos.y) < 90 && Math.abs(s.c.x - P.pos.x) < 140 && Math.abs(s.c.z - P.pos.z) < 140;
     }
 
     if (this.crownObj && this.crown) {
       this.crownObj.rotation.y = this.time * 0.7; this.crownObj.position.y = this.crown.c.y + 6 + Math.sin(this.time * 1.3) * 0.4;
-      this.crownBeam!.visible = !this.crown.tagged;
+      this.crownBeam!.visible = !this.crown.tagged && !this.piece; this.crownObj.visible = this.piece?.spot !== this.crown;
     }
     // a quick tag being sprayed on
     if (this.quick) {
@@ -885,7 +909,7 @@ export class Graffiti implements Actor {
       if (q.t >= 0.55) this.quick = null;
     }
 
-    if (this.piece) { this.updatePiece(dt, ses, sprayPressed, !!f?.pressed.jump); return; }
+    if (this.piece) { this.updatePiece(dt, ses, !!f?.pressed.jump); return; }
 
     // what's in reach?
     this.near = null;
@@ -930,8 +954,8 @@ export class Graffiti implements Actor {
    */
   private count(dt: number, pc: NonNullable<Graffiti['piece']>) {
     if (pc.clock === 'music') {
-      const b = this.beat(), d = b ? b.beats - pc.heard : NaN;
-      if (d > 0 && d < 6) { pc.now += d; pc.heard = b!.beats; pc.still = 0; return pc.now; }
+      const b = this.beat(), d = b ? b.beats * pc.by - pc.heard : NaN;
+      if (d > 0 && d < 6) { pc.now += d; pc.heard += d; pc.still = 0; return pc.now; }
       pc.still += dt;
       if (d === 0 && pc.still < 0.25) return pc.now;
       pc.clock = 'own'; pc.ticks = Math.ceil(pc.now + 0.01); dt = Math.min(pc.still, 0.5);
@@ -939,78 +963,182 @@ export class Graffiti implements Actor {
     return (pc.now += (dt * pc.bpm) / 60);
   }
 
-  private startPiece(ses: Session, s: Spot) {
-    const b = this.beatNow(ses);
-    // the first note lands on the beat after next, so there's a beat of lead-in
-    const first = Math.ceil(b.beats + 0.25) + 1;
-    this.piece = { spot: s, first, judged: Array(NOTES).fill(-1), bpm: b.bpm, clock: b.clock, now: b.beats, heard: b.beats, still: 0, ticks: Math.ceil(b.beats + 0.25) };
-    ses.lock = true;
-    this.paint(s, 0);
+  /** half a painting: rough lines, a coat of colour and the finished thing, each going on over the last */
+  private workMaterial() {
+    if (!this.coats) {
+      const t = (l: 'sketch' | 'fill') => { const x = new THREE.CanvasTexture(drawTag(this.design, 'piece', 512, 256, 3, l)); x.colorSpace = THREE.SRGBColorSpace; x.anisotropy = 4; return x; };
+      this.coats = { sketch: t('sketch'), fill: t('fill') };
+      // (they go with the square, whether or not one's half painted then)
+      this.group.userData.disposables = [{ dispose: () => { this.coats?.sketch.dispose(); this.coats?.fill.dispose(); this.coats = null; } }];
+    }
+    const u = { uCoat: { value: new THREE.Vector3() }, uPop: { value: 0 }, uSweep: { value: -1 }, tSketch: { value: this.coats.sketch as THREE.Texture }, tFill: { value: this.coats.fill as THREE.Texture } };
+    const m = new THREE.MeshToonMaterial({ map: this.texPiece, gradientMap: GRADIENT_3, alphaTest: 0.35, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, u);
+      sh.fragmentShader = 'uniform vec3 uCoat; uniform float uPop; uniform float uSweep; uniform sampler2D tSketch; uniform sampler2D tFill;\n' + sh.fragmentShader.replace('#include <map_fragment>', `
+        {
+          vec2 q = floor(vMapUv * vec2(72.0, 36.0));
+          float n = fract(sin(dot(q, vec2(12.9898, 78.233))) * 43758.5453), wob = 0.05 * sin(vMapUv.y * 17.0) + 0.03 * sin(vMapUv.y * 41.0 + 2.0);
+          // (ragged at the edge of the paint, and nothing left out when it's all on)
+          vec3 on = step(vec3(vMapUv.x) + (wob - 0.09 * n) * step(uCoat, vec3(0.999)), uCoat * 1.0001) * step(vec3(0.001), uCoat);
+          vec4 c = texture2D(tSketch, vMapUv) * on.x;
+          vec4 f = texture2D(tFill, vMapUv); if (on.y * f.a > 0.35) c = f;
+          vec4 a = texture2D(map, vMapUv); if (on.z > 0.5) c = a.a > 0.35 ? a : (on.y * f.a > 0.35 && uCoat.z < 0.999 ? f : vec4(0.0));
+          diffuseColor *= c;
+        }`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          float band = uSweep < -0.5 ? 0.0 : step(abs(vMapUv.x + vMapUv.y * 0.22 - uSweep), 0.05) + step(abs(vMapUv.x + vMapUv.y * 0.22 - uSweep + 0.1), 0.014);
+          totalEmissiveRadiance += diffuseColor.rgb * uPop * 0.55 + vec3(1.0) * min(band, 1.0) * 0.6;`);
+    };
+    m.customProgramCacheKey = () => 'graffiti-work';
+    return { m, u };
   }
 
-  private updatePiece(dt: number, ses: Session, press: boolean, cancel: boolean) {
-    const pc = this.piece!;
-    const s = pc.spot;
-    const now = this.count(dt, pc);
-    // without music, count it in ourselves
-    if (pc.clock === 'own' && now >= pc.ticks) { ses.audio?.fx('tick', pc.ticks >= pc.first ? 0.5 : 0.3, pc.ticks >= pc.first ? 1.5 : 1); pc.ticks++; }
-    // slow to a stop facing the wall
-    const P = ses.player;
-    P.vel.multiplyScalar(Math.exp(-dt * 6));
-    if (cancel) {
-      // bail out of it: keep the paint
-      this.held = Math.min(CAN_MAX, this.held + COST[s.kind]);
-      s.art!.removeFromParent(); s.art = null; s.marker.visible = true; this.showBuff(s, s.framed = true);
-      this.piece = null; this.rhythm = null; ses.lock = false;
-      return;
-    }
-    const spb = 60 / pc.bpm;
-    if (press) {
-      this.hiss(ses, 0.55, Math.min(0.4, spb * 0.8));
-      this.mist(ses, s, 10);
-      // judge the nearest open note
-      let k = -1, bd = Infinity;
-      for (let i = 0; i < NOTES; i++) { if (pc.judged[i] >= 0) continue; const d = Math.abs(now - (pc.first + i)); if (d < bd) { bd = d; k = i; } }
-      if (k >= 0 && bd < 0.5) {
-        const sec = bd * spb;
-        pc.judged[k] = sec < 0.1 ? 2 : sec < 0.2 ? 1 : 0;
-        ses.styleEvent(['MISS', 'OK', 'FRESH!'][pc.judged[k]], 0);
-        if (pc.judged[k] === 2) ses.audio?.fx('blipHi', 0.25, 1.5);
-      }
-    }
-    for (let i = 0; i < NOTES; i++) if (pc.judged[i] < 0 && now > pc.first + i + 0.5) pc.judged[i] = 0;
-    // the paint goes on with the beat
-    this.paint(s, Math.max(0, Math.min(1, (now - (pc.first - 0.6)) / NOTES)));
-    if (Math.random() < 0.3) this.mist(ses, s, 1);
-    this.rhythm = {
-      notes: pc.judged.map((j, i) => ({ d: pc.first + i - now, j })),
-      label: now < pc.first - 0.5 ? 'GET READY' : 'SPRAY ON THE BEAT',
-      spot: s.kind,
+  /** a point on a spot's face: across and up it, -0.5 to 0.5 */
+  private pointOn(s: Spot, x: number, y: number, out: THREE.Vector3) { return out.copy(s.c).addScaledVector(s.u, x * s.w).addScaledVector(tmp2.crossVectors(s.n, s.u).normalize(), y * s.h); }
+
+  private startPiece(ses: Session, s: Spot) {
+    const b = this.beatNow(ses), level = s.crown || s.mult >= 3 ? 2 : s.kind === 'roof' || s.mult > 1 ? 1 : 0;
+    const plan = deal((this.place.seed ^ (s.id * 7919) ^ Math.floor(Math.random() * 1e9)) >>> 0, level, 60 / b.bpm, this.lastDeal); this.lastDeal = plan.key;
+    // the first note lands a bar's breath in: long enough to read what's wanted
+    const first = Math.ceil(b.beats + 0.25) + 2, { m, u } = this.workMaterial();
+    this.piece = {
+      spot: s, game: new PieceGame(plan, 60 / b.bpm), first, bpm: b.bpm, by: b.by, clock: b.clock, now: b.beats, heard: b.beats, still: 0, ticks: Math.ceil(b.beats + 0.25), work: u,
+      tip: { x: -0.42, y: 0 }, push: { x: 0, y: 0 }, side: Math.random() < 0.5 ? 1 : -1, stage: -1, dir: -1, idle: false, last: null, hiss: 0, end: null,
     };
-    if (now > pc.first + NOTES - 0.4) {
-      const fresh = pc.judged.filter((j) => j === 2).length, ok = pc.judged.filter((j) => j === 1).length;
-      const hits = fresh + ok;
-      this.piece = null; this.rhythm = null; ses.lock = false;
-      if (!hits) {
-        // a mess: it gets buffed
-        s.art!.removeFromParent(); s.art = null; s.marker.visible = true; this.showBuff(s, s.framed = true);
-        this.held = Math.min(CAN_MAX, this.held + COST[s.kind] - 1);
-        this.announce('BUFFED', '#ff4d2e', '', 'reply');
-        return;
-      }
-      s.tagged = true;
-      this.paint(s, 1);
-      const base = s.kind === 'roof' ? 900 : 600;
-      const pts = Math.round((base + fresh * 350 + ok * 180) * (fresh === NOTES ? 1.5 : 1) * s.mult);
-      const name = s.crown ? 'CROWN PIECE' : fresh === NOTES ? 'BURNER!' : hits >= 3 ? (s.kind === 'roof' ? 'ROOFTOP PIECE' : 'PIECE') : 'THROW-UP';
-      P.addTrick(ses, s.mult > 1 && !s.crown ? `${name} ×${s.mult}` : name, pts);
-      if (s.crown) { this.announce('CROWNED!', '#ffd400', 'the top of the square is yours', 'win'); ses.audio?.fx('ahh', 0.8, 1.1); }
-      ses.camera.punch(0.4);
-      ses.puffs.ring(s.c, 14, 3, 0.9, 0.7);
-      this.afterTag(ses);
-      this.onPiece(s, fresh === NOTES);
-      this.onTagged(s);
+    ses.lock = true;
+    s.art = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.h), m); this.orient(s.art, s, 0.02); this.group.add(s.art);
+    s.marker.visible = false; if (s.framed) this.showBuff(s, s.framed = false);
+    // a can in the hand
+    if (!this.hand) { const g = new THREE.CylinderGeometry(0.04, 0.04, 0.19, 8); this.hand = new THREE.Mesh(g, new THREE.MeshToonMaterial({ color: 0xffffff })); this.hand.position.set(0, -0.07, 0.07); }
+    (this.hand.material as THREE.MeshToonMaterial).color.set(this.design.fill); ses.player.model.handR.add(this.hand);
+    ses.audio?.fx('rattle', 0.7, 1);
+  }
+
+  /** hands off the wall: the skater, the camera and the can go back to what they were doing */
+  private leavePiece(ses: Session) { this.piece = null; this.rhythm = null; ses.lock = false; ses.player.paint = null; ses.camera.scene = null; this.hand?.removeFromParent(); }
+  private wipe(s: Spot) { if (s.art) { s.art.removeFromParent(); s.art.geometry.dispose(); (s.art.material as THREE.Material).dispose(); s.art = null; } s.marker.visible = true; this.showBuff(s, s.framed = true); }
+
+  private updatePiece(dt: number, ses: Session, cancel: boolean) {
+    const pc = this.piece!, s = pc.spot, G = pc.game, P = ses.player, f = ses.frame, t = this.count(dt, pc) - pc.first, was = pc.stage;
+    // knocked flying, or somehow somewhere else: that's that
+    if (cancel && !pc.end || P.state === 'stun' || Math.hypot(P.pos.x - s.c.x, P.pos.z - s.c.z) > s.w + 9) {
+      if (!pc.end) { this.held = Math.min(CAN_MAX, this.held + COST[s.kind]); this.wipe(s); } else this.settle(pc);
+      this.leavePiece(ses); return;
     }
+    // without music, count it in ourselves
+    if (pc.clock === 'own' && pc.now >= pc.ticks) { if (!pc.end) ses.audio?.fx('tick', 0.4, pc.ticks % 4 === 0 ? 1.5 : 1); pc.ticks++; }
+    if (pc.end) { this.admire(dt, ses, pc, cancel || !!f && (f.pressed.spray || Math.hypot(f.moveX, f.moveY) > 0.6)); return; }
+
+    // which way it's being pushed: once a push (back to the middle, or round to another way, before the next)
+    const mx = f?.moveX ?? 0, my = f?.moveY ?? 0, far = Math.max(Math.abs(mx), Math.abs(my)), way: Dir | -1 = f?.pressed.rocket ? 1 : f?.pressed.feet ? 3 : far > 0.55 ? (Math.abs(mx) > Math.abs(my) ? (mx < 0 ? 0 : 2) : my > 0 ? 1 : 3) : -1;
+    const dir: Dir | -1 = way >= 0 && way !== pc.dir ? way : -1; if (way >= 0 || far < 0.35) pc.dir = way;
+    const press = !!f?.pressed.spray, hits = G.step(t, { press, down: !!f?.down.spray, dir });
+    pc.stage = G.stageAt(t); const st = G.plan.stages[pc.stage], u = G.through(pc.stage, t), holding = G.plan.notes.some((n) => n.on);
+    if (pc.stage !== was) { pc.side = -pc.side; if (was >= 0) ses.audio?.fx('rattle', 0.35, 1.2); }
+
+    // ---- where the can's pointing: each stage goes about it its own way
+    const T = pc.tip; let x = -0.42 + 0.84 * u, y = 0;
+    if (st.id === 'sketch') { x += pc.push.x * 0.07; y = pc.push.y * 0.3; }
+    else if (st.id === 'fill') { x += Math.sin(t * Math.PI) * 0.09; y = Math.sin(t * Math.PI * 2) * 0.3; }
+    else if (st.id === 'outline') { x += Math.cos(t * Math.PI * 2) * 0.03; y = Math.sin(t * Math.PI * 2) * 0.22; }
+    else if (st.id === 'shake') { x = T.x; y = 0; }
+    else { x = t > st.from - 0.35 ? 0.42 : -0.42; y = -0.3; }
+    const ease = 1 - Math.exp(-dt * (st.id === 'sign' ? 7 : 12)); T.x += (x - T.x) * ease; T.y += (y - T.y) * ease; pc.push.x *= Math.exp(-dt * 4); pc.push.y *= Math.exp(-dt * 4);
+    // ---- the coats go on with the stages
+    const C = pc.work.uCoat.value, head = Math.max(0, Math.min(1, T.x / 0.84 + 0.5)), up = (k: 'x' | 'y' | 'z', v: number) => { C[k] = Math.max(C[k], v); };
+    const coat = st.id === 'sketch' ? 'x' : st.id === 'fill' ? 'y' : st.id === 'outline' ? 'z' : null;
+    if (coat && t > st.from - 0.3) up(coat, u >= 1 ? 1 : Math.max(0.001, head * 0.98));
+    G.plan.stages.forEach((q, i) => { if (i < pc.stage) { if (q.id === 'sketch') up('x', 1); else if (q.id === 'fill') up('y', 1); else if (q.id === 'outline') up('z', 1); } });
+    pc.work.uPop.value *= Math.exp(-dt * 7);
+
+    // ---- what came of what was pressed
+    for (const h of hits) {
+      const n = h.note, at = this.pointOn(s, T.x, T.y, tmp).addScaledVector(s.n, 0.1).clone();
+      if (h.what === 'shake') { ses.audio?.fx('rattle', 0.55, 0.9 + n.got * 0.05); P.model.animator.jab(0.5); if (n.got === n.need) { ses.audio?.fx('blipHi', 0.3, 1.4); pc.last = { text: 'MIXED!', j: 2, t: 0 }; } continue; }
+      if (h.what === 'start') { this.hiss(ses, 0.6, 0.3); P.model.animator.jab(0.6); continue; }
+      const good = h.j > 0; pc.last = { text: h.what === 'wrong' ? 'WRONG WAY' : h.j === 2 ? (G.streak >= 6 && G.streak % 3 === 0 ? 'ON FIRE!' : 'FRESH!') : h.j ? 'OK' : 'MISS', j: h.j, t: 0 };
+      if (n.kind === 'dir') { pc.push.x = [-1, 0, 1, 0][n.dir] * (good ? 1 : -0.5); pc.push.y = [0, 1, 0, -1][n.dir] * (good ? 1 : -0.5); }
+      P.model.animator.jab(good ? 1 : 0.5, n.kind === 'dir' ? pc.push.x : 0);
+      if (good) {
+        if (n.kind !== 'shake') this.hiss(ses, 0.55, n.kind === 'big' ? 0.6 : 0.22);
+        if (h.j === 2) { ses.audio?.fx('blipHi', 0.24, 1.1 + Math.min(10, G.streak) * 0.07); pc.work.uPop.value = 1; ses.camera.punch(0.12 + Math.min(8, G.streak) * 0.015); }
+        ses.particles.burst(at, h.j === 2 ? 12 + Math.min(12, G.streak) : 5, this.paints, 3.4, 0.6, 7);
+      } else { ses.audio?.fx('blipLo', 0.3, 0.6); if (n.kind !== 'shake') ses.particles.burst(at, 7, this.paints, 1.2, 0.9, 12); }
+      if (n.kind === 'big' && good) { up('x', 1); up('y', 1); }
+    }
+    if (pc.last) pc.last.t += dt;
+    // ---- paint in the air while it's going on
+    const going = holding || (st.id === 'outline' && u > 0 && u < 1) || (st.id === 'sketch' && Math.abs(pc.push.x) + Math.abs(pc.push.y) > 0.2);
+    if (going && Math.random() < dt * (holding ? 70 : 26)) { P.model.handWorld(tmp); const to = this.pointOn(s, T.x + (Math.random() - 0.5) * 0.06, T.y + (Math.random() - 0.5) * 0.12, new THREE.Vector3()).sub(tmp).multiplyScalar(3.4); ses.particles.emit(tmp, to, 0.7, this.paints[Math.floor(Math.random() * 3)], 0.29, 0); }
+    if (holding && (pc.hiss -= dt) <= 0) { pc.hiss = 0.24; this.hiss(ses, 0.42, 0.32); }
+
+    this.stand(dt, ses, pc, st.id === 'sign' ? (t > st.from - 0.35 ? 'sign' : 'wait') : t < st.from - 0.6 && st.id !== 'shake' ? 'wait' : st.id, st.id === 'sign' ? t > st.from - 0.12 : st.id === 'shake' ? press || (f?.down.spray ?? false) : holding || going);
+    this.watch(ses, pc, st.id === 'sign' ? pc.side * 0.42 : pc.side * (st.id === 'outline' ? 0.78 : st.id === 'shake' ? 0.95 : 0.6), st.id === 'outline' ? 0.86 : st.id === 'shake' ? 0.8 : 1);
+    const N = G.plan.notes, ph = t - Math.floor(t);
+    this.rhythm = { notes: N.map((n) => ({ d: n.at - t, len: n.len, kind: n.kind, dir: n.dir, j: n.j, on: n.on, got: n.got, need: n.need })), stage: st.id, stages: G.plan.stages.map((q) => q.id), at: pc.stage, ph, soon: t < st.from - 0.2, last: pc.last, streak: G.streak, end: null, colours: [this.design.fill, this.design.fill2], spot: s.kind };
+    if (G.over && t > G.plan.beats + 0.2) this.finish(ses, pc);
+  }
+
+  /** the skater at the wall: along it with the can, square on to it, in the pose for the part it's at */
+  private stand(dt: number, ses: Session, pc: NonNullable<Graffiti['piece']>, at: NonNullable<Session['player']['paint']>['at'], on: boolean) {
+    const s = pc.spot, P = ses.player, W = this.city.world, roof = s.kind === 'roof', T = pc.tip, back = at === 'done' || at === 'flop' ? 2.1 : at === 'outline' ? 0.86 : 1.05;
+    // (on a roof: along the foot of it, looking down)
+    const to = roof ? this.pointOn(s, T.x * 0.75, -0.5, tmp).addScaledVector(tmp2.crossVectors(s.n, s.u).normalize(), -0.55) : this.pointOn(s, back > 2 ? 0 : T.x * 0.86, 0, tmp).addScaledVector(s.n, back);
+    let dx = to.x - P.pos.x, dz = to.z - P.pos.z; const d = Math.hypot(dx, dz) || 1, fx = roof ? 0 : -s.n.x, fz = roof ? 0 : -s.n.z;
+    // (not off an edge, nor into anything)
+    const g = W.groundAt(P.pos.x + (dx / d) * 0.5, P.pos.z + (dz / d) * 0.5, P.pos.y + 0.6); if (d > 0.25 && Math.abs(g - P.pos.y) > 0.7) dx = dz = 0;
+    const v = Math.min(3.4, d * 6); P.vel.x += ((dx / d) * v - P.vel.x) * Math.min(1, dt * 12); P.vel.z += ((dz / d) * v - P.vel.z) * Math.min(1, dt * 12);
+    const q = this.pointOn(s, T.x, T.y, tmp), yaw = roof ? Math.atan2(q.x - P.pos.x, q.z - P.pos.z) : Math.atan2(fx, fz);
+    P.facing = dampAngle(P.facing, yaw, 14, dt);
+    // where that is from the shoulder: to the right, and up
+    const rx = -Math.cos(P.facing), rz = Math.sin(P.facing);
+    P.paint = { at, x: ((q.x - P.pos.x) * rx + (q.z - P.pos.z) * rz) / 0.9, y: roof ? 0 : (q.y - P.pos.y - 1.45) / 0.9, roof, on };
+  }
+
+  /** the camera off to one side, near enough to fill the picture, wherever there's room for it */
+  private watch(ses: Session, pc: NonNullable<Graffiti['piece']>, side: number, near: number) {
+    const s = pc.spot, W = this.city.world, cam = ses.camera, tan = Math.tan((62 * Math.PI) / 360) * Math.min(cam.cam.aspect, 1.9), roof = s.kind === 'roof', D = Math.max(4.6, Math.min(10, (s.w * 0.5 + 1.3) / tan)) * near, v = tmp2.crossVectors(s.n, s.u).normalize().clone();
+    const at = this.pointOn(s, pc.tip.x * 0.25, roof ? -0.1 : -0.06, new THREE.Vector3()); at.y -= D * 0.1; // (room for the strip along the bottom)
+    for (const [a, k] of [[side, 1], [-side, 1], [side * 0.4, 0.85], [side, 0.7], [0, 0.6]] as const) {
+      const eye = at.clone(), d = D * k; if (roof) eye.addScaledVector(v, -d * 0.72).addScaledVector(s.n, d * 0.8).addScaledVector(s.u, Math.sin(a) * d * 0.9); else { eye.addScaledVector(s.n, Math.cos(a) * d).addScaledVector(s.u, Math.sin(a) * d); eye.y = Math.max(at.y, s.stand.y + 1.7) + 0.35; }
+      let clear = true; for (let i = 2; i <= 8 && clear; i++) { const q = i / 8, x = at.x + (eye.x - at.x) * q, y = at.y + (eye.y - at.y) * q, z = at.z + (eye.z - at.z) * q; if (W.groundAt(x, z, y + 0.3) > y - 0.3 || (s.room && W.ceilingAt(x, z, y - 1) < y + 0.25)) clear = false; }
+      if (clear) { cam.scene = { eye, at }; return; }
+    }
+    cam.scene = null;
+  }
+
+  /** the last note's gone: what it came to */
+  private finish(ses: Session, pc: NonNullable<Graffiti['piece']>) {
+    const s = pc.spot, G = pc.game, q = G.quality, all = G.fresh === G.plan.notes.length, P = ses.player, C = pc.work.uCoat.value;
+    if (q < 0.18) {
+      // a mess: it gets buffed
+      this.held = Math.min(CAN_MAX, this.held + COST[s.kind] - 1); ses.audio?.fx('blipLo', 0.5, 0.45); ses.audio?.fx('ahh', 0.4, 0.7);
+      pc.end = { text: 'BUFFED', good: false, t: 0, fresh: false }; return;
+    }
+    s.tagged = true; C.set(1, 1, 1);
+    const long = G.plan.stages.length / 3, base = s.kind === 'roof' ? 900 : 600, pts = Math.round((base + q * 1400 * long) * (all ? 1.5 : 1) * s.mult);
+    const name = s.crown ? 'CROWN PIECE' : all ? 'BURNER!' : q >= 0.6 ? (s.kind === 'roof' ? 'ROOFTOP PIECE' : 'PIECE') : 'THROW-UP';
+    P.addTrick(ses, s.mult > 1 && !s.crown ? `${name} ×${s.mult}` : name, pts);
+    if (s.crown) { this.announce('CROWNED!', '#ffd400', 'the top of the square is yours', 'win'); ses.audio?.fx('ahh', 0.8, 1.1); }
+    pc.end = { text: s.crown ? 'CROWNED!' : all ? 'BURNER!' : q >= 0.85 ? 'KILLED IT' : q >= 0.6 ? 'SOLID' : 'ROUGH, BUT IT’S UP', good: true, t: 0, fresh: all };
+    pc.work.uPop.value = 1.6; ses.camera.punch(0.45); (all ? [1, 1.26, 1.5, 2] : q >= 0.6 ? [1, 1.26, 1.5] : [1]).forEach((r, i) => setTimeout(() => ses.audio?.fx('ding', 0.32, r), i * 85));
+    this.pointOn(s, 0, 0, tmp).addScaledVector(s.n, 0.3); ses.puffs.ring(tmp, 14, 3, 0.9, 0.7); for (const x of all ? [-0.35, 0, 0.35] : [0]) ses.particles.burst(this.pointOn(s, x, 0.1, tmp).addScaledVector(s.n, 0.3), all ? 26 : 16, this.paints, 5.5, 1.1, 7);
+    this.afterTag(ses); this.onPiece(s, all); this.onTagged(s);
+  }
+
+  /** a step back to look at it: a moment, or till you'd rather be off */
+  private admire(dt: number, ses: Session, pc: NonNullable<Graffiti['piece']>, off: boolean) {
+    const E = pc.end!, s = pc.spot; E.t += dt; pc.tip.x += (0 - pc.tip.x) * Math.min(1, dt * 5); pc.tip.y += (0 - pc.tip.y) * Math.min(1, dt * 5);
+    pc.work.uPop.value *= Math.exp(-dt * 4); if (E.good) pc.work.uSweep.value = E.t * 1.5 - 0.35;
+    this.stand(dt, ses, pc, E.good ? 'done' : 'flop', false); this.watch(ses, pc, pc.side * 0.5, 1.12);
+    if (this.rhythm) { this.rhythm.end = E; this.rhythm.last = null; }
+    if (!E.good) { pc.work.uCoat.value.multiplyScalar(Math.exp(-dt * 1.5)); if (Math.random() < dt * 20) ses.particles.emit(this.pointOn(s, Math.random() - 0.5, -0.2, tmp).addScaledVector(s.n, 0.1), tmp2.set(0, -0.6, 0), 0.4, this.paints[0], 0.7, 5); }
+    if (E.t > (E.good ? 1.5 : 1.2) || (off && E.t > 0.35)) { if (E.good) this.settle(pc); else this.wipe(s); this.leavePiece(ses); }
+  }
+  /** done: it's an ordinary painted wall from here on */
+  private settle(pc: NonNullable<Graffiti['piece']>) {
+    const s = pc.spot; if (!pc.end?.good) { this.wipe(s); return; }
+    if (s.art) { s.art.removeFromParent(); s.art.geometry.dispose(); (s.art.material as THREE.Material).dispose(); s.art = null; } this.paint(s, 1);
   }
 
   private afterTag(ses: Session) {

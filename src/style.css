@@ -390,8 +390,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .paint .cans.pop { animation: canpop .35s ease-out; }
 @keyframes canpop { 40% { transform: skewX(-8deg) scale(1.18) } }
 /* contextual tips as you approach cans and spots */
-.beatbar { position: absolute; left: 50%; bottom: 14%; width: min(520px, 86vw); transform: translateX(-50%); opacity: 0; transition: opacity .2s; pointer-events: none; }
+.beatbar { position: absolute; left: 50%; bottom: 10px; width: min(520px, 86vw); transform: translateX(-50%); opacity: 0; transition: opacity .2s; pointer-events: none; }
 .beatbar.show { opacity: 1; }
+/* between the thumbs; upright, along the top */
+.touch-on .beatbar { width: min(520px, 100vw - 396px); left: calc(50% - 8px); bottom: 4px; }
+@media (orientation: portrait) { .touch-on .beatbar { width: 94vw; left: 50%; bottom: auto; top: 104px; } }
+body.painting :is(.meters, .charges, .voice) { visibility: hidden; }
+body.painting :is(.b-boost, .b-mag, .b-ladder, .b-rocket, .b-feet) { display: none !important; }
 .b-mag { right: 116px; bottom: 108px; width: 56px; height: 56px; background: var(--vio); color: var(--cream); font-size: 12px; display: none; animation: magpulse 1s ease-in-out infinite; }
 body.has-mag .b-mag { display: flex; }
 .b-ladder { right: 184px; bottom: 104px; width: 56px; height: 56px; background: #f2b632; color: var(--ink); font-size: 10px; display: none; }

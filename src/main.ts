@@ -1682,7 +1682,9 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     graffiti.onPiece = () => earnFlair(true);
     { const pieces = graffiti.spots.filter((s) => s.tagged && s.kind !== 'tag').length; let n = 0; while (flair.have.length < pieces && earnFlair(false)) n++; if (n) { saveFlair(flairSeed, flair); session.player.setLook(crewDef().look); } }
     // pieces are sprayed to the Walkman's beat (or a metronome of our own when it's off)
-    graffiti.beat = () => { const beats = tapeBeats(); return beats === null ? null : { beats, bpm: walkman!.track.bpm }; };
+    // (as it's heard, not as it's sent: a phone's sound can be a tenth of a second behind; settled before a piece, not during)
+    let lag = 0;
+    graffiti.beat = () => { const beats = tapeBeats(), bpm = walkman?.track.bpm ?? 0; if (beats === null) return null; if (!graffiti?.painting) lag = Math.min(0.18, audio?.ctx.outputLatency || audio?.ctx.baseLatency || 0); return { beats: Math.max(0, beats - (lag * bpm) / 60), bpm }; };
     graffiti.announce = say;
     hud.graffiti = graffiti;
     prof.mark('graffiti');
@@ -2634,6 +2636,7 @@ function frame(now: number) {
     ladder.keyLabel = input.lastDevice === 'touch' ? 'LADDER' : input.lastDevice === 'gamepad' ? 'L3' : (keysFor(input.layout, 'ladder')[0] ?? 'G');
     document.body.classList.toggle('has-ladder', ladder.held);
   }
+  { const on = !!graffiti?.painting; document.body.classList.toggle('painting', on); touch.setPainting(on); }
   touch.setIdle(!!session?.player.foot && !hud.ask); // (nothing to do with TRICK on foot, but answer somebody)
   touch.setSpray(!hud.ask && !!graffiti && (!!graffiti.near || !!graffiti.rhythm));
   drawKeyHints();
