@@ -217,6 +217,11 @@ const postFor = () => post.configure({ msaa: 0, bloom: true, edges: true, fxaa: 
 postFor();
 post.setSize();
 const input = new Input(renderer.domElement);
+/** where the tape is, in beats; null when it isn't really going round (stopped, the sound's off, or the phone has the audio asleep) */
+const tapeBeats = () => (walkman?.playing && walkman.seq && audio?.ctx.state === 'running' ? walkman.seq.beats : null);
+// a phone puts the sound to sleep for a call or while you're in another app, and it takes a touch to wake it
+const wakeSound = () => { if (audio && audio.ctx.state !== 'running' && (mode !== 'play' || !paused) && !document.hidden) audio.resume(); };
+for (const e of ['touchend', 'pointerup', 'keydown'] as const) addEventListener(e, wakeSound, { passive: true, capture: true });
 /** the buttons on the screen, whenever it's fingers you're playing with (and not when it isn't): asked at the start, and each time that changes */
 const touchSide = () => touch.show(mode === 'play' && input.lastDevice === 'touch');
 input.layout = LAYOUTS[settings.keys] ?? LAYOUTS[0];
@@ -1248,7 +1253,7 @@ const saveProgress = () => { if (progress && powers && graffiti && session) prog
 setInterval(() => { if (mode === 'play') saveProgress(); }, 5000);
 addEventListener('pagehide', () => { route?.save(); saveProgress(); });
 // (an installed app that's swiped away may only ever hear that it was hidden)
-document.addEventListener('visibilitychange', () => { if (document.hidden) { route?.save(); saveProgress(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { route?.save(); saveProgress(); } else wakeSound(); });
 let design: TagDesign = loadDesign();
 let sky: THREE.Mesh | null = null;
 /** how bright the sky's fill is out of doors, and how far into a lit room you are (0..1) */
@@ -1677,7 +1682,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     graffiti.onPiece = () => earnFlair(true);
     { const pieces = graffiti.spots.filter((s) => s.tagged && s.kind !== 'tag').length; let n = 0; while (flair.have.length < pieces && earnFlair(false)) n++; if (n) { saveFlair(flairSeed, flair); session.player.setLook(crewDef().look); } }
     // pieces are sprayed to the Walkman's beat (or a metronome of our own when it's off)
-    graffiti.beat = () => (walkman?.playing && walkman.seq ? { beats: walkman.seq.beats, bpm: walkman.track.bpm } : null);
+    graffiti.beat = () => { const beats = tapeBeats(); return beats === null ? null : { beats, bpm: walkman!.track.bpm }; };
     graffiti.announce = say;
     hud.graffiti = graffiti;
     prof.mark('graffiti');
@@ -2574,7 +2579,8 @@ function frame(now: number) {
   {
     if (f.pressed.track) walkman?.next();
     // the skater's idle groove and dances follow the Walkman's beat, or a steady 112 bpm when it's off
-    if (walkman?.playing && walkman.seq) beatClock.beats = walkman.seq.beats;
+    const tb = tapeBeats();
+    if (tb !== null) beatClock.beats = tb;
     else beatClock.beats += dt * 112 / 60;
     // (or whoever's boom box is drowning it out)
     if (boomboxes?.playing && boomboxes.near > 0.6) beatClock.beats = boomboxes.beats;
@@ -2628,6 +2634,7 @@ function frame(now: number) {
     ladder.keyLabel = input.lastDevice === 'touch' ? 'LADDER' : input.lastDevice === 'gamepad' ? 'L3' : (keysFor(input.layout, 'ladder')[0] ?? 'G');
     document.body.classList.toggle('has-ladder', ladder.held);
   }
+  touch.setIdle(!!session?.player.foot && !hud.ask); // (nothing to do with TRICK on foot, but answer somebody)
   touch.setSpray(!hud.ask && !!graffiti && (!!graffiti.near || !!graffiti.rhythm));
   drawKeyHints();
   hud.update(dt, session); stamps.update(dt);

@@ -158,7 +158,7 @@ export class Graffiti implements Actor {
   private texPiece: THREE.CanvasTexture;
   private canMesh!: THREE.InstancedMesh;
   private canNear!: NearInstances;
-  private piece: { spot: Spot; first: number; judged: number[]; bpm: number; clock: 'music' | 'own'; t0: number; ticks: number } | null = null;
+  private piece: { spot: Spot; first: number; judged: number[]; bpm: number; clock: 'music' | 'own'; /** beats so far, the music's own count when last looked at, and how long that's stood still */ now: number; heard: number; still: number; ticks: number } | null = null;
   /** busy with a piece */
   get painting() { return !!this.piece; }
   private quick: { spot: Spot; t: number } | null = null;
@@ -923,11 +923,27 @@ export class Graffiti implements Actor {
     }
   }
 
+  /**
+   * How far into the piece it is, in beats. The music counts them, for as long as it's going: if it stops (the
+   * sound's off, a call comes in, the phone's put the app's audio to sleep) or jumps (the next tune), the piece
+   * counts on by itself at the same tempo, or you'd be left standing at the wall.
+   */
+  private count(dt: number, pc: NonNullable<Graffiti['piece']>) {
+    if (pc.clock === 'music') {
+      const b = this.beat(), d = b ? b.beats - pc.heard : NaN;
+      if (d > 0 && d < 6) { pc.now += d; pc.heard = b!.beats; pc.still = 0; return pc.now; }
+      pc.still += dt;
+      if (d === 0 && pc.still < 0.25) return pc.now;
+      pc.clock = 'own'; pc.ticks = Math.ceil(pc.now + 0.01); dt = Math.min(pc.still, 0.5);
+    }
+    return (pc.now += (dt * pc.bpm) / 60);
+  }
+
   private startPiece(ses: Session, s: Spot) {
     const b = this.beatNow(ses);
     // the first note lands on the beat after next, so there's a beat of lead-in
     const first = Math.ceil(b.beats + 0.25) + 1;
-    this.piece = { spot: s, first, judged: Array(NOTES).fill(-1), bpm: b.bpm, clock: b.clock, t0: b.beats, ticks: Math.ceil(b.beats + 0.25) };
+    this.piece = { spot: s, first, judged: Array(NOTES).fill(-1), bpm: b.bpm, clock: b.clock, now: b.beats, heard: b.beats, still: 0, ticks: Math.ceil(b.beats + 0.25) };
     ses.lock = true;
     this.paint(s, 0);
   }
@@ -935,8 +951,7 @@ export class Graffiti implements Actor {
   private updatePiece(dt: number, ses: Session, press: boolean, cancel: boolean) {
     const pc = this.piece!;
     const s = pc.spot;
-    const b = this.beatNow(ses);
-    const now = b.beats;
+    const now = this.count(dt, pc);
     // without music, count it in ourselves
     if (pc.clock === 'own' && now >= pc.ticks) { ses.audio?.fx('tick', pc.ticks >= pc.first ? 0.5 : 0.3, pc.ticks >= pc.first ? 1.5 : 1); pc.ticks++; }
     // slow to a stop facing the wall

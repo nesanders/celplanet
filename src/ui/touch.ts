@@ -126,6 +126,9 @@ export class TouchControls {
     this.act.classList.toggle('spray', on);
   }
 
+  /** on foot there are no tricks: the button's only there when there's something to spray, or somebody to answer */
+  setIdle(on: boolean) { this.act.classList.toggle('idle', on); }
+
   setFeet(foot: boolean) {
     const t = foot ? 'BLADES' : 'ON FOOT';
     if (this.feet.textContent !== t) this.feet.textContent = t;
