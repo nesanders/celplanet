@@ -1227,6 +1227,10 @@ an icon. Every wall you've hit shows your current tag.
   seat and head are checked against what's under them and the body's moved square to the slope until none of it's inside.
   Loose things rest on the slope they're on (`clutter.ts` `support`), spray cans are hung clear of whatever's there
   (`graffiti.ts` `room`), a tree or a lamp in the way of a ramp goes (`clearRamps`), and passers-by and crews step round things.
+- **What people do indoors** (`src/sim/acts.ts`): a round of doings for each part in each sort of room (eating, reading, serving,
+  cooking, packing, playing the machines, dancing on the beat), one at a time in an order of their own. It only says where the
+  joints should be; `easePose` in `crowd.ts` gets them there, so nothing snaps. Basketball's played for baskets (`shoot`), and
+  whoever's watching joins in. Ceiling fans and records are `spins` in a room's `Kit`: one mesh to a kind, turned only while the room's drawn.
 - **Doing a piece** (`src/game/piece.ts` for the rules, `graffiti.ts` for the paint, `hud.ts` for the strip): a few stages in time
   to the tune, dealt out differently each time: SHAKE IT (tap fast), SKETCH (push the way the arrows point), FILL (hold, and
   let go at the end), OUTLINE (taps, on the beat and off it), and SIGN IT, one big one to finish. A street wall gets two and

@@ -369,7 +369,7 @@ function court(f: Fill, C: Palette): Filled {
     // the score over it, going up
     const w0 = t.wall(g > 0 ? 'front' : 'back'), sy = Math.min(ys - 1.5, by + 1.7); if (sy > by + 1.1) { const m0 = w0.L / 2; strip(k, w0, m0 - 1.7, m0 + 1.7, sy, sy + 1.1, 0.12, INK); strip(k, w0, m0 - 1.75, m0 + 1.75, sy + 1.1, sy + 1.2, 0.14, C.accent); for (let q = 0; q < 4; q++) { const s = m0 - 1.35 + q * 0.62 + (q > 1 ? 0.35 : 0), on = [0x77, 0x5b, 0x6d, 0x7d][(q + (g > 0 ? 0 : 1)) % 4]; SEG7.forEach(([a, b, c, d], i) => { if (on & (1 << i)) strip(k, w0, s + a * 0.36, s + c * 0.36, sy + 0.2 + b * 0.7, sy + 0.2 + d * 0.7, 0.14, q > 1 ? NEON[1] : NEON[2]); }); } for (const z of [0, 1]) for (const h of [0.35, 0.65]) strip(k.on(z), w0, m0 - 0.05, m0 + 0.05, sy + h, sy + h + 0.1, 0.15, z ? WHITE : NEON[5]); }
   }
-  k.folk.game = { x: k.W(0, vm, 0)[0], z: k.W(0, vm, 0)[2], hu: hu * 0.62, hv: hv * 0.6, yaw: k.yaw(1, 0) };
+  k.folk.game = { x: k.W(0, vm, 0)[0], z: k.W(0, vm, 0)[2], hu: hu * 0.62, hv: hv * 0.6, yaw: k.yaw(1, 0), hoops: [1, -1].map((g) => k.W(g * (hu - 0.75 - 0.41), vm, y + 3.05) as C3) };
   k.keepOut.push([[-hu, -hv], [hu, -hv], [hu, hv], [-hu, hv]].flatMap(([a, b]) => { const q = k.W(a, vm + b, 0); return [q[0], q[2]]; }));
   // racks of spare balls, a bench for the subs, and banners in the roof
   const s0 = side || 1; for (const g of [-1, 1]) { const u = g * Math.min(hu * 0.45, 5), v = vm - s0 * (hv + 1.0); if (Math.abs(v) < W - 0.5 && t.open(u, v, 4.4)) { bench(k, f.own, f.world, u, v, 1.5, 0.28, y, C.accent, C.rib, 0); k.who('speaker', u + g * 2.1, v + s0 * 0.2, y - 0.44, 0, s0, { p: 0.8 }); } }

@@ -206,7 +206,7 @@ export function* planIndoors(rooms: Room[], world: World, seed: number, full: nu
     // a game going on in the middle, with everyone else keeping off the court
     const G = folk.game;
     if (G) {
-      const y = nav.floor(G.x, G.z), gm: Gathering = { kind: 'pickup', x: G.x, z: G.z, y, r: Math.hypot(G.hu, G.hv) + 1, slots: [], room, ball: 'basket' }, ux = Math.sin(G.yaw), uz = Math.cos(G.yaw), n = full < 1 ? 6 : 8;
+      const y = nav.floor(G.x, G.z), gm: Gathering = { kind: 'pickup', x: G.x, z: G.z, y, r: Math.hypot(G.hu, G.hv) + 1, slots: [], room, ball: 'basket', hoops: G.hoops }, ux = Math.sin(G.yaw), uz = Math.cos(G.yaw), n = full < 1 ? 6 : 8;
       for (let i = 0; i < n; i++) { const u = ((i >> 1) / (n / 2 - 1) - 0.5) * 2 * G.hu, v = (i % 2 ? 1 : -1) * G.hv * (0.45 + r() * 0.4); gm.slots.push({ role: 'baller', x: G.x + ux * u + uz * v, z: G.z + uz * u - ux * v, y, yaw: r() * 6.28, look: 'sport' }); }
       out.push(gm);
     }

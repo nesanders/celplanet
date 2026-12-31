@@ -186,9 +186,9 @@ export function buildSecret(p: RoomPlan, ctx: RoomCtx, own: Own): SecretBuild {
     const D = 2.4, su = e * (hl - D / 2), H = 0.55, half = hw, wing = Math.min(hw - 0.2, 3.9); // (wall to wall: no slot down the side of it to get wedged in)
     k.box(su, 0, D / 2, half, y, y + H, ink); k.box(su - e * 0.02, 0, D / 2, half + 0.02, y + H - 0.1, y + H, neon[0]); solid(su, 0, D / 2, half, H, 'stage'); rail(e * (hl - D), 0.7 - half, e * (hl - D), half - 0.7, H + 0.03, 'stage');
     k.box(su - e * 0.55, 0, 0.4, 1.35, y + H, y + H + 1, ink); k.box(su - e * 0.55, 0, 0.44, 1.4, y + H + 1, y + H + 1.06, hex('#c9ccdc')); solid(su - e * 0.55, 0, 0.4, 1.35, H + 1.05, 'decks');
-    for (const g of [-1, 1]) { k.drum(su - e * 0.55, g * 0.75, 0.3, 0.3, y + H + 1.06, y + H + 1.12, hex('#3a3352'), 12); k.drum(su - e * 0.55, g * 0.75, 0.1, 0.1, y + H + 1.12, y + H + 1.13, neon[1], 8); }
+    for (const g of [-1, 1]) { k.drum(su - e * 0.55, g * 0.75, 0.3, 0.3, y + H + 1.06, y + H + 1.12, hex('#3a3352'), 12); { const [x, , z] = k.W(su - e * 0.55, g * 0.75, 0); k.spins.push({ kind: 'record', x, y: y + H + 1.12, z, w: 3.5 }); } }
     for (let i = 0; i < 5; i++) { const v = -1 + i * 0.5, u = su - e * 0.96; k.quad([k.W(u, v - 0.2, y + H + 0.15), k.W(u, v + 0.2, y + H + 0.15), k.W(u, v + 0.2, y + H + 0.4 + (i % 3) * 0.2), k.W(u, v - 0.2, y + H + 0.4 + (i % 3) * 0.2)], neon[i % 4]); }
-    k.who('clerk', su + e * 0.35, 0, y + H, -e, 0, { v: 1 });
+    k.who('clerk', su + e * 0.35, 0, y + H, -e, 0, { v: 2 });
     for (const g of [-1, 1]) { const v = g * (wing - 0.65), u = su - e * 0.3, f = u - e * 0.52; k.box(u, v, 0.5, 0.62, y + H, y + H + 2.3, ink); solid(u, v, 0.5, 0.62, H + 2.3, 'speakers'); for (const [q, r] of [[0.5, 0.42], [1.35, 0.36], [1.98, 0.2]]) { k.disc(f, v, y + H + q, r, hex('#4a4266'), true); k.disc(f - e * 0.02, v, y + H + q, r * 0.45, neon[g > 0 ? 0 : 1], true); } }
     // neon behind the decks: rings one inside the other
     for (let i = 0; i < 3; i++) { const r = Math.min(1.7, (ceil - y - H - 1.2) / 2) - i * 0.36, yy = y + H + 1.1 + Math.min(1.7, (ceil - y - H - 1.2) / 2); k.disc(e * (hl - 0.06 - i * 0.04), 0, yy, r, neon[i], true, 24); k.disc(e * (hl - 0.08 - i * 0.04), 0, yy, r - 0.1, hex('#24163f'), true, 24); }

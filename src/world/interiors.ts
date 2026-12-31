@@ -67,7 +67,7 @@ export interface RoomPlan {
 /** a corner of someone's round through a room: how long they stop there, looking which way */
 export interface Stop { x: number; z: number; wait?: number; face?: number }
 /** where a room's people go (src/sim/indoors.ts puts them there) */
-export interface Folk { anchors: Anchor[]; loops: Stop[][]; rings: { x: number; z: number }[]; /** a ball game: its middle, how far it spreads each way, and which way it's played */ game?: { x: number; z: number; hu: number; hv: number; yaw: number } }
+export interface Folk { anchors: Anchor[]; loops: Stop[][]; rings: { x: number; z: number }[]; /** a ball game: its middle, how far it spreads each way, and which way it's played */ game?: { x: number; z: number; hu: number; hv: number; yaw: number; hoops?: C3[] } }
 /** something that can be knocked about (src/sim/clutter.ts): `rack` is the ten pins it's one of */
 export interface Loose { id: string; x: number; y: number; z: number; ang: number; tint?: string; rack?: number }
 /** a board on a wall inside to paint on: its middle, which way it faces, and how big a picture it takes */
@@ -600,6 +600,17 @@ let glowMat: THREE.MeshBasicMaterial | null = null;
 /** what's inside has its light painted in: lamps on by day and by night */
 export const lit = () => (glowMat ??= keepAlive(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
 
+const _spin = new THREE.Matrix4();
+/** `w`: how fast it goes round, radians a second */
+export interface Spin { kind: 'fan' | 'record'; x: number; y: number; z: number; w: number }
+const spinGeo = new Map<Spin['kind'], THREE.BufferGeometry>();
+function geoOf(kind: Spin['kind']) {
+  let g = spinGeo.get(kind); if (g) return g;
+  const k = new Kit(0, 0, 0), wood = hex('#a8623a'), brass = hex('#e8b830');
+  if (kind === 'fan') { k.drum(0, 0, 0.13, 0.16, -0.1, 0.08, brass, 8); for (let i = 0; i < 4; i++) k.turned((i * Math.PI) / 2).box(0.72, 0, 0.56, 0.12, -0.02, 0.01, wood); }
+  else { k.drum(0, 0, 0.29, 0.29, 0, 0.012, hex('#2a2440'), 14); k.drum(0, 0, 0.1, 0.1, 0.012, 0.02, hex('#ff3a8c'), 10); k.box(0.2, 0, 0.08, 0.012, 0.012, 0.02, hex('#8a80b0')); k.box(-0.2, 0, 0.08, 0.012, 0.012, 0.02, hex('#8a80b0')); k.box(0.05, 0, 0.03, 0.02, 0.02, 0.026, [1, 1, 1]); }
+  spinGeo.set(kind, (g = keepAlive(weld([k.s])!))); return g;
+}
 export class Kit {
   readonly s: Soup = soup();
   constructor(public cx: number, public cz: number, public ang: number) { this.c = Math.cos(ang); this.n = Math.sin(ang); }
@@ -629,6 +640,8 @@ export class Kit {
   readonly keepOut: Pts[] = [];
   /** what's lit by turns: one lot, then the other */
   readonly blink: [Soup, Soup] = [soup(), soup()];
+  /** what goes round and round: ceiling fans, and the records on a pair of decks */
+  readonly spins: Spin[] = [];
   /** the same kit, drawing what's only there every other beat */
   on(i: number): Kit { return Object.assign(Object.create(this) as Kit, { s: this.blink[i & 1] }); }
   /** the same kit, with its frame turned by `a` */
@@ -719,6 +732,7 @@ export class Interiors {
     if (geo) g.add(new THREE.Mesh(geo, lit()));
     const blink = k.blink.flatMap((s) => { const q = s.pos.length ? weld([s]) : null; return q ? [new THREE.Mesh(q, lit())] : []; });
     if (blink.length) g.add(...blink);
+    const turning = this.turning(g, k.spins);
     if (this.shows) { const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(this.shows.pos, 3)); q.setAttribute('uv', new THREE.Float32BufferAttribute(this.shows.uv, 2)); q.computeBoundingSphere(); g.add(new THREE.Mesh(q, new THREE.MeshBasicMaterial({ map: (this.film ??= new Film()).tex, side: THREE.DoubleSide }))); this.shows = undefined; }
     const signs = doorSigns(p);
     if (signs) this.group.add(signs); // (seen from down the street, room shown or not)
@@ -726,6 +740,7 @@ export class Interiors {
     this.group.add(g);
     this.voids.push({ polys, top, mine });
     const room: Room = { ...box, polys, kind: p.kind, name: p.name, doors: p.doors.map((d) => ({ x: d.x, z: d.z, nx: d.nx, nz: d.nz, y: d.y, w: d.s1 - d.s0, top: d.top })), y0: Math.min(p.floor, ...p.doors.map((d) => d.y)), y1: ceil, group: g, look: p.look, folk: k.folk, boards: k.boards, cans: k.cans, loose: k.loose, keepOut: k.keepOut, blink: blink.length > 1 ? blink : undefined, late: p.late };
+    turning(room);
     this.rooms.push(room); world.rooms.push(room);
     return g;
   }
@@ -773,11 +788,18 @@ export class Interiors {
     return g;
   }
 
+  private spinning: { room: Room; mesh: THREE.InstancedMesh; at: Spin[] }[] = [];
+  /** puts in what goes round, a mesh to each kind; the room's told of once there is one */
+  private turning(g: THREE.Group, spins: Spin[]) {
+    const made = [...new Set(spins.map((s) => s.kind))].map((kind) => { const at = spins.filter((s) => s.kind === kind), mesh = new THREE.InstancedMesh(geoOf(kind), lit(), at.length); mesh.frustumCulled = false; g.add(mesh); return { mesh, at }; });
+    return (room: Room) => { for (const m of made) this.spinning.push({ room, ...m }); };
+  }
   private dance: (DanceFloor & { room: Room; ball: THREE.Mesh; spots: THREE.Mesh; step: number })[] = [];
   private hidden(p: RoomPlan, ctx: RoomCtx) {
     const mine = new Set<Surface>(), own: Own = (s) => { mine.add(s); return ctx.world.add(s); };
     const { room, near, far, roof, floor, tiles, beams, ball } = buildSecret(p, ctx, own), g = room.group, door = new Kit(0, 0, 0);
     g.add(new THREE.Mesh(weld([near.s])!, lit()));
+    this.turning(g, near.spins)(room);
     if (floor && tiles && beams && ball) {
       const geo = new THREE.BufferGeometry(), n = floor.pos.length, col = new THREE.BufferAttribute(floor.col.a.slice(0, n), 3);
       geo.setAttribute('position', new THREE.BufferAttribute(floor.pos.a.slice(0, n), 3)); geo.setAttribute('color', col); geo.computeBoundingSphere();
@@ -828,6 +850,7 @@ export class Interiors {
     this.time += dt;
     const on = Math.floor(this.time * 2.2) % 2;
     for (const r of this.rooms) if (r.group.visible) { if (r.blink) { r.blink[0].visible = !on; r.blink[1].visible = !!on; } if (r.look === 'theatre') this.film?.play(this.time); }
+    for (const s of this.spinning) if (s.room.group.visible) { s.at.forEach((q, i) => s.mesh.setMatrixAt(i, _spin.makeRotationY(this.time * q.w + i * 1.7).setPosition(q.x, q.y, q.z))); s.mesh.instanceMatrix.needsUpdate = true; }
     for (const d of this.dance) if (d.room.group.visible) {
       d.ball.rotation.y += dt * 0.7; d.spots.rotation.y += dt * 0.35; for (const m of [d.ball, d.spots]) { m.updateMatrix(); m.matrixWorld.copy(m.matrix); } // (nothing here moves by itself: see freezeStatic)
       const step = Math.floor(beatClock.beats * 2); if (step === d.step) continue; d.step = step;
@@ -1169,6 +1192,14 @@ function furnish(k: Kit, p: RoomPlan, own: Own, world: World, y: number, ys: num
   }
   // the floor left over: from wall to balcony
   const lo = bal < 0 ? -hw + D : -hw, hi = bal > 0 ? hw - D : hw, mid = (lo + hi) / 2, half = (hi - lo) / 2;
+  // fans turning over where people sit about, or shop (off the lights down the middle, and well over anybody's head)
+  if ((p.look === 'food' || p.look === 'library' || p.look === 'market' || p.look === 'gallery') && ceil - y > 4.7) {
+    const fy = Math.min(ys - 0.35, ceil - 0.9, y + 5.2), n = Math.max(1, Math.round((2 * hl - 4) / 6.5));
+    if (fy - y > 3.7) for (let i = 0; i < n; i++) for (const g of half > 5.5 ? [-0.3, 0.3] : [0.3]) {
+      const u = (i - (n - 1) / 2) * 6.5 + 1.1, v = mid + g * half * 1.25, [x, , z] = k.W(u, v, 0); if (Math.abs(u) > hl - 1.8) continue;
+      k.spins.push({ kind: 'fan', x, y: fy, z, w: 2.1 + ((i * 7 + (g > 0 ? 3 : 0)) % 5) * 0.12 }); k.box(u, v, 0.025, 0.025, fy, ceil, C.rib);
+    }
+  }
   if (fresh) return fillHall({ k, p, own, world, y, ys, ceil, walls, doors, lo, hi }, C);
   k.can(hl - 3, -(bal || 1) * (hw - 2.4), y + 0.9);
   if (p.look === 'station' || p.look === 'gallery') {

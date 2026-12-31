@@ -16,6 +16,8 @@ import { GLOWS, glowMaterial } from '../game/face';
 import { planGatherings, type Gathering, type Role, type Slot, type GatherKind, type PropKind } from './gatherings';
 import { planLife } from './life';
 import { onLoop } from './indoors';
+import { dance, indoors, type Pose, type Scene } from './acts';
+import { beatClock } from '../game/anim';
 import type { RegionId } from '../geo/region';
 import type { RoadIndex } from '../world/props';
 import { BUSY, CARRY, PAL, dressFor, outfitParts, pickArchetype, type Archetype, type Carry, type Climate, type Outfit } from './outfits';
@@ -99,6 +101,8 @@ export class Ped {
   way: [number, number][] | null = null;
   /** ducked behind something: seconds left */
   duck = 0;
+  /** where their joints were when they were last seen in a gathering, and when that was (less than nothing: not in one) */
+  ease: Float32Array | null = null; easeT = -1;
   /** a little unsteady (late at night) */
   tipsy = false;
   scaleDog = 1;
@@ -109,8 +113,10 @@ export class Ped {
 /** a gathering as it runs: who's in it, whether it's near enough to be out, cheering */
 interface GState {
   g: Gathering; members: Ped[]; on: boolean; t: number; cheer: number; cd: number; s: number; dir: 1 | -1;
-  /** a ball in play: who has it, who it's going to, and where it is */
-  ball?: { from: Ped; to: Ped | null; t: number; dur: number; hold: number; x: number; y: number; z: number; sx: number; sy: number; sz: number };
+  /** somebody's just scored: seconds left of it, and who did */
+  buzz: number; scorer?: Ped;
+  /** a ball in play: who has it, who it's going to, and where it is; `shot`: at which hoop, how long since they went up, whether it's going in, and whether it's got there */
+  ball?: { shot?: { x: number; y: number; z: number; u: number; dur: number; good: boolean; there: boolean }; passes: number; from: Ped; to: Ped | null; t: number; dur: number; hold: number; x: number; y: number; z: number; sx: number; sy: number; sz: number };
 }
 
 const CHEER_LABEL: Record<GatherKind, string> = {
@@ -126,11 +132,17 @@ const PLACARDS = [0xfff4d0, 0xffffff, 0xffd24a, 0xff6a6a, 0x7fd8ff, 0xb8ff7a, 0x
 const DRUMS = [0xc8643c, 0x8a4a2a, 0xd8a04a, 0x3a8a6a, 0xd83a3a];
 
 /** pose overrides for gathering roles (NaN = leave the default) */
-const RP = {
+const RP: Pose & { wa: number[]; wl: number; wh: number } = {
   sh: [0, 0], el: [0, 0], ab: [0, 0], th: [0, 0], kn: [0, 0], la: [0, 0], kt: [0, 0],
   arms: [false, false], legs: false, walk: false, lean: 0, twist: 0, sway: 0, hx: 0, hy: NaN,
-  pitch: 0, roll: 0, spin: 0, lift: 0, hipH: -1, kind: -1, run: false,
+  pitch: 0, roll: 0, spin: 0, lift: 0, hipH: -1, kind: -1, run: false, rate: 10,
+  /** how much of each arm's, the legs' and the head's pose shows over what they'd be doing anyway */
+  wa: [1, 1], wl: 1, wh: 1,
 };
+/** seconds from gathering the ball to letting go of it */
+const WIND = 0.55;
+/** who looks round when somebody comes by */
+const NOTICE = new Set<Role>(['passer', 'queuer', 'gazer', 'kibitz', 'listener', 'clerk', 'leaner', 'browser', 'diner', 'clap', 'parent', 'vendor']);
 
 const SHIRTS = [0xf6f6f2, 0x302a5c, 0x2f6ad0, 0xd8323c, 0xffd24a, 0x7fd8a0, 0xff8ac0, 0x8fb0ff, 0xc9ccd6, 0xff8a3c, 0x8a4ac8, 0x2fb0a0, 0xe0b060];
 const SHOES = [0xff3b4e, 0x2f8bff, 0xffd24a, 0xfaf8ff, 0xfaf8ff, 0x302a5c, 0x3cd38a, 0xff8a3c, 0xa75cff];
@@ -242,7 +254,7 @@ export class Crowd implements Actor {
     // hand the extra people their places
     let k = walkers;
     for (const g of plans) {
-      const st: GState = { g, members: [], on: false, t: grnd() * 20, cheer: 0, cd: 0, s: 0, dir: 1, };
+      const st: GState = { g, members: [], on: false, t: grnd() * 20, cheer: 0, buzz: 0, cd: 0, s: 0, dir: 1, };
       if (g.route) st.s = Math.min(g.routeLen! - 4, 12 + grnd() * Math.max(0, g.routeLen! - 30));
       const seen: Partial<Record<Role, number>> = {};
       for (const sl of g.slots) {
@@ -254,7 +266,7 @@ export class Crowd implements Actor {
       }
       if (g.ball) {
         const f = st.members.find((m) => m.role === 'baller')!;
-        st.ball = { from: f, to: null, t: 0, dur: 1, hold: 1, x: g.x, y: g.y, z: g.z, sx: 0, sy: 0, sz: 0 };
+        st.ball = { passes: 0, from: f, to: null, t: 0, dur: 1, hold: 1, x: g.x, y: g.y, z: g.z, sx: 0, sy: 0, sz: 0 };
       }
       this.gatherings.push(st);
     }
@@ -460,7 +472,7 @@ export class Crowd implements Actor {
         break;
       }
       case 'speaker': out.y = g.y + 0.44; out.yaw = sl.yaw + Math.sin(t * 0.35) * 0.7; break;
-      case 'dancer': out.x = sl.x + Math.sin(t * 0.6 + p.act) * 0.5; out.z = sl.z + Math.cos(t * 0.5 + p.act) * 0.5; out.yaw = sl.yaw + t * 0.5 + Math.sin(t + p.act); break;
+      case 'dancer': out.x = sl.x + Math.sin(t * 0.6 + p.act) * 0.5; out.z = sl.z + Math.cos(t * 0.5 + p.act) * 0.5; out.yaw = sl.yaw + (g.room ? Math.sin(t * 0.35 + p.act * 3) * 0.9 : t * 0.5 + Math.sin(t + p.act)); break;
       case 'taichi': out.yaw = sl.yaw + Math.sin(t * 0.11) * 0.9; break;
       case 'kid': {
         if (sl.v) break;
@@ -530,7 +542,7 @@ export class Crowd implements Actor {
       // (a room's people are out when the room is drawn: how far to its walls, not its middle)
       let d = rm ? Math.hypot(Math.max(rm.minX - P.pos.x, 0, P.pos.x - rm.maxX), Math.max(rm.minZ - P.pos.z, 0, P.pos.z - rm.maxZ)) : Math.hypot(g.x - P.pos.x, g.z - P.pos.z);
       if (rm?.floors) d += Math.max(0, Math.abs(up) - 6) * 12; // (floors a long way up or down aren't worth the walking about)
-      st.t += dt; st.cheer -= dt; st.cd -= dt;
+      st.t += dt; st.cheer -= dt; st.cd -= dt; st.buzz -= dt;
       if (g.route) {
         // march up the street and back
         st.s += st.dir * 0.75 * dt;
@@ -560,6 +572,7 @@ export class Crowd implements Actor {
   /** the ball goes round: held (dribbled, or at their feet) a moment, then passed to someone else */
   private updateBall(st: GState, dt: number) {
     const b = st.ball!, basket = st.g.ball === 'basket';
+    if (b.shot) { this.shoot(st, dt); return; }
     if (b.to) {
       b.t += dt;
       const s = Math.min(1, b.t / b.dur), q2 = b.to;
@@ -580,20 +593,81 @@ export class Crowd implements Actor {
       b.x = h.x + fx * 0.42; b.z = h.z + fz * 0.42; b.y = h.y + 0.12;
     }
     const players = st.members.filter((m) => m.role === 'baller' && m !== h && m.state === 'gather');
+    // near enough the hoop, and it's been round a few of them: up it goes
+    const hoop = st.g.hoops && b.passes >= 2 && h.state === 'gather' ? st.g.hoops.map((q) => ({ q, d: Math.hypot(q[0] - h.x, q[2] - h.z) })).sort((a, c) => a.d - c.d)[0] : null;
+    if (b.hold <= 0 && hoop && hoop.d > 1.2 && hoop.d < 8.5 && this.rnd() < 0.7) {
+      b.shot = { x: hoop.q[0], y: hoop.q[1], z: hoop.q[2], u: 0, dur: 0.6 + hoop.d * 0.075, good: this.rnd() < 0.62, there: false }; b.passes = 0;
+      return;
+    }
     if ((b.hold <= 0 || h.state !== 'gather') && players.length) {
+      b.passes++;
       const q2 = players[Math.floor(this.rnd() * players.length)];
       b.to = q2; b.t = 0; b.sx = b.x; b.sy = basket ? h.y + 1.1 * h.scale : b.y; b.sz = b.z;
       b.dur = Math.min(1.3, Math.max(0.35, Math.hypot(q2.x - h.x, q2.z - h.z) / (basket ? 8 : 10)));
     }
   }
 
+  /** a shot: gathered, up over their head, away in a high arc, and through the net or off the ring */
+  private shoot(st: GState, dt: number) {
+    const b = st.ball!, s = b.shot!, h = b.from, fx = Math.sin(h.yaw), fz = Math.cos(h.yaw);
+    s.u += dt;
+    if (s.u < WIND) {
+      const k = s.u / WIND, e = k * k * (3 - 2 * k), out = 0.34 - 0.1 * e;
+      b.x = h.x + fx * out; b.z = h.z + fz * out; b.y = h.y + (0.95 + 1.15 * e) * h.scale + Math.max(0, k - 0.6) * 0.7;
+      b.sx = b.x; b.sy = b.y; b.sz = b.z; return;
+    }
+    const f = (s.u - WIND) / s.dur;
+    if (f < 1) {
+      // (one that's not going in is a bit long, or a bit wide)
+      const m = s.good ? 0 : 0.27, tx = s.x + fx * m, tz = s.z + fz * m;
+      b.x = b.sx + (tx - b.sx) * f; b.z = b.sz + (tz - b.sz) * f; b.y = b.sy + (s.y + 0.1 - b.sy) * f + 4 * f * (1 - f) * (0.7 + s.dur * 0.55); return;
+    }
+    if (!s.there) {
+      s.there = true;
+      if (s.good) { st.buzz = 2.6; st.scorer = h; for (const o of this.gatherings) if (o !== st && o.on && o.g.room && o.g.room === st.g.room) o.buzz = 2.6; }
+      else { b.sx = b.x; b.sy = b.y; b.sz = b.z; }
+    }
+    // down through the net and a bounce; or up off the ring, and somebody under it has it
+    const u = s.u - WIND - s.dur, players = st.members.filter((m) => m.role === 'baller' && m.state === 'gather');
+    if (s.good && u < 1.35) { const fall = Math.sqrt((2 * (s.y - st.g.y - 0.12)) / 11), w = u < fall ? s.y - 5.5 * u * u : st.g.y + 0.12 + Math.abs(Math.sin(((u - fall) / 0.62) * Math.PI)) * 0.75 * Math.max(0.2, 1 - (u - fall)); b.x = s.x; b.z = s.z; b.y = Math.max(st.g.y + 0.12, w); return; }
+    b.shot = undefined; b.sx = b.x; b.sy = b.y; b.sz = b.z; if (!players.length) { b.to = null; b.hold = 1; return; }
+    let near = players[0], nd = Infinity; for (const p of players) { const d = Math.hypot(p.x - s.x, p.z - s.z); if (d < nd && (p !== h || players.length === 1)) { nd = d; near = p; } }
+    b.to = near; b.t = 0; b.dur = Math.min(1.4, Math.max(0.6, nd / 6));
+  }
+
+  /** where each joint was last time, so that whatever they do next starts from there */
+  private easePose(p: Ped, r: typeof RP): typeof RP {
+    const E = (p.ease ??= new Float32Array(29)), now = this.time, dt = now - p.easeT, stand = RIG.hip * p.scale;
+    // (out of sight a while: they're simply doing it. Just back on their feet: they start from stood up)
+    const snap = dt > 0.6 || dt < 0 || p.easeT < 0, fresh = p.easeT < 0, k = snap ? 1 : 1 - Math.exp(-dt * r.rate), kl = snap ? 1 : 1 - Math.exp(-dt * Math.max(20, r.rate));
+    p.easeT = now;
+    if (fresh) { E.fill(0); E[26] = stand; }
+    const kk = fresh ? 0 : k, go = (i: number, to: number, q = kk) => (E[i] += (to - E[i]) * q);
+    for (let i = 0; i < 2; i++) {
+      const on = r.arms[i];
+      if (on && E[6 + i] < 0.02) { E[i] = r.sh[i]; E[2 + i] = r.el[i]; E[4 + i] = r.ab[i]; }
+      if (on) { go(i, r.sh[i]); go(2 + i, r.el[i]); go(4 + i, r.ab[i]); }
+      go(6 + i, on ? 1 : 0); r.wa[i] = E[6 + i]; r.arms[i] = E[6 + i] > 0.01; r.sh[i] = E[i]; r.el[i] = E[2 + i]; r.ab[i] = E[4 + i];
+      if (r.legs && E[16] < 0.02) { E[8 + i] = r.th[i]; E[10 + i] = r.kn[i]; }
+      if (r.legs) { go(8 + i, r.th[i]); go(10 + i, r.kn[i]); }
+      go(12 + i, r.la[i]); go(14 + i, r.kt[i]);
+      r.th[i] = E[8 + i]; r.kn[i] = E[10 + i]; r.la[i] = E[12 + i]; r.kt[i] = E[14 + i];
+    }
+    go(16, r.legs ? 1 : 0); r.wl = E[16]; r.legs = E[16] > 0.01;
+    r.lean = go(17, r.lean); r.twist = go(18, r.twist); r.sway = go(19, r.sway); r.hx = go(20, r.hx);
+    const see = r.hy === r.hy; go(21, see ? r.hy : 0); go(22, see ? 1 : 0); r.wh = E[22]; r.hy = E[21];
+    r.pitch = go(23, r.pitch); r.roll = go(24, r.roll); r.lift = go(25, r.lift, fresh ? 0 : kl);
+    const hip = go(26, r.hipH >= 0 ? r.hipH : stand); r.hipH = r.hipH < 0 && Math.abs(hip - stand) < 0.008 ? -1 : hip;
+    return r;
+  }
+
   /** the pose a gathering member strikes this frame (fills RP), or null for an ordinary pedestrian */
   private rolePose(p: Ped): typeof RP | null {
-    if (p.state !== 'gather' || !p.role) return null;
+    if (p.state !== 'gather' || !p.role) { p.easeT = -1; return null; }
     const st = p.gs!, t = st.t + p.act, T = st.t, cheer = st.cheer > 0 && st.g.kind !== 'taichi';
     const r = RP;
     r.arms[0] = r.arms[1] = false; r.legs = false; r.walk = false;
-    r.lean = 0; r.twist = 0; r.sway = 0; r.hx = 0; r.hy = NaN; r.pitch = 0; r.roll = 0; r.spin = 0; r.lift = 0; r.hipH = -1; r.kind = -1; r.run = false;
+    r.lean = 0; r.twist = 0; r.sway = 0; r.hx = 0; r.hy = NaN; r.pitch = 0; r.roll = 0; r.spin = 0; r.lift = 0; r.hipH = -1; r.kind = -1; r.run = false; r.rate = 10; r.wa[0] = r.wa[1] = r.wl = r.wh = 1;
     r.la[0] = r.la[1] = 0; r.kt[0] = r.kt[1] = 0;
     const arms = (i: number, sh: number, el: number, ab: number) => { r.arms[i] = true; r.sh[i] = sh; r.el[i] = el; r.ab[i] = ab; };
     const legs = (thL: number, knL: number, thR: number, knR: number) => { r.legs = true; r.th[0] = thL; r.kn[0] = knL; r.th[1] = thR; r.kn[1] = knR; };
@@ -628,6 +702,11 @@ export class Crowd implements Actor {
     if (role === 'bboy') {
       const nb = st.members.filter((m) => m.role === 'bboy').length;
       if (Math.floor(T / 7) % nb !== p.ri) role = 'clap';
+    }
+    // in a room they've things of their own to do (acts.ts), unless they're ducking, cheering or on their way somewhere
+    if (st.g.room && p.duck <= 0 && !cheer && !(role === 'browser' && p.mvS > 0.2) && !(role === 'clap' && st.g.kind === 'cypher')) {
+      if (role === 'diner') chair();
+      if (indoors(r, role, this.scene(p, st))) return this.easePose(p, r);
     }
     switch (role) {
       case 'clap': {
@@ -704,10 +783,7 @@ export class Crowd implements Actor {
       }
       case 'dancer': {
         if (cheer) { cheerPose(); break; }
-        const a = Math.max(0, Math.sin(t * 4.5)), b = Math.max(0, -Math.sin(t * 4.5));
-        arms(0, -2.4 + Math.sin(t * 6) * 0.3, -0.5, 0.55); arms(1, -2.4 + Math.sin(t * 6 + 2) * 0.3, -0.5, 0.55);
-        legs(-0.6 * a, 0.2 + a, -0.6 * b, 0.2 + b);
-        r.lift = Math.abs(Math.sin(t * 9)) * 0.06; r.twist = Math.sin(t * 2.25) * 0.35;
+        dance(r, this.scene(p, st));
         break;
       }
       case 'marcher': {
@@ -771,6 +847,16 @@ export class Crowd implements Actor {
         const b = st.ball, basket = st.g.ball === 'basket';
         r.walk = p.mvS > 0.25; r.run = p.mvS > 1.2;
         if (!b) break;
+        const sh = b.shot;
+        if (sh && b.from === p) {
+          // down, up, and a wrist left hanging in the air
+          const u = sh.u / WIND; r.walk = false; r.rate = 26; r.hy = 0; r.hx = -0.25;
+          if (u < 0.45) { const k = u / 0.45; arms(0, -0.8 - k * 0.5, -1.5, -0.05); arms(1, -0.8 - k * 0.5, -1.5, -0.05); legs(-0.55 * k, 1.05 * k, -0.45 * k, 0.95 * k); r.hipH = (0.88 - 0.1 * k) * sc; r.lean = 0.16; }
+          else { const k = Math.min(1, (u - 0.45) / 0.55), air = Math.max(0, Math.sin(Math.min(1, (sh.u - WIND * 0.6) / 0.62) * Math.PI)); arms(0, -1.6 - 1.15 * k, -1.5 + 1.3 * k, 0.02); arms(1, -1.6 - 0.85 * k, -1.5 + 0.9 * k, 0.12); r.lift = 0.34 * air; legs(0.12 * air, 0.35 * air, 0.05, 0.2 * air); if (sh.u > WIND + 0.75) { arms(0, -2.4, -0.7, 0.05); arms(1, -0.4, -0.5, 0.2); } }
+          break;
+        }
+        if (sh && Math.hypot(p.x - sh.x, p.z - sh.z) < 3.6) { arms(0, -2.7, -0.15, 0.2); arms(1, -2.4, -0.3, 0.25); r.hx = -0.35; r.lift = sh.u > WIND ? Math.max(0, Math.sin((sh.u - WIND) * 5)) * 0.18 : 0; break; } // under it, for whatever comes off
+        if (st.buzz > 0) { if (st.scorer === p) { arms(0, -2.3 + Math.sin(st.buzz * 10) * 0.4, -1.1, 0.2); r.hx = -0.15; if (st.buzz > 1.9) r.lift = Math.abs(Math.sin(st.buzz * 7)) * 0.16; } else if (p.ri % 2) { arms(0, -0.95, -1.3, -0.5 + Math.abs(Math.sin(t * 8)) * 0.36); arms(1, -0.95, -1.3, -0.5 + Math.abs(Math.sin(t * 8)) * 0.36); } break; }
         if (b.from === p && b.to && b.t < 0.28) {
           // the pass: a chest pass, or a kick
           if (basket) { arms(0, -1.55, -0.1, 0.1); arms(1, -1.55, -0.1, 0.1); }
@@ -879,7 +965,16 @@ export class Crowd implements Actor {
         break;
       }
     }
-    return r;
+    // (b-boys and capoeira have their timing already)
+    if (role === 'bboy' || role === 'capo') { p.easeT = -1; return r; }
+    return this.easePose(p, r);
+  }
+
+  private _scene: Scene = { look: '', carry: 'none', v: 0, T: 0, act: 0, size: 1, beat: 0, buzz: 0 };
+  /** what somebody's in the middle of */
+  private scene(p: Ped, st: GState): Scene {
+    const c = this._scene; c.look = st.g.room?.look ?? ''; c.carry = p.carry; c.v = p.slot!.v ?? 0; c.T = st.t; c.act = p.act + p.ri * 1.37; c.size = p.scale; c.beat = beatClock.beats; c.buzz = st.buzz;
+    return c;
   }
 
   private buildWalks(el: Elevation) {
@@ -1107,7 +1202,7 @@ export class Crowd implements Actor {
       if (p.role === 'passer' && p.state !== 'gather') p.act -= dt;
       // a look as you go past, and a start if it's close and fast
       {
-        const near = d < 11 && Math.abs(P.pos.y - p.y) < 3 && (p.state === 'walk' || p.state === 'idle') && (ps2 > 9 || d < 3.2);
+        const near = d < 11 && Math.abs(P.pos.y - p.y) < 3 && (p.state === 'walk' || p.state === 'idle' || (p.state === 'gather' && NOTICE.has(p.role!))) && (ps2 > 9 || d < 3.2);
         let w = near ? Math.atan2(-rx, -rz) - p.yaw : 0; w = Math.atan2(Math.sin(w), Math.cos(w));
         // (not right round behind them; and some people have better things to look at)
         const to = near && Math.abs(w) < 2 && p.arch !== 'phone' && (p.act * 7.3) % 1 < 0.8 ? Math.max(-1.15, Math.min(1.15, w)) : 0;
@@ -1158,7 +1253,8 @@ export class Crowd implements Actor {
             p.mvS += (mv / Math.max(dt, 1e-3) - p.mvS) * Math.min(1, dt * 6);
             if (mv > 0.003) p.yawT = Math.atan2(mx, mz);
             const b = p.gs!.ball;
-            if (b && p.role === 'baller' && b.from !== p && p.mvS < 1.6) p.yawT = Math.atan2(b.x - p.x, b.z - p.z);
+            if (b?.shot && p.role === 'baller') p.yawT = Math.atan2(b.shot.x - p.x, b.shot.z - p.z);
+            else if (b && p.role === 'baller' && b.from !== p && p.mvS < 1.6) p.yawT = Math.atan2(b.x - p.x, b.z - p.z);
           }
           if (p.role === 'bboy' || p.role === 'capo' || p.role === 'dancer') p.yaw = o.yaw; else this.steer(p, dt);
           // marchers' feet keep pace with the march
@@ -1348,8 +1444,8 @@ export class Crowd implements Actor {
       const shift = Math.sin(p.idleT * 0.7 + p.phase) * 0.04 * idle;
       // the torso pivots at the waist (just under the hip joints)
       // (a start: shoulders up and away from it; looking round at something brings the shoulders a bit of the way)
-      const fl = p.flinch * p.flinch * (rp ? 0 : 1), turn = rp ? 0 : p.look;
-      joint(mChest, mHip, 0, CHEST_Y - RIG.hip, 0, lean + (rp ? rp.lean : 0) - fl * 0.2 + (p.state === 'getup' ? knee1 * 0.35 : 0), -sn * 0.22 * g + (rp ? rp.twist : 0) + turn * 0.22, -sway * 0.6 + shift - p.flinchSide * fl * 0.24);
+      const fl = p.flinch * p.flinch, turn = p.look;
+      joint(mChest, mHip, 0, CHEST_Y - RIG.hip, 0, lean + (rp ? rp.lean : 0) - fl * 0.2 + (p.state === 'getup' ? knee1 * 0.35 : 0), -sn * 0.22 * g + (rp ? rp.twist : 0) + turn * 0.22, -sway * 0.6 + shift + (rp ? rp.sway : 0) - p.flinchSide * fl * 0.24);
       put(M.torso, n, mChest, p.shirt);
       if (p.bag) put(this.mesh.bag, nb++, mChest, p.arch === 'kid' || p.arch === 'tourist' ? p.propC.equals(p.shirt) ? p.pants : p.propC : p.pants);
       const fit = p.fit;
@@ -1365,7 +1461,7 @@ export class Crowd implements Actor {
       if (kind === 0) hx = 0.45 * idle;
       if (p.state === 'dive' || p.state === 'down') hx = -0.4;
       else if (Math.abs(p.look) > 0.01) hy = hy * (1 - Math.min(1, Math.abs(p.look) * 2)) + p.look * 0.85;
-      if (rp) { hx += rp.hx; if (!isNaN(rp.hy)) hy = rp.hy; }
+      if (rp) { hx += rp.hx; hy += (rp.hy - hy) * rp.wh; }
       if (p.talk > 0) { hx -= p.talk * 0.2; hy += Math.sin(T * 5 + p.act) * p.talk * 0.12; } // chin up on every syllable
       if (!rp && p.state !== 'dive' && p.state !== 'down') {
         if (p.arch === 'phone') hx += 0.45 * g;                                    // eyes on the screen
@@ -1404,7 +1500,7 @@ export class Crowd implements Actor {
           case 'party': sh = legPh * A * 0.8 + Math.sin(ph * 2 + side) * 0.25 * w; el = -1.1 * w + el * idle + Math.sin(ph * 2) * 0.25 * w; ab = 0.15; break;
           case 'kid': sh = legPh * A * 2.2; break;
         }
-        if ((!rp || p.role === 'browser' || p.role === 'passer' || p.role === 'queuer' || p.role === 'gazer') && p.state !== 'dive' && p.state !== 'down') switch (p.carry) {
+        if ((!rp || p.role === 'browser' || p.role === 'passer' || p.role === 'queuer' || p.role === 'gazer' || p.role === 'kibitz') && p.state !== 'dive' && p.state !== 'down') switch (p.carry) {
           case 'cane': if (side === 1) { sh = -0.32 + legPh * A * 0.25; el = -0.25; ab = 0.12; } break;
           case 'case': if (side === 1) { sh = legPh * A * 0.4; el = -0.05; ab = 0.06; } break;
           case 'cup': if (side === 1) { sh = -0.2 + legPh * A * 0.3; el = -1.55; ab = 0.1; } break;
@@ -1416,7 +1512,7 @@ export class Crowd implements Actor {
           case 'camera': if (side === 1 && kind !== 6) { sh = legPh * A * 0.5; el = -0.2; ab = 0.1; } break;
         }
         const si = side === 1 ? 0 : 1;
-        if (rp && rp.arms[si]) { sh = rp.sh[si]; el = rp.el[si]; ab = rp.ab[si]; }
+        if (rp && rp.arms[si]) { const w = rp.wa[si]; sh += (rp.sh[si] - sh) * w; el += (rp.el[si] - el) * w; ab += (rp.ab[si] - ab) * w; }
         if (!rp && p.cheerT > 0 && p.cheerHow < 2) {
           // a bystander who saw it: claps in front of the chest, or throws both arms up
           const c = Math.min(1, p.cheerT * 2.5, (p.cheerDur - p.cheerT) * 5);
@@ -1454,7 +1550,7 @@ export class Crowd implements Actor {
         if (p.state === 'down') { th = side === 1 ? 0.06 : 0.02; kn = side === 1 ? 0.1 : 0.75; an = 0.5; }
         if (p.state === 'getup') { const lead = side === 1 ? 1 : 0.35, was = side === 1 ? 0.06 : 0.02, z = Math.max(0, 1 - upK * 3); th = -1.45 * knee1 * lead + was * z + (side === 1 ? 0 : 0.35 * knee1); kn = (side === 1 ? 1.75 : 1.5) * knee1 + (side === 1 ? 0.12 : 1) * z; an = -(th + kn) * 0.8; }
         const li = side === 1 ? 0 : 1;
-        if (rp && rp.legs) { th = rp.th[li]; kn = rp.kn[li]; an = -(th + kn) * 0.85; }
+        if (rp && rp.legs) { th += (rp.th[li] - th) * rp.wl; kn += (rp.kn[li] - kn) * rp.wl; an += (-(th + kn) * 0.85 - an) * rp.wl; }
         const hip = joint(mA, mHip, side * 0.1, 0, 0, th, 0, side * (0.03 + (rp ? rp.la[li] : 0)));
         put(M.thigh, k, hip, fit?.skirt ? p.skin : p.pants);
         const knee = joint(mB, hip, 0, -RIG.thigh, 0, kn, rp ? rp.kt[li] * side : 0, 0);
@@ -1463,7 +1559,7 @@ export class Crowd implements Actor {
         put(M.shoe, k, joint(mC, knee, 0, -RIG.shin, 0, an, 0, 0), p.shoe);
       }
       // what they're carrying
-      if ((!rp || p.role === 'diner' || p.role === 'browser' || p.role === 'passer' || p.role === 'queuer' || p.role === 'gazer') && p.carry !== 'none' && p.state !== 'dive' && p.state !== 'down') {
+      if ((!rp || p.role === 'diner' || p.role === 'browser' || p.role === 'passer' || p.role === 'queuer' || p.role === 'gazer' || p.role === 'kibitz') && p.carry !== 'none' && p.state !== 'dive' && p.state !== 'down') {
         const yq = q.setFromAxisAngle(UP, p.yaw), fx2 = Math.sin(p.yaw), fz2 = Math.cos(p.yaw);
         const H = this.handR, Hl = this.handL;
         switch (p.carry) {

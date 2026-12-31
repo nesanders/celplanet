@@ -64,6 +64,8 @@ export interface Gathering {
   props?: GProp[];
   /** a ball in play: basketball or football */
   ball?: 'basket' | 'soccer';
+  /** the middle of each hoop */
+  hoops?: [number, number, number][];
 }
 
 type BigKind = 'cypher' | 'capoeira' | 'speech' | 'protest' | 'taichi' | 'drums' | 'dance';
