@@ -209,71 +209,7 @@ export function beamMaterial(color: THREE.ColorRepresentation, strength = 0.12):
   });
 }
 
-/** Soft dust puffs (landings, bails, dunks): grow and fade, one Points draw call. */
-export class Puffs {
-  readonly points: THREE.Points;
-  private pos: Float32Array; private vel: Float32Array; private age: Float32Array; private span: Float32Array; private size: Float32Array;
-  private lifeAttr: Float32Array;
-  private next = 0;
-  constructor(private max = 160, color: THREE.ColorRepresentation = 0xe8e0f0) {
-    this.pos = new Float32Array(max * 3); this.vel = new Float32Array(max * 3);
-    this.age = new Float32Array(max).fill(1); this.span = new Float32Array(max).fill(1); this.size = new Float32Array(max);
-    this.lifeAttr = new Float32Array(max);
-    for (let i = 0; i < max; i++) this.pos[i * 3 + 1] = -999;
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
-    g.setAttribute('aLife', new THREE.BufferAttribute(this.lifeAttr, 1));
-    g.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1));
-    const m = new THREE.ShaderMaterial({
-      uniforms: { uColor: { value: new THREE.Color(color) }, uScale: { value: 420 } },
-      vertexShader: /* glsl */ `
-        attribute float aLife; attribute float aSize; varying float vLife;
-        uniform float uScale;
-        void main() {
-          vLife = aLife;
-          vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          gl_PointSize = aSize * (0.6 + (1.0 - aLife) * 1.4) * uScale / max(-mv.z, 0.5);
-          gl_Position = projectionMatrix * mv;
-        }`,
-      fragmentShader: /* glsl */ `
-        uniform vec3 uColor; varying float vLife;
-        void main() {
-          float d = length(gl_PointCoord - 0.5) * 2.0;
-          float a = smoothstep(1.0, 0.45, d) * vLife * 0.5;
-          if (a < 0.01) discard;
-          gl_FragColor = vec4(uColor, a);
-        }`,
-      transparent: true, depthWrite: false,
-    });
-    this.points = new THREE.Points(g, m);
-    this.points.frustumCulled = false;
-  }
-  /** a ring of puffs on the ground around p */
-  ring(p: THREE.Vector3, n: number, speed = 2.2, size = 0.7, life = 0.55) {
-    for (let k = 0; k < n; k++) {
-      const a = (k / n) * Math.PI * 2 + Math.random() * 0.5;
-      const i = this.next; this.next = (this.next + 1) % this.max;
-      this.pos[i * 3] = p.x + Math.cos(a) * 0.25; this.pos[i * 3 + 1] = p.y + 0.12; this.pos[i * 3 + 2] = p.z + Math.sin(a) * 0.25;
-      const sp = speed * (0.6 + Math.random() * 0.6);
-      this.vel[i * 3] = Math.cos(a) * sp; this.vel[i * 3 + 1] = 0.4 + Math.random() * 0.6; this.vel[i * 3 + 2] = Math.sin(a) * sp;
-      this.age[i] = 0; this.span[i] = life * (0.7 + Math.random() * 0.5); this.size[i] = size * (0.7 + Math.random() * 0.6);
-    }
-  }
-  update(dt: number) {
-    for (let i = 0; i < this.max; i++) {
-      if (this.age[i] >= this.span[i]) { this.lifeAttr[i] = 0; continue; }
-      this.age[i] += dt;
-      const drag = Math.exp(-4 * dt);
-      this.vel[i * 3] *= drag; this.vel[i * 3 + 2] *= drag; this.vel[i * 3 + 1] *= drag;
-      this.pos[i * 3] += this.vel[i * 3] * dt; this.pos[i * 3 + 1] += this.vel[i * 3 + 1] * dt; this.pos[i * 3 + 2] += this.vel[i * 3 + 2] * dt;
-      this.lifeAttr[i] = Math.max(0, 1 - this.age[i] / this.span[i]);
-    }
-    const g = this.points.geometry;
-    (g.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
-    (g.getAttribute('aLife') as THREE.BufferAttribute).needsUpdate = true;
-    (g.getAttribute('aSize') as THREE.BufferAttribute).needsUpdate = true;
-  }
-}
+export { Puffs } from './kick';
 
 /** Expanding ground rings (dunk slams, quakes). */
 export class Shockwaves {

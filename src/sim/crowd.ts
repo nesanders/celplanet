@@ -973,7 +973,7 @@ export class Crowd implements Actor {
       }
     }
     // (b-boys and capoeira have their timing already)
-    if (role === 'bboy' || role === 'capo') { p.easeT = -1; return r; }
+    if (role === 'bboy' || role === 'capo') { p.easeT = -1; if (r.hy !== r.hy) { r.hy = 0; r.wh = 0; } return r; }
     return this.easePose(p, r);
   }
 

@@ -70,6 +70,8 @@ interface Rider {
   x: number; y: number; z: number; yaw: number;
   /** sideways nudge to let you through */
   dodge: number;
+  /** pushes so far, as last seen */
+  strokes?: number;
   hop: number; gy: number; pushT: number; pushPh: number;
   waveCd: number; near: boolean;
   visible: boolean;
@@ -292,6 +294,7 @@ export class Gangs implements Actor {
       r.model.root.rotation.y = r.yaw;
       r.model.update(dt, r.anim);
       if (d < 45) plant(r.model, this.world, r.x, r.gy, r.z, dt, r.hop >= 0);
+      const st = r.model.animator.strokes; if (st !== r.strokes) { r.strokes = st; if (d < 24 && r.hop < 0) s.scuff.other(s, r, r.yaw, r.anim.speed); }
       r.shadow.position.set(r.x, r.gy + 0.03, r.z);
     });
   }

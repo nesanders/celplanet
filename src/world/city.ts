@@ -169,6 +169,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   prof.mark('plan playgrounds');
   const art = new GroundArt(md, groundRoads, { cast: !opts.sunlit, sunDir: opts.sunDir, roofOf: (i) => buildings.infos[i].height, size: opts.texSize, cover });
   const tex = await art.paintAllAsync(pause);
+  world.paint = art.small;
   dropSourceAfterUpload(tex);
   prof.mark('paint ground');
   const nearGround = new NearGround(art, opts.texSize >= 4096);

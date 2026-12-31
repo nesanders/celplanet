@@ -517,7 +517,18 @@ export class GroundArt {
     const h = this.md.half;
     const P = new GroundPainter(-h, -h, h * 2, this.opts.size);
     for (const _ of this.paint(P)) await breathe();
+    this.swatch(P.c);
     return this.texOf(P);
+  }
+
+  /** the whole square's paint, small: see World.paint */
+  small: Uint16Array | null = null;
+  private swatch(from: HTMLCanvasElement) {
+    const n = Math.ceil(this.md.half), c = document.createElement('canvas'); c.width = c.height = n;
+    const g = c.getContext('2d', { willReadFrequently: true })!; g.imageSmoothingEnabled = true; g.drawImage(from, 0, 0, n, n);
+    const a = g.getImageData(0, 0, n, n).data, out = (this.small = new Uint16Array(n * n));
+    for (let i = 0, k = 0; i < out.length; i++, k += 4) out[i] = ((a[k] >> 3) << 11) | ((a[k + 1] >> 2) << 5) | (a[k + 2] >> 3);
+    c.width = c.height = 0;
   }
 
   private texOf(P: GroundPainter) {

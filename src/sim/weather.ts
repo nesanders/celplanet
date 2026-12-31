@@ -113,8 +113,8 @@ export class Weather implements Actor {
     // through a puddle
     const v = s.player.vel, fast = Math.hypot(v.x, v.z); this.splash -= dt;
     if (w.y > 0.15 && s.player.grounded && fast > 3 && this.splash <= 0 && standing(p.x, p.z) && this.roads.clearance(p.x, p.z) < 2 && p.y - W.terrainAt(p.x, p.z) < 0.15) {
-      this.splash = 0.09; const k = Math.min(1, fast / 12); for (let i = 0; i < 5; i++) { V.set(-v.z * 0.18 * (i % 2 ? 1 : -1) + v.x * 0.35, 1.6 + 2.2 * k * Math.random(), v.x * 0.18 * (i % 2 ? 1 : -1) + v.z * 0.35); s.particles.emit(p, V, 1.3, DROP, 0.42, 9); }
-      if (!this.wasIn) s.audio?.fx('sfxHiss', 0.12 + 0.2 * k, 1.5 + Math.random() * 0.4); this.wasIn = true;
+      this.splash = 0.09; // (what flies is scuff.ts's; the sound of it's here)
+      if (!this.wasIn) s.audio?.fx('sfxHiss', 0.12 + 0.2 * Math.min(1, fast / 12), 1.5 + Math.random() * 0.4); this.wasIn = true;
     } else if (this.splash <= -0.1) this.wasIn = false;
   }
   private wasIn = false;

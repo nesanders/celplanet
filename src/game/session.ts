@@ -10,6 +10,8 @@ import { Skater, SkaterDef } from './skater';
 import type { SkateCtx } from './types';
 import { TrapCheck } from './trapcheck';
 import { Carry } from './carry';
+import { Scuff } from './scuff';
+import { handheld } from '../core/device';
 
 /** Things that live in the city and react to the skater (traffic, crowds). */
 export interface Actor {
@@ -40,7 +42,9 @@ export class Session implements SkateCtx {
   readonly trap = new TrapCheck();
   readonly camera: ChaseCamera;
   readonly particles = new Particles(700);
-  readonly puffs = new Puffs(200);
+  readonly puffs = new Puffs(handheld() ? 130 : 220);
+  /** what the wheels kick up, and the marks they leave */
+  readonly scuff = new Scuff(this.puffs, handheld() ? 0.6 : 1);
   /** the light each thruster leaves hanging behind it */
   readonly trails: Trail[];
   readonly actors: Actor[] = [];
@@ -71,7 +75,7 @@ export class Session implements SkateCtx {
   constructor(public city: City, def: SkaterDef, aspect: number, public audio: AudioEngine | null, public hooks: SessionHooks = {}) {
     this.camera = new ChaseCamera(aspect);
     this.player = new Skater(def);
-    this.group.add(this.player.model.root, this.player.shadow, this.particles.points, this.puffs.points);
+    this.group.add(this.player.model.root, this.player.shadow, this.particles.points, this.puffs.points, this.scuff.chips.points, this.scuff.tracks.mesh);
     this.trails = [0, 1].map(() => new Trail(this.player.booster.color, 20, 0.07));
     this.group.add(...this.trails.map((t) => t.mesh), this.player.booster.rings);
     const sp = city.spawn;
@@ -268,8 +272,7 @@ export class Session implements SkateCtx {
   }
 
   sfx(name: string, pos?: THREE.Vector3, vol = 1) {
-    if (pos && (name === 'land' || name === 'bail')) this.puffs.ring(pos, name === 'bail' ? 9 : Math.round(3 + vol * 6), 1.4 + vol * 2, 0.55 + vol * 0.35);
-    if (pos && name === 'bigLand') this.puffs.ring(pos, 16, 3 + vol * 3, 0.8 + vol * 0.5);
+    if (pos && (name === 'land' || name === 'bail' || name === 'bigLand')) this.scuff.land(this, pos, name === 'bigLand' ? 0.55 + vol * 0.45 : name === 'bail' ? 0.45 : vol * 0.5);
     const a = this.audio;
     if (!a || !a.ready) return;
     // the same sound again so soon would stack into a racket: street sounds most of all
@@ -335,11 +338,10 @@ export class Session implements SkateCtx {
     }
   }
 
-  private dustT = 0;
   /**
    * The wheels on the ground: a rolling hum that follows the speed, and the surface under them
    * (a hiss on fresh asphalt, a buzz on paving, a rattle on cobbles that shakes the camera too, a
-   * crunch on gravel that kicks up dust).
+   * crunch on gravel). What they throw up is scuff.ts's.
    */
   private wheels(dt: number) {
     const p = this.player, a = this.audio;
@@ -351,8 +353,6 @@ export class Session implements SkateCtx {
       a.loop('roll', g, [0.9, 1.1, 1.3, 0.55, 0.7][k] * (0.6 + hs / 25), [900, 1400, 2200, 3200, 1100][k]);
     }
     if (on && k === 3 && hs > 2) this.camera.shake(0.012 + hs * 0.0035, 0.06);
-    this.dustT -= dt;
-    if (on && k === 4 && hs > 2 && this.dustT <= 0) { this.dustT = 0.12; this.puffs.ring(p.pos, 3, 0.8, 0.4); }
   }
 
   private jetT = 0;
@@ -435,6 +435,7 @@ export class Session implements SkateCtx {
     cam.fovKick = p.boosting ? 1 : Math.max(0, cam.fovKick - dt * 2);
     cam.update(dt, p, this.world, f?.camX ?? 0, f?.camY ?? 0, f?.pressed.camReset ?? false);
     this.particles.update(dt);
+    this.scuff.update(dt, this);
     this.puffs.update(dt);
     // the jets' light, hanging in the air a moment
     tmp.set(Math.cos(p.facing), 0, -Math.sin(p.facing));

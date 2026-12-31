@@ -257,7 +257,15 @@ export class World {
   beach?: Beach;
   /** what the ground is made of, per 2 m cell (surfaces.ts); null until built */
   rough: Uint8Array | null = null;
+  /** what colour the ground's painted, a 2 m square at a time, five or six bits to a colour (what's kicked up is this colour) */
+  paint: Uint16Array | null = null;
   /** the surface class at a point on the ground (0 = unknown) */
+  /** the ground's colour at a point, in linear light; false where it isn't known */
+  tint(x: number, z: number, out: THREE.Color): boolean {
+    const g = this.paint, n = Math.ceil(this.half), i = Math.floor((x + this.half) / 2), j = Math.floor((z + this.half) / 2);
+    if (!g || i < 0 || j < 0 || i >= n || j >= n) return false;
+    const v = g[j * n + i]; out.setRGB((v >> 11) / 31, ((v >> 5) & 63) / 63, (v & 31) / 31, THREE.SRGBColorSpace); return true;
+  }
   roughAt(x: number, z: number): number {
     const g = this.rough;
     if (!g) return 0;
