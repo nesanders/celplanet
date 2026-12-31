@@ -1218,6 +1218,11 @@ an icon. Every wall you've hit shows your current tag.
   chase you for a bit. Beaches have their own on top of that, the same number on every quality setting, by how much
   shore there is: sandpipers that run down after each wave and back up ahead of the next, gulls (more of them
   overhead), pelicans, crabs, shells and starfish, and seals away from the tropics.
+- **How the skater moves** (`src/game/anim.ts`): every joint's on a spring chasing a pose, so one move runs into the next. Strides
+  push out and fold in again, hard turns are carved with a hand out, a long fall has the arms and legs going until the ground's
+  near, a landing's taken as deep as it was high (`landing`), and coming off (`stun`) is a trip, hands and knees or the seat of
+  your trousers, and up. The crews and the writers move by the same code. Passers-by turn to watch you, start if you're close,
+  and get up by stages when they've dived; cars squat, dive and lean on their springs (`traffic.ts`); animals gallop.
 - **Doing a piece** (`src/game/piece.ts` for the rules, `graffiti.ts` for the paint, `hud.ts` for the strip): a few stages in time
   to the tune, dealt out differently each time: SHAKE IT (tap fast), SKETCH (push the way the arrows point), FILL (hold, and
   let go at the end), OUTLINE (taps, on the beat and off it), and SIGN IT, one big one to finish. A street wall gets two and

@@ -951,7 +951,7 @@ export class Skater {
     this.stun = 0.9;
     this.vel.multiplyScalar(0.35);
     this.combo = { names: [], points: 0, timer: 0, active: false };
-    this.model.animator.trigger('bail');
+    this.model.animator.trigger('bail', Math.random());
     ctx.styleEvent('BAIL!', 0);
     ctx.sfx('bail', this.pos);
   }
@@ -965,7 +965,7 @@ export class Skater {
     this.vel.y = Math.max(this.vel.y, 4 + power * 0.2);
     if (this.grounded) { this.grounded = false; this.airTime = 0; }
     this.combo = { names: [], points: 0, timer: 0, active: false };
-    this.model.animator.trigger('bail');
+    this.model.animator.trigger('bail', Math.random());
     ctx.sfx('bail', this.pos);
   }
 
@@ -1451,7 +1451,7 @@ export class Skater {
           clear = Math.min(clear, tmp.y - g);
         }
       }
-      if (clear < Infinity) target = THREE.MathUtils.clamp(-clear, this.ground.on && this.ground.on.kind !== 'dance' ? -0.4 : -0.06, 0.32);
+      if (clear < Infinity) target = THREE.MathUtils.clamp(-clear, (this.ground.on && this.ground.on.kind !== 'dance') || m.animator.deep ? -0.4 : -0.06, 0.32);
     }
     const k = target > this.contactY ? 30 : 12;
     this.contactY += (target - this.contactY) * Math.min(1, dt > 0 ? dt * k : 1);
@@ -1559,7 +1559,9 @@ export class Skater {
     a.flip = this.flip;
     a.roll = this.roll;
     a.posing = this.posing && !this.grounded;
-    a.lookYaw = 0;
+    // a look round the way you're steering before the rest of you gets there
+    { const it = this.intent, w = Math.hypot(it.moveX, it.moveZ), want = w > 0.25 && this.state !== 'stun' && !this.paint ? clamp(wrapAngle(Math.atan2(it.moveX, it.moveZ) - this.facing - this.back), -1.2, 1.2) * 0.8 : 0; a.lookYaw += (want - a.lookYaw) * Math.min(1, dt * 7); }
+    a.high = this.grounded ? 0 : Math.max(0, this.pos.y - ctx.world.groundAt(this.pos.x, this.pos.z, this.pos.y + 0.2));
     this.booster.update(dt, this.boosting, this.boost, this.exhausted);
     if (this.booster.lit) m.animator.trigger('ignite');
     m.update(dt, a);

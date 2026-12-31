@@ -35,6 +35,8 @@ export interface AnimInput {
   brake: boolean;
   lean: number; // -1..1
   velY: number;
+  /** in the air: how far down the ground is */
+  high?: number;
   grounded: boolean;
   shootCharge: number; // <0 when not shooting
   hasBall: boolean;
@@ -121,6 +123,8 @@ export class Animator {
   carry: 'shoulder' | 'hand' | 'overhead' | null = null;
   /** this character's idle dances */
   dances: Dance[] = [];
+  /** down low on purpose (a landing, a carve): the body can come down after the feet */
+  deep = false;
   /** seconds standing still */
   private idleT = 0;
   /** set when the dribbled ball hit the floor this frame */
@@ -197,7 +201,7 @@ export class Animator {
   update(dt: number, a: AnimInput) {
     this.t += dt;
     for (const [k, v] of this.ev) this.ev.set(k, v + dt);
-    this.dribbleContact = false;
+    this.dribbleContact = false; this.deep = !!a.paint;
     for (const j of JOINTS) this.set(j, 0, 0, 0);
     this.hipT[0] = 0; this.hipT[1] = 0; this.hipT[2] = 0;
     const idle = a.state === 'skate' && a.swap === undefined && !a.paint && a.speed < 0.9 && !a.hasBall && !a.guard;
@@ -219,7 +223,8 @@ export class Animator {
     else if (a.state === 'grind') this.grind(a);
     else if (a.state === 'wall') this.wallRide(a);
     else if (a.state === 'dunk' || a.state === 'hang') this.dunk(a);
-    else this.stun();
+    else this.stun(a);
+    this.landing(a);
 
     if (a.tired && a.state === 'skate' && !trick) this.winded(a, a.tired);
 
@@ -600,14 +605,17 @@ export class Animator {
     if (Math.sign(s) !== this.strokeSign) { this.strokeSign = Math.sign(s); if (this.stroke > 0.35 && a.speed > 2) this.strokes++; }
     // shaped push curves: fast extension, slower recovery
     const pL = Math.pow(Math.max(0, s), 1.4), pR = Math.pow(Math.max(0, -s), 1.4);
-    const crouch = 0.2 + speedK * 0.22;
-    const bend = 0.5 + crouch * 1.1;
+    // the leg that's just pushed comes in again folded up behind, before it's set down
+    const turnOf = (off: number) => { const q = ((this.phase - off) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2); return q > Math.PI && q < Math.PI * 1.7 ? Math.sin((q - Math.PI) / 0.7) : 0; };
+    const rL = turnOf(0), rR = turnOf(Math.PI);
+    const crouch = 0.26 + speedK * 0.24;
+    const bend = 0.54 + crouch * 1.1;
 
     if (a.speed < 0.9 && !a.hasBall) {
       // ---- idle: groove to the beat with a weight shift every two beats
       const b = Math.pow(Math.sin(beatPh * Math.PI), 2);
       const side = Math.sin(beat * Math.PI) ;
-      this.hipT[0] = side * 0.045;
+      this.hipT[0] = side * 0.07; this.set('body', 0, 0, -side * 0.035);
       this.hipT[1] = -0.06 - b * 0.05;
       this.set('legL', -0.25 - b * 0.12, 0.25, 0.1 + Math.max(0, side) * 0.05);
       this.set('legR', -0.25 - b * 0.12, -0.25, -0.1 - Math.max(0, -side) * 0.05);
@@ -647,25 +655,32 @@ export class Animator {
       this.set('armR', -0.3, 0, -1.0);
       this.set('foreL', -0.3, 0, 0); this.set('foreR', -0.5, 0, 0);
       this.hipT[1] = -0.3;
+      // the wheels chattering up through you, harder the faster you were going
+      const j = smoothstep(2, 11, a.speed), z = Math.sin(this.t * 67) * j, z2 = Math.sin(this.t * 53 + 1) * j;
+      this.hipT[1] += z * 0.012; this.add('torso', z2 * 0.03, 0, z * 0.03 + j * 0.12); this.add('armL', z * 0.08, 0, j * 0.25); this.add('armR', z2 * 0.08, 0, 0); this.add('head', z2 * 0.03, 0.35, 0);
       return;
     }
 
     // ---- stroke: push leg extends out and back, glide leg bends under the body
-    const glideBias = (1 - A) * 0.18; // scissor stance while coasting
-    this.set('legL', -bend * 0.55 + pL * 0.6 * A - glideBias, pL * 0.45 * A, 0.05 + pL * 0.55 * A);
-    this.set('legR', -bend * 0.55 + pR * 0.6 * A + glideBias, -pR * 0.45 * A, -0.05 - pR * 0.55 * A);
-    this.set('shinL', bend * (1 - 0.7 * pL * A) + glideBias * 0.5, 0, 0);
-    this.set('shinR', bend * (1 - 0.7 * pR * A), 0, 0);
-    this.hipT[0] = (pR - pL) * 0.085 * A;
-    this.hipT[1] = -crouch * 0.26 - Math.abs(s) * 0.035 * A;
-    this.set('torso', 0.22 + speedK * 0.32 + crouch * 0.25, (pL - pR) * 0.28 * A, (pR - pL) * 0.07 * A);
+    // coasting: one foot ahead of the other, changing over every few seconds, weaving a little; lower the faster
+    const lazy = 1 - A, slow = this.t * 0.9 + this.idleSeed, ahead = Math.tanh(Math.sin(slow * 0.7) * 3), weave = Math.sin(slow * 1.9) * lazy, tuck = lazy * smoothstep(0.7, 1.25, speedK);
+    const glideBias = lazy * 0.2 * ahead;
+    this.set('legL', -bend * 0.55 + (pL * 0.98 + rL * 0.3) * A - glideBias - tuck * 0.2, pL * 0.5 * A, 0.05 + pL * 0.66 * A);
+    this.set('legR', -bend * 0.55 + (pR * 0.98 + rR * 0.3) * A + glideBias - tuck * 0.2, -pR * 0.5 * A, -0.05 - pR * 0.66 * A);
+    this.set('shinL', bend * (1 - 0.88 * pL * A + 0.28 * pR * A) + rL * 0.85 * A + Math.max(0, glideBias) * 0.5 + tuck * 0.35, 0, 0);
+    this.set('shinR', bend * (1 - 0.88 * pR * A + 0.28 * pL * A) + rR * 0.85 * A + Math.max(0, -glideBias) * 0.5 + tuck * 0.35, 0, 0);
+    // the weight's over the leg that's gliding, all of it
+    this.hipT[0] = (pR - pL) * 0.12 * A + weave * 0.035;
+    this.hipT[1] = -crouch * 0.26 - Math.abs(s) * 0.05 * A - tuck * 0.06;
+    this.set('torso', 0.24 + speedK * 0.34 + crouch * 0.25 + Math.abs(s) * 0.07 * A + tuck * 0.16, (pL - pR) * 0.4 * A + weave * 0.1, (pR - pL) * 0.1 * A - weave * 0.05);
+    this.add('body', 0, (pL - pR) * 0.08 * A, (pL - pR) * 0.07 * A - weave * 0.03);
 
     // arms swing across the body opposite the pushing leg
     const k = 0.3 + 0.7 * A;
-    this.set('armL', 0.15 + (pL * 0.95 - pR * 1.05) * k, -pR * 0.55 * k, 0.2 + pL * 0.15 * k);
-    this.set('armR', 0.15 + (pR * 0.95 - pL * 1.05) * k, pL * 0.55 * k, -0.2 - pR * 0.15 * k);
-    this.set('foreL', -0.45 - pR * 0.8 * k, 0, 0);
-    this.set('foreR', -0.45 - pL * 0.8 * k, 0, 0);
+    this.set('armL', 0.15 + (pL * 1.2 - pR * 1.35) * k + weave * 0.12 + tuck * 0.35, -pR * 0.6 * k, 0.2 + pL * 0.28 * k + lazy * 0.14);
+    this.set('armR', 0.15 + (pR * 1.2 - pL * 1.35) * k - weave * 0.12 + tuck * 0.35, pL * 0.6 * k, -0.2 - pR * 0.28 * k - lazy * 0.14);
+    this.set('foreL', -0.4 - pR * 0.95 * k - lazy * 0.15, 0, 0);
+    this.set('foreR', -0.4 - pL * 0.95 * k - lazy * 0.15, 0, 0);
     if (J > 0.01) this.thrust(a, J);
 
     // lean into turns and look where you're going; inside leg bends more
@@ -675,6 +690,17 @@ export class Animator {
     this.add('head', -Math.abs(s) * 0.05 * A, -(pL - pR) * 0.2 * A, 0);
     if (a.lean > 0) this.add('shinL', a.lean * 0.4, 0, 0); else this.add('shinR', -a.lean * 0.4, 0, 0);
     this.add('torso', 0, 0, -a.lean * 0.15);
+    // a hard one's carved: down on the inside leg, the outside one straight, shoulders level, a hand out to the ground
+    const c = smoothstep(0.35, 0.85, Math.abs(a.lean)) * smoothstep(3, 6, a.speed) * (1 - J * 0.6);
+    if (c > 0.01) {
+      this.deep = true;
+      const q = Math.sign(a.lean), I = q > 0 ? 'L' : 'R', O = q > 0 ? 'R' : 'L';
+      this.mix(`leg${I}`, -1.05, 0, q * 0.02, c); this.mix(`shin${I}`, 1.5, 0, 0, c);
+      this.mix(`leg${O}`, -0.12, 0, -q * 0.52, c); this.mix(`shin${O}`, 0.16, 0, 0, c);
+      this.hipT[1] = lerp(this.hipT[1], -0.26, c); this.add('body', 0, 0, -q * 0.1 * c);
+      this.add('torso', 0.12 * c, q * 0.3 * c, q * 0.34 * c); this.add('head', 0, q * 0.2 * c, q * 0.1 * c);
+      this.mix(`arm${I}`, -0.1, 0, q * 0.95, c); this.mix(`fore${I}`, -0.1, 0, 0, c); this.mix(`arm${O}`, 0.35, 0, -q * 1.35, c); this.mix(`fore${O}`, -0.35, 0, 0, c);
+    }
   }
 
   /**
@@ -728,6 +754,24 @@ export class Animator {
     this.set('armL', -0.7 * rising - 0.3, 0, 0.7 + rising * 0.4);
     this.set('armR', -0.7 * rising - 0.3, 0, -0.7 - rising * 0.4);
     this.set('foreL', -0.3, 0, 0); this.set('foreR', -0.3, 0, 0);
+    // off the ground: everything thrown upwards, right down to the toes
+    const j = this.since('jump'), up = j < 0.34 ? (1 - smoothstep(0.12, 0.34, j)) * smoothstep(0, 3, a.velY) : 0;
+    if (up > 0) {
+      this.mix('legL', 0.12, 0, 0.05, up); this.mix('legR', 0.28, 0, -0.05, up); this.mix('shinL', 0.05, 0, 0, up); this.mix('shinR', 0.3, 0, 0, up);
+      this.mix('torso', -0.12, 0, 0, up); this.mix('armL', -2.35, 0, 0.45, up); this.mix('armR', -2.0, 0, -0.6, up); this.mix('head', -0.2, 0, 0, up);
+    }
+    // a long way down: arms going round, legs running on nothing; then feet out for it, eyes on the ground
+    const high = a.high ?? 0, drop = smoothstep(-6.5, -10.5, a.velY), flail = drop * smoothstep(2.5, 5, high) * (a.posing || a.spinning ? 0 : 1), brace = drop * (1 - smoothstep(1.8, 4, high));
+    if (flail > 0.01) {
+      const w = this.t * 11.5, r = this.t * 9;
+      this.mix('armL', Math.sin(w) * 1.1 - 1.5, 0, 0.95 + Math.cos(w) * 0.5, flail); this.mix('armR', Math.sin(w + 2.4) * 1.1 - 1.5, 0, -0.95 - Math.cos(w + 2.4) * 0.5, flail);
+      this.mix('legL', -0.55 + Math.sin(r) * 0.65, 0, 0.16, flail); this.mix('legR', -0.55 - Math.sin(r) * 0.65, 0, -0.16, flail); this.mix('shinL', 0.85 + Math.cos(r) * 0.55, 0, 0, flail); this.mix('shinR', 0.85 - Math.cos(r) * 0.55, 0, 0, flail);
+      this.mix('torso', -0.05, Math.sin(w * 0.5) * 0.2, Math.sin(r * 0.5) * 0.12, flail); this.mix('head', 0.35, 0, 0, flail);
+    }
+    if (brace > 0.01) {
+      this.mix('legL', -0.62, 0, 0.16, brace); this.mix('legR', -0.42, 0, -0.16, brace); this.mix('shinL', 0.55, 0, 0, brace); this.mix('shinR', 0.6, 0, 0, brace);
+      this.mix('torso', 0.38, 0, 0, brace); this.mix('armL', -0.75, 0, 1.25, brace); this.mix('armR', -0.75, 0, -1.25, brace); this.mix('head', 0.25, 0, 0, brace);
+    }
 
     const showPose = a.posing || ((a.spinning || a.vert) && !a.hasBall);
     if (showPose) {
@@ -836,24 +880,27 @@ export class Animator {
   }
 
   private grind(a: AnimInput) {
-    const w = Math.sin(this.t * 7.3) * 0.18, w2 = Math.sin(this.t * 4.1 + 1) * 0.1;
+    // balance: always at it a little, and every few seconds a wobble that nearly has you off
+    const near = Math.pow(Math.max(0, Math.sin(this.t * 0.83 + this.idleSeed)), 10), big = 1 + near * 2.2;
+    const w = Math.sin(this.t * (7.3 + near)) * 0.18 * big, w2 = Math.sin(this.t * 4.1 + 1) * 0.1 * big;
     const side = a.grindSide;
     switch (a.grindStyle) {
       case 'frontside':
         this.set('body', 0, side * Math.PI / 2, 0);
-        this.set('legL', -0.45, 0, 0.42); this.set('legR', -0.45, 0, -0.42);
-        this.set('shinL', 1.0, 0, 0); this.set('shinR', 1.0, 0, 0);
-        this.set('torso', 0.45, -side * 0.5, w2 * 0.5);
-        this.set('armL', -0.4 + w, 0, 1.2 + w); this.set('armR', -0.4 - w, 0, -1.2 + w);
-        this.hipT[1] = -0.22;
+        this.set('legL', -0.62 - w2, 0, 0.44); this.set('legR', -0.62 + w2, 0, -0.44);
+        this.set('shinL', 1.25 + w2, 0, 0); this.set('shinR', 1.25 - w2, 0, 0);
+        this.set('torso', 0.52, -side * 0.6, w2 * 0.9);
+        // (the arm you're leading with low, the other one high)
+        this.set('armL', -0.35 + w, 0, 1.25 - side * 0.35 + w); this.set('armR', -0.35 - w, 0, -1.25 - side * 0.35 + w);
+        this.hipT[1] = -0.3;
         break;
       case 'soul':
         this.set('body', 0, side * 0.75, 0);
-        this.set('legL', -0.85, 0, 0.1); this.set('legR', 0.25, 0, -0.15);
-        this.set('shinL', 0.25, 0, 0); this.set('shinR', 1.35, 0, 0);
-        this.set('torso', 0.35, -side * 0.4, w2 * 0.6);
-        this.set('armL', -1.4 + w, 0, 0.6); this.set('armR', 0.6 - w, 0, -0.7);
-        this.hipT[1] = -0.2;
+        this.set('legL', -1.05, 0.1, 0.12); this.set('legR', 0.12, -0.7, -0.3);
+        this.set('shinL', 0.95 + w2, 0, 0); this.set('shinR', 1.75, 0, 0);
+        this.set('torso', 0.48, -side * 0.55, w2 * 1.1);
+        this.set('armL', -1.5 + w, 0, 0.75); this.set('armR', 0.55 - w, 0, -1.15 + w);
+        this.hipT[1] = -0.38;
         break;
       case 'royale':
         this.set('body', 0, side * 0.45, 0);
@@ -916,17 +963,20 @@ export class Animator {
     if (hop < 0.32) this.hipT[1] += Math.sin((hop / 0.32) * Math.PI) * 0.42;
     // settle onto the rail
     const on = this.since('grindOn');
-    if (on < 0.25) this.hipT[1] -= (1 - on / 0.25) * 0.12;
+    if (on < 0.3) { const k = 1 - on / 0.3; this.hipT[1] -= k * 0.2; if (!low && !long) { this.add('armL', 0, 0, k * 0.7); this.add('armR', 0, 0, -k * 0.7); this.add('torso', k * 0.25, 0, 0); } }
+    // the joints in it, underfoot
+    this.hipT[1] += Math.sin(this.t * 41) * 0.006 * clamp(a.speed / 8, 0, 1.4); if (near > 0.2 && !low && !long) this.add('body', 0, 0, w2 * 0.6);
   }
 
   private wallRide(a: AnimInput) {
     // wheels on the board, body leaning out, wall-side hand trailing along it
     const side = a.grindSide;
-    const w = Math.sin(this.t * 6) * 0.08;
-    this.set('body', 0, 0, side * 0.95);
+    const w = Math.sin(this.t * 6) * 0.08, st = Math.sin(this.t * 7.5);
+    this.set('body', 0, 0, side * 0.95 + w * 0.4);
     this.set('torso', 0.45, 0, -side * 0.35 + w);
-    this.set('legL', -0.55, 0, 0.18); this.set('legR', -0.25, 0, -0.18);
-    this.set('shinL', 1.1, 0, 0); this.set('shinR', 0.9, 0, 0);
+    // (scooting along it, a foot at a time)
+    this.set('legL', -0.5 - st * 0.32, 0, 0.18); this.set('legR', -0.35 + st * 0.32, 0, -0.18);
+    this.set('shinL', 1.05 + st * 0.35, 0, 0); this.set('shinR', 1.0 - st * 0.35, 0, 0);
     if (side > 0) { this.set('armL', -0.3, 0, 0.5); this.set('armR', -1.2, 0, -1.3 + w); }
     else { this.set('armR', -0.3, 0, -0.5); this.set('armL', -1.2, 0, 1.3 + w); }
     this.set('foreL', -0.3, 0, 0); this.set('foreR', -0.3, 0, 0);
@@ -977,16 +1027,48 @@ export class Animator {
     }
   }
 
-  private stun() {
-    const t = this.t * 16;
-    this.set('armL', Math.sin(t) * 1.6 - 1, 0, 1.0 + Math.cos(t) * 0.4);
-    this.set('armR', Math.cos(t) * 1.6 - 1, 0, -1.0 - Math.sin(t) * 0.4);
-    this.set('foreL', -0.5, 0, 0); this.set('foreR', -0.5, 0, 0);
-    this.set('torso', -0.3 + Math.sin(this.t * 9) * 0.15, 0, Math.sin(this.t * 7) * 0.2);
-    this.set('body', 0, 0, Math.sin(this.t * 11) * 0.18);
-    this.set('legL', -0.6, 0, 0.35); this.set('legR', 0.15, 0, -0.25);
-    this.set('shinL', 1.0, 0, 0); this.set('shinR', 0.6, 0, 0);
-    this.hipT[1] = -0.2;
+  /** came off: tripped forward with the arms going, down on hands and knees or flat on the seat, and up again */
+  private stun(a: AnimInput) {
+    const u = this.since('bail'), t = this.t, w = t * 15;
+    const trip = 1 - smoothstep(0.16, 0.34, u), up = smoothstep(0.62, 0.92, u), down = Math.max(0, 1 - trip - up);
+    if (!a.grounded || u > 1.6) {
+      // knocked through the air: limbs everywhere
+      this.set('body', Math.sin(t * 5) * 0.5 - 0.3, 0, Math.sin(t * 6.1) * 0.4); this.set('torso', -0.25 + Math.sin(t * 8) * 0.25, Math.sin(t * 7) * 0.4, 0);
+      this.set('armL', Math.sin(w) * 1.5 - 1.2, 0, 1.1 + Math.cos(w) * 0.5); this.set('armR', Math.sin(w + 2) * 1.5 - 1.2, 0, -1.1 - Math.cos(w + 2) * 0.5); this.set('foreL', -0.4, 0, 0); this.set('foreR', -0.6, 0, 0);
+      this.set('legL', Math.sin(t * 11) * 0.8 - 0.4, 0, 0.35); this.set('legR', -Math.sin(t * 11) * 0.8 - 0.4, 0, -0.35); this.set('shinL', 0.9, 0, 0); this.set('shinR', 0.6, 0, 0); this.hipT[1] = -0.05; return;
+    }
+    // over it goes: one foot caught behind
+    this.set('body', 0.42 * trip, 0, Math.sin(t * 13) * 0.14 * trip); this.set('torso', 0.55 * trip + 0.12, 0, 0); this.set('head', -0.5 * trip, 0, 0);
+    this.set('armL', Math.sin(w) * 1.5 - 1.4, 0, 0.9 + Math.cos(w) * 0.4); this.set('armR', Math.sin(w + 2.2) * 1.5 - 1.4, 0, -0.9 - Math.cos(w + 2.2) * 0.4); this.set('foreL', -0.4, 0, 0); this.set('foreR', -0.4, 0, 0);
+    this.set('legL', -0.75, 0, 0.12); this.set('shinL', 0.9, 0, 0); this.set('legR', 0.75, 0, -0.14); this.set('shinR', 0.7, 0, 0); this.hipT[1] = -0.14 * trip;
+    const shake = Math.exp(-Math.max(0, u - 0.3) * 7) * Math.sin(t * 40) * 0.05;
+    if ((this.evData.get('bail') ?? 0) < 0.5) {
+      // hands and knees, sliding
+      this.mix('body', 0.28, 0, shake, down); this.mix('legL', -0.42, 0, 0.16, down); this.mix('legR', -0.12, 0, -0.16, down); this.mix('shinL', 1.75, 0, 0, down); this.mix('shinR', 1.6, 0, 0, down);
+      this.mix('torso', 0.95 + shake, 0, 0, down); this.mix('armL', -1.35, 0, 0.3, down); this.mix('armR', -1.35, 0, -0.3, down); this.mix('foreL', -0.12, 0, 0, down); this.mix('foreR', -0.12, 0, 0, down); this.mix('head', -0.35, 0, shake * 3, down);
+      this.hipT[1] = lerp(this.hipT[1], -0.5, down);
+    } else {
+      // on your backside, feet in the air
+      this.mix('body', -0.42 + shake, 0, 0.06, down); this.mix('legL', -1.35 + shake, 0, 0.3, down); this.mix('legR', -1.6 - shake, 0, -0.26, down); this.mix('shinL', 0.35, 0, 0, down); this.mix('shinR', 0.75, 0, 0, down);
+      this.mix('torso', 0.12, 0, 0, down); this.mix('armL', 0.85, 0, 0.5, down); this.mix('armR', 0.85, 0, -0.5, down); this.mix('foreL', -0.1, 0, 0, down); this.mix('foreR', -0.1, 0, 0, down); this.mix('head', 0.3, 0, shake * 3, down);
+      this.hipT[1] = lerp(this.hipT[1], -0.72, down);
+    }
+    // a hand on the knee, and up, with a shake of the head
+    this.mix('body', 0, 0, 0, up); this.mix('legL', -0.95, 0, 0.1, up); this.mix('shinL', 1.15, 0, 0, up); this.mix('legR', -0.25, 0, -0.1, up); this.mix('shinR', 0.85, 0, 0, up);
+    this.mix('torso', 0.6, 0, 0, up); this.mix('armL', -0.9, 0, 0, up); this.mix('foreL', -0.4, 0, 0, up); this.mix('armR', 0.2, 0, -0.35, up); this.mix('head', 0.1, Math.sin(t * 17) * 0.35, 0, up); this.hipT[1] = lerp(this.hipT[1], -0.24, up);
+  }
+
+  /** a landing taken in the legs: hardly a nod off a kerb, right down with a hand to the ground off a roof */
+  private landing(a: AnimInput) {
+    const u = this.since('land'); if (u > 1 || a.state !== 'skate' || a.brake) return;
+    const w = clamp(((this.evData.get('land') ?? 0) - 2) / 13, 0, 1), hold = 0.06 + w * 0.16, out = 0.2 + w * 0.42, k = (u < 0.06 ? u / 0.06 : u < hold ? 1 : 1 - smoothstep(hold, hold + out, u)) * (0.3 + 0.7 * w);
+    if (k <= 0.005) return;
+    this.deep = true;
+    this.mix('legL', -1.0 - w * 0.62, 0.12, 0.14 + w * 0.12, k); this.mix('legR', -0.85 - w * 0.55, -0.12, -0.14 - w * 0.12, k); this.mix('shinL', 1.55 + w * 0.7, 0, 0, k); this.mix('shinR', 1.6 + w * 0.7, 0, 0, k);
+    this.mix('torso', 0.62 + w * 0.38, 0, 0, k); this.hipT[1] -= (0.1 + w * 0.3) * k;
+    const hand = smoothstep(0.72, 0.95, w);
+    this.mix('armL', lerp(-0.5, 0.75, hand), 0, lerp(0.95, 0.75, hand), k); this.mix('foreL', -0.35, 0, 0, k);
+    this.mix('armR', lerp(-0.5, -0.95, hand), 0, lerp(-0.95, -0.12, hand), k); this.mix('foreR', lerp(-0.35, -0.05, hand), 0, 0, k); if (hand > 0) { this.mix('torso', 1.12, 0.35, 0, k * hand); this.mix('head', -0.35, 0, 0, k * hand); }
   }
 
   // -------------------------------------------------------------------------

@@ -390,6 +390,8 @@ export function wingPose(out: THREE.Matrix4, [x, y, z, f]: number[], fold: numbe
 }
 
 class Animal {
+  /** ground covered: what the legs go by */
+  gait?: number;
   x = 0; y = 0; z = 0; yaw = 0; pitch = 0;
   state: State = 'idle';
   t = 0; tx = 0; tz = 0; phase = 0; speed = 0;
@@ -614,7 +616,7 @@ export class Fauna implements Actor {
       if (d > 200) continue;
       if (a.sp.fixed) continue;
       a.t -= dt;
-      a.phase += dt;
+      a.phase += dt; a.gait = (a.gait ?? 0) + dt * a.speed;
       if ((a.state === 'idle' || a.state === 'walk') && scared.has(a.group) && d < a.sp.flee * 3) {
         a.cd = 3;
         if (a.sp.behave === 'chase' && this.rnd() < 0.6) { a.state = 'chase'; a.t = 3 + this.rnd() * 3; }
@@ -707,36 +709,43 @@ export class Fauna implements Actor {
   private pose(k: Kind, a: Animal, i: number, body: THREE.InstancedMesh, limbs: THREE.InstancedMesh, at: number) {
     const sp = a.sp, s = a.scale;
     const moving = a.speed > 0.05;
-    let lift = 0, pitch = 0;
+    let lift = 0, pitch = 0, roll = 0, breath = 1;
+    const gait = (a.gait ?? 0) * (2.2 / Math.max(0.2, k.mounts[0][1] * 2)) * 3, four = sp.body !== 'bird' && !sp.hop && k.mounts.length === 4, gallop = four && a.state === 'flee';
+    // (a flap and a glide, the big slow ones higher up)
+    const glide = a.state === 'fly' && a.alt > 3 ? Math.max(0, Math.min(1, Math.sin(a.phase * 0.75 + i * 1.9) * 3)) : 0;
     if (sp.body === 'bird') {
       // pecking while idle on land, a bob while walking
       if (a.state === 'idle' && !a.swim) pitch = Math.max(0, Math.sin(a.phase * 2.3 + i)) > 0.8 ? 0.5 : 0;
-      if (moving && a.state !== 'fly') lift = Math.abs(Math.sin(a.phase * 14)) * 0.02 * s;
+      if (moving && a.state !== 'fly') { lift = Math.abs(Math.sin(a.phase * 14)) * 0.02 * s; roll = Math.sin(a.phase * 14) * 0.07; }
+      if (a.state === 'fly') { lift = -Math.sin(a.phase * (a.alt > 3 ? 12 : 20) - 0.5) * 0.045 * s * (1 - glide); roll = Math.sin(a.phase * 0.9 + i) * 0.22 * glide; }
     } else if (sp.hop && moving) {
       const hop = Math.abs(Math.sin(a.phase * (a.state === 'flee' ? 7 : 5)));
       lift = hop * (sp.id === 'kangaroo' ? 0.6 : 0.18);
       pitch = (hop - 0.5) * 0.25;
     } else if (a.state === 'idle' && (sp.id === 'cow' || sp.id === 'sheep' || sp.id === 'deer' || sp.id === 'sika' || sp.id === 'goat' || sp.id === 'camel' || sp.id === 'buffalo' || sp.id === 'moose')) {
       // grazing: lean the whole animal a touch nose-down now and then
-      pitch = Math.sin(a.phase * 0.5 + i) > 0.3 ? 0.12 : 0;
-    }
-    ea.set(pitch, a.yaw, 0, 'YXZ');
+      const u = Math.sin(a.phase * 0.5 + i); pitch = 0.12 * Math.max(0, Math.min(1, (u - 0.15) * 4)) + (u > 0.4 ? Math.sin(a.phase * 5) * 0.012 : 0);
+    } else if (gallop && moving) {
+      // flat out: rocking from the back legs to the front, off the ground in the middle of it
+      pitch = Math.sin(gait) * 0.13; lift = Math.max(0, Math.sin(gait + 1.2)) * k.mounts[0][1] * 0.22 * s;
+    } else if (four && moving) { roll = Math.sin(gait) * 0.025; lift = Math.abs(Math.sin(gait)) * k.mounts[0][1] * 0.035 * s; }
+    if (!moving && four) breath = 1 + Math.sin(a.phase * 2.1 + i) * 0.012;
+    ea.set(pitch, a.yaw, roll, 'YXZ');
     qa.setFromEuler(ea);
-    mR.compose(va.set(a.x, a.y + lift, a.z), qa, sa.set(s, s, s));
+    mR.compose(va.set(a.x, a.y + lift, a.z), qa, sa.set(s * breath, s, s));
     body.setMatrixAt(at, mR);
     const n = k.mounts.length;
     for (let m = 0; m < n; m++) {
       const [mx, my, mz, f] = k.mounts[m];
       if (sp.body === 'bird') {
         // wings: folded back along the body, or flapping
-        const flap = a.state === 'fly' ? Math.sin(a.phase * (a.alt > 3 ? 12 : 20)) * 0.9 : 0;
+        const flap = a.state === 'fly' ? Math.sin(a.phase * (a.alt > 3 ? 12 : 20)) * 0.9 * (1 - glide) + 0.12 * glide : 0;
         const fold = a.fold;
         wingPose(mL, k.mounts[m], fold, flap);
       } else {
         // legs swing in diagonal pairs; hoppers tuck them together
-        const rate = a.speed * (2.2 / Math.max(0.2, k.mounts[0][1] * 2));
         const diag = (m === 0 || m === 3) ? 1 : -1;
-        const swing = moving ? (sp.hop ? -Math.abs(Math.sin(a.phase * 6)) * 0.6 : Math.sin(a.phase * rate * 3) * 0.55 * diag) : 0;
+        const swing = moving ? (sp.hop ? -Math.abs(Math.sin(a.phase * 6)) * 0.6 : gallop ? Math.sin(gait + (mz > 0 ? 0 : 2.2) + (mx > 0 ? 0.35 : 0)) * 0.85 : Math.sin(gait) * 0.55 * diag) : 0;
         ea.set(swing, 0, 0, 'YXZ');
         qa.setFromEuler(ea);
         mL.compose(va.set(mx, my, mz), qa, sa.set(f, f, f));

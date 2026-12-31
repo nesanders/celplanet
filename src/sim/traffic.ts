@@ -89,6 +89,8 @@ class Car {
   active = false;
   // pose
   x = 0; y = 0; z = 0; yaw = 0; pitch = 0;
+  /** on its springs: nose up or down, over to one side, and how fast each is going */
+  nose = 0; noseV = 0; roll = 0; rollV = 0; wasYaw = NaN;
   top: CarTop;
   colour = new THREE.Color();
   constructor(public type: VehicleType, public slot: number) { this.top = new CarTop(this); }
@@ -100,6 +102,7 @@ class Car {
 }
 
 const tmpM = new THREE.Matrix4(), tmpM2 = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpP = new THREE.Vector3(), tmpS = new THREE.Vector3(1, 1, 1);
+const tmpE = new THREE.Euler();
 const UPV = new THREE.Vector3(0, 1, 0), XAX = new THREE.Vector3(1, 0, 0), tmpQ2 = new THREE.Quaternion();
 const tmpV = new THREE.Vector3();
 const BRAKE = new THREE.Color(0xff1a30), AMBER = new THREE.Color(0xffa51a);
@@ -688,6 +691,12 @@ export class Traffic implements Actor {
       c.v = Math.max(0, c.v + a * dt);
       if (c.v < 0.06 && a <= 0.05) c.v = 0;
       if (c.v === 0) c.acc = Math.max(c.acc, -1);
+      // squats as it pulls away, dives as it brakes (and rocks back when it's stopped), leans out of a corner; the tall ones more
+      {
+        const h = Math.min(dt, 0.033), tall = Math.min(1.7, Math.max(0.8, c.type.roof / 1.6)); let dy = c.yaw - c.wasYaw; dy = dy === dy ? Math.atan2(Math.sin(dy), Math.cos(dy)) / Math.max(dt, 1e-3) : 0; c.wasYaw = c.yaw;
+        const n = Math.max(-0.055, Math.min(0.035, (c.v > 0.05 ? a : 0) * 0.0095)) * tall, r = Math.max(-0.042, Math.min(0.042, c.v * dy * 0.0065)) * tall;
+        c.noseV += ((n - c.nose) * 90 - c.noseV * 7) * h; c.nose += c.noseV * h; c.rollV += ((r - c.roll) * 80 - c.rollV * 7) * h; c.roll += c.rollV * h;
+      }
       c.brake = c.v < 0.3 || a < -0.9;
       c.stopT = c.v < 0.3 ? c.stopT + dt : 0;
       // over to where it wants to be, only as fast as it's rolling
@@ -755,6 +764,7 @@ export class Traffic implements Actor {
       tmpQ.setFromAxisAngle(UPV, c.vyaw);
       tmpQ2.setFromAxisAngle(XAX, -c.pitch);
       tmpQ.multiply(tmpQ2);
+      if (Math.abs(c.nose) + Math.abs(c.roll) > 1e-4) tmpQ.multiply(tmpQ2.setFromEuler(tmpE.set(-c.nose, 0, c.roll)));
       tmpP.set(c.vx, c.vy, c.vz);
       tmpM.compose(tmpP, tmpQ, tmpS);
       const i = m.used++;

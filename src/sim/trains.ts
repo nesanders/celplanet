@@ -333,6 +333,7 @@ interface Train {
 export interface TrainSpot { x: number; y: number; z: number; hx: number; hz: number; v: number; /** the train itself, not just the track ahead of it */ body: boolean }
 interface CarLike { active: boolean; x: number; y: number; z: number; yaw: number; v: number }
 
+const _e = new THREE.Euler();
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _p = new THREE.Vector3(), _1 = new THREE.Vector3(1, 1, 1), UP = new THREE.Vector3(0, 1, 0), XAX = new THREE.Vector3(1, 0, 0), _d = new THREE.Vector3();
 
 export class Trains implements Actor {
@@ -598,7 +599,9 @@ export class Trains implements Actor {
       if (!c.on || !view.sees(c.x, c.y + 2, c.z, c.st.len / 2 + 1.5)) continue;
       const e = this.stocks.get(c.kind)!, i = e.used++;
       _q.setFromAxisAngle(UP, c.yaw); if (c.pitch) _q.multiply(_q2.setFromAxisAngle(XAX, -c.pitch));
-      _m.compose(_p.set(c.x, c.y, c.z), _q, _1);
+      // (a carriage rocks along, each in its own time, more the faster it's going)
+      const rock = Math.min(1, t.v / 14); if (rock > 0.02) { const u = t.s * 0.21 + c.at * 0.37; _q.multiply(_q2.setFromEuler(_e.set(Math.sin(u * 1.7) * 0.0022 * rock, 0, (Math.sin(u) * 0.009 + Math.sin(u * 2.3 + 1) * 0.004) * rock))); }
+      _m.compose(_p.set(c.x, c.y + Math.abs(Math.sin(t.s * 0.33 + c.at)) * 0.012 * rock, c.z), _q, _1);
       cast.car('trains', _m, c.st.len, c.st.wid, c.st.roof, -c.st.len / 2, c.st.len / 2);
       e.body.setMatrixAt(i, _m); e.body.setColorAt(i, c.colour); e.glass?.setMatrixAt(i, _m);
       this.paint?.put(_m, c, c.kind, c.st.wid);

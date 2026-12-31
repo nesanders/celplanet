@@ -33,6 +33,9 @@ export interface Walk {
 
 type PedState = 'walk' | 'idle' | 'dive' | 'down' | 'getup' | 'return' | 'gather';
 
+/** seconds to get up off the ground */
+const GETUP = 1.05;
+
 /** people further off than this aren't drawn */
 const DRAW_DIST = 120;
 /** and further than this they're drawn with coarser bodies */
@@ -66,6 +69,8 @@ export class Ped {
   yawT = 0;
   /** watching you pull something off: seconds left, and how (0 clapping, 1 arms up, 2 just watching) */
   cheerT = 0; cheerDur = 1; cheerHow = 0;
+  /** how far their head's turned to watch you go by; a flinch as you do, and to which side */
+  look = 0; flinch = 0; flinchSide = 1;
   /** 0 striding .. 1 standing (blends gait into the idle pose) */
   still = 0;
   /** member of a gathering: what they're doing there, and where */
@@ -1077,6 +1082,16 @@ export class Crowd implements Actor {
       if (p.duck > 0) p.duck -= dt;
       // (whoever's been knocked off their round picks it up where they left it)
       if (p.role === 'passer' && p.state !== 'gather') p.act -= dt;
+      // a look as you go past, and a start if it's close and fast
+      {
+        const near = d < 11 && Math.abs(P.pos.y - p.y) < 3 && (p.state === 'walk' || p.state === 'idle') && (ps2 > 9 || d < 3.2);
+        let w = near ? Math.atan2(-rx, -rz) - p.yaw : 0; w = Math.atan2(Math.sin(w), Math.cos(w));
+        // (not right round behind them; and some people have better things to look at)
+        const to = near && Math.abs(w) < 2 && p.arch !== 'phone' && (p.act * 7.3) % 1 < 0.8 ? Math.max(-1.15, Math.min(1.15, w)) : 0;
+        p.look += (to - p.look) * Math.min(1, dt * (to ? 6 : 2.5));
+        if (d < 2.7 && ps2 > 20 && near && p.flinch < 0.05) { p.flinch = 1; p.flinchSide = Math.sin(w) >= 0 ? -1 : 1; }
+        p.flinch = Math.max(0, p.flinch - dt * 1.5);
+      }
       // see the skater coming?
       if ((p.state === 'walk' || p.state === 'idle' || p.state === 'return' || p.state === 'gather') && p.cd <= 0 && d < 9 && Math.abs(P.pos.y - p.y) < 2.2) {
         let threat = false;
@@ -1177,12 +1192,13 @@ export class Crowd implements Actor {
           else if (this.world.groundAt(nx, nz, p.y + 0.6) - p.y < 0.4) { p.x = nx; p.z = nz; p.y = this.world.groundAt(p.x, p.z, p.y + 0.5); }
           p.pitch = Math.min(1.5, p.pitch + dt * 4);
           p.arms *= 0.95;
-          if (p.t <= 0) { p.state = 'getup'; p.t = 0.7; }
+          if (p.t <= 0) { p.state = 'getup'; p.t = GETUP; }
           break;
         }
         case 'getup': {
           p.t -= dt;
-          p.pitch = Math.max(0, p.pitch - dt * 2.4);
+          // on their hands first, a knee under them, then up
+          { const k = 1 - Math.max(0, p.t) / GETUP, e = Math.max(0, Math.min(1, (k - 0.12) / 0.62)); p.pitch = 1.5 * (1 - e * e * (3 - 2 * e)); }
           p.arms *= 0.9;
           if (p.t <= 0) {
             p.state = 'return'; p.cd = 1.5; p.t = 0;
@@ -1290,7 +1306,7 @@ export class Crowd implements Actor {
       cast.body('crowd', p.x, p.y, p.z, q, p.scale);
       const lift = Math.sin(Math.min(1, p.pitch / 1.5) * Math.PI / 2) * 0.16 + (rp ? rp.lift : 0);
       // a fallen or diving body pivots about the hips; walking keeps feet on the ground
-      const crouch = p.state === 'getup' ? 0.18 * Math.max(0, p.t / 0.7) : 0;
+      const upK = p.state === 'getup' ? 1 - Math.max(0, p.t) / GETUP : 0, knee1 = Math.sin(Math.min(1, upK * 1.05) * Math.PI), crouch = p.state === 'getup' ? 0.42 * knee1 * Math.max(0, 1 - p.pitch / 1.3) : 0;
       if (rp && rp.hipH >= 0) {
         // floor moves pivot about the hips: put the hips where they belong and hang the rest off them
         v.set(0, RIG.hip * p.scale, 0).applyQuaternion(q);
@@ -1304,7 +1320,9 @@ export class Crowd implements Actor {
       // idle extras: weight shift, look around, phone down-look
       const shift = Math.sin(p.idleT * 0.7 + p.phase) * 0.04 * idle;
       // the torso pivots at the waist (just under the hip joints)
-      joint(mChest, mHip, 0, CHEST_Y - RIG.hip, 0, lean + (rp ? rp.lean : 0), -sn * 0.22 * g + (rp ? rp.twist : 0), -sway * 0.6 + shift);
+      // (a start: shoulders up and away from it; looking round at something brings the shoulders a bit of the way)
+      const fl = p.flinch * p.flinch * (rp ? 0 : 1), turn = rp ? 0 : p.look;
+      joint(mChest, mHip, 0, CHEST_Y - RIG.hip, 0, lean + (rp ? rp.lean : 0) - fl * 0.2 + (p.state === 'getup' ? knee1 * 0.35 : 0), -sn * 0.22 * g + (rp ? rp.twist : 0) + turn * 0.22, -sway * 0.6 + shift - p.flinchSide * fl * 0.24);
       put(M.torso, n, mChest, p.shirt);
       if (p.bag) put(this.mesh.bag, nb++, mChest, p.arch === 'kid' || p.arch === 'tourist' ? p.propC.equals(p.shirt) ? p.pants : p.propC : p.pants);
       const fit = p.fit;
@@ -1316,6 +1334,7 @@ export class Crowd implements Actor {
       if (kind === 1) hy = Math.sin(p.idleT * 0.9) * 0.9 * idle;
       if (kind === 0) hx = 0.45 * idle;
       if (p.state === 'dive' || p.state === 'down') hx = -0.4;
+      else if (Math.abs(p.look) > 0.01) hy = hy * (1 - Math.min(1, Math.abs(p.look) * 2)) + p.look * 0.85;
       if (rp) { hx += rp.hx; if (!isNaN(rp.hy)) hy = rp.hy; }
       if (p.talk > 0) { hx -= p.talk * 0.2; hy += Math.sin(T * 5 + p.act) * p.talk * 0.12; } // chin up on every syllable
       if (!rp && p.state !== 'dive' && p.state !== 'down') {
@@ -1376,6 +1395,9 @@ export class Crowd implements Actor {
           const ta = p.cheerHow === 0 ? -0.55 + Math.abs(Math.sin(T * 14 + p.act)) * 0.38 : 0.35;
           sh += (ts - sh) * c; el += (te - el) * c; ab += (ta - ab) * c;
         }
+        // hands up at a start; braced under them when they're down
+        if (fl > 0.01) { sh += (-1.1 - sh) * fl; el += (-1.5 - el) * fl; ab += (0.5 - ab) * fl; }
+        if (p.state === 'getup') { const b = Math.max(0, 1 - upK * 1.7); sh = sh * (1 - b) - 1.5 * b; el = el * (1 - b) - (0.15 + (1 - b) * 0.9) * b; ab += 0.12 * b; if (side === 1) { const h = knee1 * (1 - b); sh -= 0.75 * h; el -= 0.5 * h; } }
         // fling arms up when diving
         sh = sh * (1 - p.arms) - 2.8 * p.arms + Math.sin(p.phase * 2 + side) * 0.4 * p.arms;
         el = el * (1 - p.arms) - 0.3 * p.arms;
@@ -1395,8 +1417,10 @@ export class Crowd implements Actor {
         let kn = (0.08 + 0.95 * Math.pow(Math.max(0, c1), 1.6) * (A / 0.4)) * g * (run ? 1.7 : 1);
         let an = -(th + kn) * 0.85 + (c1 < 0 && s1 < 0 ? 0.25 * -s1 * g : 0);
         if (idle > 0.5 && kind >= 0) { th = side * shift * 1.5; kn = 0.04 + (side === 1 ? Math.max(0, shift) : Math.max(0, -shift)) * 3; an = -(th + kn); }
-        if (p.state === 'dive') { th = -0.5 + Math.sin(p.phase + side) * 0.5; kn = 0.9; an = 0; }
-        if (p.state === 'getup') { th = -1.0 * crouch / 0.18; kn = 1.6 * crouch / 0.18; an = -(th + kn); }
+        if (p.state === 'dive') { th = (side === 1 ? 0.3 : -0.55) + Math.sin(p.phase + side) * 0.28; kn = side === 1 ? 0.35 : 1.15; an = 0.4; }
+        // sprawled, one knee drawn up
+        if (p.state === 'down') { th = side === 1 ? 0.05 : -0.5; kn = side === 1 ? 0.12 : 1.0; an = 0.5; }
+        if (p.state === 'getup') { const lead = side === 1 ? 1 : 0.35, was = side === 1 ? 0.05 : -0.5, z = Math.max(0, 1 - upK * 3); th = -1.45 * knee1 * lead + was * z + (side === 1 ? 0 : 0.35 * knee1); kn = (side === 1 ? 1.75 : 1.5) * knee1 + (side === 1 ? 0.12 : 1) * z; an = -(th + kn) * 0.8; }
         const li = side === 1 ? 0 : 1;
         if (rp && rp.legs) { th = rp.th[li]; kn = rp.kn[li]; an = -(th + kn) * 0.85; }
         const hip = joint(mA, mHip, side * 0.1, 0, 0, th, 0, side * (0.03 + (rp ? rp.la[li] : 0)));
