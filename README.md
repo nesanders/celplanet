@@ -1232,6 +1232,11 @@ an icon. Every wall you've hit shows your current tag.
   joints should be; `easePose` in `crowd.ts` gets them there, so nothing snaps. Basketball's played for baskets (`shoot`), and
   whoever's watching joins in. What's in their hands is said there too (`held`), and drawn from `handheld.ts`:
   forks, books, pans, popcorn, a mesh to a kind, for those near enough to see. Ceiling fans and records are `spins` in a room's `Kit`: one mesh to a kind, turned only while the room's drawn.
+- **Who and what moves behind the windows** (`src/render/roomfolk.ts`, `roomlive.ts`): the people in ordinary rooms and shops are
+  painted by the same kit as the slices of life, a few frames to a pose, tops in pure green and legs in pure blue for the wall
+  shader to dye. Nothing's painted twice to make a picture move: a table says which part of it turns, scrolls, sways or
+  flickers, and `live()` in `rooms.ts` looks that part up a little to one side. Curtains glow with their own room's light.
+  What's coded in a wall's colour is read from a flat varying (`vWallC`): blended across the wall, its last bits come out as noise.
 - **Doing a piece** (`src/game/piece.ts` for the rules, `graffiti.ts` for the paint, `hud.ts` for the strip): a few stages in time
   to the tune, dealt out differently each time: SHAKE IT (tap fast), SKETCH (push the way the arrows point), FILL (hold, and
   let go at the end), OUTLINE (taps, on the beat and off it), and SIGN IT, one big one to finish. A street wall gets two and

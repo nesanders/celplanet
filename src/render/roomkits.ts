@@ -212,7 +212,7 @@ export const hangIndex = (h?: Hang) => (h ? HANG.indexOf(h) : -1);
 /** the first five RGBA texels of a room's row in the shader's table, the same for kits and big rooms */
 export interface Shell { wall: string; floor: [number, string, string]; ceil: [number, string]; strip: [number, string]; hang?: Hang }
 const vec = (h: string): [number, number, number] => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
-export const shellRow = (k: Shell, night = 0.55): number[] => [
+export const shellRow = (k: Shell, night = 0.66): number[] => [
   ...vec(k.wall), k.strip[0],
   ...vec(k.floor[1]), k.floor[0],
   ...vec(k.floor[2]), hangIndex(k.hang),

@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { artLayer } from './roomart';
-import { C, F, KIT_COUNT, L, kitRows, shellRow, type Shell } from './roomkits';
-import { sceneRows } from './windowscenes';
+import { BIG_NAMES } from './bigart';
+import { C, F, HANG_LAYER, KIT_COUNT, KIT_LAYERS, L, kitRows, shellRow, type Shell } from './roomkits';
+import { liveRows } from './roomlive';
+import { SCENE_COUNT, sceneRows } from './windowscenes';
 
 // Big rooms: the lobbies, halls, shops, restaurants, studios and stations behind some buildings'
 // lower windows (and behind the shop fronts). Each kind of room is a recipe: its floor, ceiling,
@@ -140,11 +142,13 @@ export const STORE_GENERIC = ['supermarket', 'boutique', 'bookshop', 'electronic
 export const KIT_ROW = RECIPE_NAMES.length + 1;
 /** and the one the slices of life start at (windowscenes.ts) */
 export const SCENE_ROW = KIT_ROW + KIT_COUNT;
+/** and the one that says what moves in each picture (roomlive.ts), four to a row */
+export const LIVE_ROW = SCENE_ROW + SCENE_COUNT;
 let tex: THREE.DataTexture | null = null;
 /** the recipes as a float texture: a row per kind, thirteen RGBA texels of numbers; then a row per room kit, then one per slice of life */
 export function bigRoomTexture() {
   if (tex) return tex;
-  const kits = [...kitRows(), ...sceneRows()], n = KIT_ROW + kits.length, w = 16, a = new Float32Array(w * n * 4);
+  const kits = [...kitRows(), ...sceneRows(), ...liveRows(HANG_LAYER, KIT_LAYERS + BIG_NAMES.length)], n = KIT_ROW + kits.length, w = 16, a = new Float32Array(w * n * 4);
   RECIPE_NAMES.forEach((name, i) => {
     const q = RECIPES[name], mix = (q.mix ?? []).map(bigIndex);
     a.set([

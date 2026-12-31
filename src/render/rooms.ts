@@ -3,9 +3,12 @@ import { keepAlive } from './dispose';
 import type { WallSet } from './layers';
 import { GPU } from '../core/gpu';
 import { SCENE_COUNT } from './windowscenes';
-import { KIT_ROW, SCENE_ROW, STORE_GENERIC, RECIPE_NAMES, bigIndex, bigRoomTexture } from './bigrooms';
+import { KIT_ROW, LIVE_ROW, SCENE_ROW, STORE_GENERIC, RECIPE_NAMES, bigIndex, bigRoomTexture } from './bigrooms';
 import { HANG_LAYER, HOME_KITS, KIT_COUNT } from './roomkits';
-import { ROOM_ART, SCENE_ART } from './roomart';
+import { FOLK_ART, ROOM_ART, SCENE_ART } from './roomart';
+import { FH, FRAME, FRAMES, FW, FX, FY, SILL0, SILL_KINDS } from './roomfolk';
+
+const F = (name: string) => FRAME[name].toFixed(1);
 
 // Interior mapping: the rooms behind the windows. Every 3 x 3.2 m bay of a facade texture is the
 // front of an imaginary box-shaped room; the fragment shader casts the view ray into it and paints
@@ -13,7 +16,7 @@ import { ROOM_ART, SCENE_ART } from './roomart';
 // piece of furniture standing in the room (ten kinds, some that glow: a telly, a lamp, a fish tank)
 // and the ceiling light on or off. Rooms vary in depth and size (one to six bays wide, the odd two-storey loft,
 // and big lobbies, school halls, restaurants and reading rooms on some buildings' lower floors),
-// some lit rooms have someone walking about in them, and very rarely a window shows one of the
+// some lit rooms have someone at something in them (roomfolk.ts), and very rarely a window shows one of the
 // painted slices of life from windowscenes.ts instead. No extra geometry: the
 // parallax comes from the ray maths, so the rooms shift correctly as you skate past. The facade
 // texture's glass mask (streetart.ts) says where the windows are; the pane's own reflection streak
@@ -32,13 +35,20 @@ export const ROOMS = {
 // (what looks into a corner's room, see world/cornerrooms.ts: where in it, its two walls' headings, how
 // far it goes along each, and the texture's place at the corner on either wall, and on a third if any)
 const VERT_DECL = `attribute float aLayer; flat varying float vLayer; varying vec3 vRWPos; varying vec3 vRWNrm;
-attribute vec4 aCorner, aCornerBox; varying vec2 vCorner; flat varying vec4 vCornerWay, vCornerBox; flat varying float vCornerEnd;`;
-const VERT = `vLayer = aLayer; vCorner = aCorner.xy * 0.001; vCornerEnd = aCornerBox.w * 0.01;
+attribute vec4 aCorner, aCornerBox; varying vec2 vCorner; flat varying vec4 vCornerWay, vCornerBox; flat varying float vCornerEnd; flat varying vec3 vWallC;`;
+// (the wall's colour as it was given, not as it's blended across it: what's coded in its last bits would come out as noise)
+const VERT = `
+#ifdef USE_COLOR
+vWallC = color.rgb;
+#else
+vWallC = vec3(1.0);
+#endif
+vLayer = aLayer; vCorner = aCorner.xy * 0.001; vCornerEnd = aCornerBox.w * 0.01;
 { vec2 ch = aCorner.zw * ${((2 * Math.PI) / 65536).toFixed(12)}; vCornerWay = vec4(cos(ch.x), sin(ch.x), cos(ch.y), sin(ch.y)); vCornerBox = vec4(floor(aCornerBox.x / 256.0) * 0.1, mod(aCornerBox.x, 256.0) * 0.1, aCornerBox.yz * 0.01); }
  vRWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vRWNrm = normalize(mat3(modelMatrix) * objectNormal);`;
 
 const FRAG_DECL = `
-varying vec3 vRWPos; varying vec3 vRWNrm; varying vec2 vCorner; flat varying vec4 vCornerWay, vCornerBox; flat varying float vCornerEnd;
+flat varying vec3 vWallC; varying vec3 vRWPos; varying vec3 vRWNrm; varying vec2 vCorner; flat varying vec4 vCornerWay, vCornerBox; flat varying float vCornerEnd;
 uniform sampler2DArray uWalls, uLit, uGlass; flat varying float vLayer; uniform vec2 uDeep; uniform float uRoomNight; uniform float uRoomsOn; uniform float uRoomDepth; uniform float uRoomTime;
 uniform float uStore;
 uniform int uRoomIter;
@@ -47,7 +57,7 @@ uniform float uStoreKinds[24];
 uniform sampler2D uKindSigns;
 vec3 signCol = vec3(0.0); float signHit = 0.0, menuOpen = 0.0;
 uniform highp sampler2DArray uScenes; uniform float uSceneRate; uniform float uSceneForce;
-vec3 roomEmit = vec3(0.0); float roomMask = 0.0;
+vec3 roomEmit = vec3(0.0), paneCol = vec3(0.0); float roomMask = 0.0, paneLit = -1.0; // (paneLit: a curtain's glow; 0 for none, less than nothing for as it's painted)
 float rh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float box2(vec2 p, vec2 lo, vec2 hi) { return step(lo.x, p.x) * step(p.x, hi.x) * step(lo.y, p.y) * step(p.y, hi.y); }
 float capD(vec2 p, vec2 a, vec2 b, float r) { vec2 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)) - r; }
@@ -56,9 +66,45 @@ const vec3 R_INK = vec3(0.012, 0.003, 0.03);
 // ---- the painted room kits (roomkits.ts): layer l at a point in metres, lod from the ray's footprint
 // (from 1000 up, a slice of life's: windowscenes.ts)
 float kitLod = 0.0;
+uniform highp sampler2D uBig;
+vec4 bigP(float k, int c) { return texelFetch(uBig, ivec2(c, int(k + 0.5)), 0); }
+// (what moves in a picture: roomlive.ts. Where to look for what's at m; livePh sets one room off from the next)
+float livePh = 0.0;
+vec2 live(float l, vec2 m) {
+  float row = ${LIVE_ROW}.0 + floor(l / 4.0); int c = int(mod(l, 4.0) + 0.5) * 4;
+  for (int i = 0; i < 2; i++) {
+    vec4 a = bigP(row, c + i * 2);
+    if (a.x < 0.5) return m;
+    vec4 b = bigP(row, c + i * 2 + 1);
+    float t = uRoomTime * b.z + livePh; vec2 q = m - a.yz;
+    if (abs(a.x - 3.0) < 0.5) {
+      if (b.x > 0.0) q.x -= clamp(floor(q.x / b.x + 0.5), 0.0, b.y) * b.x;
+      if (dot(q, q) > a.w * a.w) continue;
+      float cs = cos(t), sn = sin(t);
+      return m - q + vec2(q.x * cs - q.y * sn, q.x * sn + q.y * cs);
+    }
+    if (q.x < 0.0 || q.y < 0.0 || q.x > a.w || q.y > b.x) continue;
+    // (still at its edges, so the frame it's in doesn't bend)
+    float still = clamp(min(min(q.x, a.w - q.x), min(q.y, b.x - q.y)) * 4.0, 0.0, 1.0);
+    if (a.x < 1.5) q.x += sin(t + m.x * 2.0) * b.y * q.y;
+    else if (a.x < 2.5) q = clamp(q + vec2(sin(t + m.y * 4.0), sin(t * 1.4 + m.x * 3.0) * 0.6) * b.y * still, vec2(0.0), vec2(a.w, b.x));
+    else if (a.x < 4.5) q.y = mod(q.y - t, b.x);
+    else if (a.x < 5.5) q.x = mod(q.x + t, a.w);
+    else if (a.x < 6.5) q.y = clamp(q.y - (0.5 + 0.5 * sin(t)) * b.y, 0.0, b.x);
+    else if (a.x < 7.5) { float n = floor(q.x / b.y); q.y = clamp(b.x * 0.5 + (q.y - b.x * 0.5) / (0.45 + 0.55 * abs(sin(t + n * 2.1) * sin(t * 0.7 + n))), 0.0, b.x); }
+    else if (a.x < 8.5) { q.x = clamp(q.x + sin(t + m.y * 9.0) * b.y * q.y / b.x, 0.0, a.w); q.y = min(q.y * (1.08 + 0.1 * sin(t * 1.3)), b.x); }
+    else if (a.x < 9.5) q.x = clamp(q.x + sin(t + floor(m.x * 1.5)) * b.y * (b.x - q.y), 0.0, a.w);
+    else if (a.x < 10.5) { float n = floor(q.x / b.y); q.y = min(q.y / (0.4 + 0.6 * abs(sin(t * 0.6 + n * 1.9) * cos(t * 0.37 + n))), b.x); }
+    else if (a.x < 11.5) q.y = mod(q.y + floor(t) * b.x / b.y, b.x);
+    else q.x = clamp(q.x + sin(t + m.y * 3.0 + m.x * 2.0) * b.y * min(1.0, still * 2.0), 0.0, a.w);
+    return a.yz + q;
+  }
+  return m;
+}
 vec4 kit(float l, vec2 m, float flip) {
+  if (flip > 0.5) m.x = 3.0 - m.x;
+  if (l < 999.0 && kitLod < 3.2) m = live(l, m); // (nobody sees a fish swim from across the square)
   vec2 uv = clamp(m / vec2(3.0, 3.2), 0.004, 0.996);
-  if (flip > 0.5) uv.x = 1.0 - uv.x;
   if (l > 999.0) return textureLod(uScenes, vec3(uv, l - 1000.0), kitLod + log2(float(textureSize(uScenes, 0).x) / float(textureSize(uKits, 0).x)));
   return textureLod(uKits, vec3(uv, l), kitLod);
 }
@@ -117,97 +163,77 @@ float kitCeil(float st, vec2 c, float ft) {
   } else d = max(abs(g.x) - 0.95, abs(g.y) - 0.5);
   return d < 0.0 ? 1.0 : d < max(0.035, ft) ? 2.0 : 0.0;
 }
-// someone up and about in the room: a cel figure in ink outline. Returns which part was hit
-// (0 nothing, 1 skin, 2 top, 3 trousers, 4 hair, 5 ink, 6 a light they wear, 7 shoes); w swings
-// the arms and legs as they walk. (figArms raises the hands toward over the head: dancing,
-// cheering, a yoga pose; figK is whose hair and gear it is)
-float figArms = 0.0, figK = 0.0;
-float figure(vec2 p, float w) {
-  const float o = 0.021;
-  float hk = floor(fract(figK * 7.31) * 6.0);
-  float face = length((p - vec2(0.0, 1.55)) * vec2(1.0, 0.85)) - 0.112;
-  if (face < 0.0 && p.y < 1.605) return abs(p.y - 1.557) < 0.027 && fract(figK * 3.7) < 0.4 ? 6.0 : 1.0;
-  float dh = length((p - vec2(0.0, 1.6)) * vec2(1.0, 1.12)) - 0.13;
-  if (hk > 0.5 && hk < 1.5) dh = min(dh, length(p - vec2(0.0, 1.635)) - 0.185);
-  else if (hk > 1.5 && hk < 2.5) dh = min(dh, length(p - vec2(0.0, 1.78)) - 0.062);
-  else if (hk > 2.5 && hk < 3.5) dh = min(dh, boxD(p, vec2(0.0, 1.46), vec2(0.135, 0.15)));
-  else if (hk > 3.5 && hk < 4.5) dh = min(dh, boxD(p, vec2(0.0, 1.73), vec2(0.03, 0.08)));
-  if (dh < 0.0) return 4.0;
-  if (min(dh, face) < o) return 5.0;
-  if (abs(p.x) < 0.045 && p.y > 1.36 && p.y < 1.46) return 1.0;
-  // hands, then sleeves, each lined where it crosses the body
-  vec2 hl = vec2(-0.25 - 0.03 * w, 0.88 + 0.02 * abs(w)), hr = vec2(0.25 - 0.03 * w, 0.88 + 0.02 * abs(w));
-  hl.x += 0.08 * w; hr.x -= 0.08 * w;
-  hl = mix(hl, vec2(-0.26, 1.9), figArms); hr = mix(hr, vec2(0.26, 1.9), figArms);
-  float hd = min(length(p - hl), length(p - hr)) - 0.055;
-  if (hd < 0.0) return 1.0;
-  float da = min(capD(p, vec2(-0.19, 1.3), hl + vec2(0.0, 0.05), 0.058), capD(p, vec2(0.19, 1.3), hr + vec2(0.0, 0.05), 0.058));
-  if (da < 0.0) return 2.0;
-  if (min(hd, da) < o && (p.y < 1.2 || abs(p.x) > 0.2)) return 5.0;
-  // shoulders and a torso narrowing to the waist
-  float hw = mix(0.15, 0.2, clamp((p.y - 0.88) / 0.44, 0.0, 1.0));
-  float dt = min(length((p - vec2(0.0, 1.3)) * vec2(1.0, 1.9)) - 0.21, max(abs(p.x) - hw, abs(p.y - 1.1) - 0.24));
-  if (dt < 0.0) return fract(figK * 11.3) < 0.35 && abs(p.y - 1.17) < 0.016 ? 6.0 : 2.0;
-  if (dt < o) return 5.0;
-  // hips and legs, the feet a stride apart
-  float dl = min(boxD(p, vec2(0.0, 0.8), vec2(0.155, 0.1)), min(capD(p, vec2(-0.08, 0.78), vec2(-0.09 + 0.12 * w, 0.06), 0.072), capD(p, vec2(0.08, 0.78), vec2(0.09 - 0.12 * w, 0.06), 0.072)));
-  return dl < 0.0 ? (p.y < 0.09 ? 7.0 : 3.0) : dl < o ? 5.0 : 0.0;
-}
 // (the game's own colours, evenly: a hue wheel gave a crowd all in lilac and lime)
 vec3 clothCol(float k) {
   float i = floor(k * 7.999);
   return i < 1.0 ? vec3(1.0, 0.05, 0.25) : i < 2.0 ? vec3(0.02, 0.5, 0.75) : i < 3.0 ? vec3(0.95, 0.6, 0.02) : i < 4.0 ? vec3(0.72, 0.7, 0.82) : i < 5.0 ? vec3(0.28, 0.12, 0.62) : i < 6.0 ? vec3(0.95, 0.25, 0.08) : i < 7.0 ? vec3(0.06, 0.5, 0.33) : vec3(0.09, 0.07, 0.2);
 }
-vec3 figCol(float part, float k, float k2) {
-  vec3 skin = mix(vec3(0.92, 0.66, 0.48), vec3(0.3, 0.15, 0.09), k2);
-  vec3 top = clothCol(k);
-  vec3 legs = k < 0.35 ? vec3(0.05, 0.04, 0.13) : k < 0.7 ? vec3(0.1, 0.13, 0.36) : vec3(0.5, 0.45, 0.55);
-  vec3 hair = k2 > 0.88 ? vec3(1.0, 0.1, 0.35) : k2 > 0.78 ? vec3(0.1, 0.65, 0.8) : k2 > 0.62 ? vec3(0.75, 0.45, 0.12) : vec3(0.05, 0.025, 0.05);
-  return part < 1.5 ? skin : part < 2.5 ? top : part < 3.5 ? legs : part < 4.5 ? hair : part < 5.5 ? R_INK : part < 6.5 ? (k < 0.5 ? vec3(0.05, 0.9, 1.0) : vec3(1.0, 0.85, 0.05)) : vec3(0.8, 0.78, 0.86);
+// ---- who's about (roomfolk.ts): painted people, their tops in pure green and their legs in pure
+// blue for dyeing here. f: which picture of theirs; l: where on it, from their feet
+uniform highp sampler2DArray uFolk;
+vec4 folk(float f, vec2 l, float px) {
+  vec2 uv = (l + vec2(${FX}, ${FY})) / vec2(${FW}, ${FH});
+  if (uv.x < 0.01 || uv.x > 0.99 || uv.y < 0.0 || uv.y > 0.995) return vec4(0.0);
+  return textureLod(uFolk, vec3(uv, f), log2(max(px * float(textureSize(uFolk, 0).x) / ${FW}, 1e-3)));
 }
-// someone standing at x0 (dy 0) or sitting (dy < 0: only what shows above y = cut); s scales them
-// (children); back: seen from behind, all hair. The rgb and whether they were hit.
-vec4 person(vec2 q, float x0, float dy, float s, float w, float k, float cut, float back) {
-  if (q.y < cut) return vec4(0.0);
-  vec2 l = (q - vec2(x0, dy)) / s;
-  figK = k;
-  float part = figure(l, w);
-  if (part < 0.5) return vec4(0.0);
-  if (back > 0.5 && (part < 1.5 || part > 5.5 && part < 6.5) && l.y > 1.42) part = 4.0;
-  // two tones: the side away from the light in shade
-  return vec4(figCol(part, fract(k * 57.0), fract(k * 113.0)) * (l.x > 0.045 && part < 4.5 ? vec3(0.62, 0.58, 0.78) : vec3(1.0)), 1.0);
+vec3 dye(vec3 c, float k) {
+  float a = max(0.0, c.g - max(c.r, c.b)), b = max(0.0, c.b - max(c.r, c.g)), k2 = fract(k * 113.0);
+  vec3 legs = k2 < 0.3 ? vec3(0.08, 0.06, 0.24) : k2 < 0.6 ? vec3(0.1, 0.18, 0.5) : k2 < 0.8 ? vec3(0.75, 0.68, 0.8) : vec3(0.75, 0.32, 0.1);
+  return c - vec3(0.0, a, b) + a * clothCol(fract(k * 57.0)) + b * legs;
 }
 // Who's on a card: people stand, sit, dance… in slots along it, each there or not by the dice. Sets
-// where the one in q's slot is (pAt: x, y, size, stride; pWho: whose looks, cut off below, back
-// turned), and says whether q is anywhere near them (the figure itself is drawn from one place)
-uniform highp sampler2D uBig;
-vec4 bigP(float k, int c) { return texelFetch(uBig, ivec2(c, int(k + 0.5)), 0); }
+// where the one in q's slot is (pAt: x, y, size, which way they face), which picture they're in and
+// whose looks (pWho: picture, dice, cut off below), and says whether q is anywhere near them
 vec4 pAt = vec4(0.0); vec3 pWho = vec3(0.0);
 bool peep(float m, vec2 q, float full, float salt, float W, float h) {
   float tm = uRoomTime;
-  float sw = m < 1.5 ? 1.15 : m < 2.5 ? W / ceil(W / 7.0) : m < 3.5 ? 1.5 : m < 4.5 ? 0.85 : m < 5.5 ? 1.5 : m < 6.5 ? 0.6 : m < 7.5 ? 0.75 : m < 8.5 ? 1.8 : m < 9.5 ? 1.5 : m < 10.5 ? 2.4 : 2.6;
+  float sw = m < 1.5 ? 1.15 : m < 2.5 ? W / ceil(W / 7.0) : m < 3.5 ? 1.5 : m < 4.5 ? 0.95 : m < 5.5 ? 1.5 : m < 6.5 ? 0.66 : m < 7.5 ? 0.8 : m < 8.5 ? 1.8 : m < 9.5 ? 1.5 : m < 10.5 ? 2.4 : m < 11.5 ? 2.6 : W;
   float n = floor(q.x / sw), hh = rh(vec2(n + 0.5, salt) + h * 7.0);
   if (hh > full) return false;
-  float x = (n + 0.5) * sw, y = 0.0, s = mix(0.93, 1.06, fract(hh * 7.0)), w = 0.0, cut = -1.0, back = 0.0;
-  figArms = 0.0;
-  if (m < 1.5) { x += (fract(hh * 13.0) - 0.5) * 0.4 + sin(tm * 0.7 + hh * 20.0) * 0.05; back = step(0.55, fract(hh * 17.0)); }
-  else if (m < 2.5) { // to and fro, a stride while they cross, standing still at either end
+  float x = (n + 0.5) * sw, y = 0.0, s = mix(0.95, 1.06, fract(hh * 7.0)), f = 0.0, d = 1.0, cut = -1.0, h2 = fract(hh * 17.0);
+  float on = step(0.5, fract(tm * 0.45 + hh * 9.0)), sip = step(0.72, fract(tm * 0.16 + hh * 5.0));
+  // (someone at home, or at work: one thing or another, by the room)
+  if (m > 11.5) { float g = fract(h * 91.7); m = m > 12.5 ? (g < 0.4 ? 2.0 : 1.0) : g < 0.26 ? 2.0 : g < 0.5 ? 14.0 : g < 0.68 ? 15.0 : g < 0.8 ? 4.0 : g < 0.88 ? 9.0 : 1.0; x += (h2 - 0.5) * max(0.0, W - 1.6); if (m < 1.5) h2 *= 0.6; }
+  if (m < 1.5) { // stood about: on the phone, talking, with a drink, or with their back to us
+    x += (fract(hh * 13.0) - 0.5) * 0.3; d = fract(hh * 23.0) < 0.5 ? -1.0 : 1.0;
+    f = h2 < 0.2 ? ${F('phone')} + on : h2 < 0.42 ? ${F('chat')} + on : h2 < 0.6 ? ${F('mug')} + sip : ${F('back')} + step(0.8, fract(tm * 0.2 + hh * 3.0));
+  } else if (m < 2.5) { // to and fro, a stride while they cross, stood still at either end
     float ph = tm * (0.12 + 0.1 * hh) + hh * 40.0;
-    x += sin(ph) * (sw * 0.5 - 0.5); w = sin(tm * 5.0 + hh * 9.0) * clamp(abs(cos(ph)) * 2.0, 0.0, 1.0);
-  } else if (m < 3.5) { x += mod(n, 2.0) < 0.5 ? -0.22 : 0.22; y = -0.36; }
-  else if (m < 4.5) { figArms = step(0.5, fract(tm * 0.5 + hh * 3.0)); y = abs(sin(tm * 4.0 + hh * 9.0)) * 0.07; x += sin(tm * 2.0 + hh * 12.0) * 0.06; }
-  else if (m < 5.5) { x += 0.08; y = 0.22 + abs(sin(tm * 6.0 + n)) * 0.06; w = sin(tm * 9.0 + n * 2.0); back = 1.0; }
-  else if (m < 6.5) { y = -0.42; back = 1.0; }
-  else if (m < 7.5) { s *= 0.68; y = abs(sin(tm * 3.0 + hh * 9.0)) * 0.08 * step(0.7, fract(hh * 5.0)); }
-  else if (m < 8.5) { y = -1.42; cut = 0.0; x += sin(tm * 0.3 + hh * 9.0) * 0.4; figArms = step(0.5, fract(tm * 0.6 + hh)); }
-  else if (m < 9.5) figArms = 0.5 + 0.5 * sin(tm * 0.5 + n);
-  else if (m < 10.5) { x += sin(tm * 0.9 + hh * 20.0) * 0.7; w = sin(tm * 8.0 + hh * 5.0); y = abs(sin(tm * 2.2 + hh * 9.0)) * 0.3 * step(0.5, fract(hh * 5.0)); figArms = step(0.2, y); }
-  else { x += sin(tm * 0.3 + hh * 9.0) * 0.7; cut = 1.06; }
-  pAt = vec4(x, y, s, w); pWho = vec3(fract(hh * 31.7 + n * 0.37), cut, back);
+    x = (n + 0.5) * sw + sin(ph) * (sw * 0.5 - 0.6); d = cos(ph) < 0.0 ? -1.0 : 1.0;
+    f = abs(cos(ph)) > 0.3 ? ${F('walk')} + floor(fract(tm * 1.5 + hh) * 4.0) : (h2 < 0.5 ? ${F('phone')} : ${F('chat')}) + on;
+  } else if (m < 3.5) { // sat, two to a table, talking across it
+    d = mod(n, 2.0) < 0.5 ? 1.0 : -1.0; x -= d * 0.2;
+    f = h2 < 0.65 ? ${F('side')} + on : ${F('sit')} + sip;
+  } else if (m < 4.5) { float b = tm * 0.95 + floor(hh * 4.0) * 0.25; f = ${F('dance')} + floor(fract(b) * 4.0); y = abs(sin(b * 12.566)) * 0.05; d = fract(hh * 23.0) < 0.5 ? -1.0 : 1.0; }
+  else if (m < 5.5) { x += 0.08; float b = tm * 2.4 + n * 0.37; y = 0.2 + abs(sin(b * 6.283)) * 0.06; f = ${F('run')} + step(0.5, fract(b)); }
+  else if (m < 6.5) { y = -0.1; f = ${F('seen')} + sip; }
+  else if (m < 7.5) { s *= 0.68; float j = step(0.55, fract(tm * 0.8 + hh * 9.0)); f = ${F('kid')} + j; y = j * abs(sin(tm * 6.0 + hh * 9.0)) * 0.12; }
+  else if (m < 8.5) { y = -1.36 + sin(tm * 1.7 + hh * 9.0) * 0.04; cut = 0.0; x += sin(tm * 0.3 + hh * 9.0) * 0.4; f = ${F('swim')} + step(0.5, fract(tm * 0.8 + hh)); }
+  else if (m < 9.5) f = ${F('yoga')} + step(0.5, fract(tm * 0.09));
+  else if (m < 10.5) { float j = max(0.0, sin(tm * 2.2 + hh * 9.0)) * step(0.4, h2); x += sin(tm * 0.9 + hh * 20.0) * 0.7; y = j * 0.35; f = ${F('play')} + step(0.05, j); }
+  else if (m < 13.5) { x += sin(tm * 0.3 + hh * 9.0) * 0.7; cut = 1.06; float w = floor(tm * 0.35 + hh * 9.0); f = ${F('staff')} + floor(fract(sin(w * 7.7 + hh * 40.0) * 91.7) * 2.99); }
+  else if (m < 14.5) f = ${F('read')} + step(0.8, fract(tm * 0.12 + hh));
+  else { x += sin(tm * 0.25 + hh * 9.0) * 0.35; f = ${F('sweep')} + step(0.5, fract(tm * 0.9)); }
+  pAt = vec4(x, y, s, d); pWho = vec3(floor(fract(hh * 31.7 + n * 0.37) * 3.999) * ${FRAMES}.0 + f, fract(hh * 5.3 + n * 0.61), cut);
   vec2 l = (q - vec2(x, y)) / s;
-  return abs(l.x) < 0.5 && l.y > -0.06 && l.y < 1.86 + 0.25 * figArms;
+  return abs(l.x) < 0.6 && l.y > -0.06 && l.y < 2.14;
 }
 const float STORE_GEN[12] = float[12](${STORE_GENERIC.map((n) => bigIndex(n).toFixed(1)).join(', ')});
+`;
+
+// Is an ordinary room lit, by the same dice as it is below (keep the two the same)? And its light's colour.
+const LIT_ROOM = `
+vec4 roomLight(vec2 id, vec2 seed, float depth, out vec2 rid, out float span, out float dup) {
+  bool officeB = rh(seed * 0.173 + 9.1) < (depth > 4.5 ? 0.75 : 0.1);
+  float bx = floor(id.x / 6.0);
+  bool duplex = !officeB && rh(vec2(bx, floor(id.y * 0.5)) + seed * 2.1) < 0.1;
+  float ry = duplex ? floor(id.y * 0.5) * 2.0 : id.y, sp = rh(vec2(bx, ry) + seed * 1.3);
+  span = officeB ? (sp < 0.3 ? 1.0 : sp < 0.55 ? 2.0 : sp < 0.8 ? 3.0 : 6.0) : (sp < 0.6 ? 1.0 : sp < 0.85 ? 2.0 : 3.0);
+  rid = vec2(floor(id.x / span) * span, ry); dup = duplex ? 1.0 : 0.0;
+  float h2 = rh(rid.yx + 7.3 + seed * 0.7), h3 = rh(rid * 1.7 + 3.1 + seed * 0.3);
+  vec4 k4 = bigP(${KIT_ROW}.0 + (officeB ? ${HOME_KITS}.0 + floor(h2 * ${(KIT_COUNT - HOME_KITS).toFixed(1)} * 0.9999) : floor(h2 * ${HOME_KITS}.0 * 0.9999)), 4);
+  return vec4(k4.rgb, h3 < mix(0.8, k4.a, uRoomNight) ? 1.0 : 0.0);
+}
 `;
 
 const FRAG = `
@@ -224,13 +250,34 @@ if (uRoomsOn > 0.5) {
   // the building's tint seeds the dice, so neighbouring towers differ (and its walls don't: the
   // bays run on round it, each wall's are others, and a room at a bend is the same on both sides)
   // (rounded: the interpolated colour wobbles in the last bits, and the hash would amplify that)
-  vec3 bc = floor(vColor * 255.0 + 0.5) / 255.0;
+  vec3 bc = floor(vWallC * 255.0 + 0.5) / 255.0;
   vec2 seed = bc.rg * 91.0 + bc.b * 37.0;
   // a room at the building's corner, looked into from both its walls, and what the dice know it by
   bool cnr = vCornerBox.x > 0.0;
   float cid = 300.0 + vCornerBox.z * 7.0 + vCornerBox.w * 3.0;
   // (a slice of life draws its curtains back too)
   if (roomMask < 1.0 && gmm.g > 0.5 && roomCls < 0.5 && !cnr && slice(id, seed)) roomMask = far;
+  // Curtains and blinds at night: they glow with the light in the room behind them, or don't; now and
+  // then with the shadow on them of whoever's in there
+  if (uRoomNight > 0.01 && uStore < 0.5 && roomMask < 1.0 && far > 0.5) {
+    paneLit = 0.12; // (its frame and bars stand dark against it)
+    // (a corner's, and those over a big room, are worked out with the room itself, below)
+    if (gmm.g > 0.5 && cnr) roomMask = far;
+    else if (gmm.g > 0.5 && roomCls < 0.5) {
+      vec2 rid; float span, dup; vec4 L = roomLight(id, seed, roomDepth, rid, span, dup);
+      paneLit = 0.0;
+      if (L.a > 0.5) {
+        paneLit = 1.0; paneCol = diffuseColor.rgb * mix(vec3(1.0, 0.86, 0.62), 0.25 + L.rgb, 0.4) * 1.05;
+        float hs = rh(rid * 0.83 + 2.3 + seed * 1.7), W = span * 3.0;
+        if (hs < 0.4 && dup < 0.5) {
+          float ph = uRoomTime * (0.1 + 0.2 * hs) + hs * 90.0, go = step(0.35, abs(cos(ph)));
+          vec2 l = vec2((id.x - rid.x + f.x) * 3.0 - W * 0.5 - sin(ph) * (W * 0.5 - 0.5), f.y * 3.2 - 0.3) / 1.12;
+          if (cos(ph) < 0.0) l.x = -l.x;
+          if (folk((go > 0.5 ? ${F('walk')} + floor(fract(uRoomTime * 1.4) * 4.0) : ${F('chat')} + step(0.5, fract(uRoomTime * 0.5))) + floor(hs * 9.99) * ${FRAMES}.0, l, 0.02).a > 0.5) paneCol *= vec3(0.34, 0.26, 0.42);
+        }
+      }
+    }
+  }
   if (roomMask > 0.0) {
     V /= dist;
     // the wall's own frame: T along increasing u (from screen derivatives, so mirrored walls work), up, into the room
@@ -253,9 +300,9 @@ if (uRoomsOn > 0.5) {
     // its kind in the red's fraction below the 8-bit step and a building number in the green's)
     float bType = 0.0, bVar = 0.0;
     if (uStore > 0.5 || roomCls > 0.5) {
-      bType = floor((fract(vColor.r * 255.0) - 0.25) * 128.0 + 0.5);
-      bVar = floor((fract(vColor.g * 255.0) - 0.25) * 128.0 + 0.5);
-      bc = floor(vColor * 255.0 + 0.1) / 255.0;
+      bType = floor((fract(vWallC.r * 255.0) - 0.25) * 128.0 + 0.5);
+      bVar = floor((fract(vWallC.g * 255.0) - 0.25) * 128.0 + 0.5);
+      bc = floor(vWallC * 255.0 + 0.1) / 255.0;
       seed = bc.rg * 91.0 + bc.b * 37.0 + bVar * 1.37;
     }
     vec2 bay = vec2(3.0, 3.2), gsz = vec2(1.0);
@@ -345,16 +392,28 @@ if (uRoomsOn > 0.5) {
       if (isScene) { s0 = bigP(row, 5); s1 = bigP(row, 6); s2 = bigP(row, 7); }
       // (by day most have a light on)
       lit = isScene || h3 < mix(big ? 0.92 : 0.8, k4.a, uRoomNight);
+      if (!big && !isScene && gmm.r < 0.5 && gmm.g > 0.5 && uRoomNight > 0.01) { paneLit = lit ? 1.0 : 0.0; paneCol = diffuseColor.rgb * mix(vec3(1.0, 0.86, 0.62), 0.25 + k4.rgb, 0.4) * 1.05; }
       float hue = isScene ? 0.0 : big ? (h1 - 0.5) * 0.36 : (floor(fract(h1 * 17.3) * 4.0) - 1.5) * 0.3, v0 = floor(fract(h4 * 9.7) * 2.0);
-      float hit = 0.0, tm = sz.z * 0.55 / d.z, tf = !big && !isScene && lit && h5 > 0.8 ? sz.z * mix(0.3, 0.8, fract(h5 * 31.0)) / d.z : 1e9;
+      livePh = isScene ? 0.0 : h1 * 60.0;
+      float hit = 0.0, tm = sz.z * 0.55 / d.z, tf = !big && !isScene && lit && h5 > 0.68 ? sz.z * mix(0.3, 0.8, fract(h5 * 31.0)) / d.z : 1e9;
       // What stands in it, nearest first: what hangs from the ceiling, then a big room's three cards
       // and the staff behind its counter, or a kit's furniture with someone about before or behind
       // it. (The loop's bound is a uniform, so a compiler can't copy the figure out five times)
       // (nothing's left of the furniture in a window a dozen pixels wide)
       int its = afar > 0.99 ? 0 : big ? uRoomIter : cnr ? min(uRoomIter, 4) : isScene || tf < 1e8 ? 3 : 2;
+      // (a cat, some plants, a goldfish: on a low shelf just inside, in the odd bay)
+      vec2 q = (p + d * (0.16 / d.z)).xy;
+      if (!big && !isScene && !cnr && its > 0 && p.y > -0.02 && q.y < 1.35) {
+        float bi = floor(q.x / 3.0), sh = rh(vec2(bi + 0.7, rid.y) + h4 * 11.0);
+        if (sh < 0.24 && q.x > 0.0 && q.x < sz.x) {
+          float k = floor(fract(sh * 91.0) * ${SILL_KINDS}.0 * 0.999), b = step(0.6, fract(uRoomTime * 0.3 + sh * 50.0));
+          vec4 c = folk(${SILL0}.0 + k * 2.0 + b, vec2(q.x - (bi + 0.5) * 3.0 - (fract(sh * 37.0) - 0.5) * 0.5, q.y), px0);
+          if (c.a > 0.5) { col = c.rgb; glow = lit ? kitGlow(col) : 0.0; t = 0.16 / d.z; hit = 2.0; its = 0; }
+        }
+      }
       for (int it = 0; it < its; it++) {
         float lay = -1.0, who = 0.0, full = 1.0, tc = 1e9, share = 1.0;
-        vec2 q = vec2(0.0); float hh = 0.0, step1 = 0.0;
+        vec2 q = vec2(0.0); float hh = 0.0;
         if (cnr) {
           // (seen from two sides: what stands there stands along the two far walls, and what hangs and
           // whoever's about, in the middle, are turned to whoever's looking. The nearest is kept)
@@ -372,7 +431,6 @@ if (uRoomsOn > 0.5) {
               float ph = uRoomTime * (0.14 + 0.1 * hh) + hh * 40.0;
               who = lit && hh < (big ? 0.85 : it == 3 ? 0.4 : 0.15) ? 1.0 : 0.0;
               at = sz.xz * (0.3 + 0.32 * vec2(fract(hh * 7.0), fract(hh * 13.0))) + vec2(sin(ph), cos(ph)) * 0.35;
-              step1 = sin(uRoomTime * 4.0 + hh * 9.0) * 0.6;
             }
             vec2 w = vCornerWay.xy * (at.x - p.x) + vCornerWay.zw * (at.y - p.z), n = normalize(w + V.xz * dist);
             tc = dot(w, n) / max(dot(V.xz, n), 1e-3);
@@ -388,7 +446,7 @@ if (uRoomsOn > 0.5) {
         else if (big) {
           if (it < 4) { vec4 cr = bigP(mode, 9 + it); lay = cr.x; who = cr.y; full = cr.z; share = cr.a; tc = sz.z * (0.05 + 0.25 * float(it)) / d.z; }
           else if (c7.a > 0.0 && t == tz) { who = 11.0; full = c7.a; tc = tz * 0.998; }
-        } else if ((it == 1) == (tf < tm)) { who = 2.0; tc = tf; }
+        } else if ((it == 1) == (tf < tm)) { who = officeB ? 13.0 : 12.0; tc = tf; }
         else { lay = kl + 1.0; tc = tm; }
         if (tc >= t || (lay < -0.5 && who < 0.5)) continue;
         if (!cnr) q = (p + d * tc).xy;
@@ -405,11 +463,13 @@ if (uRoomsOn > 0.5) {
           if (m.y > 0.02 && m.y < 3.18 && m.x > 0.0 && m.x < 3.0) c = kit(lay, m, isScene ? step(h5, 0.5) : mod(who, 20.0) > 4.5 && mod(who, 20.0) < 5.5 ? 0.0 : step(0.5, rb));
         }
         bool near1 = false;
-        if (cnr) { near1 = who > 0.5 && abs(q.x) < 0.6 && q.y < 2.2; figArms = 0.0; pAt = vec4(0.0, 0.0, mix(0.93, 1.06, fract(hh * 7.0)), step1); pWho = vec3(fract(hh * 31.7), -1.0, 0.0); }
+        if (cnr) { near1 = who > 0.5 && abs(q.x) < 0.6 && q.y < 2.2; float k = fract(hh * 17.0);
+          pAt = vec4(0.0, 0.0, mix(0.95, 1.06, fract(hh * 7.0)), 1.0);
+          pWho = vec3(floor(fract(hh * 31.7) * 3.999) * ${FRAMES}.0 + (k < 0.35 ? ${F('phone')} : k < 0.7 ? ${F('chat')} : ${F('mug')}) + step(0.55, fract(uRoomTime * 0.4 + hh * 9.0)), fract(hh * 5.3), -1.0); }
         else near1 = who > 0.5 && (who < 19.5 || c.a < 0.5) && peep(mod(who, 20.0), q, full, float(it), sz.x, h5);
         if (near1) {
-          vec4 fc = person(q, pAt.x, pAt.y, pAt.z, pAt.w, pWho.x, pWho.y, pWho.z);
-          if (fc.a > 0.5) { col = fc.rgb; t = tc; hit = 2.0; glow = 0.0; if (cnr) continue; break; }
+          vec4 fc = q.y < pWho.z ? vec4(0.0) : folk(pWho.x, (q - pAt.xy) / vec2(pAt.z * pAt.w, pAt.z), px0 * (dist + tc) / dist);
+          if (fc.a > 0.5) { col = dye(fc.rgb, pWho.y); t = tc; hit = 2.0; glow = 0.0; if (cnr) continue; break; }
         }
         if (c.a > 0.5) { col = c.rgb; glow = kitGlow(col); t = tc; hit = 1.0; if (!cnr) break; }
       }
@@ -535,7 +595,7 @@ if (uRoomsOn > 0.5) {
 // wears that kind's sign over every shop window's board, so the sign says what's inside.
 const SIGN_FRAG = `
 if (uStore > 0.5) {
-  float sk = floor((fract(vColor.r * 255.0) - 0.25) * 128.0 + 0.5);
+  float sk = floor((fract(vWallC.r * 255.0) - 0.25) * 128.0 + 0.5);
   float srow = 1.0 - floor(wUv.y * 2.0), sti = mod(floor(wUv.x * 12.0), 12.0);
   vec2 sf = vec2(fract(wUv.x * 12.0), fract(wUv.y * 2.0));
   vec2 bu = vec2((sf.x - 14.0 / 512.0) / (484.0 / 512.0), (sf.y - (1.0 - 100.0 / 360.0)) / (74.0 / 360.0));
@@ -569,7 +629,7 @@ vec2 wUv = vec2(0.0); float roomCls = 0.0, roomDepth = 0.0;
 `;
 const WALL_EMISSIVE = `
 // (by day the windows' glow is turned right down: nothing to look up)
-if (emissive.r > 0.0) totalEmissiveRadiance *= texture(uLit, vec3(wUv, vLayer)).rgb;
+if (emissive.r > 0.0) { totalEmissiveRadiance *= texture(uLit, vec3(wUv, vLayer)).rgb; if (paneLit > -0.5) totalEmissiveRadiance = paneLit > 0.5 ? paneCol * uRoomNight : totalEmissiveRadiance * paneLit; }
 `;
 
 const NO_KINDS = new Array(24).fill(0);
@@ -611,13 +671,14 @@ export function addRooms(m: THREE.MeshToonMaterial, set: WallSet, depth = 3.6, d
     shader.uniforms.uRoomDepth = { value: depth };
     shader.uniforms.uRoomTime = ROOMS.uRoomTime;
     shader.uniforms.uScenes = { value: plain ? null : SCENE_ART.get() };
+    shader.uniforms.uFolk = { value: plain ? null : FOLK_ART.get() };
     shader.uniforms.uSceneRate = ROOMS.uSceneRate;
     shader.uniforms.uSceneForce = ROOMS.uSceneForce;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERT_DECL}`)
       .replace('#include <project_vertex>', `#include <project_vertex>\n${VERT}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${FRAG_DECL}`)
+      .replace('#include <common>', `#include <common>\n${FRAG_DECL}\n${plain ? '' : LIT_ROOM}`)
       .replace('#include <map_fragment>', WALL_MAP)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${SIGN_FRAG}\n${plain ? '' : FRAG}`)
       // lit rooms replace the old flat lit-window glow on the glass
