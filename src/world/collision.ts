@@ -35,6 +35,8 @@ export interface Surface {
   /** soft to everything but this: courts are open to 'games', graveyards to 'trees' */
   open?: 'games' | 'trees';
   name?: string;
+  /** takes away what's drawn of it (a tree or a lamp post a ramp's been built over) */
+  gone?: () => void;
   /** where it is, if it moves: whoever stands on it goes with it (carry.ts) */
   pose?: Pose;
 }
@@ -70,6 +72,7 @@ export class Oriented implements Surface {
   readonly c: number; readonly s: number;
   climb?: THREE.Vector2;
   under?: number;
+  gone?: () => void;
   pose?: Pose;
   from?: number;
   constructor(
@@ -546,6 +549,18 @@ export class World {
     if (!n || Math.hypot(sx, sz) < 1e-3) return false;
     out.set(sx, sz).normalize();
     return true;
+  }
+}
+
+/** no tree or lamp post comes up through a ramp: whatever's in the way of one goes */
+export function clearRamps(w: World) {
+  const seen = new Set<Surface>();
+  for (const cell of w.surfaces.cells) for (const r of cell) if (r instanceof Oriented && (r.name === 'qp' || r.name === 'kicker' || r.name === 'funbox')) seen.add(r);
+  for (const r of seen as Set<Oriented>) for (const s of w.surfaces.query(r.minX - 0.5, r.minZ - 0.5, r.maxX + 0.5, r.maxZ + 0.5)) {
+    if (!s.gone || !(s instanceof Oriented)) continue;
+    const [u, v] = r.local(s.cx, s.cz);
+    if (u < r.u0 - 0.4 || u > r.u1 + 0.4 || v < r.v0 - 0.4 || v > r.v1 + 0.4 || s.base + 1 < r.base || s.base > r.base + 3) continue;
+    s.gone(); w.surfaces.remove(s, s.minX, s.minZ, s.maxX, s.maxZ);
   }
 }
 

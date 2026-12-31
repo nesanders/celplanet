@@ -33,6 +33,8 @@ export interface Walk {
 
 type PedState = 'walk' | 'idle' | 'dive' | 'down' | 'getup' | 'return' | 'gather';
 
+/** how far to one side to go round something, nearest first */
+const SIDES = [0.5, -0.5, 0.9, -0.9, 1.4, -1.4, 2, -2];
 /** seconds to get up off the ground */
 const GETUP = 1.05;
 
@@ -71,6 +73,8 @@ export class Ped {
   cheerT = 0; cheerDur = 1; cheerHow = 0;
   /** how far their head's turned to watch you go by; a flinch as you do, and to which side */
   look = 0; flinch = 0; flinchSide = 1;
+  /** stepped to one side of their line to get by something, how far they mean to, and when they next look */
+  by = 0; byT = 0; byCd = 0;
   /** 0 striding .. 1 standing (blends gait into the idle pose) */
   still = 0;
   /** member of a gathering: what they're doing there, and where */
@@ -991,7 +995,7 @@ export class Crowd implements Actor {
       if (d > this.radius || d < minD) continue;
       if (minD > 0 && tries < 7 && (this.pt.x - px) * fx + (this.pt.z - pz) * fz > 0 && d < 70) continue;
       p.active = true; p.walk = w; p.s = s; p.dir = this.rnd() < 0.5 ? 1 : -1;
-      p.off = (this.rnd() - 0.5) * 1.4;
+      p.off = (this.rnd() - 0.5) * 1.4; p.by = p.byT = 0;
       p.speed = p.baseSpeed * (0.92 + this.rnd() * 0.16);
       p.state = this.rnd() < 0.12 && p.arch !== 'jogger' ? 'idle' : 'walk'; p.t = 2 + this.rnd() * 6;
       p.still = p.state === 'idle' ? 1 : 0;
@@ -1004,10 +1008,29 @@ export class Crowd implements Actor {
     return false;
   }
 
+  /** a tree, a bench or a hydrant in the way: round it, and back to where they were walking */
+  private sidestep(p: Ped, dt: number) {
+    if ((p.byCd -= dt) <= 0) {
+      p.byCd = 0.2 + p.act % 0.1;
+      const free = (o: number) => {
+        for (const a of [-0.35, 0.4, 1.3]) {
+          const s = p.s + p.dir * a; if (s < 0 || s > p.walk.len) continue;
+          this.at(p.walk, s, this.pt);
+          if (this.world.groundAt(this.pt.x - this.pt.dz * p.dir * o, this.pt.z + this.pt.dx * p.dir * o, this.pt.y + 0.3) - this.pt.y > 0.22) return false;
+        }
+        return true;
+      };
+      // (stay round this side of it until it's past)
+      if (free(p.off)) p.byT = 0;
+      else if (!p.byT || !free(p.off + p.byT)) p.byT = SIDES.find((o) => free(p.off + o * (p.off > 0 ? -1 : 1)))! * (p.off > 0 ? -1 : 1) || 0;
+    }
+    const d = p.byT - p.by; p.by += Math.max(-1.7 * dt, Math.min(1.7 * dt, d));
+  }
   private place(p: Ped) {
     this.at(p.walk, p.s, this.pt);
     const nx = -this.pt.dz * p.dir, nz = this.pt.dx * p.dir;
-    p.x = this.pt.x + nx * p.off; p.y = this.pt.y; p.z = this.pt.z + nz * p.off;
+    const off = p.off + p.by;
+    p.x = this.pt.x + nx * off; p.y = this.pt.y; p.z = this.pt.z + nz * off;
     p.yawT = Math.atan2(this.pt.dx * p.dir, this.pt.dz * p.dir);
   }
   /** knocked flying in a room: along whatever's in the way rather than through it */
@@ -1161,6 +1184,7 @@ export class Crowd implements Actor {
           // ease between striding and standing; idle fidgets run on their own clock
           p.still += ((p.state === 'idle' ? 1 : 0) - p.still) * Math.min(1, dt * 5);
           p.idleT += dt;
+          this.sidestep(p, dt);
           this.place(p);
           if (p.cheerT > 0) { p.cheerT -= dt; p.yawT = Math.atan2(px - p.x, pz - p.z); }
           this.steer(p, dt);
@@ -1222,7 +1246,7 @@ export class Crowd implements Actor {
             break;
           }
           this.at(p.walk, p.s, this.pt);
-          const tx = this.pt.x + -this.pt.dz * p.dir * p.off, tz = this.pt.z + this.pt.dx * p.dir * p.off;
+          const tx = this.pt.x + -this.pt.dz * p.dir * (p.off + p.by), tz = this.pt.z + this.pt.dx * p.dir * (p.off + p.by);
           const dx = tx - p.x, dz = tz - p.z, l = Math.hypot(dx, dz);
           if (l < 0.25) { p.state = 'walk'; p.t = 6 + this.rnd() * 10; break; }
           const step = Math.min(l, p.speed * 1.2 * dt);
@@ -1298,7 +1322,10 @@ export class Crowd implements Actor {
       const sway = sn * 0.045 * g;
       const lean = (run ? 0.16 : 0.05) * g + p.slouch;
       q.setFromAxisAngle(UP, p.yaw + (rp ? rp.spin : 0));
-      q2.setFromAxisAngle(XA, p.pitch + (rp ? rp.pitch : 0));
+      // (laid out along the slope they've landed on)
+      let along = 0;
+      if (p.pitch > 0.5 && p.state !== 'dive') { const L = 1.5 * p.scale, gx = p.x + Math.sin(p.yaw) * L, gz = p.z + Math.cos(p.yaw) * L, r = this.world.groundAt(gx, gz, p.y + 0.5) - p.y; if (Math.abs(r) < 0.8) along = Math.atan2(r, L) * Math.min(1, p.pitch / 1.5); }
+      q2.setFromAxisAngle(XA, p.pitch - along + (rp ? rp.pitch : 0));
       q.multiply(q2);
       if (rp && rp.roll) { q2.setFromAxisAngle(ZA, rp.roll); q.multiply(q2); }
       // a little unsteady on their feet
@@ -1326,8 +1353,11 @@ export class Crowd implements Actor {
       put(M.torso, n, mChest, p.shirt);
       if (p.bag) put(this.mesh.bag, nb++, mChest, p.arch === 'kid' || p.arch === 'tourist' ? p.propC.equals(p.shirt) ? p.pants : p.propC : p.pants);
       const fit = p.fit;
-      if (fit?.coat) wput('coat', mHip, p.coatC);
-      else if (fit?.skirt) wput('skirt', mHip, p.pants);
+      if (fit?.coat || fit?.skirt) {
+        // (lying down it's flattened under them)
+        const flat = p.state === 'dive' ? 0 : Math.max(0, Math.min(1, p.pitch / 1.4)), m = flat > 0.02 ? mTmp.copy(mHip).multiply(mPart.makeScale(1, 1, 1 - 0.6 * flat)) : mHip;
+        if (fit.coat) wput('coat', m, p.coatC); else wput('skirt', m, p.pants);
+      }
       if (fit?.scarf) wput('scarf', mChest, p.scarfC);
       // head: steady while the shoulders turn; looks about, or down at a phone
       let hy = sn * 0.18 * g, hx = 0;
@@ -1399,8 +1429,10 @@ export class Crowd implements Actor {
         if (fl > 0.01) { sh += (-1.1 - sh) * fl; el += (-1.5 - el) * fl; ab += (0.5 - ab) * fl; }
         if (p.state === 'getup') { const b = Math.max(0, 1 - upK * 1.7); sh = sh * (1 - b) - 1.5 * b; el = el * (1 - b) - (0.15 + (1 - b) * 0.9) * b; ab += 0.12 * b; if (side === 1) { const h = knee1 * (1 - b); sh -= 0.75 * h; el -= 0.5 * h; } }
         // fling arms up when diving
-        sh = sh * (1 - p.arms) - 2.8 * p.arms + Math.sin(p.phase * 2 + side) * 0.4 * p.arms;
-        el = el * (1 - p.arms) - 0.3 * p.arms;
+        // (thrown out ahead, and once they're flat, along the ground and not into it)
+        const flat = Math.max(0, Math.min(1, p.pitch / 1.4));
+        sh = sh * (1 - p.arms) - (2.8 + 0.42 * flat) * p.arms + Math.sin(p.phase * 2 + side) * 0.4 * p.arms * (1 - flat);
+        el = el * (1 - p.arms) - 0.3 * p.arms * (1 - flat);
         const shoulder = joint(mA, mChest, side * RIG.shoulderX, RIG.shoulderY - CHEST_Y, 0, sh, 0, side * (ab + p.arms * 0.3));
         put(M.upperArm, k, shoulder, p.shirt);
         const elbow = joint(mB, shoulder, 0, -RIG.upper, 0, el, 0, 0);
@@ -1419,8 +1451,8 @@ export class Crowd implements Actor {
         if (idle > 0.5 && kind >= 0) { th = side * shift * 1.5; kn = 0.04 + (side === 1 ? Math.max(0, shift) : Math.max(0, -shift)) * 3; an = -(th + kn); }
         if (p.state === 'dive') { th = (side === 1 ? 0.3 : -0.55) + Math.sin(p.phase + side) * 0.28; kn = side === 1 ? 0.35 : 1.15; an = 0.4; }
         // sprawled, one knee drawn up
-        if (p.state === 'down') { th = side === 1 ? 0.05 : -0.5; kn = side === 1 ? 0.12 : 1.0; an = 0.5; }
-        if (p.state === 'getup') { const lead = side === 1 ? 1 : 0.35, was = side === 1 ? 0.05 : -0.5, z = Math.max(0, 1 - upK * 3); th = -1.45 * knee1 * lead + was * z + (side === 1 ? 0 : 0.35 * knee1); kn = (side === 1 ? 1.75 : 1.5) * knee1 + (side === 1 ? 0.12 : 1) * z; an = -(th + kn) * 0.8; }
+        if (p.state === 'down') { th = side === 1 ? 0.06 : 0.02; kn = side === 1 ? 0.1 : 0.75; an = 0.5; }
+        if (p.state === 'getup') { const lead = side === 1 ? 1 : 0.35, was = side === 1 ? 0.06 : 0.02, z = Math.max(0, 1 - upK * 3); th = -1.45 * knee1 * lead + was * z + (side === 1 ? 0 : 0.35 * knee1); kn = (side === 1 ? 1.75 : 1.5) * knee1 + (side === 1 ? 0.12 : 1) * z; an = -(th + kn) * 0.8; }
         const li = side === 1 ? 0 : 1;
         if (rp && rp.legs) { th = rp.th[li]; kn = rp.kn[li]; an = -(th + kn) * 0.85; }
         const hip = joint(mA, mHip, side * 0.1, 0, 0, th, 0, side * (0.03 + (rp ? rp.la[li] : 0)));

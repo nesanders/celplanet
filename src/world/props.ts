@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { nearOnly } from '../render/nearinst';
+import { nearOnly, type NearInstances } from '../render/nearinst';
 import type { MapData, Road } from '../geo/mapdata';
 import { World, Oriented, Rail, Grid, type Surface } from './collision';
 import { Batcher } from './batcher';
@@ -396,12 +396,15 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
   yield;
   const pineNear = conifer(9, true), pineGeo = conifer(6, false);
   const solid = trees.length;
+  // (each can be taken out again, should a ramp be put where it is)
+  const put: NearInstances[][] = [[], [], []], slot: number[] = [], none = new THREE.Matrix4().makeScale(0, 0, 0);
+  const plant = (o: Oriented, i: number, needle: boolean) => { o.gone = () => { for (const n of put[0]) n.setMatrix(i, none); for (const n of put[needle ? 2 : 1]) n.setMatrix(slot[i], none); }; world.add(o); };
   for (const [x, z, sc, needle] of dense) {
     yield;
     trees.push([x, z, sc, needle, needle]);
     // just the trunk is solid (thin, so there's room to weave between them)
     const y = world.terrainAt(x, z), r = 0.15 * sc;
-    world.add(new Oriented(x, z, 0, y, -r, r, -r, r, () => 2.4 * sc, 'tree'));
+    plant(new Oriented(x, z, 0, y, -r, r, -r, r, () => 2.4 * sc, 'tree'), trees.length - 1, needle);
   }
   const nBroad = trees.filter((t) => !t[3]).length, nPine = trees.length - nBroad;
   const trunks = new THREE.InstancedMesh(trunkGeo, toon(0x7a4a3a, { wind: 'trunk' }), trees.length);
@@ -421,7 +424,7 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
     const y = world.terrainAt(x, z);
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28);
     m.compose(ps.set(x, y, z), q, sc.set(s, s * (0.9 + rnd() * 0.3), s));
-    trunks.setMatrixAt(i, m);
+    trunks.setMatrixAt(i, m); slot[i] = needle ? pi : bi;
     if (needle) {
       pines.setMatrixAt(pi, m);
       pines.setColorAt(pi++, new THREE.Color(pineGreens[Math.floor(rnd() * pineGreens.length)]));
@@ -430,7 +433,7 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
       // the odd cherry tree in spring pink; in autumn the deciduous ones go gold and red
       crowns.setColorAt(bi++, new THREE.Color(autumn && !evergreen ? fall[Math.floor(rnd() * fall.length)] : greens[rnd() < 0.06 ? 5 : Math.floor(rnd() * 5)]));
     }
-    if (i < solid) world.add(new Oriented(x, z, 0, y, -0.28 * s, 0.28 * s, -0.28 * s, 0.28 * s, () => 2.4 * s, 'tree'));
+    if (i < solid) plant(new Oriented(x, z, 0, y, -0.28 * s, 0.28 * s, -0.28 * s, 0.28 * s, () => 2.4 * s, 'tree'), i, needle);
   });
   // the shapely ones close by, plainer ones from there on
   const LEAFY = detail >= 1 ? 75 : 40;
@@ -442,9 +445,9 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
       near.instanceMatrix.copy(im.instanceMatrix); near.instanceColor = im.instanceColor!.clone() as THREE.InstancedBufferAttribute; near.boundingSphere = im.boundingSphere!.clone();
       // (the plain ones throw the shadows for both)
       near.userData.noSun = true;
-      group.add(near); nearOnly(near, LEAFY);
+      group.add(near); put[im === crowns ? 1 : 2].push(nearOnly(near, LEAFY));
     }
-    nearOnly(im, 450, fine ? LEAFY : 0);
+    put[im === trunks ? 0 : im === crowns ? 1 : 2].push(nearOnly(im, 450, fine ? LEAFY : 0));
   }
   // long grass: three crossed blades; reeds: a bunch of tall stalks with dark heads
   if (tufts.length) {
@@ -582,13 +585,14 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
   const poles = new THREE.InstancedMesh(poleGeo, toon(0x4a4070), lamps.length);
   const headMat = toon(0xfff3c4, { emissive: 0xffe08a, emissiveIntensity: 0 });
   const heads = new THREE.InstancedMesh(headGeo, headMat, lamps.length);
+  const lit: NearInstances[] = [];
   lamps.forEach(([x, z, yaw], i) => {
     const y = world.terrainAt(x, z);
     m.compose(ps.set(x, y, z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), sc.set(1, 1, 1));
     poles.setMatrixAt(i, m); heads.setMatrixAt(i, m);
-    world.add(new Oriented(x, z, 0, y, -0.14, 0.14, -0.14, 0.14, () => 6, 'lamp'));
+    const o = new Oriented(x, z, 0, y, -0.14, 0.14, -0.14, 0.14, () => 6, 'lamp'); o.gone = () => { for (const n of lit) n.setMatrix(i, none); }; world.add(o);
   });
-  for (const im of [poles, heads]) { im.computeBoundingSphere(); group.add(im); nearOnly(im, 220); }
+  for (const im of [poles, heads]) { im.computeBoundingSphere(); group.add(im); lit.push(nearOnly(im, 220)); }
   // pools of warm light on the pavement under each lamp, faded in at night
   const poolTex = (() => {
     const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -608,7 +612,7 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
     pools.setMatrixAt(i, m);
   });
   pools.visible = false; pools.renderOrder = 2;
-  if (lamps.length) { pools.computeBoundingSphere(); group.add(pools); nearOnly(pools, 160); }
+  if (lamps.length) { pools.computeBoundingSphere(); group.add(pools); lit.push(nearOnly(pools, 160)); }
 
   // ---- walls (ledges you can grind), hedges, fences and crash barriers
   const wallMat = toon(0xe6dccd, { bands: 3 });

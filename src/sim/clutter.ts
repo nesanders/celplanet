@@ -333,6 +333,8 @@ export interface Item {
   /** hit cooldown */
   cd: number;
   dirty: boolean;
+  /** how it stands at home, where the ground slopes */
+  hq?: THREE.Quaternion;
   /** afloat on a river or lake */
   wet?: boolean;
   /** the ten pins it's one of, and whether it's been counted down yet */
@@ -344,7 +346,7 @@ const floats = (d: { id: string; mat: Mat }) => d.id !== 'plant' && (d.mat === '
 
 interface Fixed { k: number; x: number; y: number; z: number; ang: number; r: number; cd: number; spray: number }
 
-const DOWN = new THREE.Vector3(0, -1, 0);
+const DOWN = new THREE.Vector3(0, -1, 0), UPW = new THREE.Vector3(0, 1, 0), under = new THREE.Vector3(), v3 = new THREE.Vector3();
 const AXES = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, -1)];
 const WATER = [new THREE.Color(0xbfefff), new THREE.Color(0xffffff), new THREE.Color(0x6fd0ff)];
 const PAPER = [new THREE.Color(0xf4f0e6), new THREE.Color(0xffffff), new THREE.Color(0xd8d4c8)];
@@ -635,6 +637,11 @@ export class Clutter implements Actor {
           q: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -p.ang), w: new THREE.Vector3(), sy: 1, st: 0,
           hx, hy, hz, home: [p.x, y0 + hy, p.z, -p.ang], scored: false, ground: true, slow: 0, tipped: false, dirty: true, cd: 0,
         };
+        // on a slope it stands with it, all of its underside on the ground
+        if (p.y === undefined) {
+          world.normalAt(p.x, p.z, nrm, y0 + 0.4);
+          if (nrm.y < 0.9995 && nrm.y > 0.8) { it.q.premultiply(qb.setFromUnitVectors(UPW, nrm)); it.hq = it.q.clone(); it.home[1] = it.y = y0 + this.support(it, nrm); }
+        }
         this.items.push(it);
         if (p.rack) { let k = racks.get(p.rack); if (!k) { racks.set(p.rack, (k = { pins: [], down: 0, t: 0, said: false, x: p.x, z: p.z })); this.racks.push(k); } k.pins.push(it); it.rack = k; }
         const key = this.cell(p.x, p.z);
@@ -706,14 +713,14 @@ export class Clutter implements Actor {
     else { mesh.setMatrixAt(it.idx, mtx); mesh.instanceMatrix.needsUpdate = true; }
   }
 
-  /** how far below its centre the lowest corner of the bounding box sits, at the current orientation */
-  private support(it: Item) {
+  /** how far below its centre the lowest corner of the bounding box sits, at the current orientation (`n`: how far over a slope its centre has to be, for none of it to be in it) */
+  private support(it: Item, n: THREE.Vector3 = UPW) {
     let m = 0;
     for (let i = 0; i < 8; i++) {
       v1.set(i & 1 ? it.hx : -it.hx, (i & 2 ? it.hy : -it.hy) * it.sy, i & 4 ? it.hz : -it.hz).applyQuaternion(it.q);
-      if (-v1.y > m) m = -v1.y;
+      const d = -v1.dot(n); if (d > m) m = d;
     }
-    return m;
+    return m / Math.max(0.3, n.y);
   }
 
   /** bobbing and drifting on the water; false once it has washed up somewhere dry */
@@ -874,7 +881,7 @@ export class Clutter implements Actor {
   /** back where it belongs, as if nothing had happened */
   private home(it: Item) {
     const i = this.active.indexOf(it); if (i >= 0) this.active.splice(i, 1);
-    it.x = it.home[0]; it.y = it.home[1]; it.z = it.home[2]; it.q.setFromAxisAngle(v2.set(0, 1, 0), it.home[3]);
+    it.x = it.home[0]; it.y = it.home[1]; it.z = it.home[2]; if (it.hq) it.q.copy(it.hq); else it.q.setFromAxisAngle(v2.set(0, 1, 0), it.home[3]);
     it.wet = false; it.sy = 1; it.st = 0; it.scored = false; it.tipped = false; it.vx = it.vy = it.vz = 0; it.w.set(0, 0, 0); it.cd = 0;
     if (it.rack && it.down) { it.down = false; it.rack.down--; }
     this.write(it); this.displaced.delete(it);
@@ -950,8 +957,10 @@ export class Clutter implements Actor {
       const sup = this.support(it);
       const foot = it.y - sup;
       // walls: bounce back off anything much taller than where it stands
-      const gN = world.groundAt(nx, nz, foot + 0.3);
-      if (gN - foot > 0.35 || Math.abs(nx) > world.half - 0.5 || Math.abs(nz) > world.half - 0.5) {
+      // (it's the front of it that gets there, not the middle)
+      const go = Math.hypot(it.vx, it.vz), e = go > 0.2 ? Math.min(0.45, Math.max(Math.min(it.hx, it.hz), 0.05)) : 0;
+      const gN = e ? world.groundAt(nx + (it.vx / go) * e, nz + (it.vz / go) * e, foot + 0.3) : world.groundAt(nx, nz, foot + 0.3);
+      if (gN - foot > 0.35 + e * 0.8 || Math.abs(nx) > world.half - 0.5 || Math.abs(nz) > world.half - 0.5) {
         const hs = Math.hypot(it.vx, it.vz);
         it.vx *= -0.35; it.vz *= -0.35;
         if (hs > 3) this.sound(ses, def.mat, v1.set(it.x, it.y, it.z), hs / 12);
@@ -959,8 +968,11 @@ export class Clutter implements Actor {
       it.y += it.vy * dt;
       const gy = world.groundAt(it.x, it.z, it.y - sup + 0.3);
       it.ground = false;
-      if (it.y - sup <= gy) {
-        it.y = gy + sup;
+      // on a ramp or a hill it's the slope it has to be clear of, not the level
+      let rest = sup; under.copy(UPW);
+      if (it.y - sup <= gy + 0.5) { world.normalAt(it.x, it.z, under, it.y - sup + 0.3); if (under.y < 0.35) under.copy(UPW); else if (under.y < 0.9995) rest = this.support(it, under); }
+      if (it.y - rest <= gy) {
+        it.y = gy + rest;
         if (it.vy < -2.5 && !paper) {
           it.vy = -it.vy * (def.behave === 'ball' ? 0.62 : 0.22);
           this.sound(ses, def.mat, v1.set(it.x, it.y, it.z), Math.min(1, -it.vy / 8));
@@ -1003,17 +1015,23 @@ export class Clutter implements Actor {
       const slow = it.ground && Math.hypot(it.vx, it.vz) < (rolls ? 0.05 : 0.25) && wl < (def.behave === 'ball' ? 0.5 : 1.5);
       if (slow) {
         it.slow += dt;
+        // an end of it in the side of a ramp or a step: out it comes
+        for (let i = 0; i < 4; i++) {
+          v1.set(i & 1 ? it.hx : -it.hx, 0, i & 2 ? it.hz : -it.hz).applyQuaternion(it.q);
+          const h = Math.hypot(v1.x, v1.z); if (h < 0.02) continue;
+          if (world.groundAt(it.x + v1.x, it.z + v1.z, it.y + 0.3) - gy - Math.max(0, -(v1.x * under.x + v1.z * under.z) / under.y) > 0.06) { const k = Math.min(0.03, h) / h; it.x -= v1.x * k; it.z -= v1.z * k; it.slow = Math.min(it.slow, 0.4); }
+        }
         if (!rolls || it.tipped) {
           let best = AXES[0], bd = -2;
-          for (const ax of AXES) { const d = v2.copy(ax).applyQuaternion(it.q).dot(DOWN); if (d > bd) { bd = d; best = ax; } }
+          for (const ax of AXES) { const d = -v2.copy(ax).applyQuaternion(it.q).dot(under); if (d > bd) { bd = d; best = ax; } }
           v2.copy(best).applyQuaternion(it.q);
-          qb.setFromUnitVectors(v2, DOWN).multiply(it.q);
+          qb.setFromUnitVectors(v2, v3.copy(under).negate()).multiply(it.q);
           it.q.slerp(qb, Math.min(1, dt * 8));
           it.w.multiplyScalar(0.8);
         }
         if (it.slow > 0.5) {
           it.vx = it.vz = it.vy = 0; it.w.set(0, 0, 0);
-          it.y = world.groundAt(it.x, it.z, it.y) + this.support(it);
+          it.y = world.groundAt(it.x, it.z, it.y) + this.support(it, under);
           it.st = 2;
           this.active.splice(a, 1);
         }

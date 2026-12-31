@@ -8,6 +8,7 @@ import type { Elevation } from '../world/bridges';
 import type { Actor, Session } from '../game/session';
 import type { DensityMap } from './density';
 import { Streets, type Seg } from './streets';
+import { plant } from '../game/contact';
 import { CharacterModel, type Look, type Outfit } from '../game/character';
 import type { AnimInput } from '../game/anim';
 import { blobShadowMaterial } from '../render/fx';
@@ -227,7 +228,10 @@ export class Gangs implements Actor {
         const rx = -Math.cos(yaw), rz = Math.sin(yaw);
         let nx = x + rx * (r.side + r.dodge), nz = z + rz * (r.side + r.dodge);
         const dpx = nx - pp.x, dpz = nz - pp.z, dp = Math.hypot(dpx, dpz);
-        const want = dp < 2.4 ? Math.sign(dpx * rx + dpz * rz || 1) * (2.4 - dp) * 1.5 : 0;
+        let want = dp < 2.4 ? Math.sign(dpx * rx + dpz * rz || 1) * (2.4 - dp) * 1.5 : 0;
+        // round a lamp post, a parked ramp or the corner of a building: over towards the line, or past it
+        const fx = Math.sin(yaw), fz = Math.cos(yaw), free = (o: number) => { for (const a of [0, 1.6, 3.2]) if (this.world.groundAt(x + rx * o + fx * a, z + rz * o + fz * a, y + 0.6) - y > 0.7) return false; return true; };
+        if (!want && Math.hypot(x - pp.x, z - pp.z) < this.viewDist && !free(r.side)) want = [0, -r.side * 0.6, 1.8, -1.8, 2.8, -2.8].map((o) => o - r.side).find((o) => free(r.side + o)) ?? 0;
         r.dodge += (want - r.dodge) * Math.min(1, dt * 4);
         nx = x + rx * (r.side + r.dodge); nz = z + rz * (r.side + r.dodge);
         const moved = Math.hypot(nx - r.x, nz - r.z);
@@ -287,6 +291,7 @@ export class Gangs implements Actor {
       r.model.root.position.set(r.x, r.y, r.z);
       r.model.root.rotation.y = r.yaw;
       r.model.update(dt, r.anim);
+      if (d < 45) plant(r.model, this.world, r.x, r.gy, r.z, dt, r.hop >= 0);
       r.shadow.position.set(r.x, r.gy + 0.03, r.z);
     });
   }

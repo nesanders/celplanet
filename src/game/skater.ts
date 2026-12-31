@@ -6,6 +6,7 @@ import { GroundTricks } from './groundtricks';
 import { Blades, bladesAt, CLIMB, CLIMB_MAX, HOP, ledge, letGo, SWAP, WALK } from './onfoot';
 import { Rail, WallSeg, type Updraft, type World } from '../world/collision';
 import { Booster } from './booster';
+import { clearance } from './contact';
 import { CharacterModel, Look } from './character';
 import type { AnimInput, GrindStyle } from './anim';
 import { SkateCtx, Intent, emptyIntent } from './types';
@@ -1438,24 +1439,25 @@ export class Skater {
   private contactY = 0;
 
   private groundContact(dt: number, ctx: SkateCtx) {
-    const m = this.model, w = ctx.world;
+    const m = this.model, w = ctx.world, P = this.pos;
     let target = 0;
-    if (this.state === 'skate' && this.grounded) {
+    const down = this.state === 'stun' && this.grounded, on = this.state === 'skate' && this.grounded;
+    if (on || down) {
       m.root.updateMatrixWorld(true);
-      let clear = Infinity;
-      for (const f of [m.footL, m.footR]) {
-        for (const z of [-0.105, 0.195]) {
-          tmp.set(0, this.model.look.onFoot ? -0.17 : -0.248, z); f.localToWorld(tmp);
-          const g = w.groundAt(tmp.x, tmp.z, this.pos.y + 0.3);
-          if (g - this.pos.y > 1) continue;
-          clear = Math.min(clear, tmp.y - g);
-        }
-      }
-      if (clear < Infinity) target = THREE.MathUtils.clamp(-clear, (this.ground.on && this.ground.on.kind !== 'dance') || m.animator.deep ? -0.4 : -0.06, 0.32);
+      // (on hands and knees, or sat down, it's whatever's lowest that's on the ground)
+      const c = clearance(m, w, P.x, P.y, P.z, !down);
+      if (c < Infinity) target = THREE.MathUtils.clamp(-c, down || (this.ground.on && this.ground.on.kind !== 'dance') || m.animator.deep ? -0.5 : -0.06, down ? 0.6 : 0.32);
     }
     const k = target > this.contactY ? 30 : 12;
     this.contactY += (target - this.contactY) * Math.min(1, dt > 0 ? dt * k : 1);
-    m.root.position.y += this.contactY;
+    // off along the way they're stood, which on a ramp isn't up
+    tmp.set(0, 1, 0).applyQuaternion(m.root.quaternion);
+    m.root.position.addScaledVector(tmp, this.contactY);
+    if (!on && !down) return;
+    // and nothing's ever let into it, however quickly the ground's coming up
+    m.root.updateMatrixWorld(true);
+    const c = clearance(m, w, P.x, P.y, P.z, false);
+    if (c < -0.01) { const up = Math.min(0.7, -c); m.root.position.addScaledVector(tmp, up); this.contactY = Math.min(0.6, this.contactY + up * 0.5); }
   }
 
   private actionSounds(dt: number, ctx: SkateCtx) {

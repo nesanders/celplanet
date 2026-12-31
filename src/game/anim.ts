@@ -1045,12 +1045,12 @@ export class Animator {
     if ((this.evData.get('bail') ?? 0) < 0.5) {
       // hands and knees, sliding
       this.mix('body', 0.28, 0, shake, down); this.mix('legL', -0.42, 0, 0.16, down); this.mix('legR', -0.12, 0, -0.16, down); this.mix('shinL', 1.75, 0, 0, down); this.mix('shinR', 1.6, 0, 0, down);
-      this.mix('torso', 0.95 + shake, 0, 0, down); this.mix('armL', -1.35, 0, 0.3, down); this.mix('armR', -1.35, 0, -0.3, down); this.mix('foreL', -0.12, 0, 0, down); this.mix('foreR', -0.12, 0, 0, down); this.mix('head', -0.35, 0, shake * 3, down);
+      this.mix('torso', 1.08 + shake, 0, 0, down); this.mix('footL', 1.05, 0, 0, down); this.mix('footR', 1.05, 0, 0, down); this.mix('armL', -1.35, 0, 0.3, down); this.mix('armR', -1.35, 0, -0.3, down); this.mix('foreL', -0.12, 0, 0, down); this.mix('foreR', -0.12, 0, 0, down); this.mix('head', -0.35, 0, shake * 3, down);
       this.hipT[1] = lerp(this.hipT[1], -0.5, down);
     } else {
       // on your backside, feet in the air
       this.mix('body', -0.42 + shake, 0, 0.06, down); this.mix('legL', -1.35 + shake, 0, 0.3, down); this.mix('legR', -1.6 - shake, 0, -0.26, down); this.mix('shinL', 0.35, 0, 0, down); this.mix('shinR', 0.75, 0, 0, down);
-      this.mix('torso', 0.12, 0, 0, down); this.mix('armL', 0.85, 0, 0.5, down); this.mix('armR', 0.85, 0, -0.5, down); this.mix('foreL', -0.1, 0, 0, down); this.mix('foreR', -0.1, 0, 0, down); this.mix('head', 0.3, 0, shake * 3, down);
+      this.mix('torso', 0.12, 0, 0, down); this.mix('armL', 0.72, 0, 0.28, down); this.mix('armR', 0.72, 0, -0.28, down); this.mix('foreL', -0.1, 0, 0, down); this.mix('foreR', -0.1, 0, 0, down); this.mix('head', 0.3, 0, shake * 3, down);
       this.hipT[1] = lerp(this.hipT[1], -0.72, down);
     }
     // a hand on the knee, and up, with a shake of the head

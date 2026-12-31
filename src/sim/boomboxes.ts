@@ -11,6 +11,7 @@ import type { Track } from '../audio/sequencer';
 import type { AudioEngine } from '../audio/engine';
 import { BoomDeck } from '../audio/boombox';
 import { TAPE, REGION_TRACKS } from '../audio/tracks';
+import { plant } from '../game/contact';
 import { CharacterModel, type Look } from '../game/character';
 import { beatClock, type AnimInput } from '../game/anim';
 import { blobShadowMaterial } from '../render/fx';
@@ -368,6 +369,7 @@ export class Boomboxes implements Actor {
       const was = beatClock.beats;
       beatClock.beats = b.tape;
       b.model.update(dt, b.anim);
+      if (b.d < 45) plant(b.model, this.world, b.x, b.y, b.z, dt);
       beatClock.beats = was;
       const ph = b.tape - Math.floor(b.tape), kick = Math.exp(-ph * 7);
       b.cones.scale.z = 1 + kick * 0.45;

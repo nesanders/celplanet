@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import type { MapData } from '../geo/mapdata';
 import { clearOfRides, rideRoom } from '../geo/parks';
 import type { Terrain } from '../geo/elevation';
-import { World, Oriented, type Surface } from './collision';
+import { World, Oriented, clearRamps, type Surface } from './collision';
 import { Batcher } from './batcher';
 import { Cover, landCover } from './landcover';
 import { mendNetwork } from '../geo/mend';
@@ -202,6 +202,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   progress(0.8, 'building the skate spots…');
   const kit = await steps(buildSkateKit(md, world, buildings.infos, el, roads, B, opts.detail));
   group.add(kit.group);
+  clearRamps(world);
   prof.mark('skate kit');
   await pause();
   const features = buildFeatures(md, world, buildings.infos, roads, BF, kit.pads, Math.round(md.proj.lat0 * 1e4) ^ Math.round(md.proj.lon0 * 1e4) * 31);

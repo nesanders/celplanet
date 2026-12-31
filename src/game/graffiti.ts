@@ -616,11 +616,23 @@ export class Graffiti implements Actor {
     const r = mulberry32(this.place.seed ^ 0xca5);
     const out: THREE.Vector3[] = [], wh: CanSpot[] = [];
     let where: CanSpot = 'rail';
+    // clear of whatever's there (a ramp, a funbox, scaffolding), the turning and bobbing of it and all
+    const room = (p: THREE.Vector3) => {
+      for (let tries = 0; tries < 3; tries++) {
+        let g = -Infinity;
+        for (let i = 0; i < 9; i++) { const a = i * Math.PI / 4, q = i ? 0.35 : 0; g = Math.max(g, world.groundAt(p.x + Math.cos(a) * q, p.z + Math.sin(a) * q, p.y + 0.4)); }
+        if (g <= p.y - 0.42) return true;
+        if (g - p.y > 1.6) return false;
+        p.y = g + 0.6;
+      }
+      return false;
+    };
     const add = (p: THREE.Vector3, gap: number) => {
       if (Math.abs(p.x) > world.half - 6 || Math.abs(p.z) > world.half - 6) return false;
       if (out.some((o) => o.distanceTo(p) < gap)) return false;
       // (indoors: under the ceiling, where you can jump to it)
       if (world.roomAt(p.x, p.y - 1, p.z)) p.y = Math.min(p.y, world.ceilingAt(p.x, p.z, p.y - 2) - 1.2);
+      if (!room(p)) return false;
       out.push(p); wh.push(where); return true;
     };
     const shuffle = <T,>(a: T[]) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -628,7 +640,8 @@ export class Graffiti implements Actor {
     let n = 0;
     for (const rail of shuffle(world.allRails.filter((x) => x.kind !== 'coping' && x.len >= 5))) {
       if (n >= Math.round(30 * this.richness)) break;
-      if (add(rail.a.clone().lerp(rail.b, 0.5).add(tmp.set(0, 0.75, 0)), 15)) n++;
+      // (the middle of it, or if something's in the way there, nearer an end)
+      if ([0.5, 0.3, 0.7].some((k) => add(rail.a.clone().lerp(rail.b, k).add(tmp.set(0, 0.75, 0)), 15))) n++;
     }
     // on flat roofs: get up there
     n = 0; where = 'roof';

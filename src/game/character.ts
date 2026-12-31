@@ -70,6 +70,8 @@ export class CharacterModel {
   legL = new THREE.Group(); legR = new THREE.Group();
   shinL = new THREE.Group(); shinR = new THREE.Group();
   footL = new THREE.Group(); footR = new THREE.Group();
+  /** how far it's been moved to keep it on the ground (contact.ts) */
+  contact = 0;
   private hipH = 0.95;
   animator!: Animator;
 

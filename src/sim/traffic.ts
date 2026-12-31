@@ -102,7 +102,6 @@ class Car {
 }
 
 const tmpM = new THREE.Matrix4(), tmpM2 = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpP = new THREE.Vector3(), tmpS = new THREE.Vector3(1, 1, 1);
-const tmpE = new THREE.Euler();
 const UPV = new THREE.Vector3(0, 1, 0), XAX = new THREE.Vector3(1, 0, 0), tmpQ2 = new THREE.Quaternion();
 const tmpV = new THREE.Vector3();
 const BRAKE = new THREE.Color(0xff1a30), AMBER = new THREE.Color(0xffa51a);
@@ -764,9 +763,10 @@ export class Traffic implements Actor {
       tmpQ.setFromAxisAngle(UPV, c.vyaw);
       tmpQ2.setFromAxisAngle(XAX, -c.pitch);
       tmpQ.multiply(tmpQ2);
-      if (Math.abs(c.nose) + Math.abs(c.roll) > 1e-4) tmpQ.multiply(tmpQ2.setFromEuler(tmpE.set(-c.nose, 0, c.roll)));
       tmpP.set(c.vx, c.vy, c.vz);
       tmpM.compose(tmpP, tmpQ, tmpS);
+      // on its springs: the top of it goes over, the wheels stay where they are on the road
+      if (Math.abs(c.nose) + Math.abs(c.roll) > 1e-4) tmpM.multiply(tmpM2.makeShear(0, 0, -c.roll * 1.3, -c.nose * 1.3, 0, 0));
       const i = m.used++;
       m.paint.setMatrixAt(i, tmpM);
       m.fixed.setMatrixAt(i, tmpM);

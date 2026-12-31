@@ -730,6 +730,12 @@ export class Fauna implements Actor {
       pitch = Math.sin(gait) * 0.13; lift = Math.max(0, Math.sin(gait + 1.2)) * k.mounts[0][1] * 0.22 * s;
     } else if (four && moving) { roll = Math.sin(gait) * 0.025; lift = Math.abs(Math.sin(gait)) * k.mounts[0][1] * 0.035 * s; }
     if (!moving && four) breath = 1 + Math.sin(a.phase * 2.1 + i) * 0.012;
+    if (four) {
+      // its feet are out at the ends of it: up enough that tipping doesn't put them in the ground, and along the slope
+      const mz = Math.abs(k.mounts[0][2]) * s;
+      lift += Math.abs(pitch) * mz * (gallop ? 1 : 0.6) + Math.abs(roll) * Math.abs(k.mounts[0][0]) * s;
+      if (a.near) { const fx = Math.sin(a.yaw) * mz, fz = Math.cos(a.yaw) * mz, r = this.world.terrainAt(a.x + fx, a.z + fz) - this.world.terrainAt(a.x - fx, a.z - fz); if (Math.abs(r) < mz * 2) pitch -= Math.atan2(r, mz * 2); }
+    }
     ea.set(pitch, a.yaw, roll, 'YXZ');
     qa.setFromEuler(ea);
     mR.compose(va.set(a.x, a.y + lift, a.z), qa, sa.set(s * breath, s, s));

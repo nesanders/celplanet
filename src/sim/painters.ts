@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Actor, Session } from '../game/session';
 import type { Graffiti, Spot } from '../game/graffiti';
 import type { AnimInput } from '../game/anim';
+import { plant } from '../game/contact';
 import { CharacterModel } from '../game/character';
 import { mulberry32, dampAngle } from '../core/math';
 import { quads, type Placed, type StreetPaint } from '../world/streetpaint';
@@ -133,7 +134,7 @@ export class Painters implements Actor {
       if ((this.run > 5 && d > 45) || this.run > 14) { this.run = 0; M.root.visible = this.shadow.visible = false; return; }
     }
     const seen = d < 90; M.root.visible = this.shadow.visible = seen; if (!seen) return;
-    M.root.position.copy(this.at); M.root.rotation.y = this.yaw; M.update(dt, a); this.shadow.position.set(this.at.x, this.at.y + 0.03, this.at.z);
+    M.root.position.copy(this.at); M.root.rotation.y = this.yaw; M.update(dt, a); if (d < 45) plant(M, W, this.at.x, this.at.y, this.at.z, dt); this.shadow.position.set(this.at.x, this.at.y + 0.03, this.at.z);
     // the arm that's painting: up at the wall, going round and about
     if (arm) { const t = this.time * 3.1; M.armR.rotation.set(-1.75 + Math.sin(t) * 0.32, 0, 0.12 + Math.sin(t * 0.53) * 0.3); M.foreR.rotation.set(-0.35 + Math.cos(t * 1.3) * 0.18, 0, 0); }
   }
@@ -147,7 +148,8 @@ export class Painters implements Actor {
 
   private drop(w: Writer) {
     if (this.can) { this.can.m.removeFromParent(); (this.can.m.material as THREE.Material).dispose(); }
-    const m = new THREE.Mesh(CAN, new THREE.MeshToonMaterial({ color: w.colours[0] })); m.scale.setScalar(2.4); m.rotation.z = Math.PI / 2; const p = this.at.clone(); p.y += 0.1; m.position.copy(p); this.group.add(m); this.can = { m, p, left: 25 };
+    const m = new THREE.Mesh(CAN, new THREE.MeshToonMaterial({ color: w.colours[0] })); m.scale.setScalar(2.4); // (lying along whatever it's fallen on)
+    const W = this.street.world, p = this.at.clone(), n = W.normalAt(p.x, p.z, new THREE.Vector3(), p.y + 0.4); p.y = W.groundAt(p.x, p.z, p.y + 0.4) + 0.09 / n.y; m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0).addScaledVector(n, -n.x).normalize()); m.position.copy(p); this.group.add(m); this.can = { m, p, left: 25 };
   }
   private pickUp(dt: number, ses: Session) {
     const c = this.can; if (!c) return; c.left -= dt; const P = ses.player.pos, got = Math.hypot(P.x - c.p.x, P.z - c.p.z) < 1.7 && Math.abs(P.y - c.p.y) < 1.8 && this.graffiti.found();
