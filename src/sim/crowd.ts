@@ -17,6 +17,7 @@ import { planGatherings, type Gathering, type Role, type Slot, type GatherKind, 
 import { planLife } from './life';
 import { onLoop } from './indoors';
 import { dance, indoors, type Pose, type Scene } from './acts';
+import { GRIP, HELD, TIP, heldParts, tints, type Held } from './handheld';
 import { beatClock } from '../game/anim';
 import type { RegionId } from '../geo/region';
 import type { RoadIndex } from '../world/props';
@@ -103,6 +104,8 @@ export class Ped {
   duck = 0;
   /** where their joints were when they were last seen in a gathering, and when that was (less than nothing: not in one) */
   ease: Float32Array | null = null; easeT = -1;
+  /** what's in each hand, and how much of it's there yet (it comes and goes, rather than appearing) */
+  held: (Held | '')[] = ['', '']; heldS = [0, 0]; heldT = 0;
   /** a little unsteady (late at night) */
   tipsy = false;
   scaleDog = 1;
@@ -135,7 +138,7 @@ const DRUMS = [0xc8643c, 0x8a4a2a, 0xd8a04a, 0x3a8a6a, 0xd83a3a];
 const RP: Pose & { wa: number[]; wl: number; wh: number } = {
   sh: [0, 0], el: [0, 0], ab: [0, 0], th: [0, 0], kn: [0, 0], la: [0, 0], kt: [0, 0],
   arms: [false, false], legs: false, walk: false, lean: 0, twist: 0, sway: 0, hx: 0, hy: NaN,
-  pitch: 0, roll: 0, spin: 0, lift: 0, hipH: -1, kind: -1, run: false, rate: 10,
+  pitch: 0, roll: 0, spin: 0, lift: 0, hipH: -1, kind: -1, run: false, rate: 10, held: ['', ''], tilt: 0, toss: -1, lane: -1,
   /** how much of each arm's, the legs' and the head's pose shows over what they'd be doing anyway */
   wa: [1, 1], wl: 1, wh: 1,
 };
@@ -152,6 +155,7 @@ const HAIRS = [0x1c1420, 0x1c1420, 0x3a2418, 0x5a3a20, 0xb08040, 0xe8d8b0, 0x8a8
 
 const UP = new THREE.Vector3(0, 1, 0), XA = new THREE.Vector3(1, 0, 0), ZA = new THREE.Vector3(0, 0, 1);
 const tmpC = new THREE.Color();
+const hq = new THREE.Quaternion();
 const mRoot = new THREE.Matrix4(), mPart = new THREE.Matrix4(), mTmp = new THREE.Matrix4();
 const mHip = new THREE.Matrix4(), mChest = new THREE.Matrix4(), mNeck = new THREE.Matrix4(), mA = new THREE.Matrix4(), mB = new THREE.Matrix4(), mC = new THREE.Matrix4();
 const CHEST_Y = 0.86, NECK_Y = 1.45;
@@ -220,8 +224,10 @@ export class Crowd implements Actor {
       cane: im(op.cane, walkers), case: im(op.case, hands), cup: im(op.cup, hands), phone: im(op.phone, hands), parcel: im(op.parcel, hands),
       shopbag: im(op.shopbag, hands * 2), stroller: im(op.stroller, walkers), dog: im(op.dog, walkers), leash: im(op.leash, walkers), camera: im(op.camera, hands),
     };
+    const hp = heldParts(), room = indoor.length ? 1 : 0.25;
+    this.heldMesh = Object.fromEntries(HELD.map((k) => [k, im(hp[k], Math.ceil((k === 'tub' ? 150 : k === 'book' || k === 'fork' || k === 'forkful' || k === 'mobile' ? 100 : 48) * room))])) as unknown as Record<Held, THREE.InstancedMesh>;
     const white = new THREE.Color(1, 1, 1);
-    for (const m of [...Object.values(this.mesh), ...this.hairMesh, ...this.augMesh, ...Object.values(this.farMesh), ...this.farHair, ...Object.values(this.wear)]) m.setColorAt(0, white);
+    for (const m of [...Object.values(this.heldMesh), ...Object.values(this.mesh), ...this.hairMesh, ...this.augMesh, ...Object.values(this.farMesh), ...this.farHair, ...Object.values(this.wear)]) m.setColorAt(0, white);
     // the dice for who's out and what they wear are their own, so the rest of the street stays as it was
     const wr = mulberry32(seed ^ 0x2545f491);
     const ar = mulberry32(seed ^ 0x7f4a7c15);
@@ -313,6 +319,7 @@ export class Crowd implements Actor {
 
   private sceneProps = {} as Record<PropKind, THREE.InstancedMesh>;
   private ballMesh: THREE.InstancedMesh;
+  private heldMesh: Record<Held, THREE.InstancedMesh>;
   private rodMesh: THREE.InstancedMesh;
 
   /** dress a gathering member for their part: swimwear on the beach, kit on the court, kids' sizes */
@@ -667,7 +674,7 @@ export class Crowd implements Actor {
     const st = p.gs!, t = st.t + p.act, T = st.t, cheer = st.cheer > 0 && st.g.kind !== 'taichi';
     const r = RP;
     r.arms[0] = r.arms[1] = false; r.legs = false; r.walk = false;
-    r.lean = 0; r.twist = 0; r.sway = 0; r.hx = 0; r.hy = NaN; r.pitch = 0; r.roll = 0; r.spin = 0; r.lift = 0; r.hipH = -1; r.kind = -1; r.run = false; r.rate = 10; r.wa[0] = r.wa[1] = r.wl = r.wh = 1;
+    r.lean = 0; r.twist = 0; r.sway = 0; r.hx = 0; r.hy = NaN; r.pitch = 0; r.roll = 0; r.spin = 0; r.lift = 0; r.hipH = -1; r.kind = -1; r.run = false; r.rate = 10; r.held[0] = r.held[1] = ''; r.tilt = 0; r.toss = r.lane = -1; r.wa[0] = r.wa[1] = r.wl = r.wh = 1;
     r.la[0] = r.la[1] = 0; r.kt[0] = r.kt[1] = 0;
     const arms = (i: number, sh: number, el: number, ab: number) => { r.arms[i] = true; r.sh[i] = sh; r.el[i] = el; r.ab[i] = ab; };
     const legs = (thL: number, knL: number, thR: number, knR: number) => { r.legs = true; r.th[0] = thL; r.kn[0] = knL; r.th[1] = thR; r.kn[1] = knR; };
@@ -682,7 +689,7 @@ export class Crowd implements Actor {
     const crossLegged = (eating: boolean) => {
       // thighs out, shins folded across in front (the knee twisted so it bends sideways)
       r.hipH = 0.12 * sc; legs(-1.5, 1.8, -1.5, 1.8); r.la[0] = r.la[1] = 0.52; r.kt[0] = r.kt[1] = 1.6;
-      if (eating) { const e = Math.max(0, Math.sin(t * 0.9)); arms(0, -0.5 - 0.6 * e, -1.2 - 1.05 * e, 0.15); arms(1, -0.5, -1.3, 0.2); r.hx = 0.15 - 0.15 * e; r.hy = Math.sin(t * 0.4) * 0.4; }
+      if (eating) { r.held[0] = 'bun'; const e = Math.max(0, Math.sin(t * 0.9)); arms(0, -0.5 - 0.6 * e, -1.2 - 1.05 * e, 0.15); arms(1, -0.5, -1.3, 0.2); r.hx = 0.15 - 0.15 * e; r.hy = Math.sin(t * 0.4) * 0.4; }
     };
     const lieBack = (kneeUp: boolean) => {
       r.hipH = 0.1 * sc; r.pitch = -1.5;
@@ -876,7 +883,7 @@ export class Crowd implements Actor {
         if (k === 0 || p.carry === 'cup') {
           arms(0, -0.6 - 0.55 * e, -1.25 - 1.0 * e, 0.12); arms(1, -0.5 + Math.sin(t * 1.3) * 0.15, -1.2, 0.18);
           r.hx = -0.25 * e; r.hy = Math.sin(t * 0.5) * 0.5;
-        } else if (k === 1) { arms(0, -0.45, -1.25, 0.15); arms(1, -0.4, -1.9, 0.25); r.hx = 0.45; }
+        } else if (k === 1) { arms(0, -0.45, -1.25, 0.15); arms(1, -0.4, -1.9, 0.25); r.hx = 0.45; if (p.carry !== 'phone') r.held[1] = 'mobile'; }
         else { r.lean = -0.12; arms(0, -0.9, -1.0, 0.25); arms(1, -0.9, -1.0, 0.25); r.hx = 0.3; }
         if (st.cheer > 0) wave(1);
         break;
@@ -968,6 +975,33 @@ export class Crowd implements Actor {
     // (b-boys and capoeira have their timing already)
     if (role === 'bboy' || role === 'capo') { p.easeT = -1; return r; }
     return this.easePose(p, r);
+  }
+
+  /** what's in their hands, where their hands have got to */
+  private hold(p: Ped, r: typeof RP, neck: THREE.Matrix4) {
+    const dt = Math.min(0.1, Math.max(0, this.time - p.heldT)); p.heldT = this.time;
+    const yaw = p.yaw + r.spin + r.twist, fx = Math.sin(yaw), fz = Math.cos(yaw);
+    const add = (k: Held, m: THREE.Matrix4) => { const im = this.heldMesh[k]; if (im.count >= im.instanceMatrix.count) return; const c = tints(k); im.setMatrixAt(im.count, m); im.setColorAt(im.count++, tmpC.setHex(c[Math.floor(p.act * 7.7 + p.ri * 3) % c.length])); };
+    for (let i = 0; i < 2; i++) {
+      const want = r.held[i], was = p.held[i];
+      if (want !== was && (p.heldS[i] <= 0.02 || (want && was && want.startsWith('fork') && was.startsWith('fork')))) p.held[i] = want;
+      const s = (p.heldS[i] = Math.max(0, Math.min(1, p.heldS[i] + (p.held[i] && p.held[i] === want ? dt : -dt) * 8))), k = p.held[i];
+      if (!k || s < 0.02) continue;
+      const H = i ? this.handL : this.handR, tip = (TIP[k] ?? 0) + (GRIP[k] === 'out' ? -r.tilt : 0);
+      v.copy(H); hq.setFromEuler(e.set(tip, yaw, 0, 'YXZ'));
+      switch (GRIP[k]) {
+        case 'two': v.lerp(this.handL, 0.5); if (k === 'shaker') hq.multiply(q2.setFromAxisAngle(ZA, 0.9)); break;
+        case 'body': { const G = p.held[1] ? this.handR : this.handL, f = (G.x - p.x) * fx + (G.z - p.z) * fz + (k === 'book' || k === 'paper' ? 0.02 : 0.1); v.set(p.x + fx * f, G.y + (k === 'book' || k === 'paper' ? 0.08 : 0), p.z + fz * f); break; }
+        case 'mouth': {
+          // at the plate, a bit down and in front; near the mouth, at the mouth
+          tmpV.set(0, 0.08, 0.16).applyMatrix4(neck).sub(H); const d = tmpV.length(), w = Math.max(0, Math.min(1, (0.5 - d) / 0.25)); tmpV.multiplyScalar(w / (d || 1));
+          tmpV.x += fx * 0.8 * (1 - w); tmpV.y -= 0.6 * (1 - w); tmpV.z += fz * 0.8 * (1 - w); hq.setFromUnitVectors(ZA, tmpV.normalize()); break;
+        }
+      }
+      const z = p.scale * s; add(k, mTmp.compose(v, hq, sc.setScalar(z)));
+      if (k === 'pan') { tmpV.set(0, 0.04 + Math.max(0, r.toss), 0.33 * z).applyQuaternion(q2.setFromEuler(e.set(r.toss > 0 ? 0 : tip, yaw, 0, 'YXZ'))).add(v); add('patty', mTmp.compose(tmpV, q2.setFromEuler(e.set(r.toss > 0 ? r.toss * 14.8 : tip, yaw, 0, 'YXZ')), sc.setScalar(z))); }
+    }
+    if (r.lane >= 0) { const a = 0.75 + r.lane; hq.setFromEuler(e.set(r.lane / 0.115, p.yaw, 0, 'YXZ')); tmpV.set(0, -0.02, -0.04).applyQuaternion(hq); add('ball', mTmp.compose(v.set(p.x + Math.sin(p.yaw) * a + tmpV.x, p.y + 0.125 + tmpV.y, p.z + Math.cos(p.yaw) * a + tmpV.z), hq, sc.setScalar(1))); }
   }
 
   private _scene: Scene = { look: '', carry: 'none', v: 0, T: 0, act: 0, size: 1, beat: 0, buzz: 0 };
@@ -1394,6 +1428,7 @@ export class Crowd implements Actor {
     };
     let nBoard = 0, nCrate = 0, nDrum = 0, nRod = 0;
     const PR = this.props, WR = this.wear;
+    for (const k of HELD) this.heldMesh[k].count = 0;
     const wn: Record<string, number> = {};
     for (const k in WR) wn[k] = 0;
     const wput = (k: keyof typeof WR, mat: THREE.Matrix4, col: THREE.Color) => { const m = WR[k]; const i = wn[k]++; if (i >= m.instanceMatrix.count) { wn[k]--; return; } m.setMatrixAt(i, mat); m.setColorAt(i, col); };
@@ -1558,6 +1593,7 @@ export class Crowd implements Actor {
         else put(M.shin, k, knee, p.pants);
         put(M.shoe, k, joint(mC, knee, 0, -RIG.shin, 0, an, 0, 0), p.shoe);
       }
+      if (rp && !far) this.hold(p, rp, neck);
       // what they're carrying
       if ((!rp || p.role === 'diner' || p.role === 'browser' || p.role === 'passer' || p.role === 'queuer' || p.role === 'gazer' || p.role === 'kibitz') && p.carry !== 'none' && p.state !== 'dive' && p.state !== 'down') {
         const yq = q.setFromAxisAngle(UP, p.yaw), fx2 = Math.sin(p.yaw), fz2 = Math.cos(p.yaw);
@@ -1655,6 +1691,7 @@ export class Crowd implements Actor {
     this.farHair.forEach((m, i) => { m.count = farHair[i]; });
     this.augMesh.forEach((m, i) => { m.count = nAug[i]; });
     for (const k in WR) WR[k as keyof typeof WR].count = wn[k];
+    for (const k of HELD) { const m = this.heldMesh[k]; m.visible = m.count > 0; if (m.visible) uploadUsed(m); }
     for (const o of this.group.children) {
       const m = o as THREE.InstancedMesh;
       m.visible = m.count > 0; // (an empty one still costs a draw call's set-up)
