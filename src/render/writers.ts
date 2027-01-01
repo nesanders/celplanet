@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { still } from './squeeze';
 import { mulberry32 } from '../core/math';
 import { localeAt, scriptFont, type Locale } from '../geo/locale';
 import { countryAt } from '../geo/country';
@@ -328,6 +329,6 @@ export function* paintSheet(town: ReturnType<typeof makeWriters>, seed: number, 
     cells[i] = { what: j.what, by: j.by, u0: x / SHEET, v0: 1 - (y + j.h) / SHEET, u1: (x + j.w) / SHEET, v1: 1 - y / SHEET, aspect: j.w / j.h };
     yield;
   }
-  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const tex = still(new THREE.CanvasTexture(c)); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
   return { tex, cells: cells.filter(Boolean) };
 }

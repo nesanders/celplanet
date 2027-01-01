@@ -74,6 +74,7 @@ import { FpsMeter } from './ui/fpsmeter';
 import { cullNear, clearNear } from './render/nearinst';
 import { picture } from './render/nearorder';
 import { nearestFirst } from './render/view';
+import { Squeezer } from './render/squeeze';
 import { lightFiltering, uploadAll, sendRest } from './render/cull';
 import { Sunlight, sunFor } from './render/sunlight';
 import { CastShadows, cast } from './render/castshadow';
@@ -216,6 +217,8 @@ picture(innerHeight * dynLimits()[1]);
 renderer.domElement.className = 'gl';
 app.appendChild(renderer.domElement);
 const post = new Post(renderer);
+/** packs the painted textures small, on phones and tablets (?squeeze=0|1 for tests) */
+const squeezer = (q.get('squeeze') ?? (touchy() ? '1' : '0')) === '1' ? new Squeezer(renderer) : null;
 // phones: 8-bit targets and no FXAA pass (their dense screens hide the jaggies FXAA would soften)
 const postFor = () => post.configure({ msaa: 0, bloom: true, edges: true, fxaa: !touchy() || !!settings.quality, lite: touchy() && !settings.quality });
 postFor();
@@ -1923,10 +1926,33 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     applyCull();
     settle(scene);
     if (!settings.quality) { lightFiltering(renderer, c.group); c.venues.crops.most = 900; }
+    // the textures go up a few to a frame, so that doesn't freeze the first frame of play; before the
+    // city itself, where there's a squeezer: plain and packed, all at once, is more than some phones have
+    const sendTextures = async () => {
+      const seen = new Set<THREE.Texture>();
+      const take = (v: unknown) => { if (v instanceof THREE.Texture && !(v as THREE.Texture & { isRenderTargetTexture?: boolean }).isRenderTargetTexture && v.image) seen.add(v); };
+      scene!.traverse((o) => {
+        const ms = (o as THREE.Mesh).material;
+        if (!ms) return;
+        for (const m of Array.isArray(ms) ? ms : [ms]) {
+          for (const v of Object.values(m)) take(v);
+          // (the uniforms the renderer holds, so textures added when a shader was patched count too)
+          const u = (renderer.properties.get(m) as { uniforms?: Record<string, { value: unknown }> }).uniforms ?? (m as THREE.ShaderMaterial).uniforms;
+          if (u) for (const k in u) { const v = u[k]?.value; if (Array.isArray(v)) v.forEach(take); else take(v); }
+        }
+      });
+      let t0 = performance.now();
+      for (const t of seen) {
+        renderer.initTexture(t);
+        squeezer?.squeeze(t);
+        if (performance.now() - t0 > 25) { await breathe(); if (signal.aborted) return; t0 = performance.now(); }
+      }
+    };
     // MEMORY SAVER: everything to the GPU now, so the city's vertex arrays are let go at once
     // (its shaders first: each is finished the first time it's drawn with, a few per frame here)
     if (settings.lean) {
       await readyShaders(session.camera.cam, signal); if (signal.aborted) return;
+      if (squeezer) { await sendTextures(); if (signal.aborted) return; prof.mark('pack textures'); }
       await uploadAll(renderer, scene, session.camera.cam, c.group, pause, signal); if (signal.aborted) return;
       prof.mark('upload city');
     }
@@ -1963,26 +1989,8 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     await breathe(); if (signal.aborted) return;
     await readyShaders(session.camera.cam, signal); if (signal.aborted) return;
     prof.mark('ready shaders');
-    // and the textures, a few per frame, so their upload doesn't freeze the first frame of play
-    {
-      const seen = new Set<THREE.Texture>();
-      const take = (v: unknown) => { if (v instanceof THREE.Texture && !(v as THREE.Texture & { isRenderTargetTexture?: boolean }).isRenderTargetTexture && v.image) seen.add(v); };
-      scene.traverse((o) => {
-        const ms = (o as THREE.Mesh).material;
-        if (!ms) return;
-        for (const m of Array.isArray(ms) ? ms : [ms]) {
-          for (const v of Object.values(m)) take(v);
-          // (the uniforms the renderer holds, so textures added when a shader was patched count too)
-          const u = (renderer.properties.get(m) as { uniforms?: Record<string, { value: unknown }> }).uniforms ?? (m as THREE.ShaderMaterial).uniforms;
-          if (u) for (const k in u) { const v = u[k]?.value; if (Array.isArray(v)) v.forEach(take); else take(v); }
-        }
-      });
-      let t0 = performance.now();
-      for (const t of seen) {
-        renderer.initTexture(t);
-        if (performance.now() - t0 > 25) { await breathe(); if (signal.aborted) return; t0 = performance.now(); }
-      }
-    }
+    await sendTextures(); if (signal.aborted) return;
+    squeezer?.rest();
     prof.mark('upload textures');
     if (!GPU.safe) {
       sunlight = new Sunlight(renderer, settings.quality ? { far: 3072, near: 2048, reach: 95, me: 512, soft: true } : { far: 2048, near: 1024, reach: 60, me: 256, soft: false });
@@ -2938,4 +2946,4 @@ requestAnimationFrame(frame);
 setTimeout(() => void cloud.start(), 1200);
 document.addEventListener('visibilitychange', () => cloud.nudge(document.hidden ? 45 : 120));
 addEventListener('online', () => cloud.nudge(5));
-(window as unknown as Record<string, unknown>).cel = { get recruits() { return recruits; }, get street() { return street; }, get painters() { return painters; }, fps, cloud, get sunlight() { return sunlight; }, get babble() { return babble; }, get chatter() { return chatter; }, get flights() { return flights; }, get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get flocks() { return flocks; }, get weather() { return weather; }, get steam() { return steam; }, get flies() { return flies; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get trains() { return trains; }, get boats() { return boats; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, get uncover() { return uncover; }, get guide() { return guide; }, get photos() { return photos; }, readPhotos, guideView, shots, stamps, readGuide, ENTRIES, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };
+(window as unknown as Record<string, unknown>).cel = { squeezer, get recruits() { return recruits; }, get street() { return street; }, get painters() { return painters; }, fps, cloud, get sunlight() { return sunlight; }, get babble() { return babble; }, get chatter() { return chatter; }, get flights() { return flights; }, get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get flocks() { return flocks; }, get weather() { return weather; }, get steam() { return steam; }, get flies() { return flies; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get trains() { return trains; }, get boats() { return boats; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, get uncover() { return uncover; }, get guide() { return guide; }, get photos() { return photos; }, readPhotos, guideView, shots, stamps, readGuide, ENTRIES, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };

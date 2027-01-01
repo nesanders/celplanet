@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { still } from '../render/squeeze';
 import type { MapData } from '../geo/mapdata';
 import type { World } from './collision';
 import type { BuildingInfo } from './buildings';
@@ -143,7 +144,7 @@ export function buildBanners(md: MapData, world: World, infos: BuildingInfo[], r
     const u0 = slot / SLOTS, u1 = (slot + 1) / SLOTS;
     slot++;
     if (!mat) {
-      tex = new THREE.CanvasTexture(canvas);
+      tex = still(new THREE.CanvasTexture(canvas));
       tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
       mat = toon(0xffffff, { map: tex, bands: 3, side: THREE.DoubleSide });
     }

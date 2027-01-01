@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { still } from './squeeze';
 import { mulberry32 } from '../core/math';
 import { FONT_BLOCK, FONT_TAG, PALETTES } from './textures';
 import { INK } from './style';
@@ -24,7 +25,7 @@ export type Facade = 'glass' | 'flats' | 'house' | 'shed' | 'stone' | 'gothic' |
 export const MONUMENT = new Set<Facade>(['stone', 'gothic', 'islamic', 'eastasian', 'castle', 'indic']);
 
 function tex(c: HTMLCanvasElement, opts: { clampT?: boolean; srgb?: boolean } = {}) {
-  const t = new THREE.CanvasTexture(c);
+  const t = still(new THREE.CanvasTexture(c));
   t.colorSpace = opts.srgb === false ? THREE.NoColorSpace : THREE.SRGBColorSpace;
   t.wrapS = THREE.RepeatWrapping;
   t.wrapT = opts.clampT ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;

@@ -83,6 +83,30 @@ export function lightFiltering(renderer: THREE.WebGLRenderer, root: THREE.Object
 }
 
 /**
+ * Which way a vertex faces fits in a byte a side, and its colour in two a channel (the walls keep what's
+ * behind them in a colour's last bits: see rooms.ts, which two bytes still have room for). A third off
+ * the city's vertices, in memory and every time they're read.
+ */
+function slim(g: THREE.BufferGeometry) {
+  const n = g.getAttribute('normal') as THREE.BufferAttribute | undefined, c = g.getAttribute('color') as THREE.BufferAttribute | undefined;
+  const plain = (a?: THREE.BufferAttribute) => a?.isBufferAttribute && a.itemSize === 3 && a.array instanceof Float32Array && a.usage === THREE.StaticDrawUsage;
+  if (plain(n)) {
+    const a = n!.array, out = new Int8Array(n!.count * 4);
+    for (let i = 0, o = 0; i < a.length; i += 3, o += 4) { out[o] = Math.round(a[i] * 127); out[o + 1] = Math.round(a[i + 1] * 127); out[o + 2] = Math.round(a[i + 2] * 127); }
+    g.setAttribute('normal', new THREE.BufferAttribute(out, 4, true));
+  }
+  if (plain(c)) {
+    const a = c!.array, out = new Uint16Array(c!.count * 4);
+    for (let i = 0, o = 0; i < a.length; i += 3, o += 4) {
+      // (brighter than paint can be: left as it is)
+      if (!(a[i] >= 0 && a[i] <= 1 && a[i + 1] >= 0 && a[i + 1] <= 1 && a[i + 2] >= 0 && a[i + 2] <= 1)) return;
+      out[o] = Math.round(a[i] * 65535); out[o + 1] = Math.round(a[i + 1] * 65535); out[o + 2] = Math.round(a[i + 2] * 65535); out[o + 3] = 65535;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(out, 4, true));
+  }
+}
+
+/**
  * Let go of a static mesh's vertex arrays once they're on the GPU (three.js keeps a copy in JS
  * otherwise: for a city that's well over 100 MB). Bounds are computed first; a mesh let go can't
  * be raycast or rebuilt, so this is only for geometry that never changes.
@@ -98,6 +122,7 @@ export function releaseAfterUpload(root: THREE.Object3D): number {
     seen.add(g);
     if (!g.boundingSphere) g.computeBoundingSphere();
     if (!g.boundingBox) g.computeBoundingBox();
+    slim(g);
     for (const a of Object.values(g.attributes)) if ((a as THREE.BufferAttribute).isBufferAttribute) (a as THREE.BufferAttribute).onUpload(drop);
     if (g.index && !m.userData.keepIndex) g.index.onUpload(drop);
     m.userData.released = true;

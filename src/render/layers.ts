@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { still } from './squeeze';
 
 /**
  * A texture array painted a layer at a time from canvases: every facade design is a layer of its
@@ -12,7 +13,7 @@ export class Layers {
   constructor(readonly w: number, readonly h: number, readonly n: number, o: { srgb?: boolean; clampT?: boolean; two?: boolean } = {}) {
     this.bytes = o.two ? 2 : 4;
     this.data = new Uint8Array(w * h * n * this.bytes);
-    const t = (this.tex = new THREE.DataArrayTexture(this.data, w, h, n));
+    const t = (this.tex = still(new THREE.DataArrayTexture(this.data, w, h, n)));
     t.format = o.two ? THREE.RGFormat : THREE.RGBAFormat;
     t.colorSpace = o.srgb === false ? THREE.NoColorSpace : THREE.SRGBColorSpace;
     t.wrapS = THREE.RepeatWrapping;

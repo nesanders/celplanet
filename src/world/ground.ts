@@ -2,6 +2,7 @@ import { addWet } from '../render/wet';
 import { gradeBeaches } from './beach';
 import { carveCliffs, edges, terraces } from './falls';
 import * as THREE from 'three';
+import { still } from '../render/squeeze';
 import { hasField, zone } from '../geo/aero';
 import type { MapData, Area, Road } from '../geo/mapdata';
 import type { Terrain } from '../geo/elevation';
@@ -532,7 +533,7 @@ export class GroundArt {
   }
 
   private texOf(P: GroundPainter) {
-    const t = new THREE.CanvasTexture(P.c);
+    const t = still(new THREE.CanvasTexture(P.c));
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 8;
     t.generateMipmaps = true;

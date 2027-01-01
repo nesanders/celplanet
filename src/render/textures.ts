@@ -1,5 +1,6 @@
 import { blot } from './style';
 import * as THREE from 'three';
+import { still } from './squeeze';
 import { mulberry32 } from '../core/math';
 import { GAME_TITLE } from "../config";
 
@@ -18,7 +19,7 @@ export function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderin
 }
 
 export function toTexture(c: HTMLCanvasElement, opts: { repeat?: boolean; srgb?: boolean; aniso?: number } = {}): THREE.CanvasTexture {
-  const t = new THREE.CanvasTexture(c);
+  const t = still(new THREE.CanvasTexture(c));
   t.colorSpace = opts.srgb === false ? THREE.NoColorSpace : THREE.SRGBColorSpace;
   if (opts.repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; }
   t.anisotropy = opts.aniso ?? 8; // floor art is seen at grazing angles

@@ -1,5 +1,6 @@
 import { stepped } from '../render/style';
 import * as THREE from 'three';
+import { still } from '../render/squeeze';
 import type { MapData } from '../geo/mapdata';
 import { Oriented, type World } from './collision';
 import type { BuildingInfo } from './buildings';
@@ -224,7 +225,7 @@ export function buildBillboards(md: MapData, world: World, infos: BuildingInfo[]
   }
   if (!rects.length) return empty;
 
-  const tex = new THREE.CanvasTexture(atlas);
+  const tex = still(new THREE.CanvasTexture(atlas));
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   tex.generateMipmaps = true;
