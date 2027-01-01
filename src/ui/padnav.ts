@@ -74,7 +74,7 @@ export class PadNav {
     return r.width > 2 && r.height > 2 && getComputedStyle(el).visibility !== 'hidden';
   }
   private all(): HTMLElement[] {
-    return this.scope!.roots.flatMap((r) => (r && r.isConnected ? [...r.querySelectorAll<HTMLElement>(CAN)] : [])).filter((e) => this.seen(e));
+    return (this.scope?.roots ?? []).flatMap((r) => (r && r.isConnected ? [...r.querySelectorAll<HTMLElement>(CAN)] : [])).filter((e) => this.seen(e));
   }
   /** the part of the screen that scrolls with it */
   private scroller(el: HTMLElement): HTMLElement | null {
@@ -136,14 +136,18 @@ export class PadNav {
     return best;
   }
 
-  /** a turn on this screen; true if something was pressed */
-  update(scope: NavScope, p: PadState, dt: number): boolean {
+  /** this is the screen in front now (before asking to go anywhere on it) */
+  enter(scope: NavScope) {
     if (this.scope?.id !== scope.id) {
       this.hide(); this.scope = scope;
       const was = this.left.get(scope.id);
       if (was?.isConnected && this.seen(was)) this.focus(was);
     }
     this.scope = scope;
+  }
+  /** a turn on this screen; true if something was pressed */
+  update(scope: NavScope, p: PadState, dt: number): boolean {
+    this.enter(scope);
     if (this.want && this.to(this.want)) this.want = '';
     if (!this.cur || !this.cur.isConnected || !this.seen(this.cur)) {
       const l = this.all(), had = !!this.at.w && !!this.cur, far = (e: HTMLElement) => { const r = e.getBoundingClientRect(); return Math.hypot(r.left + r.width / 2 - this.at.x, r.top + r.height / 2 - this.at.y); };

@@ -2578,10 +2578,12 @@ function padUi(dt: number): boolean {
     return true;
   }
   if (guideView.isOpen) { nav.hide(); padBar.show([[`${n(PAD.l1)} ${n(PAD.r1)}`, 'PAGES'], ['STICK', 'SCROLL'], [no, 'CLOSE']]); return false; }
-  if (mode === 'loading') {
-    const bad = !!loadErr.textContent;
-    if (P.pressed[P.no]) nav.to(bad ? '.back' : '.cancel');
-    go({ id: bad ? 'loaderr' : 'load', roots: [loadBox], start: bad ? '.retry' : '.cancel' }, []);
+  // (it stays up, saying why, when a square couldn't be built)
+  if (mode === 'loading' || (mode === 'globe' && !setup && !loadBox.classList.contains('hidden'))) {
+    const bad = !!loadErr.textContent, sc: NavScope = { id: bad ? 'loaderr' : 'load', roots: [loadBox], start: bad ? '.chip:not(.cancel)' : '.cancel' };
+    nav.enter(sc);
+    if (P.pressed[P.no]) { if (bad) { backToGlobe(); return true; } nav.to('.cancel'); }
+    go(sc, bad ? [[ok, 'CHOOSE'], [no, 'BACK TO THE GLOBE']] : []);
     return true;
   }
   if (mode === 'globe' && !setup) { padGlobe(dt, go); return true; }
@@ -2610,6 +2612,8 @@ type PadGo = (sc: NavScope, bar: [string, string][]) => boolean;
 /** the select screen: the left stick for the panels, the right one for the globe */
 function padGlobe(dt: number, go: PadGo) {
   const P = input.pad, n = (i: number) => P.name(i), side = gsideEl, tape = deck?.root ?? null, picked = !pickBox.classList.contains('hidden');
+  const sc: NavScope = { id: 'globe', roots: [side, pickBox, tape], start: '.chip.rand' };
+  nav.enter(sc);
   if (!nav.held) {
     globe.steer(P.rx, -P.ry, P.rt - P.lt, dt);
     if (Math.abs(P.rx) + Math.abs(P.ry) + P.lt + P.rt > 0.1) midT = 2.5;
@@ -2631,7 +2635,7 @@ function padGlobe(dt: number, go: PadGo) {
     }
   }
   const was = tape?.classList.contains('listing');
-  go({ id: 'globe', roots: [side, pickBox, tape], start: '.chip.rand' }, [[n(P.ok), 'CHOOSE'], ...(picked ? [[n(PAD.start), 'SKATE IT'] as [string, string], [n(P.no), 'CLOSE'] as [string, string]] : []), ['R-STICK', 'GLOBE'], [`${n(PAD.l2)} ${n(PAD.r2)}`, 'ZOOM'], [n(PAD.left), 'DROP PIN'], [n(PAD.up), 'SEARCH'], [n(PAD.l1), 'NEXT PANEL']]);
+  go(sc, [[n(P.ok), 'CHOOSE'], ...(picked ? [[n(PAD.start), 'SKATE IT'] as [string, string], [n(P.no), 'CLOSE'] as [string, string]] : []), ['R-STICK', 'GLOBE'], [`${n(PAD.l2)} ${n(PAD.r2)}`, 'ZOOM'], [n(PAD.left), 'DROP PIN'], [n(PAD.up), 'SEARCH'], [n(PAD.l1), 'NEXT PANEL']]);
   if (!was && tape?.classList.contains('listing')) nav.want = '.gb-track.cur, .gb-track';
 }
 /** the street map: a pointer on it, or going down its legend */
@@ -2689,7 +2693,8 @@ function park() {
   parked = true;
   // pads can't send events: look at them a few times a second while one is plugged in
   const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
-  if (pads.length) padPoll = window.setTimeout(wake, 40);
+  // (one that's never been touched may not be there at all: no hurry)
+  if (pads.length) padPoll = window.setTimeout(wake, input.pad.seen ? 40 : 250);
 }
 
 const globeDrawn = { at: -1e9, cam: new THREE.Vector3(), w: 0, h: 0 };
