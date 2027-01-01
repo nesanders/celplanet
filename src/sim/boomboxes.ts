@@ -420,13 +420,17 @@ export class Boomboxes implements Actor {
     a.walk = b.kind.skates ? undefined : b.tape * Math.PI * (b.track.bpm > 140 ? 0.5 : 1);
   }
 
+  private sources: Source[] = [];
   /** whose music you hear, and how loud */
   private listen(dt: number, s: Session) {
     const mine = this.mine();
     // (a club's music fills the room; outside, it comes muffled through the door and the hatch)
     const pp = s.player.pos;
     for (const c of this.clubs) { const r = c.room, d = r.doors[0]; c.d = this.world.roomAt(pp.x, pp.y + 0.5, pp.z) === r ? 0 : 17 + Math.min(Math.hypot(pp.x - d.x, pp.y - d.y, pp.z - d.z), Math.hypot(pp.x - r.hatch!.x, pp.y - r.hatch!.y, pp.z - r.hatch!.z)) * 1.3; }
-    const all: Source[] = this.clubs.length ? [...this.list, ...this.clubs] : this.list;
+    const all = this.sources;
+    all.length = 0;
+    for (const b of this.list) all.push(b);
+    for (const b of this.clubs) all.push(b);
     for (const b of all) if (b !== this.playing) b.tape += dt * b.track.bpm / 60;
     // the nearest; the one that's on keeps it unless another is a good deal nearer
     let best: Source | null = null;

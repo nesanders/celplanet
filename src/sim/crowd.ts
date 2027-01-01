@@ -156,6 +156,21 @@ const HAIRS = [0x1c1420, 0x1c1420, 0x3a2418, 0x5a3a20, 0xb08040, 0xe8d8b0, 0x8a8
 const UP = new THREE.Vector3(0, 1, 0), XA = new THREE.Vector3(1, 0, 0), ZA = new THREE.Vector3(0, 0, 1);
 const tmpC = new THREE.Color();
 const hq = new THREE.Quaternion();
+/** a joint's place on its parent and how it's turned. (Numbers handed to a function each cost a little garbage, and there are thousands of these a second: they go by way of here) */
+const J = new Float64Array(6), PAIR = [1, -1] as const;
+/** parent * translate(J[0..2]) * rotate(J[3], J[4], J[5] as YXZ) into out. (Nothing here leans or shrinks the last row: it's left out) */
+function joint(out: THREE.Matrix4, parent: THREE.Matrix4) {
+  const P = parent.elements, O = out.elements, x = J[0], y = J[1], z = J[2], rx = J[3], ry = J[4], rz = J[5];
+  const a = Math.cos(rx), b = Math.sin(rx), c = ry ? Math.cos(ry) : 1, d = ry ? Math.sin(ry) : 0, e = rz ? Math.cos(rz) : 1, f = rz ? Math.sin(rz) : 0;
+  const m0 = c * e + d * f * b, m1 = a * f, m2 = c * f * b - d * e, m4 = d * e * b - c * f, m5 = a * e, m6 = d * f + c * e * b, m8 = a * d, m9 = -b, m10 = a * c;
+  for (let r = 0; r < 3; r++) {
+    const p = P[r], q = P[r + 4], s = P[r + 8], t = P[r + 12];
+    O[r] = p * m0 + q * m1 + s * m2; O[r + 4] = p * m4 + q * m5 + s * m6; O[r + 8] = p * m8 + q * m9 + s * m10; O[r + 12] = p * x + q * y + s * z + t;
+  }
+  O[3] = O[7] = O[11] = 0; O[15] = 1;
+  return out;
+}
+const put = (m: THREE.InstancedMesh, i: number, mat: THREE.Matrix4, col: THREE.Color) => { m.setMatrixAt(i, mat); m.setColorAt(i, col); };
 const mRoot = new THREE.Matrix4(), mPart = new THREE.Matrix4(), mTmp = new THREE.Matrix4();
 const mHip = new THREE.Matrix4(), mChest = new THREE.Matrix4(), mNeck = new THREE.Matrix4(), mA = new THREE.Matrix4(), mB = new THREE.Matrix4(), mC = new THREE.Matrix4();
 const CHEST_Y = 0.86, NECK_Y = 1.45;
@@ -1107,14 +1122,20 @@ export class Crowd implements Actor {
     return Math.min(this.max, Math.round(n * BUSY[this.climate.part]));
   }
 
+  private pools = new Map<number, { x: number; z: number; cand: Walk[]; wt: number[]; tot: number }>();
   private spawn(p: Ped, px: number, pz: number, minD: number, fx: number, fz: number) {
-    const cand: Walk[] = [], wt: number[] = [];
-    let tot = 0;
-    for (const w of this.walks) {
-      const d = Math.hypot(w.mx - px, w.mz - pz);
-      if (d > this.radius + w.len / 2 || d < minD - w.len / 2) continue;
-      const k = w.len * w.rho; cand.push(w); wt.push(k); tot += k;
+    // (which pavements there are to choose from: looked up again once you've moved a bit)
+    let L = this.pools.get(minD);
+    if (!L) this.pools.set(minD, (L = { x: Infinity, z: Infinity, cand: [], wt: [], tot: 0 }));
+    if (Math.hypot(L.x - px, L.z - pz) > 6) {
+      L.x = px; L.z = pz; L.cand.length = L.wt.length = 0; L.tot = 0;
+      for (const w of this.walks) {
+        const dx = w.mx - px, dz = w.mz - pz, d = Math.sqrt(dx * dx + dz * dz);
+        if (d > this.radius + w.len / 2 || d < minD - w.len / 2) continue;
+        const k = w.len * w.rho; L.cand.push(w); L.wt.push(k); L.tot += k;
+      }
     }
+    const { cand, wt, tot } = L;
     for (let tries = 0; tries < 10 && tot > 0; tries++) {
       let r = this.rnd() * tot, w = cand[0];
       for (let i = 0; i < cand.length; i++) { r -= wt[i]; if (r <= 0) { w = cand[i]; break; } }
@@ -1221,178 +1242,182 @@ export class Crowd implements Actor {
       if (!this.spawn(p, px, pz, first ? 6 : 70, cam.fx, cam.fz)) break;
       active++;
     }
-    const pvx = P.vel.x, pvz = P.vel.z, ps2 = pvx * pvx + pvz * pvz;
-    let dives = 0;
-    for (const p of this.peds) {
-      if (!p.active) continue;
-      const rx = p.x - px, rz = p.z - pz, d = Math.hypot(rx, rz);
-      if (d > this.radius + 20 && p.state === 'walk') {
-        if (active > this.target) { p.active = false; active--; } else this.spawn(p, px, pz, 90, cam.fx, cam.fz);
-        continue;
-      }
-      p.cd -= dt;
-      if (p.duck > 0) p.duck -= dt;
-      // (whoever's been knocked off their round picks it up where they left it)
-      if (p.role === 'passer' && p.state !== 'gather') p.act -= dt;
-      // a look as you go past, and a start if it's close and fast
-      {
-        const near = d < 11 && Math.abs(P.pos.y - p.y) < 3 && (p.state === 'walk' || p.state === 'idle' || (p.state === 'gather' && NOTICE.has(p.role!))) && (ps2 > 9 || d < 3.2);
-        let w = near ? Math.atan2(-rx, -rz) - p.yaw : 0; w = Math.atan2(Math.sin(w), Math.cos(w));
-        // (not right round behind them; and some people have better things to look at)
-        const to = near && Math.abs(w) < 2 && p.arch !== 'phone' && (p.act * 7.3) % 1 < 0.8 ? Math.max(-1.15, Math.min(1.15, w)) : 0;
-        p.look += (to - p.look) * Math.min(1, dt * (to ? 6 : 2.5));
-        if (d < 2.7 && ps2 > 20 && near && p.flinch < 0.05) { p.flinch = 1; p.flinchSide = Math.sin(w) >= 0 ? -1 : 1; }
-        p.flinch = Math.max(0, p.flinch - dt * 1.5);
-      }
-      // see the skater coming?
-      if ((p.state === 'walk' || p.state === 'idle' || p.state === 'return' || p.state === 'gather') && p.cd <= 0 && d < 9 && Math.abs(P.pos.y - p.y) < 2.2) {
-        let threat = false;
-        if (ps2 > 25) {
-          const tc = -(rx * pvx + rz * pvz) / ps2; // time of closest approach
-          if (tc > -0.05 && tc < 0.9) {
-            const mx = rx + pvx * tc, mz = rz + pvz * tc;
-            if (Math.hypot(mx, mz) < 1.7) threat = true;
-          }
-        }
-        if (d < 1.0 && ps2 > 4) threat = true;
-        if (threat && (p.role === 'clerk' || p.role === 'leaner')) {
-          // nowhere to jump: down behind the counter (or the railing)
-          if (p.duck <= 0 && dives++ < 2 && this.rnd() < 0.5) { ses.sfx('yelp', v.set(p.x, p.y + 1.5, p.z), 0.8); this.onStartle?.(p, false); }
-          p.duck = 0.9 + this.rnd() * 0.5;
-        } else if (threat) {
-          const sp = Math.sqrt(ps2) || 1;
-          // dive sideways off the skater's line
-          let side = Math.sign(pvx * rz - pvz * rx) || (this.rnd() < 0.5 ? 1 : -1);
-          let dx = (-pvz / sp) * side, dz = (pvx / sp) * side;
-          if (ps2 <= 25) { dx = rx / (d || 1); dz = rz / (d || 1); side = 1; }
-          // (in a room: to the side with somewhere to land)
-          const nav = p.gs?.g.nav;
-          if (nav && ps2 > 25 && nav.space(p.x + dx * 1.4, p.z + dz * 1.4) < 0.5 && nav.space(p.x - dx * 1.4, p.z - dz * 1.4) > 0.5) { dx = -dx; dz = -dz; }
-          const k = 4.2 + this.rnd() * 1.8;
-          p.vx = dx * k + (pvx / sp) * 1.2; p.vz = dz * k + (pvz / sp) * 1.2; p.vy = 3.6 + this.rnd() * 1.2;
-          p.yaw = Math.atan2(p.vx, p.vz);
-          p.state = 'dive'; p.t = 0; p.still = 0;
-          if (dives++ < 2 && this.rnd() < 0.6) { ses.sfx('yelp', v.set(p.x, p.y + 1.5, p.z), 0.8); this.onStartle?.(p, true); }
-          continue;
+    const U = this.U; U.px = px; U.pz = pz; U.vx = P.vel.x; U.vz = P.vel.z; U.fx = cam.fx; U.fz = cam.fz; U.active = active; U.dives = 0;
+    for (let i = 0; i < this.peds.length; i++) if (this.peds[i].active) this.live(this.peds[i], dt, ses);
+    this.draw(ses);
+  }
+
+  /** where you are and how you're going, and how many there are about: for `live` */
+  private U = { px: 0.5, pz: 0.5, vx: 0.5, vz: 0.5, fx: 0.5, fz: 0.5, active: 0, dives: 0 };
+  /** a moment of somebody's life */
+  private live(p: Ped, dt: number, ses: Session) {
+    const P = ses.player, U = this.U, px = U.px, pz = U.pz, pvx = U.vx, pvz = U.vz, ps2 = pvx * pvx + pvz * pvz;
+    const rx = p.x - px, rz = p.z - pz, d = Math.hypot(rx, rz);
+    if (d > this.radius + 20 && p.state === 'walk') {
+      if (U.active > this.target) { p.active = false; U.active--; } else this.spawn(p, px, pz, 90, U.fx, U.fz);
+      return;
+    }
+    p.cd -= dt;
+    if (p.duck > 0) p.duck -= dt;
+    // (whoever's been knocked off their round picks it up where they left it)
+    if (p.role === 'passer' && p.state !== 'gather') p.act -= dt;
+    // a look as you go past, and a start if it's close and fast
+    {
+      const near = d < 11 && Math.abs(P.pos.y - p.y) < 3 && (p.state === 'walk' || p.state === 'idle' || (p.state === 'gather' && NOTICE.has(p.role!))) && (ps2 > 9 || d < 3.2);
+      let w = near ? Math.atan2(-rx, -rz) - p.yaw : 0; w = Math.atan2(Math.sin(w), Math.cos(w));
+      // (not right round behind them; and some people have better things to look at)
+      const to = near && Math.abs(w) < 2 && p.arch !== 'phone' && (p.act * 7.3) % 1 < 0.8 ? Math.max(-1.15, Math.min(1.15, w)) : 0;
+      p.look += (to - p.look) * Math.min(1, dt * (to ? 6 : 2.5));
+      if (d < 2.7 && ps2 > 20 && near && p.flinch < 0.05) { p.flinch = 1; p.flinchSide = Math.sin(w) >= 0 ? -1 : 1; }
+      p.flinch = Math.max(0, p.flinch - dt * 1.5);
+    }
+    // see the skater coming?
+    if ((p.state === 'walk' || p.state === 'idle' || p.state === 'return' || p.state === 'gather') && p.cd <= 0 && d < 9 && Math.abs(P.pos.y - p.y) < 2.2) {
+      let threat = false;
+      if (ps2 > 25) {
+        const tc = -(rx * pvx + rz * pvz) / ps2; // time of closest approach
+        if (tc > -0.05 && tc < 0.9) {
+          const mx = rx + pvx * tc, mz = rz + pvz * tc;
+          if (Math.hypot(mx, mz) < 1.7) threat = true;
         }
       }
-      switch (p.state) {
-        case 'gather': {
-          const o = this.slotPos(p, this.spos);
-          const mx = o.x - p.x, mz = o.z - p.z, mv = Math.hypot(mx, mz);
-          p.x = o.x; p.y = o.y; p.z = o.z; p.yawT = o.yaw;
-          const roam = ROAM.has(p.role!);
-          if (roam) {
-            // face where they're going (ballers keep an eye on the ball)
-            p.mvS += (mv / Math.max(dt, 1e-3) - p.mvS) * Math.min(1, dt * 6);
-            if (mv > 0.003) p.yawT = Math.atan2(mx, mz);
-            const b = p.gs!.ball;
-            if (b?.shot && p.role === 'baller') p.yawT = Math.atan2(b.shot.x - p.x, b.shot.z - p.z);
-            else if (b && p.role === 'baller' && b.from !== p && p.mvS < 1.6) p.yawT = Math.atan2(b.x - p.x, b.z - p.z);
-          }
-          if (p.role === 'bboy' || p.role === 'capo' || p.role === 'dancer') p.yaw = o.yaw; else this.steer(p, dt);
-          // marchers' feet keep pace with the march
-          if (mv > 0) p.phase += (mv * Math.PI) / (2 * RIG.hip * p.scale * Math.sin(p.stride));
-          const st0 = p.role === 'marcher' || p.role === 'sign' ? 0 : roam ? (p.mvS > 0.25 ? 0 : 1) : 1;
-          p.still += (st0 - p.still) * Math.min(1, dt * 6);
-          p.pitch *= 0.9; p.arms *= 0.9;
-          break;
-        }
-        case 'walk': case 'idle': {
-          if (p.state === 'idle') { p.t -= dt; if (p.t <= 0) { p.state = 'walk'; p.t = 8 + this.rnd() * 20; } }
-          else {
-            p.t -= dt;
-            if (p.t <= 0) {
-              const stop = p.arch === 'jogger' ? 0 : p.arch === 'tourist' ? 0.55 : p.arch === 'suit' || p.arch === 'courier' ? 0.12 : 0.25;
-              if (this.rnd() < stop) { p.state = 'idle'; p.t = 1.5 + this.rnd() * (p.arch === 'tourist' ? 7 : 5); } else p.t = 8 + this.rnd() * 20;
-            }
-            p.s += p.dir * p.speed * dt;
-            // one full cycle is two steps; each step covers the ground the swinging leg spans, so feet plant
-            p.phase += (p.speed * Math.PI) / (2 * RIG.hip * p.scale * Math.sin(p.stride)) * dt;
-            if (p.s < 0 || p.s > p.walk.len) this.turnAtEnd(p);
-          }
-          // ease between striding and standing; idle fidgets run on their own clock
-          p.still += ((p.state === 'idle' ? 1 : 0) - p.still) * Math.min(1, dt * 5);
-          p.idleT += dt;
-          this.sidestep(p, dt);
-          this.place(p);
-          if (p.cheerT > 0) { p.cheerT -= dt; p.yawT = Math.atan2(px - p.x, pz - p.z); }
-          this.steer(p, dt);
-          p.pitch *= 0.9; p.arms *= 0.9;
-          break;
-        }
-        case 'dive': {
-          p.t += dt;
-          p.vy -= 16 * dt;
-          const nx = p.x + p.vx * dt, nz = p.z + p.vz * dt;
-          const g = this.world.groundAt(nx, nz, p.y + 0.6);
-          if (p.gs?.g.nav) this.slide(p, dt, 0.42); else if (g - p.y > 0.6) { p.vx *= -0.2; p.vz *= -0.2; } else { p.x = nx; p.z = nz; }
-          p.y += p.vy * dt;
-          p.pitch = Math.min(1.45, p.pitch + dt * 5.5);
-          p.arms = Math.min(1, p.arms + dt * 6);
-          p.phase += dt * 14;
-          const gy = this.world.groundAt(p.x, p.z, p.y + 0.5);
-          if (p.y <= gy && p.vy < 0) {
-            p.y = gy; p.state = 'down'; p.t = 0.7 + this.rnd() * 0.9;
-            ses.puffs.ring(v.set(p.x, p.y, p.z), 4, 1.2, 0.5, 0.5);
-          }
-          break;
-        }
-        case 'down': {
-          p.t -= dt;
-          p.vx *= Math.exp(-dt * 6); p.vz *= Math.exp(-dt * 6);
-          const nx = p.x + p.vx * dt, nz = p.z + p.vz * dt;
-          if (p.gs?.g.nav) { this.slide(p, dt, 0.42); p.y = this.world.groundAt(p.x, p.z, p.y + 0.5); }
-          else if (this.world.groundAt(nx, nz, p.y + 0.6) - p.y < 0.4) { p.x = nx; p.z = nz; p.y = this.world.groundAt(p.x, p.z, p.y + 0.5); }
-          p.pitch = Math.min(1.5, p.pitch + dt * 4);
-          p.arms *= 0.95;
-          if (p.t <= 0) { p.state = 'getup'; p.t = GETUP; }
-          break;
-        }
-        case 'getup': {
-          p.t -= dt;
-          // on their hands first, a knee under them, then up
-          { const k = 1 - Math.max(0, p.t) / GETUP, e = Math.max(0, Math.min(1, (k - 0.12) / 0.62)); p.pitch = 1.5 * (1 - e * e * (3 - 2 * e)); }
-          p.arms *= 0.9;
-          if (p.t <= 0) {
-            p.state = 'return'; p.cd = 1.5; p.t = 0;
-            const nav = p.gs?.g.nav; // round the furniture, not over it
-            if (nav) { const o = this.slotPos(p, this.spos); p.way = nav.way(p.x, p.z, o.x, o.z, 0.42) ?? nav.way(p.x, p.z, o.x, o.z, 0.25); }
-          }
-          break;
-        }
-        case 'return': {
-          if (p.role) {
-            // back to their place in the group
-            const o = this.slotPos(p, this.spos), w = p.way;
-            let dx = o.x - p.x, dz = o.z - p.z, l = Math.hypot(dx, dz);
-            if (l < 0.3 || p.t < (w ? -25 : -8)) { p.state = 'gather'; p.way = null; break; }
-            if (w?.length) { dx = w[0][0] - p.x; dz = w[0][1] - p.z; l = Math.hypot(dx, dz); if (l < 0.05) { w.shift(); break; } }
-            const step = Math.min(l, 1.6 * dt);
-            p.x += (dx / l) * step; p.z += (dz / l) * step; p.y = this.world.groundAt(p.x, p.z, p.y + 0.5);
-            p.yawT = Math.atan2(dx, dz); this.steer(p, dt);
-            p.still = 0; p.phase += (1.6 * Math.PI) / (2 * RIG.hip * p.scale * Math.sin(p.stride)) * dt;
-            p.t -= dt;
-            break;
-          }
-          this.at(p.walk, p.s, this.pt);
-          const tx = this.pt.x + -this.pt.dz * p.dir * (p.off + p.by), tz = this.pt.z + this.pt.dx * p.dir * (p.off + p.by);
-          const dx = tx - p.x, dz = tz - p.z, l = Math.hypot(dx, dz);
-          if (l < 0.25) { p.state = 'walk'; p.t = 6 + this.rnd() * 10; break; }
-          const step = Math.min(l, p.speed * 1.2 * dt);
-          const nx = p.x + (dx / l) * step, nz = p.z + (dz / l) * step;
-          // stuck (dived into a corner)? just pop back
-          if (this.world.groundAt(nx, nz, p.y + 0.6) - p.y > 0.45 || p.t < -6) { this.place(p); p.state = 'walk'; break; }
-          p.x = nx; p.z = nz; p.y = this.world.groundAt(p.x, p.z, p.y + 0.5);
-          p.yawT = Math.atan2(dx, dz); this.steer(p, dt);
-          p.still *= 0.9;
-          p.phase += (p.speed * 1.2 * Math.PI) / (2 * RIG.hip * p.scale * Math.sin(p.stride)) * dt;
-          p.t -= dt;
-          break;
-        }
+      if (d < 1.0 && ps2 > 4) threat = true;
+      if (threat && (p.role === 'clerk' || p.role === 'leaner')) {
+        // nowhere to jump: down behind the counter (or the railing)
+        if (p.duck <= 0 && U.dives++ < 2 && this.rnd() < 0.5) { ses.sfx('yelp', v.set(p.x, p.y + 1.5, p.z), 0.8); this.onStartle?.(p, false); }
+        p.duck = 0.9 + this.rnd() * 0.5;
+      } else if (threat) {
+        const sp = Math.sqrt(ps2) || 1;
+        // dive sideways off the skater's line
+        let side = Math.sign(pvx * rz - pvz * rx) || (this.rnd() < 0.5 ? 1 : -1);
+        let dx = (-pvz / sp) * side, dz = (pvx / sp) * side;
+        if (ps2 <= 25) { dx = rx / (d || 1); dz = rz / (d || 1); side = 1; }
+        // (in a room: to the side with somewhere to land)
+        const nav = p.gs?.g.nav;
+        if (nav && ps2 > 25 && nav.space(p.x + dx * 1.4, p.z + dz * 1.4) < 0.5 && nav.space(p.x - dx * 1.4, p.z - dz * 1.4) > 0.5) { dx = -dx; dz = -dz; }
+        const k = 4.2 + this.rnd() * 1.8;
+        p.vx = dx * k + (pvx / sp) * 1.2; p.vz = dz * k + (pvz / sp) * 1.2; p.vy = 3.6 + this.rnd() * 1.2;
+        p.yaw = Math.atan2(p.vx, p.vz);
+        p.state = 'dive'; p.t = 0; p.still = 0;
+        if (U.dives++ < 2 && this.rnd() < 0.6) { ses.sfx('yelp', v.set(p.x, p.y + 1.5, p.z), 0.8); this.onStartle?.(p, true); }
+        return;
       }
     }
-    this.draw(ses);
+    switch (p.state) {
+      case 'gather': {
+        const o = this.slotPos(p, this.spos);
+        const mx = o.x - p.x, mz = o.z - p.z, mv = Math.hypot(mx, mz);
+        p.x = o.x; p.y = o.y; p.z = o.z; p.yawT = o.yaw;
+        const roam = ROAM.has(p.role!);
+        if (roam) {
+          // face where they're going (ballers keep an eye on the ball)
+          p.mvS += (mv / Math.max(dt, 1e-3) - p.mvS) * Math.min(1, dt * 6);
+          if (mv > 0.003) p.yawT = Math.atan2(mx, mz);
+          const b = p.gs!.ball;
+          if (b?.shot && p.role === 'baller') p.yawT = Math.atan2(b.shot.x - p.x, b.shot.z - p.z);
+          else if (b && p.role === 'baller' && b.from !== p && p.mvS < 1.6) p.yawT = Math.atan2(b.x - p.x, b.z - p.z);
+        }
+        if (p.role === 'bboy' || p.role === 'capo' || p.role === 'dancer') p.yaw = o.yaw; else this.steer(p, dt);
+        // marchers' feet keep pace with the march
+        if (mv > 0) p.phase += (mv * Math.PI) / (2 * RIG.hip * p.scale * Math.sin(p.stride));
+        const st0 = p.role === 'marcher' || p.role === 'sign' ? 0 : roam ? (p.mvS > 0.25 ? 0 : 1) : 1;
+        p.still += (st0 - p.still) * Math.min(1, dt * 6);
+        p.pitch *= 0.9; p.arms *= 0.9;
+        break;
+      }
+      case 'walk': case 'idle': {
+        if (p.state === 'idle') { p.t -= dt; if (p.t <= 0) { p.state = 'walk'; p.t = 8 + this.rnd() * 20; } }
+        else {
+          p.t -= dt;
+          if (p.t <= 0) {
+            const stop = p.arch === 'jogger' ? 0 : p.arch === 'tourist' ? 0.55 : p.arch === 'suit' || p.arch === 'courier' ? 0.12 : 0.25;
+            if (this.rnd() < stop) { p.state = 'idle'; p.t = 1.5 + this.rnd() * (p.arch === 'tourist' ? 7 : 5); } else p.t = 8 + this.rnd() * 20;
+          }
+          p.s += p.dir * p.speed * dt;
+          // one full cycle is two steps; each step covers the ground the swinging leg spans, so feet plant
+          p.phase += (p.speed * Math.PI) / (2 * RIG.hip * p.scale * Math.sin(p.stride)) * dt;
+          if (p.s < 0 || p.s > p.walk.len) this.turnAtEnd(p);
+        }
+        // ease between striding and standing; idle fidgets run on their own clock
+        p.still += ((p.state === 'idle' ? 1 : 0) - p.still) * Math.min(1, dt * 5);
+        p.idleT += dt;
+        this.sidestep(p, dt);
+        this.place(p);
+        if (p.cheerT > 0) { p.cheerT -= dt; p.yawT = Math.atan2(px - p.x, pz - p.z); }
+        this.steer(p, dt);
+        p.pitch *= 0.9; p.arms *= 0.9;
+        break;
+      }
+      case 'dive': {
+        p.t += dt;
+        p.vy -= 16 * dt;
+        const nx = p.x + p.vx * dt, nz = p.z + p.vz * dt;
+        const g = this.world.groundAt(nx, nz, p.y + 0.6);
+        if (p.gs?.g.nav) this.slide(p, dt, 0.42); else if (g - p.y > 0.6) { p.vx *= -0.2; p.vz *= -0.2; } else { p.x = nx; p.z = nz; }
+        p.y += p.vy * dt;
+        p.pitch = Math.min(1.45, p.pitch + dt * 5.5);
+        p.arms = Math.min(1, p.arms + dt * 6);
+        p.phase += dt * 14;
+        const gy = this.world.groundAt(p.x, p.z, p.y + 0.5);
+        if (p.y <= gy && p.vy < 0) {
+          p.y = gy; p.state = 'down'; p.t = 0.7 + this.rnd() * 0.9;
+          ses.puffs.ring(v.set(p.x, p.y, p.z), 4, 1.2, 0.5, 0.5);
+        }
+        break;
+      }
+      case 'down': {
+        p.t -= dt;
+        p.vx *= Math.exp(-dt * 6); p.vz *= Math.exp(-dt * 6);
+        const nx = p.x + p.vx * dt, nz = p.z + p.vz * dt;
+        if (p.gs?.g.nav) { this.slide(p, dt, 0.42); p.y = this.world.groundAt(p.x, p.z, p.y + 0.5); }
+        else if (this.world.groundAt(nx, nz, p.y + 0.6) - p.y < 0.4) { p.x = nx; p.z = nz; p.y = this.world.groundAt(p.x, p.z, p.y + 0.5); }
+        p.pitch = Math.min(1.5, p.pitch + dt * 4);
+        p.arms *= 0.95;
+        if (p.t <= 0) { p.state = 'getup'; p.t = GETUP; }
+        break;
+      }
+      case 'getup': {
+        p.t -= dt;
+        // on their hands first, a knee under them, then up
+        { const k = 1 - Math.max(0, p.t) / GETUP, e = Math.max(0, Math.min(1, (k - 0.12) / 0.62)); p.pitch = 1.5 * (1 - e * e * (3 - 2 * e)); }
+        p.arms *= 0.9;
+        if (p.t <= 0) {
+          p.state = 'return'; p.cd = 1.5; p.t = 0;
+          const nav = p.gs?.g.nav; // round the furniture, not over it
+          if (nav) { const o = this.slotPos(p, this.spos); p.way = nav.way(p.x, p.z, o.x, o.z, 0.42) ?? nav.way(p.x, p.z, o.x, o.z, 0.25); }
+        }
+        break;
+      }
+      case 'return': {
+        if (p.role) {
+          // back to their place in the group
+          const o = this.slotPos(p, this.spos), w = p.way;
+          let dx = o.x - p.x, dz = o.z - p.z, l = Math.hypot(dx, dz);
+          if (l < 0.3 || p.t < (w ? -25 : -8)) { p.state = 'gather'; p.way = null; break; }
+          if (w?.length) { dx = w[0][0] - p.x; dz = w[0][1] - p.z; l = Math.hypot(dx, dz); if (l < 0.05) { w.shift(); break; } }
+          const step = Math.min(l, 1.6 * dt);
+          p.x += (dx / l) * step; p.z += (dz / l) * step; p.y = this.world.groundAt(p.x, p.z, p.y + 0.5);
+          p.yawT = Math.atan2(dx, dz); this.steer(p, dt);
+          p.still = 0; p.phase += (1.6 * Math.PI) / (2 * RIG.hip * p.scale * Math.sin(p.stride)) * dt;
+          p.t -= dt;
+          break;
+        }
+        this.at(p.walk, p.s, this.pt);
+        const tx = this.pt.x + -this.pt.dz * p.dir * (p.off + p.by), tz = this.pt.z + this.pt.dx * p.dir * (p.off + p.by);
+        const dx = tx - p.x, dz = tz - p.z, l = Math.hypot(dx, dz);
+        if (l < 0.25) { p.state = 'walk'; p.t = 6 + this.rnd() * 10; break; }
+        const step = Math.min(l, p.speed * 1.2 * dt);
+        const nx = p.x + (dx / l) * step, nz = p.z + (dz / l) * step;
+        // stuck (dived into a corner)? just pop back
+        if (this.world.groundAt(nx, nz, p.y + 0.6) - p.y > 0.45 || p.t < -6) { this.place(p); p.state = 'walk'; break; }
+        p.x = nx; p.z = nz; p.y = this.world.groundAt(p.x, p.z, p.y + 0.5);
+        p.yawT = Math.atan2(dx, dz); this.steer(p, dt);
+        p.still *= 0.9;
+        p.phase += (p.speed * 1.2 * Math.PI) / (2 * RIG.hip * p.scale * Math.sin(p.stride)) * dt;
+        p.t -= dt;
+        break;
+      }
+    }
   }
 
   private turnAtEnd(p: Ped) {
@@ -1413,250 +1438,28 @@ export class Crowd implements Actor {
     return d0 <= d1 ? { walk: o, s: 0.01, dir: 1 } : { walk: o, s: o.len - 0.01, dir: -1 };
   }
 
+  /** how many of everything have been drawn so far this frame, and what the drawing of each person needs to know */
+  private D = { nNear: 0, nFar: 0, nb: 0, nBoard: 0, nCrate: 0, nDrum: 0, nRod: 0, coarse: 0, nearHair: [] as number[], farHair: [] as number[], nAug: [] as number[] };
+  private wn: Record<string, number> = {};
+  private wput(k: keyof Crowd['wear'], mat: THREE.Matrix4, col: THREE.Color) { const m = this.wear[k], i = this.wn[k]; if (i >= m.instanceMatrix.count) return; this.wn[k] = i + 1; m.setMatrixAt(i, mat); m.setColorAt(i, col); }
+  /**
+   * Everybody in sight. (A person at a time, each a call to `figure`: with the whole of it written out in the
+   * loop, the browser kept starting over on making it fast, and never got there.)
+   */
   private draw(ses: Session) {
-    let nNear = 0, nFar = 0, nb = 0;
+    const D = this.D, WR = this.wear, PR = this.props, wn = this.wn, cp = ses.camera.cam.position;
+    D.nNear = D.nFar = D.nb = D.nBoard = D.nCrate = D.nDrum = D.nRod = 0;
+    for (const [l, m] of [[D.nearHair, this.hairMesh], [D.farHair, this.farHair], [D.nAug, this.augMesh]] as const) for (let i = 0; i < m.length; i++) l[i] = 0;
     cast.begin('crowd');
     // nobody outside the picture or too far off to make out gets drawn (they still walk about)
-    const cp = ses.camera.cam.position, view = this.view.look(ses.camera.cam);
-    const nearHair = this.hairMesh.map(() => 0), farHair = nearHair.slice(), nAug = this.augMesh.map(() => 0);
-    const put = (m: THREE.InstancedMesh, i: number, mat: THREE.Matrix4, col: THREE.Color) => { m.setMatrixAt(i, mat); m.setColorAt(i, col); };
-    /** parent * translate(x, y, z) * rotate(rx, ry, rz) into out */
-    const joint = (out: THREE.Matrix4, parent: THREE.Matrix4, x: number, y: number, z: number, rx: number, ry: number, rz: number) => {
-      e.set(rx, ry, rz, 'YXZ');
-      mPart.makeRotationFromEuler(e).setPosition(x, y, z);
-      return out.multiplyMatrices(parent, mPart);
-    };
-    let nBoard = 0, nCrate = 0, nDrum = 0, nRod = 0;
-    const PR = this.props, WR = this.wear;
+    this.view.look(ses.camera.cam);
     for (const k of HELD) this.heldMesh[k].count = 0;
-    const wn: Record<string, number> = {};
     for (const k in WR) wn[k] = 0;
-    const wput = (k: keyof typeof WR, mat: THREE.Matrix4, col: THREE.Color) => { const m = WR[k]; const i = wn[k]++; if (i >= m.instanceMatrix.count) { wn[k]--; return; } m.setMatrixAt(i, mat); m.setColorAt(i, col); };
-    const T = this.time;
     // (a full room has a hundred people in it: only those close by need the smooth ones)
-    const coarse = this.world.rooms.length && this.world.roomAt(cp.x, cp.y, cp.z, 9) ? COARSE_IN : COARSE;
-    for (const p of this.peds) {
-      if (!p.active || (p.gs?.g.room && !p.gs.g.room.group.visible)) continue;
-      const dx = p.x - cp.x, dz = p.z - cp.z;
-      if (dx * dx + dz * dz > this.drawDist * this.drawDist || !view.sees(p.x, p.y + 1, p.z, p.carry === 'leash' || p.carry === 'stroller' ? 3.4 : 2)) continue;
-      const far = dx * dx + dz * dz + (p.y - cp.y) ** 2 > coarse * coarse;
-      const M: Body = far ? this.farMesh : this.mesh, n = far ? nFar++ : nNear++;
-      const rp = this.rolePose(p);
-      const walking = p.state === 'walk' || p.state === 'return' || !!rp?.walk;
-      const g = walking ? 1 - p.still : 0; // how much gait shows
-      const ph = p.phase, sn = Math.sin(ph), cs = Math.cos(ph);
-      const A = p.stride * g;
-      // body: bob twice a cycle (highest over the planted leg), sway the hips, lean into the walk
-      const run = p.arch === 'jogger' || !!rp?.run;
-      // runners leave the ground between strides; walkers bob gently
-      const bob = (run ? Math.abs(Math.cos(ph)) * 0.07 : Math.cos(2 * ph) * 0.022 * p.bounce) * g;
-      const sway = sn * 0.045 * g;
-      const lean = (run ? 0.16 : 0.05) * g + p.slouch;
-      q.setFromAxisAngle(UP, p.yaw + (rp ? rp.spin : 0));
-      // (laid out along the slope they've landed on)
-      let along = 0;
-      if (p.pitch > 0.5 && p.state !== 'dive') { const L = 1.5 * p.scale, gx = p.x + Math.sin(p.yaw) * L, gz = p.z + Math.cos(p.yaw) * L, r = this.world.groundAt(gx, gz, p.y + 0.5) - p.y; if (Math.abs(r) < 0.8) along = Math.atan2(r, L) * Math.min(1, p.pitch / 1.5); }
-      q2.setFromAxisAngle(XA, p.pitch - along + (rp ? rp.pitch : 0));
-      q.multiply(q2);
-      if (rp && rp.roll) { q2.setFromAxisAngle(ZA, rp.roll); q.multiply(q2); }
-      // a little unsteady on their feet
-      if (p.tipsy && p.state !== 'dive' && p.state !== 'down') { q2.setFromAxisAngle(ZA, Math.sin(T * 1.3 + p.act * 7) * 0.09 + Math.sin(T * 0.47 + p.phase) * 0.05); q.multiply(q2); }
-      cast.body('crowd', p.x, p.y, p.z, q, p.scale);
-      const lift = Math.sin(Math.min(1, p.pitch / 1.5) * Math.PI / 2) * 0.16 + (rp ? rp.lift : 0);
-      // a fallen or diving body pivots about the hips; walking keeps feet on the ground
-      const upK = p.state === 'getup' ? 1 - Math.max(0, p.t) / GETUP : 0, knee1 = Math.sin(Math.min(1, upK * 1.05) * Math.PI), crouch = p.state === 'getup' ? 0.42 * knee1 * Math.max(0, 1 - p.pitch / 1.3) : 0;
-      if (rp && rp.hipH >= 0) {
-        // floor moves pivot about the hips: put the hips where they belong and hang the rest off them
-        v.set(0, RIG.hip * p.scale, 0).applyQuaternion(q);
-        mRoot.compose(v.set(p.x - v.x, p.y + rp.hipH - v.y, p.z - v.z), q, sc.setScalar(p.scale));
-      } else mRoot.compose(v.set(p.x, p.y + lift + bob - crouch * p.scale, p.z), q, sc.setScalar(p.scale));
-      // hips: the pelvis frame (sway and a little counter-twist)
-      joint(mHip, mRoot, 0, RIG.hip, 0, 0, sn * 0.12 * g, sway);
-      // torso and shoulders twist against the hips; lean forward
-      const idle = 1 - g;
-      const kind = rp ? rp.kind : p.state === 'idle' || (p.still > 0.5 && walking) ? p.idleKind : -1;
-      // idle extras: weight shift, look around, phone down-look
-      const shift = Math.sin(p.idleT * 0.7 + p.phase) * 0.04 * idle;
-      // the torso pivots at the waist (just under the hip joints)
-      // (a start: shoulders up and away from it; looking round at something brings the shoulders a bit of the way)
-      const fl = p.flinch * p.flinch, turn = p.look;
-      joint(mChest, mHip, 0, CHEST_Y - RIG.hip, 0, lean + (rp ? rp.lean : 0) - fl * 0.2 + (p.state === 'getup' ? knee1 * 0.35 : 0), -sn * 0.22 * g + (rp ? rp.twist : 0) + turn * 0.22, -sway * 0.6 + shift + (rp ? rp.sway : 0) - p.flinchSide * fl * 0.24);
-      put(M.torso, n, mChest, p.shirt);
-      if (p.bag) put(this.mesh.bag, nb++, mChest, p.arch === 'kid' || p.arch === 'tourist' ? p.propC.equals(p.shirt) ? p.pants : p.propC : p.pants);
-      const fit = p.fit;
-      if (fit?.coat || fit?.skirt) {
-        // (lying down it's flattened under them)
-        const flat = p.state === 'dive' ? 0 : Math.max(0, Math.min(1, p.pitch / 1.4)), m = flat > 0.02 ? mTmp.copy(mHip).multiply(mPart.makeScale(1, 1, 1 - 0.6 * flat)) : mHip;
-        if (fit.coat) wput('coat', m, p.coatC); else wput('skirt', m, p.pants);
-      }
-      if (fit?.scarf) wput('scarf', mChest, p.scarfC);
-      // head: steady while the shoulders turn; looks about, or down at a phone
-      let hy = sn * 0.18 * g, hx = 0;
-      if (kind === 1) hy = Math.sin(p.idleT * 0.9) * 0.9 * idle;
-      if (kind === 0) hx = 0.45 * idle;
-      if (p.state === 'dive' || p.state === 'down') hx = -0.4;
-      else if (Math.abs(p.look) > 0.01) hy = hy * (1 - Math.min(1, Math.abs(p.look) * 2)) + p.look * 0.85;
-      if (rp) { hx += rp.hx; hy += (rp.hy - hy) * rp.wh; }
-      if (p.talk > 0) { hx -= p.talk * 0.2; hy += Math.sin(T * 5 + p.act) * p.talk * 0.12; } // chin up on every syllable
-      if (!rp && p.state !== 'dive' && p.state !== 'down') {
-        if (p.arch === 'phone') hx += 0.45 * g;                                    // eyes on the screen
-        if (p.arch === 'party') hx += Math.sin(ph * 2) * 0.12 * g;                 // nodding along to something
-        if (p.arch === 'tourist') { hx -= 0.18 * g; hy += Math.sin(T * 0.6 + p.act) * 0.5 * g; } // looking up at it all
-        if (p.arch === 'dog') hx += 0.15 * g;                                       // keeping an eye on the dog
-        if (kind === 6) { hx = -0.08 * idle; hy = 0; }                              // lining up a photo
-        if (kind === 5) hx -= 0.15 * idle;
-      }
-      const neck = joint(mNeck, mChest, 0, NECK_Y - CHEST_Y, 0, hx, hy, 0);
-      put(M.head, n, neck, p.skin);
-      if (p.aug >= 0 && !far && p.scale > 0.85) put(this.augMesh[p.aug], nAug[p.aug]++, neck, p.glow); // (not the kids)
-      if (fit?.hood) wput('hood', neck, p.coatC);
-      else put((far ? this.farHair : this.hairMesh)[p.hair], (far ? farHair : nearHair)[p.hair]++, neck, p.hairC);
-      if (fit?.sunhat) wput('sunhat', neck, p.hatC);
-      // arms: swing opposite the legs, elbows bend more on the forward swing; idle poses override
-      for (const side of [1, -1] as const) {
-        const k = n * 2 + (side === 1 ? 0 : 1);
-        const legPh = side === 1 ? sn : -sn;       // this side's leg: + forward
-        let sh = legPh * A * p.armSwing * 1.6;       // + = arm back (opposite leg)
-        let el = -(0.25 + 0.35 * Math.max(0, -legPh)) * g; // elbow: forearm forward
-        let ab = 0.08;
-        if (kind === 0 && side === -1) { sh = -0.35 * idle; el = -1.9 * idle; ab = 0.25 * idle; }          // phone in hand
-        else if (kind === 0) { el += -0.2 * idle; }
-        if (kind === 2) { sh = -0.25 * idle; el = -1.75 * idle; ab = -0.35 * idle; }                        // arms folded
-        if (kind === 3) { sh = 0.18 * idle; el = -0.35 * idle; ab = 0.15 * idle; }                         // hands in pockets
-        if (kind === 1) { el += -0.15 * idle; }
-        if (kind === 4) { sh = -0.55 * idle; el = -1.5 * idle; ab = (-0.42 + Math.sin(p.idleT * 9 + side) * 0.08) * idle; }   // rubbing hands
-        if (kind === 5 && side === 1) { sh = -0.9 * idle; el = (-2.3 + Math.sin(p.idleT * 14) * 0.25) * idle; ab = 0.35 * idle; } // fanning
-        if (kind === 6) { sh = -1.25 * idle; el = -1.55 * idle; ab = -0.18 * idle; }                                         // camera up
-        // walking styles and full hands
-        const w = g, pocket = p.pockets && !rp;
-        if (pocket) { sh = 0.15 * w + sh * idle; el = -0.35 * w + el * idle; ab = 0.14; }
-        if (!rp) switch (p.arch) {
-          case 'jogger': sh = legPh * A * 1.5; el = -1.55 * w - 0.2 * idle; ab = 0.12; break;
-          case 'party': sh = legPh * A * 0.8 + Math.sin(ph * 2 + side) * 0.25 * w; el = -1.1 * w + el * idle + Math.sin(ph * 2) * 0.25 * w; ab = 0.15; break;
-          case 'kid': sh = legPh * A * 2.2; break;
-        }
-        if ((!rp || p.role === 'browser' || p.role === 'passer' || p.role === 'queuer' || p.role === 'gazer' || p.role === 'kibitz') && p.state !== 'dive' && p.state !== 'down') switch (p.carry) {
-          case 'cane': if (side === 1) { sh = -0.32 + legPh * A * 0.25; el = -0.25; ab = 0.12; } break;
-          case 'case': if (side === 1) { sh = legPh * A * 0.4; el = -0.05; ab = 0.06; } break;
-          case 'cup': if (side === 1) { sh = -0.2 + legPh * A * 0.3; el = -1.55; ab = 0.1; } break;
-          case 'phone': if (side === -1) { sh = -0.35; el = -1.9; ab = 0.25; } else if (kind !== 0) { sh = -0.25 * w + sh * idle; el = -1.7 * w + el * idle; ab = 0.32 * w + ab * idle; } break;
-          case 'parcel': sh = -0.5; el = -1.3; ab = -0.02; break;
-          case 'stroller': sh = -0.78; el = -0.48; ab = 0.02; break;
-          case 'leash': if (side === 1) { sh = -0.5 + Math.sin(T * 3 + p.act) * 0.06; el = -0.3; ab = 0.15; } break;
-          case 'bags': sh = legPh * A * 0.4; el = -0.06; ab = 0.24; break;
-          case 'camera': if (side === 1 && kind !== 6) { sh = legPh * A * 0.5; el = -0.2; ab = 0.1; } break;
-        }
-        const si = side === 1 ? 0 : 1;
-        if (rp && rp.arms[si]) { const w = rp.wa[si]; sh += (rp.sh[si] - sh) * w; el += (rp.el[si] - el) * w; ab += (rp.ab[si] - ab) * w; }
-        if (!rp && p.cheerT > 0 && p.cheerHow < 2) {
-          // a bystander who saw it: claps in front of the chest, or throws both arms up
-          const c = Math.min(1, p.cheerT * 2.5, (p.cheerDur - p.cheerT) * 5);
-          const ts = p.cheerHow === 0 ? -1.05 : -2.7 + Math.sin(T * 9 + side * 2 + p.act) * 0.25;
-          const te = p.cheerHow === 0 ? -1.15 : -0.2;
-          const ta = p.cheerHow === 0 ? -0.55 + Math.abs(Math.sin(T * 14 + p.act)) * 0.38 : 0.35;
-          sh += (ts - sh) * c; el += (te - el) * c; ab += (ta - ab) * c;
-        }
-        // hands up at a start; braced under them when they're down
-        if (fl > 0.01) { sh += (-1.1 - sh) * fl; el += (-1.5 - el) * fl; ab += (0.5 - ab) * fl; }
-        if (p.state === 'getup') { const b = Math.max(0, 1 - upK * 1.7); sh = sh * (1 - b) - 1.5 * b; el = el * (1 - b) - (0.15 + (1 - b) * 0.9) * b; ab += 0.12 * b; if (side === 1) { const h = knee1 * (1 - b); sh -= 0.75 * h; el -= 0.5 * h; } }
-        // fling arms up when diving
-        // (thrown out ahead, and once they're flat, along the ground and not into it)
-        const flat = Math.max(0, Math.min(1, p.pitch / 1.4));
-        sh = sh * (1 - p.arms) - (2.8 + 0.42 * flat) * p.arms + Math.sin(p.phase * 2 + side) * 0.4 * p.arms * (1 - flat);
-        el = el * (1 - p.arms) - 0.3 * p.arms * (1 - flat);
-        const shoulder = joint(mA, mChest, side * RIG.shoulderX, RIG.shoulderY - CHEST_Y, 0, sh, 0, side * (ab + p.arms * 0.3));
-        put(M.upperArm, k, shoulder, p.shirt);
-        const elbow = joint(mB, shoulder, 0, -RIG.upper, 0, el, 0, 0);
-        if (fit?.bareArms) { wput('armBare', elbow, p.skin); mPart.makeScale(0, 0, 0); put(M.forearm, k, mPart, p.shirt); }
-        else put(M.forearm, k, elbow, p.shirt);
-        put(M.hand, k, joint(mC, elbow, 0, -RIG.fore, 0, 0, 0, 0), p.handC);
-        if (side === 1) this.handR.setFromMatrixPosition(mC); else this.handL.setFromMatrixPosition(mC);
-      }
-      // legs: thigh swings, knee lifts through the swing, the foot stays flat and rolls off the toe
-      for (const side of [1, -1] as const) {
-        const k = n * 2 + (side === 1 ? 0 : 1);
-        const s1 = side === 1 ? sn : -sn, c1 = side === 1 ? cs : -cs;   // s1 > 0: leg ahead; c1 > 0: leg swinging forward
-        let th = -s1 * A;                                               // thigh (negative rx = forward)
-        let kn = (0.08 + 0.95 * Math.pow(Math.max(0, c1), 1.6) * (A / 0.4)) * g * (run ? 1.7 : 1);
-        let an = -(th + kn) * 0.85 + (c1 < 0 && s1 < 0 ? 0.25 * -s1 * g : 0);
-        if (idle > 0.5 && kind >= 0) { th = side * shift * 1.5; kn = 0.04 + (side === 1 ? Math.max(0, shift) : Math.max(0, -shift)) * 3; an = -(th + kn); }
-        if (p.state === 'dive') { th = (side === 1 ? 0.3 : -0.55) + Math.sin(p.phase + side) * 0.28; kn = side === 1 ? 0.35 : 1.15; an = 0.4; }
-        // sprawled, one knee drawn up
-        if (p.state === 'down') { th = side === 1 ? 0.06 : 0.02; kn = side === 1 ? 0.1 : 0.75; an = 0.5; }
-        if (p.state === 'getup') { const lead = side === 1 ? 1 : 0.35, was = side === 1 ? 0.06 : 0.02, z = Math.max(0, 1 - upK * 3); th = -1.45 * knee1 * lead + was * z + (side === 1 ? 0 : 0.35 * knee1); kn = (side === 1 ? 1.75 : 1.5) * knee1 + (side === 1 ? 0.12 : 1) * z; an = -(th + kn) * 0.8; }
-        const li = side === 1 ? 0 : 1;
-        if (rp && rp.legs) { th += (rp.th[li] - th) * rp.wl; kn += (rp.kn[li] - kn) * rp.wl; an += (-(th + kn) * 0.85 - an) * rp.wl; }
-        const hip = joint(mA, mHip, side * 0.1, 0, 0, th, 0, side * (0.03 + (rp ? rp.la[li] : 0)));
-        put(M.thigh, k, hip, fit?.skirt ? p.skin : p.pants);
-        const knee = joint(mB, hip, 0, -RIG.thigh, 0, kn, rp ? rp.kt[li] * side : 0, 0);
-        if (fit?.bareLegs) { wput('shinBare', knee, p.skin); mPart.makeScale(0, 0, 0); put(M.shin, k, mPart, p.pants); }
-        else put(M.shin, k, knee, p.pants);
-        put(M.shoe, k, joint(mC, knee, 0, -RIG.shin, 0, an, 0, 0), p.shoe);
-      }
-      if (rp && !far) this.hold(p, rp, neck);
-      // what they're carrying
-      if ((!rp || p.role === 'diner' || p.role === 'browser' || p.role === 'passer' || p.role === 'queuer' || p.role === 'gazer' || p.role === 'kibitz') && p.carry !== 'none' && p.state !== 'dive' && p.state !== 'down') {
-        const yq = q.setFromAxisAngle(UP, p.yaw), fx2 = Math.sin(p.yaw), fz2 = Math.cos(p.yaw);
-        const H = this.handR, Hl = this.handL;
-        switch (p.carry) {
-          case 'cane': {
-            const gy = p.y, len = Math.max(0.3, H.y - gy);
-            mTmp.compose(v.copy(H), yq, sc.set(1, len, 1)); wput('cane', mTmp, p.propC);
-            break;
-          }
-          case 'case': mTmp.compose(v.copy(H), yq, sc.setScalar(1)); wput('case', mTmp, p.propC); break;
-          case 'cup': mTmp.compose(v.copy(H), yq, sc.setScalar(1)); wput('cup', mTmp, p.propC); break;
-          case 'phone': mTmp.compose(v.copy(Hl), q2.setFromEuler(e.set(-0.7, p.yaw, 0, 'YXZ')), sc.setScalar(1)); wput('phone', mTmp, p.propC); break;
-          case 'camera': mTmp.compose(v.copy(H).lerp(Hl, 0.5), yq, sc.setScalar(1)); wput('camera', mTmp, p.propC); break;
-          case 'parcel': mTmp.compose(v.copy(H).lerp(Hl, 0.5).add(tmpV.set(0, 0.1, 0)), yq, sc.setScalar(1)); wput('parcel', mTmp, p.propC); break;
-          case 'bags': mTmp.compose(v.copy(H), yq, sc.setScalar(1)); wput('shopbag', mTmp, p.propC); mTmp.compose(v.copy(Hl), yq, sc.setScalar(1)); wput('shopbag', mTmp, p.propC); break;
-          case 'stroller': {
-            const bx = (H.x + Hl.x) / 2 - fx2 * 0.02, bz = (H.z + Hl.z) / 2 - fz2 * 0.02;
-            mTmp.compose(v.set(bx, this.world.groundAt(bx, bz, p.y + 0.5), bz), yq, sc.setScalar(1)); wput('stroller', mTmp, p.propC);
-            break;
-          }
-          case 'leash': {
-            // the dog trots ahead and a little off to one side, on its own quick little gait
-            const off = Math.sin(T * 0.4 + p.act) * 0.5;
-            const dxp = p.x + fx2 * 1.7 + fz2 * (0.45 + off), dzp = p.z + fz2 * 1.7 - fx2 * (0.45 + off);
-            const dyp = this.world.groundAt(dxp, dzp, p.y + 0.5) + Math.abs(Math.sin(p.phase * 2.2)) * 0.04 * g;
-            q2.setFromAxisAngle(UP, p.yaw + Math.sin(T * 1.1 + p.act) * 0.25);
-            mTmp.compose(v.set(dxp, dyp, dzp), q2, sc.setScalar(p.scaleDog)); wput('dog', mTmp, p.petC);
-            // the lead: hand to collar
-            tmpV.set(dxp + fx2 * 0.18 * p.scaleDog, dyp + 0.42 * p.scaleDog, dzp + fz2 * 0.18 * p.scaleDog).sub(H);
-            const L = tmpV.length();
-            q2.setFromUnitVectors(UP, tmpV.normalize());
-            mTmp.compose(v.copy(H), q2, sc.set(1, L, 1)); wput('leash', mTmp, p.propC);
-            break;
-          }
-        }
-      }
-      // props that go with the part
-      if (rp && p.role === 'sign') {
-        q.setFromAxisAngle(UP, p.yaw); q2.setFromAxisAngle(ZA, Math.sin(this.time * 2.6 + p.act) * 0.07); q.multiply(q2);
-        mTmp.compose(v.set(p.x + Math.sin(p.yaw) * 0.12, p.y + 2.62 * p.scale + lift, p.z + Math.cos(p.yaw) * 0.12), q, sc.setScalar(1));
-        PR.board.setMatrixAt(nBoard, mTmp); PR.pole.setMatrixAt(nBoard, mTmp); nBoard++;
-      }
-      if (rp && p.role === 'angler') {
-        // the rod: up and out over the water, whipped back over the head on the cast
-        const c = ((p.gs!.t + p.act) % 14) / 1.2;
-        const tilt = c < 1 ? 0.95 - Math.sin(c * Math.PI) * 1.6 : 0.95 + Math.sin(T * 0.7 + p.act) * 0.04;
-        q2.setFromEuler(e.set(tilt, p.yaw, 0, 'YXZ'));
-        mTmp.compose(v.copy(this.handR), q2, sc.set(1, 2.8, 1));
-        if (nRod < this.rodMesh.instanceMatrix.count) this.rodMesh.setMatrixAt(nRod++, mTmp);
-      }
-      if (p.role === 'speaker' && p.gs) {
-        const sl = p.slot!;
-        mTmp.compose(v.set(sl.x, p.gs.g.y, sl.z), q.setFromAxisAngle(UP, sl.yaw), sc.setScalar(1));
-        PR.crate.setMatrixAt(nCrate++, mTmp);
-      }
-      if (p.role === 'drummer' && p.gs) {
-        mTmp.compose(v.set(p.x + Math.sin(p.yaw) * 0.42, p.y, p.z + Math.cos(p.yaw) * 0.42), q.setFromAxisAngle(UP, p.yaw), sc.setScalar(1));
-        PR.drum.setMatrixAt(nDrum, mTmp); PR.drum.setColorAt(nDrum, tmpC.setHex(DRUMS[nDrum % DRUMS.length])); nDrum++;
-      }
-    }
-    PR.board.count = PR.pole.count = nBoard; PR.crate.count = nCrate; PR.drum.count = nDrum;
-    this.rodMesh.count = nRod; uploadUsed(this.rodMesh);
+    D.coarse = this.world.rooms.length && this.world.roomAt(cp.x, cp.y, cp.z, 9) ? COARSE_IN : COARSE;
+    for (let i = 0; i < this.peds.length; i++) if (this.peds[i].active) this.figure(this.peds[i], cp);
+    PR.board.count = PR.pole.count = D.nBoard; PR.crate.count = D.nCrate; PR.drum.count = D.nDrum;
+    this.rodMesh.count = D.nRod; uploadUsed(this.rodMesh);
     // the scenes' things, and the balls in play
     const pn: Partial<Record<PropKind, number>> = {};
     let nBall = 0;
@@ -1682,14 +1485,14 @@ export class Crowd implements Actor {
     }
     this.ballMesh.count = nBall; uploadUsed(this.ballMesh);
     for (const m of Object.values(PR)) uploadUsed(m);
-    this.mesh.bag.count = nb;
-    for (const [B, k] of [[this.mesh as Body, nNear], [this.farMesh, nFar]] as const) {
+    this.mesh.bag.count = D.nb;
+    for (const [B, k] of [[this.mesh as Body, D.nNear], [this.farMesh, D.nFar]] as const) {
       B.torso.count = B.head.count = k;
       B.upperArm.count = B.forearm.count = B.hand.count = B.thigh.count = B.shin.count = B.shoe.count = k * 2;
     }
-    this.hairMesh.forEach((m, i) => { m.count = nearHair[i]; });
-    this.farHair.forEach((m, i) => { m.count = farHair[i]; });
-    this.augMesh.forEach((m, i) => { m.count = nAug[i]; });
+    this.hairMesh.forEach((m, i) => { m.count = D.nearHair[i]; });
+    this.farHair.forEach((m, i) => { m.count = D.farHair[i]; });
+    this.augMesh.forEach((m, i) => { m.count = D.nAug[i]; });
     for (const k in WR) WR[k as keyof typeof WR].count = wn[k];
     for (const k of HELD) { const m = this.heldMesh[k]; m.visible = m.count > 0; if (m.visible) uploadUsed(m); }
     for (const o of this.group.children) {
@@ -1699,6 +1502,229 @@ export class Crowd implements Actor {
     for (const B of [this.mesh, this.farMesh]) for (const m of Object.values(B)) uploadUsed(m);
     for (const l of [this.hairMesh, this.farHair, this.augMesh]) for (const m of l) uploadUsed(m);
     for (const k in WR) uploadUsed(WR[k as keyof typeof WR]);
+  }
+
+  /** one of them, if they're in the picture */
+  private figure(p: Ped, cp: THREE.Vector3) {
+    const D = this.D, PR = this.props, T = this.time, view = this.view;
+    if (!p.active || (p.gs?.g.room && !p.gs.g.room.group.visible)) return;
+    const dx = p.x - cp.x, dz = p.z - cp.z;
+    if (dx * dx + dz * dz > this.drawDist * this.drawDist || !view.sees(p.x, p.y + 1, p.z, p.carry === 'leash' || p.carry === 'stroller' ? 3.4 : 2)) return;
+    const far = dx * dx + dz * dz + (p.y - cp.y) ** 2 > D.coarse * D.coarse;
+    const M: Body = far ? this.farMesh : this.mesh, n = far ? D.nFar++ : D.nNear++;
+    const rp = this.rolePose(p);
+    const walking = p.state === 'walk' || p.state === 'return' || !!rp?.walk;
+    const g = walking ? 1 - p.still : 0; // how much gait shows
+    const ph = p.phase, sn = Math.sin(ph), cs = Math.cos(ph);
+    const A = p.stride * g;
+    // body: bob twice a cycle (highest over the planted leg), sway the hips, lean into the walk
+    const run = p.arch === 'jogger' || !!rp?.run;
+    // runners leave the ground between strides; walkers bob gently
+    const bob = (run ? Math.abs(Math.cos(ph)) * 0.07 : Math.cos(2 * ph) * 0.022 * p.bounce) * g;
+    const sway = sn * 0.045 * g;
+    const lean = (run ? 0.16 : 0.05) * g + p.slouch;
+    q.setFromAxisAngle(UP, p.yaw + (rp ? rp.spin : 0));
+    // (laid out along the slope they've landed on)
+    let along = 0;
+    if (p.pitch > 0.5 && p.state !== 'dive') { const L = 1.5 * p.scale, gx = p.x + Math.sin(p.yaw) * L, gz = p.z + Math.cos(p.yaw) * L, r = this.world.groundAt(gx, gz, p.y + 0.5) - p.y; if (Math.abs(r) < 0.8) along = Math.atan2(r, L) * Math.min(1, p.pitch / 1.5); }
+    q2.setFromAxisAngle(XA, p.pitch - along + (rp ? rp.pitch : 0));
+    q.multiply(q2);
+    if (rp && rp.roll) { q2.setFromAxisAngle(ZA, rp.roll); q.multiply(q2); }
+    // a little unsteady on their feet
+    if (p.tipsy && p.state !== 'dive' && p.state !== 'down') { q2.setFromAxisAngle(ZA, Math.sin(T * 1.3 + p.act * 7) * 0.09 + Math.sin(T * 0.47 + p.phase) * 0.05); q.multiply(q2); }
+    cast.body('crowd', p.x, p.y, p.z, q, p.scale);
+    const lift = Math.sin(Math.min(1, p.pitch / 1.5) * Math.PI / 2) * 0.16 + (rp ? rp.lift : 0);
+    // a fallen or diving body pivots about the hips; walking keeps feet on the ground
+    const upK = p.state === 'getup' ? 1 - Math.max(0, p.t) / GETUP : 0, knee1 = Math.sin(Math.min(1, upK * 1.05) * Math.PI), crouch = p.state === 'getup' ? 0.42 * knee1 * Math.max(0, 1 - p.pitch / 1.3) : 0;
+    if (rp && rp.hipH >= 0) {
+      // floor moves pivot about the hips: put the hips where they belong and hang the rest off them
+      v.set(0, RIG.hip * p.scale, 0).applyQuaternion(q);
+      mRoot.compose(v.set(p.x - v.x, p.y + rp.hipH - v.y, p.z - v.z), q, sc.setScalar(p.scale));
+    } else mRoot.compose(v.set(p.x, p.y + lift + bob - crouch * p.scale, p.z), q, sc.setScalar(p.scale));
+    // hips: the pelvis frame (sway and a little counter-twist)
+    J[0] = 0, J[1] = RIG.hip, J[2] = 0, J[3] = 0, J[4] = sn * 0.12 * g, J[5] = sway, joint(mHip, mRoot);
+    // torso and shoulders twist against the hips; lean forward
+    const idle = 1 - g;
+    const kind = rp ? rp.kind : p.state === 'idle' || (p.still > 0.5 && walking) ? p.idleKind : -1;
+    // idle extras: weight shift, look around, phone down-look
+    const shift = Math.sin(p.idleT * 0.7 + p.phase) * 0.04 * idle;
+    // the torso pivots at the waist (just under the hip joints)
+    // (a start: shoulders up and away from it; looking round at something brings the shoulders a bit of the way)
+    const fl = p.flinch * p.flinch, turn = p.look;
+    J[0] = 0, J[1] = CHEST_Y - RIG.hip, J[2] = 0, J[3] = lean + (rp ? rp.lean : 0) - fl * 0.2 + (p.state === 'getup' ? knee1 * 0.35 : 0), J[4] = -sn * 0.22 * g + (rp ? rp.twist : 0) + turn * 0.22, J[5] = -sway * 0.6 + shift + (rp ? rp.sway : 0) - p.flinchSide * fl * 0.24, joint(mChest, mHip);
+    put(M.torso, n, mChest, p.shirt);
+    if (p.bag) put(this.mesh.bag, D.nb++, mChest, p.arch === 'kid' || p.arch === 'tourist' ? p.propC.equals(p.shirt) ? p.pants : p.propC : p.pants);
+    const fit = p.fit;
+    if (fit?.coat || fit?.skirt) {
+      // (lying down it's flattened under them)
+      const flat = p.state === 'dive' ? 0 : Math.max(0, Math.min(1, p.pitch / 1.4)), m = flat > 0.02 ? mTmp.copy(mHip).multiply(mPart.makeScale(1, 1, 1 - 0.6 * flat)) : mHip;
+      if (fit.coat) this.wput('coat', m, p.coatC); else this.wput('skirt', m, p.pants);
+    }
+    if (fit?.scarf) this.wput('scarf', mChest, p.scarfC);
+    // head: steady while the shoulders turn; looks about, or down at a phone
+    let hy = sn * 0.18 * g, hx = 0;
+    if (kind === 1) hy = Math.sin(p.idleT * 0.9) * 0.9 * idle;
+    if (kind === 0) hx = 0.45 * idle;
+    if (p.state === 'dive' || p.state === 'down') hx = -0.4;
+    else if (Math.abs(p.look) > 0.01) hy = hy * (1 - Math.min(1, Math.abs(p.look) * 2)) + p.look * 0.85;
+    if (rp) { hx += rp.hx; hy += (rp.hy - hy) * rp.wh; }
+    if (p.talk > 0) { hx -= p.talk * 0.2; hy += Math.sin(T * 5 + p.act) * p.talk * 0.12; } // chin up on every syllable
+    if (!rp && p.state !== 'dive' && p.state !== 'down') {
+      if (p.arch === 'phone') hx += 0.45 * g;                                    // eyes on the screen
+      if (p.arch === 'party') hx += Math.sin(ph * 2) * 0.12 * g;                 // nodding along to something
+      if (p.arch === 'tourist') { hx -= 0.18 * g; hy += Math.sin(T * 0.6 + p.act) * 0.5 * g; } // looking up at it all
+      if (p.arch === 'dog') hx += 0.15 * g;                                       // keeping an eye on the dog
+      if (kind === 6) { hx = -0.08 * idle; hy = 0; }                              // lining up a photo
+      if (kind === 5) hx -= 0.15 * idle;
+    }
+    const neck = (J[0] = 0, J[1] = NECK_Y - CHEST_Y, J[2] = 0, J[3] = hx, J[4] = hy, J[5] = 0, joint(mNeck, mChest));
+    put(M.head, n, neck, p.skin);
+    if (p.aug >= 0 && !far && p.scale > 0.85) put(this.augMesh[p.aug], D.nAug[p.aug]++, neck, p.glow); // (not the kids)
+    if (fit?.hood) this.wput('hood', neck, p.coatC);
+    else put((far ? this.farHair : this.hairMesh)[p.hair], (far ? D.farHair : D.nearHair)[p.hair]++, neck, p.hairC);
+    if (fit?.sunhat) this.wput('sunhat', neck, p.hatC);
+    // arms: swing opposite the legs, elbows bend more on the forward swing; idle poses override
+    for (const side of PAIR) {
+      const k = n * 2 + (side === 1 ? 0 : 1);
+      const legPh = side === 1 ? sn : -sn;       // this side's leg: + forward
+      let sh = legPh * A * p.armSwing * 1.6;       // + = arm back (opposite leg)
+      let el = -(0.25 + 0.35 * Math.max(0, -legPh)) * g; // elbow: forearm forward
+      let ab = 0.08;
+      if (kind === 0 && side === -1) { sh = -0.35 * idle; el = -1.9 * idle; ab = 0.25 * idle; }          // phone in hand
+      else if (kind === 0) { el += -0.2 * idle; }
+      if (kind === 2) { sh = -0.25 * idle; el = -1.75 * idle; ab = -0.35 * idle; }                        // arms folded
+      if (kind === 3) { sh = 0.18 * idle; el = -0.35 * idle; ab = 0.15 * idle; }                         // hands in pockets
+      if (kind === 1) { el += -0.15 * idle; }
+      if (kind === 4) { sh = -0.55 * idle; el = -1.5 * idle; ab = (-0.42 + Math.sin(p.idleT * 9 + side) * 0.08) * idle; }   // rubbing hands
+      if (kind === 5 && side === 1) { sh = -0.9 * idle; el = (-2.3 + Math.sin(p.idleT * 14) * 0.25) * idle; ab = 0.35 * idle; } // fanning
+      if (kind === 6) { sh = -1.25 * idle; el = -1.55 * idle; ab = -0.18 * idle; }                                         // camera up
+      // walking styles and full hands
+      const w = g, pocket = p.pockets && !rp;
+      if (pocket) { sh = 0.15 * w + sh * idle; el = -0.35 * w + el * idle; ab = 0.14; }
+      if (!rp) switch (p.arch) {
+        case 'jogger': sh = legPh * A * 1.5; el = -1.55 * w - 0.2 * idle; ab = 0.12; break;
+        case 'party': sh = legPh * A * 0.8 + Math.sin(ph * 2 + side) * 0.25 * w; el = -1.1 * w + el * idle + Math.sin(ph * 2) * 0.25 * w; ab = 0.15; break;
+        case 'kid': sh = legPh * A * 2.2; break;
+      }
+      if ((!rp || p.role === 'browser' || p.role === 'passer' || p.role === 'queuer' || p.role === 'gazer' || p.role === 'kibitz') && p.state !== 'dive' && p.state !== 'down') switch (p.carry) {
+        case 'cane': if (side === 1) { sh = -0.32 + legPh * A * 0.25; el = -0.25; ab = 0.12; } break;
+        case 'case': if (side === 1) { sh = legPh * A * 0.4; el = -0.05; ab = 0.06; } break;
+        case 'cup': if (side === 1) { sh = -0.2 + legPh * A * 0.3; el = -1.55; ab = 0.1; } break;
+        case 'phone': if (side === -1) { sh = -0.35; el = -1.9; ab = 0.25; } else if (kind !== 0) { sh = -0.25 * w + sh * idle; el = -1.7 * w + el * idle; ab = 0.32 * w + ab * idle; } break;
+        case 'parcel': sh = -0.5; el = -1.3; ab = -0.02; break;
+        case 'stroller': sh = -0.78; el = -0.48; ab = 0.02; break;
+        case 'leash': if (side === 1) { sh = -0.5 + Math.sin(T * 3 + p.act) * 0.06; el = -0.3; ab = 0.15; } break;
+        case 'bags': sh = legPh * A * 0.4; el = -0.06; ab = 0.24; break;
+        case 'camera': if (side === 1 && kind !== 6) { sh = legPh * A * 0.5; el = -0.2; ab = 0.1; } break;
+      }
+      const si = side === 1 ? 0 : 1;
+      if (rp && rp.arms[si]) { const w = rp.wa[si]; sh += (rp.sh[si] - sh) * w; el += (rp.el[si] - el) * w; ab += (rp.ab[si] - ab) * w; }
+      if (!rp && p.cheerT > 0 && p.cheerHow < 2) {
+        // a bystander who saw it: claps in front of the chest, or throws both arms up
+        const c = Math.min(1, p.cheerT * 2.5, (p.cheerDur - p.cheerT) * 5);
+        const ts = p.cheerHow === 0 ? -1.05 : -2.7 + Math.sin(T * 9 + side * 2 + p.act) * 0.25;
+        const te = p.cheerHow === 0 ? -1.15 : -0.2;
+        const ta = p.cheerHow === 0 ? -0.55 + Math.abs(Math.sin(T * 14 + p.act)) * 0.38 : 0.35;
+        sh += (ts - sh) * c; el += (te - el) * c; ab += (ta - ab) * c;
+      }
+      // hands up at a start; braced under them when they're down
+      if (fl > 0.01) { sh += (-1.1 - sh) * fl; el += (-1.5 - el) * fl; ab += (0.5 - ab) * fl; }
+      if (p.state === 'getup') { const b = Math.max(0, 1 - upK * 1.7); sh = sh * (1 - b) - 1.5 * b; el = el * (1 - b) - (0.15 + (1 - b) * 0.9) * b; ab += 0.12 * b; if (side === 1) { const h = knee1 * (1 - b); sh -= 0.75 * h; el -= 0.5 * h; } }
+      // fling arms up when diving
+      // (thrown out ahead, and once they're flat, along the ground and not into it)
+      const flat = Math.max(0, Math.min(1, p.pitch / 1.4));
+      sh = sh * (1 - p.arms) - (2.8 + 0.42 * flat) * p.arms + Math.sin(p.phase * 2 + side) * 0.4 * p.arms * (1 - flat);
+      el = el * (1 - p.arms) - 0.3 * p.arms * (1 - flat);
+      const shoulder = (J[0] = side * RIG.shoulderX, J[1] = RIG.shoulderY - CHEST_Y, J[2] = 0, J[3] = sh, J[4] = 0, J[5] = side * (ab + p.arms * 0.3), joint(mA, mChest));
+      put(M.upperArm, k, shoulder, p.shirt);
+      const elbow = (J[0] = 0, J[1] = -RIG.upper, J[2] = 0, J[3] = el, J[4] = 0, J[5] = 0, joint(mB, shoulder));
+      if (fit?.bareArms) { this.wput('armBare', elbow, p.skin); mPart.makeScale(0, 0, 0); put(M.forearm, k, mPart, p.shirt); }
+      else put(M.forearm, k, elbow, p.shirt);
+      put(M.hand, k, (J[0] = 0, J[1] = -RIG.fore, J[2] = 0, J[3] = 0, J[4] = 0, J[5] = 0, joint(mC, elbow)), p.handC);
+      if (side === 1) this.handR.setFromMatrixPosition(mC); else this.handL.setFromMatrixPosition(mC);
+    }
+    // legs: thigh swings, knee lifts through the swing, the foot stays flat and rolls off the toe
+    for (const side of PAIR) {
+      const k = n * 2 + (side === 1 ? 0 : 1);
+      const s1 = side === 1 ? sn : -sn, c1 = side === 1 ? cs : -cs;   // s1 > 0: leg ahead; c1 > 0: leg swinging forward
+      let th = -s1 * A;                                               // thigh (negative rx = forward)
+      let kn = (0.08 + 0.95 * Math.pow(Math.max(0, c1), 1.6) * (A / 0.4)) * g * (run ? 1.7 : 1);
+      let an = -(th + kn) * 0.85 + (c1 < 0 && s1 < 0 ? 0.25 * -s1 * g : 0);
+      if (idle > 0.5 && kind >= 0) { th = side * shift * 1.5; kn = 0.04 + (side === 1 ? Math.max(0, shift) : Math.max(0, -shift)) * 3; an = -(th + kn); }
+      if (p.state === 'dive') { th = (side === 1 ? 0.3 : -0.55) + Math.sin(p.phase + side) * 0.28; kn = side === 1 ? 0.35 : 1.15; an = 0.4; }
+      // sprawled, one knee drawn up
+      if (p.state === 'down') { th = side === 1 ? 0.06 : 0.02; kn = side === 1 ? 0.1 : 0.75; an = 0.5; }
+      if (p.state === 'getup') { const lead = side === 1 ? 1 : 0.35, was = side === 1 ? 0.06 : 0.02, z = Math.max(0, 1 - upK * 3); th = -1.45 * knee1 * lead + was * z + (side === 1 ? 0 : 0.35 * knee1); kn = (side === 1 ? 1.75 : 1.5) * knee1 + (side === 1 ? 0.12 : 1) * z; an = -(th + kn) * 0.8; }
+      const li = side === 1 ? 0 : 1;
+      if (rp && rp.legs) { th += (rp.th[li] - th) * rp.wl; kn += (rp.kn[li] - kn) * rp.wl; an += (-(th + kn) * 0.85 - an) * rp.wl; }
+      const hip = (J[0] = side * 0.1, J[1] = 0, J[2] = 0, J[3] = th, J[4] = 0, J[5] = side * (0.03 + (rp ? rp.la[li] : 0)), joint(mA, mHip));
+      put(M.thigh, k, hip, fit?.skirt ? p.skin : p.pants);
+      const knee = (J[0] = 0, J[1] = -RIG.thigh, J[2] = 0, J[3] = kn, J[4] = rp ? rp.kt[li] * side : 0, J[5] = 0, joint(mB, hip));
+      if (fit?.bareLegs) { this.wput('shinBare', knee, p.skin); mPart.makeScale(0, 0, 0); put(M.shin, k, mPart, p.pants); }
+      else put(M.shin, k, knee, p.pants);
+      put(M.shoe, k, (J[0] = 0, J[1] = -RIG.shin, J[2] = 0, J[3] = an, J[4] = 0, J[5] = 0, joint(mC, knee)), p.shoe);
+    }
+    if (rp && !far) this.hold(p, rp, neck);
+    // what they're carrying
+    if ((!rp || p.role === 'diner' || p.role === 'browser' || p.role === 'passer' || p.role === 'queuer' || p.role === 'gazer' || p.role === 'kibitz') && p.carry !== 'none' && p.state !== 'dive' && p.state !== 'down') {
+      const yq = q.setFromAxisAngle(UP, p.yaw), fx2 = Math.sin(p.yaw), fz2 = Math.cos(p.yaw);
+      const H = this.handR, Hl = this.handL;
+      switch (p.carry) {
+        case 'cane': {
+          const gy = p.y, len = Math.max(0.3, H.y - gy);
+          mTmp.compose(v.copy(H), yq, sc.set(1, len, 1)); this.wput('cane', mTmp, p.propC);
+          break;
+        }
+        case 'case': mTmp.compose(v.copy(H), yq, sc.setScalar(1)); this.wput('case', mTmp, p.propC); break;
+        case 'cup': mTmp.compose(v.copy(H), yq, sc.setScalar(1)); this.wput('cup', mTmp, p.propC); break;
+        case 'phone': mTmp.compose(v.copy(Hl), q2.setFromEuler(e.set(-0.7, p.yaw, 0, 'YXZ')), sc.setScalar(1)); this.wput('phone', mTmp, p.propC); break;
+        case 'camera': mTmp.compose(v.copy(H).lerp(Hl, 0.5), yq, sc.setScalar(1)); this.wput('camera', mTmp, p.propC); break;
+        case 'parcel': mTmp.compose(v.copy(H).lerp(Hl, 0.5).add(tmpV.set(0, 0.1, 0)), yq, sc.setScalar(1)); this.wput('parcel', mTmp, p.propC); break;
+        case 'bags': mTmp.compose(v.copy(H), yq, sc.setScalar(1)); this.wput('shopbag', mTmp, p.propC); mTmp.compose(v.copy(Hl), yq, sc.setScalar(1)); this.wput('shopbag', mTmp, p.propC); break;
+        case 'stroller': {
+          const bx = (H.x + Hl.x) / 2 - fx2 * 0.02, bz = (H.z + Hl.z) / 2 - fz2 * 0.02;
+          mTmp.compose(v.set(bx, this.world.groundAt(bx, bz, p.y + 0.5), bz), yq, sc.setScalar(1)); this.wput('stroller', mTmp, p.propC);
+          break;
+        }
+        case 'leash': {
+          // the dog trots ahead and a little off to one side, on its own quick little gait
+          const off = Math.sin(T * 0.4 + p.act) * 0.5;
+          const dxp = p.x + fx2 * 1.7 + fz2 * (0.45 + off), dzp = p.z + fz2 * 1.7 - fx2 * (0.45 + off);
+          const dyp = this.world.groundAt(dxp, dzp, p.y + 0.5) + Math.abs(Math.sin(p.phase * 2.2)) * 0.04 * g;
+          q2.setFromAxisAngle(UP, p.yaw + Math.sin(T * 1.1 + p.act) * 0.25);
+          mTmp.compose(v.set(dxp, dyp, dzp), q2, sc.setScalar(p.scaleDog)); this.wput('dog', mTmp, p.petC);
+          // the lead: hand to collar
+          tmpV.set(dxp + fx2 * 0.18 * p.scaleDog, dyp + 0.42 * p.scaleDog, dzp + fz2 * 0.18 * p.scaleDog).sub(H);
+          const L = tmpV.length();
+          q2.setFromUnitVectors(UP, tmpV.normalize());
+          mTmp.compose(v.copy(H), q2, sc.set(1, L, 1)); this.wput('leash', mTmp, p.propC);
+          break;
+        }
+      }
+    }
+    // props that go with the part
+    if (rp && p.role === 'sign') {
+      q.setFromAxisAngle(UP, p.yaw); q2.setFromAxisAngle(ZA, Math.sin(this.time * 2.6 + p.act) * 0.07); q.multiply(q2);
+      mTmp.compose(v.set(p.x + Math.sin(p.yaw) * 0.12, p.y + 2.62 * p.scale + lift, p.z + Math.cos(p.yaw) * 0.12), q, sc.setScalar(1));
+      PR.board.setMatrixAt(D.nBoard, mTmp); PR.pole.setMatrixAt(D.nBoard, mTmp); D.nBoard++;
+    }
+    if (rp && p.role === 'angler') {
+      // the rod: up and out over the water, whipped back over the head on the cast
+      const c = ((p.gs!.t + p.act) % 14) / 1.2;
+      const tilt = c < 1 ? 0.95 - Math.sin(c * Math.PI) * 1.6 : 0.95 + Math.sin(T * 0.7 + p.act) * 0.04;
+      q2.setFromEuler(e.set(tilt, p.yaw, 0, 'YXZ'));
+      mTmp.compose(v.copy(this.handR), q2, sc.set(1, 2.8, 1));
+      if (D.nRod < this.rodMesh.instanceMatrix.count) this.rodMesh.setMatrixAt(D.nRod++, mTmp);
+    }
+    if (p.role === 'speaker' && p.gs) {
+      const sl = p.slot!;
+      mTmp.compose(v.set(sl.x, p.gs.g.y, sl.z), q.setFromAxisAngle(UP, sl.yaw), sc.setScalar(1));
+      PR.crate.setMatrixAt(D.nCrate++, mTmp);
+    }
+    if (p.role === 'drummer' && p.gs) {
+      mTmp.compose(v.set(p.x + Math.sin(p.yaw) * 0.42, p.y, p.z + Math.cos(p.yaw) * 0.42), q.setFromAxisAngle(UP, p.yaw), sc.setScalar(1));
+      PR.drum.setMatrixAt(D.nDrum, mTmp); PR.drum.setColorAt(D.nDrum, tmpC.setHex(DRUMS[D.nDrum % DRUMS.length])); D.nDrum++;
+    }
   }
 
   private view = new View();

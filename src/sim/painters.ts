@@ -37,6 +37,7 @@ export class Painters implements Actor {
     const done: Placed[] = [];
     for (const s of graffiti.spots) if (s.tagged) { const a = this.answer(s); if (a) done.push(...a.p); this.answered.add(s); }
     if (done.length) this.keep(this.mesh(done));
+    for (const q of street.spare) if (this.wardrobe.size < 6 && q.cell.by && !this.wardrobe.has(q.cell.by)) this.dress(q.cell.by);
   }
 
   /** you've painted a wall: somebody will have seen it */
@@ -73,13 +74,19 @@ export class Painters implements Actor {
     if (j.mesh) { j.mesh.geometry.dispose(); j.mesh.geometry = quads(l); } else if (l.length) j.mesh = this.mesh(l);
   }
 
+  /** everybody who paints round here, dressed: making one takes long enough to be felt, so it's done as the square loads */
+  private wardrobe = new Map<Writer, CharacterModel>();
   private dress(w: Writer) {
     if (this.who === w && this.model) return;
-    if (this.model) { this.model.root.removeFromParent(); this.model.root.traverse((o) => (o as THREE.Mesh).geometry?.dispose()); }
+    if (this.model) this.model.root.visible = false;
+    const had = this.wardrobe.get(w);
+    if (had) { this.model = had; this.who = w; return; }
+    // (the one that's been about the longest makes room)
+    if (this.wardrobe.size >= 8) { const [o, m] = this.wardrobe.entries().next().value!; this.wardrobe.delete(o); m.root.removeFromParent(); m.root.traverse((q) => (q as THREE.Mesh).geometry?.dispose()); }
     const r = mulberry32(w.hand.seed), pick = <T>(l: readonly T[]) => l[Math.floor(r() * l.length)];
     this.model = new CharacterModel({ ...crewLook(w.crew), skin: pick(SKINS), hair: pick(HAIRS), hairStyle: pick(w.crew.hair), eyes: pick(EYES), goggles: r() < 0.3, headphones: r() < 0.4, scarf: r() < 0.6 ? w.crew.accent : undefined, build: 0.92 + r() * 0.14, number: +w.number });
     const c = new THREE.Mesh(CAN, new THREE.MeshToonMaterial({ color: w.colours[0] })); c.position.set(0, -0.06, 0.06); this.model.handR.add(c);
-    this.model.root.visible = false; this.group.add(this.model.root); this.who = w;
+    this.model.root.visible = false; this.group.add(this.model.root); this.who = w; this.wardrobe.set(w, this.model);
     if (!this.shadow) { this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.3).rotateX(-Math.PI / 2), blobShadowMaterial(0.5)); this.shadow.renderOrder = 1; this.shadow.visible = false; cast.follow(this.shadow); this.group.add(this.shadow); }
     this.anim = { state: 'skate', speed: 0, push: 0, boost: false, brake: false, lean: 0, velY: 0, grounded: true, shootCharge: -1, hasBall: false, spinning: false, vert: false, grab: 'mute', grindStyle: 'frontside', grindSide: 1, dunkName: '', dunkU: 1, hangT: 0, lookYaw: 0, spin: 0, flip: 0 };
   }

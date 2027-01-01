@@ -26,6 +26,7 @@ export interface SignalStop { ctrl: Controller; phase: 0 | 1; back: number }
 /** an approach lane as the traffic sim knows it, enough to hang a signal head over it */
 export interface ApproachLane { road: Road; endNode: number; p: Float32Array; off: number }
 
+const _lit = new THREE.Color(), DARK = new THREE.Color(0x222026);
 const COLS: Record<Light, number> = { r: 0xff3a3a, a: 0xffb31a, g: 0x3dff7a };
 
 export class Signals {
@@ -158,18 +159,20 @@ export class Signals {
     this.lamps = lamps;
   }
 
+  private shown = 0;
   update(dt: number) {
     this.t += dt;
     const L = this.lamps;
-    if (!L) return;
+    // (ten looks a second at what they should be showing is plenty)
+    if (!L || (this.shown -= dt) > 0) return;
+    this.shown = 0.1;
     let dirty = false;
-    const c = new THREE.Color(), dark = new THREE.Color(0x222026);
     for (const h of this.heads) {
       const s = this.light(h.ctrl, h.phase);
       if (s === h.last) continue;
       h.last = s; dirty = true;
       const k = s === 'r' ? 0 : s === 'a' ? 1 : 2;
-      for (let j = 0; j < 3; j++) L.setColorAt(h.i * 3 + j, j === k ? c.setHex(COLS[s]) : dark);
+      for (let j = 0; j < 3; j++) L.setColorAt(h.i * 3 + j, j === k ? _lit.setHex(COLS[s]) : DARK);
     }
     if (dirty && L.instanceColor) L.instanceColor.needsUpdate = true;
   }

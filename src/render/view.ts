@@ -29,17 +29,23 @@ export class View {
   }
 }
 
-interface Item { groupOrder: number; renderOrder: number; z: number; id: number; object: THREE.Object3D }
+interface Item { groupOrder: number; renderOrder: number; z: number; id: number; object: THREE.Object3D; material: THREE.Material & { id?: number } }
 /** a mesh kept in order says how near its nearest part is (see nearorder.ts); the rest go by their middle */
 const depth = (a: Item): number => { const n = a.object.userData.nearZ as number | undefined; return n === undefined ? +a.z : +n; };
+/** how far off, in doublings of the distance */
+const band = (z: number) => Math.floor(-Math.log2(Math.max(1 - z, 1e-7)));
 /**
  * Draw order for solid things: nearest first. three.js sorts by material before distance, so a
  * street hidden behind the building in front of you was often shaded in full and then painted over.
+ * (Among things about as far off as each other, those of a material go together: changing paint
+ * costs more than the little that's then painted over. It halves the changes.)
  */
 export function nearestFirst(a: Item, b: Item) {
   if (a.groupOrder !== b.groupOrder) return a.groupOrder - b.groupOrder;
   if (a.renderOrder !== b.renderOrder) return a.renderOrder - b.renderOrder;
   // (whole numbers back: a fraction would be a bit of garbage for each of thousands of comparisons)
-  const p = depth(a), q = depth(b);
+  const p = depth(a), q = depth(b), i = band(p), j = band(q);
+  if (i !== j) return i - j;
+  if (a.material !== b.material) return a.material.id! - b.material.id!;
   return p < q ? -1 : p > q ? 1 : a.id - b.id;
 }

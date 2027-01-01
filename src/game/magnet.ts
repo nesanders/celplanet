@@ -306,8 +306,11 @@ export class MagPower implements Actor {
 
   /** a readout of its own (not needed where there's a charge bar for it: powers.ts) */
   meter = true;
+  private hudWas = '';
   private updateHud(mag: number) {
-    const on = mag > 0;
+    const on = mag > 0, now = `${this.meter && (on || this.held)} ${on ? mag.toFixed(1) : ''} ${this.held} ${this.keyLabel}`;
+    if (now === this.hudWas) return;
+    this.hudWas = now;
     this.el.classList.toggle('show', this.meter && (on || this.held));
     this.el.classList.toggle('on', on);
     this.el.classList.toggle('ready', this.held && !on);

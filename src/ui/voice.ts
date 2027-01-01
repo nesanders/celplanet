@@ -113,7 +113,7 @@ export class Voice {
     const html = m ? `<b style="color:${m.color}">${esc(m.text)}</b>${m.sub ? `<small>${esc(m.sub)}</small>` : ''}` : stand;
     const kind = m ? m.rank : this.stands.prompt ? 'prompt' : 'tip';
     const l = this.line;
-    if (!html) { l.classList.remove('show'); this.drawn = ''; return; }
+    if (!html) { if (l.classList.contains('show')) l.classList.remove('show'); this.drawn = ''; return; }
     if (html === this.drawn && !anew) return;
     const same = !anew && this.drawn !== '' && !m && l.dataset.k === kind;
     this.drawn = html;

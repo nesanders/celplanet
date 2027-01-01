@@ -1,3 +1,4 @@
+import type * as THREE from 'three';
 import { PHYS } from '../config';
 import type { Session } from './session';
 
@@ -13,11 +14,15 @@ const CLIMB = (PHYS.jumpSpeed * PHYS.jumpSpeed) / (2 * PHYS.gravity) - 0.25;
 
 /** straight up past the lowest wall top, then over it to (x, z) */
 interface Way { vy: number; top: number; x: number; z: number; /** out of a big yard: only on a jump, never by itself */ big?: boolean; }
+type Spot = { x: number; y: number; z: number };
+/** a look round, a bit at a time: reading the ground at every point of it at once was a hitch you could feel */
+type Search = Generator<undefined, Way | null, void>;
 
 export class TrapCheck {
   private t = 0;
   private at = { x: 1e9, z: 1e9 };
   private way: Way | null = null;
+  private search: Search | null = null;
   private stuckT = 0;
   /** a throw under way */
   private go: (Way & { t: number }) | null = null;
@@ -34,26 +39,26 @@ export class TrapCheck {
     const p = s.player, pos = p.pos;
     if (this.go) this.carry(dt, s);
     const onFoot = p.grounded && p.state === 'skate';
-    if (Math.hypot(pos.x - this.at.x, pos.z - this.at.z) > 6) { this.way = null; this.t = 0; this.stuckT = 0; }
+    if (Math.hypot(pos.x - this.at.x, pos.z - this.at.z) > 6) { this.way = null; this.search = null; this.t = 0; this.stuckT = 0; }
     // hopping about in there doesn't count as getting anywhere
     // (aboard something that's going somewhere there's nothing to get out of)
-    if (p.carried) { this.way = null; this.stuckT = 0; this.lingerT = 0; return; }
+    if (p.carried) { this.way = null; this.search = null; this.stuckT = 0; this.lingerT = 0; return; }
     if (!onFoot) { if (this.way) this.stuckT += dt; return; }
     this.lingerT += dt;
     if (Math.hypot(pos.x - this.around.x, pos.z - this.around.z) > 60) { this.around.x = pos.x; this.around.z = pos.z; this.lingerT = 0; }
     this.t -= dt;
     if (this.t <= 0) {
       this.t = 0.8;
-      this.at = { x: pos.x, z: pos.z };
-      this.way = this.find(s);
+      if (!this.search) { this.at = { x: pos.x, z: pos.z }; this.search = this.find(s, pos); }
     }
+    if (this.search) { const r = this.search.next(); if (r.done) { this.way = r.value; this.search = null; } }
     if (!this.way) { this.stuckT = 0; return; }
     const it = p.intent;
     const pushing = Math.hypot(it.moveX, it.moveZ) > 0.5;
     this.stuckT = pushing ? this.stuckT + dt : Math.max(0, this.stuckT - dt);
     if (!it.jumpPressed && (this.stuckT < 3 || this.way.big)) return;
     // aim from where they are now, not where the last check ran
-    if (Math.hypot(pos.x - this.at.x, pos.z - this.at.z) > 1) { this.at = { x: pos.x, z: pos.z }; this.way = this.find(s); this.t = 0.8; }
+    if (Math.hypot(pos.x - this.at.x, pos.z - this.at.z) > 1) { this.at = { x: pos.x, z: pos.z }; this.search = null; this.way = this.now(s, pos); this.t = 0.8; }
     const w = this.way;
     if (!w) return;
     // straight up first: moving sideways before clearing the wall just slams into it
@@ -82,20 +87,24 @@ export class TrapCheck {
   }
 
   /** null if there's a way out on foot; otherwise the throw that clears the lowest wall */
-  private find(s: Session): Way | null {
-    const near = this.look(s, 0.5);
+  private *find(s: Session, at: THREE.Vector3): Search {
+    const pos = { x: at.x, y: at.y, z: at.z }, near = yield* this.look(s, 0.5, pos);
     if (near !== 'open') return near;
     // a big yard, all walled in, looks open from close by: after a while in one place look
     // further out (coarser), and let a jump at the foot of a wall take you over it
     if (this.lingerT < 12) return null;
-    const far = this.look(s, 1.25);
-    return far !== 'open' && far && Math.hypot(far.x - s.player.pos.x, far.z - s.player.pos.z) < 26 && far.near < 7 ? { ...far, big: true } : null;
+    yield;
+    const far = yield* this.look(s, 1.25, pos);
+    return far !== 'open' && far && Math.hypot(far.x - pos.x, far.z - pos.z) < 26 && far.near < 7 ? { ...far, big: true } : null;
   }
 
+  /** the whole look at once, for when they've just jumped */
+  private now(s: Session, at: THREE.Vector3): Way | null { const f = this.find(s, at); for (;;) { const r = f.next(); if (r.done) return r.value; } }
+
   /** 'open' = there's ground all the way to the edge of the window; null = some other way out (water, a pad) */
-  private look(s: Session, C: number): (Way & { near: number }) | 'open' | null {
+  private *look(s: Session, C: number, pos: Spot): Generator<undefined, (Way & { near: number }) | 'open' | null, void> {
     const R = (N * C) / 2;
-    const w = s.world, pos = s.player.pos, ox = pos.x - R, oz = pos.z - R, yRef = pos.y + 3;
+    const w = s.world, ox = pos.x - R, oz = pos.z - R, yRef = pos.y + 3;
     const g = (x: number, z: number) => w.groundAt(x, z, yRef);
     // cheap first: a straight line out that never climbs more than a jump means not trapped
     for (let r = 0; r < 16; r++) {
@@ -110,7 +119,11 @@ export class TrapCheck {
     }
     // then a flood fill over a 48 m square
     const { H, seen, q } = this;
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) H[j * N + i] = g(ox + (i + 0.5) * C, oz + (j + 0.5) * C);
+    for (let j = 0; j < N; j++) {
+      if (j % 8 === 0) yield;
+      for (let i = 0; i < N; i++) H[j * N + i] = g(ox + (i + 0.5) * C, oz + (j + 0.5) * C);
+    }
+    yield;
     seen.fill(0);
     const wall = (b: number, h: number) => H[b] - h > PHYS.stepHeight;
     const slit = (b: number) => {
@@ -137,6 +150,7 @@ export class TrapCheck {
       const i = Math.floor((pad.x - ox) / C), j = Math.floor((pad.z - oz) / C);
       if (i >= 0 && j >= 0 && i < N && j < N && seen[j * N + i]) return null;
     }
+    yield;
     // trapped: march 32 rays to the first ground outside the pocket, pick the lowest wall to clear
     let best: { yaw: number; d: number; top: number; near: number } | null = null;
     for (let r = 0; r < 32; r++) {

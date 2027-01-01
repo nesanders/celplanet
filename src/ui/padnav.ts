@@ -63,6 +63,7 @@ export class PadNav {
   }
 
   hide() {
+    if (!this.scope && !this.cur) return;
     if (this.scope && this.cur) this.left.set(this.scope.id, this.cur);
     this.scope = null; this.cur = null; this.held = null;
     this.ring.classList.add('hidden');

@@ -2583,7 +2583,8 @@ const mapCur = h('<div class="padcur hidden"></div>'), viewCur = h('<div class="
 bigMap.querySelector('.bmframe')!.appendChild(mapCur); app.append(viewCur, midCur);
 const mapAt = { x: 0.5, y: 0.5, on: false, legend: false }, viewAt = { x: 0, y: 0, on: false };
 let midT = 0, soundSaid = false;
-const padOff = () => { nav.hide(); padBar.show([]); for (const c of [mapCur, viewCur, midCur]) c.classList.add('hidden'); mapAt.on = viewAt.on = false; };
+let padIdle = false;
+const padOff = () => { if (padIdle) return; padIdle = true; nav.hide(); padBar.show([]); for (const c of [mapCur, viewCur, midCur]) c.classList.add('hidden'); mapAt.on = viewAt.on = false; };
 /** true: this screen's been seen to, and the keys' way of doing it isn't wanted */
 function padUi(dt: number): boolean {
   const P = input.pad, n = (i: number) => P.name(i), ok = n(P.ok), no = n(P.no);
@@ -2593,6 +2594,7 @@ function padUi(dt: number): boolean {
     padOff();
     return false;
   }
+  padIdle = false;
   if (P.pressed.some(Boolean)) {
     wakeSound();
     // (some browsers won't let a pad be the first thing to make a sound)

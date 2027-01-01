@@ -6,6 +6,7 @@ import { dampAngle, mulberry32 } from '../core/math';
 import { bounds, pointInRing, ringCentroid } from '../geo/geom';
 import { GRADIENT_3, toon } from '../render/toon';
 import { nearOnly, type NearInstances } from '../render/nearinst';
+import { uploadUsed } from '../render/instdirty';
 import { bake, type Part } from '../sim/meshes';
 import type { City } from '../world/city';
 import type { BuildingInfo } from '../world/buildings';
@@ -82,7 +83,7 @@ export interface Rhythm {
   colours: [string, string]; spot: SpotKind;
 }
 
-const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
+const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), canM = new THREE.Matrix4();
 
 function spriteCanvas(kind: SpotKind, mult = 1, crew = 0) {
   const c = document.createElement('canvas');
@@ -648,7 +649,7 @@ export class Graffiti implements Actor {
     };
     let best: Ahead | null = null;
     const inn = this.roomOf(P.pos);
-    for (const s of this.spots) {
+    for (const s of this.round.spots) {
       if (s.tagged || (s.room ?? null) !== inn) continue;
       const tx = s.kind === 'roof' ? s.c.x : s.stand.x, tz = s.kind === 'roof' ? s.c.z : s.stand.z;
       const d = Math.hypot(P.pos.x - tx, P.pos.z - tz);
@@ -778,15 +779,24 @@ export class Graffiti implements Actor {
     this.cans = out.map((pos, i) => ({ pos, away: 0, where: wh[i], room: world.rooms.length ? world.roomAt(pos.x, pos.y - 0.5, pos.z) : null }));
   }
 
-  private poseCans() {
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
-    this.cans.forEach((c, i) => {
-      const k = c.away > 0 ? 0 : 1;
-      q.setFromAxisAngle(tmp.set(0, 1, 0), this.time * 2.4 + i);
-      p.copy(c.pos); p.y += Math.sin(this.time * 2.2 + i) * 0.12;
-      m.compose(p, q, s.setScalar(k * 1.25));
-      this.canNear.setMatrix(i, m);
-    });
+  /** the cans turning where they hang: all of them, or only those near enough to be drawn */
+  private poseCans(some: number[] | null = null) {
+    const m = canM, e = m.elements, n = some ? some.length : this.cans.length;
+    for (let j = 0; j < n; j++) {
+      const i = some ? some[j] : j, c = this.cans[i], k = c.away > 0 ? 0 : 1.25, a = this.time * 2.4 + i, cs = Math.cos(a) * k, sn = Math.sin(a) * k;
+      e[0] = cs; e[2] = -sn; e[5] = k; e[8] = sn; e[10] = cs; e[12] = c.pos.x; e[13] = c.pos.y + Math.sin(this.time * 2.2 + i) * 0.12; e[14] = c.pos.z;
+      this.canNear.setMatrix(i, m, false);
+    }
+    uploadUsed(this.canMesh, false);
+  }
+  /** what's round you, looked up again once you've gone a few metres or a little while's passed: the rest of the square's walls and cans needn't be gone through every frame */
+  private round = { x: Infinity, y: 0, z: 0, t: 0, spots: [] as Spot[], cans: [] as number[] };
+  private about(p: THREE.Vector3) {
+    const R = this.round; if (Math.abs(p.x - R.x) + Math.abs(p.z - R.z) < 8 && Math.abs(p.y - R.y) < 8 && this.time - R.t < 1) return R;
+    R.x = p.x; R.y = p.y; R.z = p.z; R.t = this.time; R.spots.length = R.cans.length = 0;
+    for (const s of this.spots) if (Math.abs(s.c.x - p.x) < 152 && Math.abs(s.c.z - p.z) < 152) R.spots.push(s); else s.marker.visible = false;
+    for (let i = 0; i < this.cans.length; i++) { const c = this.cans[i].pos; if (Math.abs(c.x - p.x) < 172 && Math.abs(c.z - p.z) < 172) R.cans.push(i); }
+    return R;
   }
 
   // ---- saving ----------------------------------------------------------------
@@ -943,9 +953,11 @@ export class Graffiti implements Actor {
     const P = ses.player, f = ses.frame;
     const sprayPressed = !!f?.pressed.spray;
     // cans
-    for (const c of this.cans) {
-      if (c.away > 0) { c.away -= dt; continue; }
-      if (this.held >= CAN_MAX) continue;
+    for (const c of this.cans) if (c.away > 0) c.away -= dt;
+    const near = this.about(P.pos);
+    if (this.held < CAN_MAX) for (const i of near.cans) {
+      const c = this.cans[i]; if (c.away > 0) continue;
+      if (this.held >= CAN_MAX) break;
       const dx = P.pos.x - c.pos.x, dy = P.pos.y + 0.9 - c.pos.y, dz = P.pos.z - c.pos.z;
       if (dx * dx + dz * dz < 2.6 && Math.abs(dy) < 1.6) {
         c.away = 45;
@@ -956,8 +968,8 @@ export class Graffiti implements Actor {
         ses.puffs.ring(c.pos, 6, 1.6, 0.4, 0.4);
       }
     }
-    this.poseCans();
-    for (const s of this.spots) if (!s.tagged) {
+    this.poseCans(near.cans);
+    for (const s of near.spots) if (!s.tagged) {
       s.marker.position.y += Math.sin(this.time * 2.5 + s.id) * 0.004;
       s.marker.visible = !this.piece && Math.abs(s.c.y - P.pos.y) < 90 && Math.abs(s.c.x - P.pos.x) < 140 && Math.abs(s.c.z - P.pos.z) < 140;
     }
@@ -981,7 +993,7 @@ export class Graffiti implements Actor {
     this.near = null;
     let bestD = Infinity;
     const inn = this.roomOf(P.pos);
-    for (const s of this.spots) {
+    for (const s of near.spots) {
       if (s.tagged || (s.room ?? null) !== inn) continue; // (not through a wall)
       let d: number;
       if (s.kind === 'roof') {

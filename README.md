@@ -1610,8 +1610,9 @@ to see; the frame went from about 426 ms to 234 ms there, and the simulation fro
   746 draw calls and 1.35 M triangles to 461 and 0.77 M, Amsterdam from 983 and 1.70 M to 449 and
   1.12 M.
 - **Nearest first**: three.js sorts solid things by material before distance, so a street behind the
-  building in front of you was often shaded and then painted over. They're drawn strictly nearest
-  first instead, with the sky last. FXAA looks at its corner texels only where the first four
+  building in front of you was often shaded and then painted over. They're drawn nearest first
+  instead, in bands that double with the distance, and by material within a band (which halves the
+  shader changes, for the same picture), with the sky last. FXAA looks at its corner texels only where the first four
   show an edge, and the lit-window map is only read once the windows glow. With the culling, a
   software-rendered frame went from about 227 to 167 ms in Times Square and from 152 to 90 ms in
   San Francisco.
@@ -1727,6 +1728,16 @@ Square, software GL):
   return whole numbers, and `src/render/settle.ts` gives instanced and skinned meshes their own copy
   of a shared material, so three.js needn't look its shader up again at every draw. About half as
   much is allocated per frame.
+- **A function a person, a function a car.** With the whole of a walker's or a driver's moment written
+  out inside one loop, the browser kept starting over on compiling it and never got to the end.
+  `Crowd.live` and `figure` and `Traffic.drive` are called once each instead. Numbers that would be
+  handed to small functions thousands of times a second go through a shared array (`J`, `AHEAD`):
+  each one passed is a bit of garbage. Graffiti keeps a short list of the walls and cans round you.
+- **Hitches found with fixed dice.** Seed `Math.random`, step the same square twice, and a slow step
+  that comes at the same number both times is work, not luck. That's how the walled-in check
+  (`src/game/trapcheck.ts`, 9,216 readings of the ground at once, now spread over a dozen steps),
+  junction conflicts (`Traffic.ready`, a turn a step) and wall painters (dressed as the square
+  loads) were found. Steps over 2 ms in 6,000: Times Square 43 to 0, Shibuya 33 to 2, Paris 50 to 10.
 
 Together the software-GL frame went from about 182 to 164 ms and the script time per frame from
 6.9 to 5.9 ms; on a real phone most of the gain is in fill rate, which software GL doesn't model.

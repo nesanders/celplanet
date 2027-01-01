@@ -59,24 +59,30 @@ function peg(): THREE.BufferGeometry {
 }
 const BOX = keepAlive(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0)), PEG = peg(), WEDGE = mat(true), BODY = mat(false);
 
-interface Lot { cars: number[]; bodies: number[] }
+interface Lot { cars: Float32Array; nc: number; bodies: Float32Array; nb: number }
 const lots = new Map<string, Lot>();
-const lot = (who: string) => { let l = lots.get(who); if (!l) lots.set(who, (l = { cars: [], bodies: [] })); return l; };
+const lot = (who: string) => { let l = lots.get(who); if (!l) lots.set(who, (l = { cars: new Float32Array(N_CARS * 21), nc: 0, bodies: new Float32Array(N_BODIES * 16), nb: 0 })); return l; };
 const followed = new Set<THREE.Object3D>();
 const _m = new THREE.Matrix4(), _p = new THREE.Vector3();
 
 /** what's casting: each kind of street life empties its own lot and fills it as it draws itself */
 export const cast = {
   /** start over with this lot */
-  begin(who: string) { const l = lot(who); l.cars.length = l.bodies.length = 0; },
+  begin(who: string) { const l = lot(who); l.nc = l.nb = 0; },
   /** a vehicle: where it is, how big, and from where to where along it the roof runs (c0 the back) */
-  car(who: string, M: THREE.Matrix4, len: number, wid: number, roof: number, c0: number, c1: number) { const e = M.elements, a = lot(who).cars; for (let i = 0; i < 16; i++) a.push(e[i]); a.push(wid, roof, len, c0, c1); },
+  car(who: string, M: THREE.Matrix4, len: number, wid: number, roof: number, c0: number, c1: number) {
+    const l = lot(who), a = l.cars, i = l.nc * 21; if (l.nc >= N_CARS) return; l.nc++;
+    a.set(M.elements, i); a[i + 16] = wid; a[i + 17] = roof; a[i + 18] = len; a[i + 19] = c0; a[i + 20] = c1;
+  },
   /** somebody: feet on the ground at y, turned (and tipped over) by q */
   body(who: string, x: number, y: number, z: number, q: THREE.Quaternion | null, scale: number) {
-    const a = lot(who).bodies; if (!q) { a.push(scale, 0, 0, 0, 0, scale, 0, 0, 0, 0, scale, 0, x, y, z, 1); return; }
-    _m.makeRotationFromQuaternion(q); const e = _m.elements;
-    for (let i = 0; i < 12; i++) a.push(e[i] * scale);
-    a.push(x, y, z, 1);
+    const l = lot(who), a = l.bodies, i = l.nb * 16; if (l.nb >= N_BODIES) return; l.nb++;
+    // (the turn, as a matrix, straight into the list)
+    const qx = q ? q.x : 0, qy = q ? q.y : 0, qz = q ? q.z : 0, qw = q ? q.w : 1, x2 = qx + qx, y2 = qy + qy, z2 = qz + qz, s = scale;
+    a[i] = (1 - (qy * y2 + qz * z2)) * s; a[i + 1] = (qx * y2 + qw * z2) * s; a[i + 2] = (qx * z2 - qw * y2) * s; a[i + 3] = 0;
+    a[i + 4] = (qx * y2 - qw * z2) * s; a[i + 5] = (1 - (qx * x2 + qz * z2)) * s; a[i + 6] = (qy * z2 + qw * x2) * s; a[i + 7] = 0;
+    a[i + 8] = (qx * z2 + qw * y2) * s; a[i + 9] = (qy * z2 - qw * x2) * s; a[i + 10] = (1 - (qx * x2 + qy * y2)) * s; a[i + 11] = 0;
+    a[i + 12] = x; a[i + 13] = y; a[i + 14] = z; a[i + 15] = 1;
   },
   /** somebody whose figure (or the disc under it) this is: their shadow goes with it for as long as it's shown */
   follow<T extends THREE.Object3D>(o: T): T { followed.add(o); return o; },
@@ -107,12 +113,12 @@ export class CastShadows {
       const M = this.cars.instanceMatrix.array as Float32Array, S = this.size.array as Float32Array, C = this.cab.array as Float32Array, B = this.bodies.instanceMatrix.array as Float32Array;
       for (const l of lots.values()) {
         const a = l.cars, b = l.bodies;
-        for (let i = 0; i < a.length && nc < N_CARS; i += 21, nc++) {
+        for (let i = 0; i < l.nc * 21 && nc < N_CARS; i += 21, nc++) {
           for (let k = 0; k < 16; k++) M[nc * 16 + k] = a[i + k];
           for (let k = 0; k < 3; k++) S[nc * 3 + k] = a[i + 16 + k];
           C[nc * 2] = a[i + 19]; C[nc * 2 + 1] = a[i + 20];
         }
-        for (let i = 0; i < b.length && nb < N_BODIES; i += 16, nb++) for (let k = 0; k < 16; k++) B[nb * 16 + k] = b[i + k];
+        { const n = Math.min(l.nb, N_BODIES - nb); B.set(n === N_BODIES ? b : b.subarray(0, n * 16), nb * 16); nb += n; }
       }
       for (const o of followed) {
         if (nb >= N_BODIES) break;
@@ -120,7 +126,7 @@ export class CastShadows {
         // (not one that's out of the scene altogether)
         if (!up?.visible || !(up as THREE.Scene).isScene) continue;
         _p.setFromMatrixPosition(o.matrixWorld);
-        B.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, _p.x, _p.y, _p.z, 1], nb++ * 16);
+        { const i = nb++ * 16; B.fill(0, i, i + 16); B[i] = B[i + 5] = B[i + 10] = B[i + 15] = 1; B[i + 12] = _p.x; B[i + 13] = _p.y; B[i + 14] = _p.z; }
       }
     }
     const put = (at: THREE.InstancedBufferAttribute, n: number) => { at.clearUpdateRanges(); at.addUpdateRange(0, n * at.itemSize); at.needsUpdate = true; };

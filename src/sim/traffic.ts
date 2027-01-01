@@ -113,6 +113,8 @@ const way: Spot[] = Array.from({ length: 48 }, () => ({ x: 0, y: 0, z: 0, hx: 0,
 
 /** somebody on foot or on skates who isn't the player */
 export interface Folk { x: number; y: number; z: number; /** which way and how fast */ yaw: number; v: number }
+/** (how far the one in front is and its speed: handed back here rather than in a fresh pair for every car, every frame) */
+const AHEAD = new Float64Array(2);
 
 export class Traffic implements Actor {
   /** seeded from the location, so everyone gets the same street life */
@@ -297,7 +299,8 @@ export class Traffic implements Actor {
     this.plan(c);
     // (no faster than it can stop behind whoever's in front)
     c.v = 0;
-    c.v = Math.min(L.speed * (0.6 + this.rnd() * 0.3), this.allowed(c, L.speed), Math.sqrt(2 * EASE * Math.max(0, this.leader(c)[0] - ROOM * 2)));
+    this.leader(c);
+    c.v = Math.min(L.speed * (0.6 + this.rnd() * 0.3), this.allowed(c, L.speed), Math.sqrt(2 * EASE * Math.max(0, AHEAD[0] - ROOM * 2)));
     this.pose(c);
   }
 
@@ -369,26 +372,29 @@ export class Traffic implements Actor {
     return PULL * (1 - (v / Math.max(top, 0.5)) ** 4 - (want / g) ** 2);
   }
 
-  /** the one in front along the way it's going: [bumper to bumper, its speed] */
-  private leader(c: Car): [number, number] {
-    const L = c.path, half = c.type.len / 2;
-    let gap = Infinity, u = 0;
-    const see = (g: number, o: Car) => { g -= half + o.type.len / 2; if (g < gap) { gap = g; u = o.v; } };
+  /** one that may be in front, `g` ahead (middle to middle) */
+  private see(c: Car, g: number, o: Car) { g -= (c.type.len + o.type.len) / 2; if (g < AHEAD[0]) { AHEAD[0] = g; AHEAD[1] = o.v; } }
+  /** those turning off the other way out of the same lane are in front till they've gone */
+  private fork(c: Car, t: Turn, before: number) {
+    if (t.from.turns.length < 2) return;
+    for (const q of t.from.turns) if (q !== t && q.cars.length) {
+      const z = crossings(t, this.world).get(q), zo = q.conf?.get(t) ?? crossings(q, this.world).get(t);
+      if (z) for (const o of q.cars) { const at = before + o.s; if (at > (before ? 0 : c.s) + 0.01 && o.s - o.type.len / 2 < (zo?.[1] ?? 0) * 0.8 && (before || o.s > c.s)) this.see(c, before ? at : o.s - c.s, o); }
+    }
+  }
+  /** the one in front along the way it's going, into AHEAD: bumper to bumper, and its speed */
+  private leader(c: Car) {
+    const L = c.path; AHEAD[0] = Infinity; AHEAD[1] = 0;
     const i = L.cars.indexOf(c);
-    if (i >= 0 && i < L.cars.length - 1) { const o = L.cars[i + 1]; see(o.s - c.s, o); }
-    // those turning off the other way out of the same lane are in front till they've gone
-    const fork = (t: Turn, before: number) => {
-      if (t.from.turns.length < 2) return;
-      for (const q of t.from.turns) if (q !== t && q.cars.length) { const z = crossings(t, this.world).get(q), zo = q.conf?.get(t) ?? crossings(q, this.world).get(t); if (z) for (const o of q.cars) { const at = before + o.s; if (at > (before ? 0 : c.s) + 0.01 && o.s - o.type.len / 2 < (zo?.[1] ?? 0) * 0.8 && (before || o.s > c.s)) see(before ? at : o.s - c.s, o); } }
-    };
-    if (L.isTurn) fork(L as Turn, 0);
+    if (i >= 0 && i < L.cars.length - 1) { const o = L.cars[i + 1]; this.see(c, o.s - c.s, o); }
+    if (L.isTurn) this.fork(c, L as Turn, 0);
     let d = L.len - c.s;
     if (i < 0 || i === L.cars.length - 1) for (const P of c.route) {
       if (d > 80) break;
-      if (P.isTurn) fork(P as Turn, d);
+      if (P.isTurn) this.fork(c, P as Turn, d);
       const o = P.cars[0];
-      if (o) { see(d + o.s, o); break; }
-      if (gap < d) break;
+      if (o) { this.see(c, d + o.s, o); break; }
+      if (AHEAD[0] < d) break;
       d += P.len;
     }
     // and those coming into the same lane from somewhere else, once they're nearer to it
@@ -399,10 +405,9 @@ export class Traffic implements Actor {
         const q = o.via!;
         if (o === c || q === t || q.to !== t.to || q.from === t.from || o.path === q.to) continue;
         const his = o.path === q ? q.len - o.s : o.path.len - o.s + q.len;
-        if (his < mine - 0.01 && (o.path === q || c.path !== t)) see(mine - his, o);
+        if (his < mine - 0.01 && (o.path === q || c.path !== t)) this.see(c, mine - his, o);
       }
     }
-    return [gap, u];
   }
 
   /** may it go through (all the lights and manners there are), `front` metres short of the line */
@@ -510,6 +515,7 @@ export class Traffic implements Actor {
     const camF = ses.camera.basis();
     this.recount -= dt;
     if (this.recount <= 0) { this.recount = 2; this.target = this.survey(px, pz); }
+    this.ready();
     // keep the right number of cars around the player
     let active = 0;
     for (const c of this.cars) if (c.active) active++;
@@ -535,209 +541,223 @@ export class Traffic implements Actor {
     const dyn = this.world.dynamic;
     dyn.length = 0;
 
-    for (const c of this.cars) {
-      if (!c.active) continue;
-      const dist = Math.hypot(c.x - px, c.z - pz);
-      if (dist > this.radius + 40) { this.recycle(c, px, pz, camF.fx, camF.fz); continue; }
-      c.hornCd -= dt; c.closeCd -= dt; c.laneCd -= dt; c.blinkT -= dt;
-      const L = c.path, lane = L.isTurn ? null : (L as Lane), half = c.type.len / 2, remain = L.len - c.s;
-      const top = (lane ?? (L as Turn).to).speed * c.temper * this.dens.cars(c.x, c.z) ** 0.15;
-      let vt = this.allowed(c, top);
-      if (Math.abs(c.aim) > 0.1) vt = Math.min(vt, 3.5);
-      let a = c.v > vt ? -Math.min(4.5, 1 + (c.v - vt) * 2.2) : PULL * (1 - (c.v / Math.max(vt, 0.5)) ** 4);
-      // the car ahead
-      const [gap, u] = this.leader(c);
-      if (gap < 90) a = Math.min(a, this.follow(c.v, gap, u, vt));
-      if (lane && (lane.left || lane.right)) this.overtake(c, lane, gap, u);
-      // the junction: let in, or wait at the line
-      if (c.path === L && lane && lane.into) {
-        const t = (c.route[0] as Turn | undefined) ?? null, front = remain - half;
-        if (remain < 14 && !c.since) c.since = this.now;
-        if (t && c.via === t && lane.stop && front > 0.5) {
-          // (changed while it was still on its way)
-          const st = this.signals.light(lane.stop.ctrl, lane.stop.phase);
-          if (st !== 'g' && (c.v * c.v) / (2 * front) < 3) this.leave(c);
-        }
-        if (c.via !== t || !t) {
-          if (front < (c.v * c.v) / (2 * EASE) + c.v * 0.5 + 5) {
-            if (t && this.mayGo(c, lane, t, front)) { this.leave(c); c.via = t; t.j.users.push(c); c.wait = 0; }
-            else {
-              a = Math.min(a, this.follow(c.v, front + ROOM - 0.3, 0, vt));
-              if (c.v < 0.5 && front < 8) c.wait += dt;
-            }
-          }
-        }
-      }
-      // a train: stop short of the track if one's coming, follow one that runs down the street
-      if (rails.length || c.rail < Infinity) {
-        if ((this.frame + c.slot) % 5 === 0) {
-          c.rail = Infinity;
-          const reach = (c.v * c.v) / (2 * 3) + half + 9, from = -half * 0.6;
-          let n = -1;
-          for (const f of rails) {
-            if (Math.abs(f.x - c.x) > reach + 3 || Math.abs(f.z - c.z) > reach + 3 || Math.abs(f.y - c.y) > 2.2) continue;
-            if (n < 0) for (n = 0; from + n * 1.8 < reach && n < way.length; n++) this.along(c, from + n * 1.8, way[n]);
-            for (let i = 0; i < n; i++) {
-              const q = way[i], rx = f.x - q.x, rz = f.z - q.z, a = rx * q.hx + rz * q.hz, same = f.hx * q.hx + f.hz * q.hz, d = from + i * 1.8 + a;
-              // (the track ahead of it only matters to those crossing; one passing the other way has its own side)
-              const lat = rz * q.hx - rx * q.hz;
-              // (a tram coming the other way that takes up some of this side: over to the kerb)
-              if (lane && f.body && same < -0.8 && a > -1 && a <= 1.8) {
-                const by = c.type.wid / 2 + 1.45 - Math.abs(lat + c.off);
-                if (by > 0) { const aim = -Math.sign(lat + c.off) * by, most = Math.max(0, lane.half - c.type.wid / 2 + 0.2 - Math.abs(lane.off)); if (Math.sign(aim) === Math.sign(lane.off) || !lane.off) { c.aim = Math.sign(aim) * Math.min(Math.abs(aim), most); c.aimT = 1.5; } }
-              }
-              if (a < -1 || a > 1.8 || (!f.body && Math.abs(same) > 0.8) || Math.abs(rx * q.hz - rz * q.hx) > c.type.wid / 2 + (same < -0.8 ? 0.4 : 1.35)) continue;
-              // already on the track: off it, then
-              const g = d - (Math.abs(same) > 0.8 ? 0 : 1.6);
-              if (g < half - (f.body ? 1.5 : 0.2)) continue;
-              if (g < c.rail) { c.rail = g; c.railV = Math.max(0, f.v * same); }
-              break;
-            }
-          }
-        } else c.rail -= Math.max(0, c.v - c.railV) * dt;
-        if (c.rail < Infinity) a = Math.min(a, Math.max(-9, this.follow(c.v, c.rail - half - 0.2, c.railV, vt)));
-      }
-      // somebody on foot, or skating
-      if (this.about.length || c.folk < Infinity) {
-        if ((this.frame + c.slot) % 5 === 0) {
-          c.folk = Infinity;
-          // its way for as far as matters, and who's standing on it
-          const from = c.type.len * 0.3, reach = (c.v * c.v) / (2 * 3) + half + 5, wide = c.type.wid / 2 + 0.4;
-          let n = 0;
-          for (let d = from; d < reach && n < way.length; d += 1.8) this.along(c, d, way[n++]);
-          for (const f of this.about) {
-            if (Math.abs(f.x - c.x) > reach + 2 || Math.abs(f.z - c.z) > reach + 2 || Math.abs(f.y - c.y) > 2) continue;
-            for (let i = 0; i < n; i++) {
-              const q = way[i], rx = f.x - q.x, rz = f.z - q.z, a = rx * q.hx + rz * q.hz;
-              if (a < -1 || a > 1.8 || Math.abs(rx * q.hz - rz * q.hx) > wide) continue;
-              const d = from + i * 1.8 + a;
-              if (d < c.folk) { c.folk = d; c.folkV = Math.max(0, f.v * (Math.sin(f.yaw) * q.hx + Math.cos(f.yaw) * q.hz)); }
-              break;
-            }
-          }
-        } else c.folk -= Math.max(0, c.v - c.folkV) * dt;
-        // (somebody who isn't going to move gets driven round in the end)
-        if (c.folk < Infinity && c.folkT < 6) { a = Math.min(a, Math.max(-7, this.follow(c.v, c.folk - half - 0.3, c.folkV, vt))); if (c.v < 0.5) c.folkT += dt; }
-        else if (c.folk === Infinity) c.folkT = Math.max(0, c.folkT - dt * 0.7);
-      }
-      // the skater
-      let hazard = false;
-      if (dist < 48) {
-        const hx = Math.sin(c.yaw), hz = Math.cos(c.yaw);
-        const rx = px - c.x, rz = pz - c.z;
-        const along = rx * hx + rz * hz, lat = Math.abs(rx * hz - rz * hx);
-        const dy = P.pos.y - c.y;
-        if (ses.carry.on !== c && dy > -1.6 && dy < c.type.roof - 0.2 && along > 0) {
-          const reach = (c.v * c.v) / (2 * 3.5) + half + 10, wide = c.type.wid / 2 + 1;
-          // also where the skater is heading: cutting across the bonnet counts
-          const m = Math.min(this.meet(c, px, pz, reach, wide), this.meet(c, px + P.vel.x * 0.6, pz + P.vel.z * 0.6, reach, wide));
-          if (m < Infinity) {
-            const pv = Math.max(0, P.vel.x * hx + P.vel.z * hz), g = m - half - 0.4, need = c.v > pv ? (c.v - pv) ** 2 / (2 * Math.max(0.3, g - 1.2)) : 0;
-            if (need > 4) { hazard = true; a = -Math.min(SLAM, Math.max(8, need * 1.2)); }
-            else a = Math.min(a, this.follow(c.v, pv < 1 && !c.aim && L.len > 25 ? g - 3 : g, pv, vt)); // (room left to pull out round somebody stood there)
-            // (seen in good time: into the next lane)
-            if (lane && c.path === lane && !hazard && pv < 6 && along < 45 && gap > g) this.overtake(c, lane, g, pv);
-            // (it's for the first in the queue to do something about it)
-            if (c.v < 3 && pv < 3 && gap > g) {
-              c.heldT += dt;
-              if (c.hornCd <= 0 && m < 10 && (c.heldT > 0.4 || hazard)) { ses.sfx('horn', tmpP.set(c.x, c.y + 1, c.z)); c.hornCd = 2.5 + this.rnd() * 2; }
-              // stood there? round them, then
-              if (c.heldT > 2.2 && pv < 1 && lane && !c.aim) { const w = this.around(c, lane, px, pz); if (w !== null) { c.aim = w; c.aimT = 2; c.blink = w < 0 ? -1 : 1; c.blinkT = 2; } }
-            }
-            if (c.aim && pv < 1.5) { c.aimT = 2; if (g > 0.7) a = Math.max(a, c.v < 1.3 ? 1.5 : -1); }
-          } else c.heldT = Math.max(0, c.heldT - dt);
-          if (c.aim && along < 12) c.aimT = Math.max(c.aimT, 1.2);
-        } else c.heldT = 0;
-        // contact
-        if (ses.carry.on !== c && dy > -0.5 && dy < c.type.roof - 0.35 && Math.abs(along) < c.type.len / 2 + 0.35 && lat < c.type.wid / 2 + 0.35 && P.state !== 'grind' && P.state !== 'wall') {
-          if (c.v > 2.5 && along > 0 && P.stun <= 0) {
-            tmpV.set(hx, 0, hz).multiplyScalar(0.8).add(tmpV.clone().set(Math.sign(rx * hz - rz * hx) * hz, 0, -Math.sign(rx * hz - rz * hx) * hx)).normalize();
-            P.knock(ses, tmpV, c.v * 0.7 + 5);
-            ses.sfx('hit', P.pos);
-            ses.camera.shake(0.35, 0.3);
-            c.v *= 0.3; c.braking = 1.5;
-          } else if (P.state !== 'stun') {
-            // stopped or slow car: solid. Push out along the shallowest side
-            const penA = c.type.len / 2 + 0.35 - Math.abs(along), penL = c.type.wid / 2 + 0.35 - lat;
-            if (penA < penL) { const sgn = Math.sign(along) || 1; P.pos.x += hx * penA * sgn; P.pos.z += hz * penA * sgn; const vn = P.vel.x * hx * sgn + P.vel.z * hz * sgn; if (vn < 0) { P.vel.x -= hx * sgn * vn; P.vel.z -= hz * sgn * vn; } }
-            else { const sgn = Math.sign(rx * hz - rz * hx) || 1; const nx = hz * sgn, nz = -hx * sgn; P.pos.x += nx * penL; P.pos.z += nz * penL; const vn = P.vel.x * nx + P.vel.z * nz; if (vn < 0) { P.vel.x -= nx * vn; P.vel.z -= nz * vn; } }
-          }
-        }
-        if (hazard) {
-          if (c.braking <= 0 && c.v > 5) {
-            if (!c.screeched) ses.sfx('screech', tmpP.set(c.x, c.y, c.z), Math.min(1, c.v / 14));
-            c.screeched = true;
-          }
-          c.braking = 0.8;
-        }
-      } else c.heldT = 0;
-      if (c.braking > 0) {
-        c.braking -= dt;
-        if (c.v > 3 && this.rnd() < 0.5) {
-          // tyre smoke off the rear wheels
-          const hx = Math.sin(c.yaw), hz = Math.cos(c.yaw);
-          ses.puffs.ring(tmpP.set(c.x - hx * c.type.len * 0.35, c.y, c.z - hz * c.type.len * 0.35), 2, 1, 0.5, 0.6);
-        }
-        if (c.braking <= 0) {
-          // a near miss: the car stopped short of the skater
-          if (c.screeched && c.closeCd <= 0 && dist < 7 && P.state !== 'stun') { P.addTrick(ses, 'CLOSE CALL', 120); c.closeCd = 6; }
-          c.screeched = false;
-        }
-      }
-      // pull away and slow down without lurching (unless it's an emergency)
-      if (!hazard) { a = Math.max(-8, a); a = a < c.acc ? Math.max(a, c.acc - 14 * dt) : Math.min(a, c.acc + 7 * dt); }
-      c.acc = a;
-      c.v = Math.max(0, c.v + a * dt);
-      if (c.v < 0.06 && a <= 0.05) c.v = 0;
-      if (c.v === 0) c.acc = Math.max(c.acc, -1);
-      // squats as it pulls away, dives as it brakes (and rocks back when it's stopped), leans out of a corner; the tall ones more
-      {
-        const h = Math.min(dt, 0.033), tall = Math.min(1.7, Math.max(0.8, c.type.roof / 1.6)); let dy = c.yaw - c.wasYaw; dy = dy === dy ? Math.atan2(Math.sin(dy), Math.cos(dy)) / Math.max(dt, 1e-3) : 0; c.wasYaw = c.yaw;
-        const n = Math.max(-0.055, Math.min(0.035, (c.v > 0.05 ? a : 0) * 0.0095)) * tall, r = Math.max(-0.042, Math.min(0.042, c.v * dy * 0.0065)) * tall;
-        c.noseV += ((n - c.nose) * 90 - c.noseV * 7) * h; c.nose += c.noseV * h; c.rollV += ((r - c.roll) * 80 - c.rollV * 7) * h; c.roll += c.rollV * h;
-      }
-      c.brake = c.v < 0.3 || a < -0.9;
-      c.stopT = c.v < 0.3 ? c.stopT + dt : 0;
-      // over to where it wants to be, only as fast as it's rolling
-      if (c.aim) { c.aimT -= dt; if (c.aimT <= 0 || !lane) { c.aim = 0; } }
-      if (c.off !== c.aim || c.offV) {
-        const d = c.aim - c.off, cap = Math.min(1.7, c.v * (c.aim ? 0.6 : 0.3)), want = Math.max(-cap, Math.min(cap, d * 1.3));
-        c.offV += Math.max(-4 * dt, Math.min(4 * dt, want - c.offV));
-        if (Math.abs(c.offV) > cap) c.offV = Math.sign(c.offV) * cap;
-        c.off += c.offV * dt;
-        if (Math.abs(d) < 0.02 && Math.abs(c.offV) < 0.05) { c.off = c.aim; c.offV = 0; }
-      }
-      c.s += c.v * dt;
-      let gone = false;
-      while (c.s >= c.path.len) {
-        const n = c.route.shift();
-        if (!n) { gone = true; break; }
-        const i = c.path.cars.indexOf(c); if (i >= 0) c.path.cars.splice(i, 1);
-        c.s -= c.path.len; c.prev = c.path; c.path = n;
-        n.cars.push(c); n.cars.sort((p, q) => p.s - q.s);
-        if (n.isTurn) {
-          const t = n as Turn;
-          if (c.via !== t) { this.leave(c); c.via = t; t.j.users.push(c); }
-          c.blink = Math.abs(t.angle) > 0.5 ? Math.sign(t.angle) : 0; c.blinkT = c.blink ? 1.5 : 0;
-          c.since = 0; c.wait = 0;
-        }
-        this.plan(c);
-      }
-      // off the edge of the map; or at the end of a street there's no way out of, once nobody's looking
-      if (gone) { this.recycle(c, px, pz, camF.fx, camF.fz); continue; }
-      if (lane && !c.route.length && lane.into && c.stopT > 2 && (dist > 90 || !this.view.sees(c.x, c.y + 1, c.z, 3))) { this.recycle(c, px, pz, camF.fx, camF.fz); continue; }
-      // (and one that's been stuck an age, whatever over)
-      if (c.stopT > 70 && dist > 60 && !this.view.sees(c.x, c.y + 1, c.z, 3)) { this.recycle(c, px, pz, camF.fx, camF.fz); continue; }
-      if (c.via && c.path === c.via.to && c.s > half + 0.5) this.leave(c);
-      if (c.blinkT <= 0) { const t = c.route[0]; c.blink = !c.path.isTurn && t?.isTurn && c.path.len - c.s < 32 && Math.abs((t as Turn).angle) > 0.5 ? Math.sign((t as Turn).angle) : 0; }
-      this.pose(c);
-      if (dist < 35) {
-        c.top.set(c.x, c.y, c.z, c.yaw);
-        dyn.push(c.top);
-      }
-    }
+    const U = this.U; U.px = px; U.pz = pz; U.fx = camF.fx; U.fz = camF.fz; this.rails = rails;
+    for (let i = 0; i < this.cars.length; i++) if (this.cars[i].active) this.drive(this.cars[i], dt, ses);
 
     this.draw(ses);
+  }
+
+  private U = { px: 0.5, pz: 0.5, fx: 0.5, fz: 0.5 };
+  /** which turns get in each other's way, worked out for the junctions round here a turn at a time, so it isn't all to do as the first car gets to one */
+  private readied = 0;
+  private ready() {
+    for (let k = 0; k < 12 && this.near.length; k++) {
+      const L = this.near[this.readied = (this.readied + 1) % this.near.length];
+      for (const t of L.turns) if (!t.conf) { crossings(t, this.world); return; }
+    }
+  }
+  private rails: ReturnType<NonNullable<Traffic['trains']>> = [];
+  /** a moment of one car's driving */
+  private drive(c: Car, dt: number, ses: Session) {
+    const P = ses.player, U = this.U, px = U.px, pz = U.pz, rails = this.rails, dyn = this.world.dynamic;
+    const dist = Math.hypot(c.x - px, c.z - pz);
+    if (dist > this.radius + 40) { this.recycle(c, px, pz, U.fx, U.fz); return; }
+    c.hornCd -= dt; c.closeCd -= dt; c.laneCd -= dt; c.blinkT -= dt;
+    const L = c.path, lane = L.isTurn ? null : (L as Lane), half = c.type.len / 2, remain = L.len - c.s;
+    const top = (lane ?? (L as Turn).to).speed * c.temper * this.dens.cars(c.x, c.z) ** 0.15;
+    let vt = this.allowed(c, top);
+    if (Math.abs(c.aim) > 0.1) vt = Math.min(vt, 3.5);
+    let a = c.v > vt ? -Math.min(4.5, 1 + (c.v - vt) * 2.2) : PULL * (1 - (c.v / Math.max(vt, 0.5)) ** 4);
+    // the car ahead
+    this.leader(c); const gap = AHEAD[0], u = AHEAD[1];
+    if (gap < 90) a = Math.min(a, this.follow(c.v, gap, u, vt));
+    if (lane && (lane.left || lane.right)) this.overtake(c, lane, gap, u);
+    // the junction: let in, or wait at the line
+    if (c.path === L && lane && lane.into) {
+      const t = (c.route[0] as Turn | undefined) ?? null, front = remain - half;
+      if (remain < 14 && !c.since) c.since = this.now;
+      if (t && c.via === t && lane.stop && front > 0.5) {
+        // (changed while it was still on its way)
+        const st = this.signals.light(lane.stop.ctrl, lane.stop.phase);
+        if (st !== 'g' && (c.v * c.v) / (2 * front) < 3) this.leave(c);
+      }
+      if (c.via !== t || !t) {
+        if (front < (c.v * c.v) / (2 * EASE) + c.v * 0.5 + 5) {
+          if (t && this.mayGo(c, lane, t, front)) { this.leave(c); c.via = t; t.j.users.push(c); c.wait = 0; }
+          else {
+            a = Math.min(a, this.follow(c.v, front + ROOM - 0.3, 0, vt));
+            if (c.v < 0.5 && front < 8) c.wait += dt;
+          }
+        }
+      }
+    }
+    // a train: stop short of the track if one's coming, follow one that runs down the street
+    if (rails.length || c.rail < Infinity) {
+      if ((this.frame + c.slot) % 5 === 0) {
+        c.rail = Infinity;
+        const reach = (c.v * c.v) / (2 * 3) + half + 9, from = -half * 0.6;
+        let n = -1;
+        for (const f of rails) {
+          if (Math.abs(f.x - c.x) > reach + 3 || Math.abs(f.z - c.z) > reach + 3 || Math.abs(f.y - c.y) > 2.2) continue;
+          if (n < 0) for (n = 0; from + n * 1.8 < reach && n < way.length; n++) this.along(c, from + n * 1.8, way[n]);
+          for (let i = 0; i < n; i++) {
+            const q = way[i], rx = f.x - q.x, rz = f.z - q.z, a = rx * q.hx + rz * q.hz, same = f.hx * q.hx + f.hz * q.hz, d = from + i * 1.8 + a;
+            // (the track ahead of it only matters to those crossing; one passing the other way has its own side)
+            const lat = rz * q.hx - rx * q.hz;
+            // (a tram coming the other way that takes up some of this side: over to the kerb)
+            if (lane && f.body && same < -0.8 && a > -1 && a <= 1.8) {
+              const by = c.type.wid / 2 + 1.45 - Math.abs(lat + c.off);
+              if (by > 0) { const aim = -Math.sign(lat + c.off) * by, most = Math.max(0, lane.half - c.type.wid / 2 + 0.2 - Math.abs(lane.off)); if (Math.sign(aim) === Math.sign(lane.off) || !lane.off) { c.aim = Math.sign(aim) * Math.min(Math.abs(aim), most); c.aimT = 1.5; } }
+            }
+            if (a < -1 || a > 1.8 || (!f.body && Math.abs(same) > 0.8) || Math.abs(rx * q.hz - rz * q.hx) > c.type.wid / 2 + (same < -0.8 ? 0.4 : 1.35)) continue;
+            // already on the track: off it, then
+            const g = d - (Math.abs(same) > 0.8 ? 0 : 1.6);
+            if (g < half - (f.body ? 1.5 : 0.2)) continue;
+            if (g < c.rail) { c.rail = g; c.railV = Math.max(0, f.v * same); }
+            break;
+          }
+        }
+      } else c.rail -= Math.max(0, c.v - c.railV) * dt;
+      if (c.rail < Infinity) a = Math.min(a, Math.max(-9, this.follow(c.v, c.rail - half - 0.2, c.railV, vt)));
+    }
+    // somebody on foot, or skating
+    if (this.about.length || c.folk < Infinity) {
+      if ((this.frame + c.slot) % 5 === 0) {
+        c.folk = Infinity;
+        // its way for as far as matters, and who's standing on it
+        const from = c.type.len * 0.3, reach = (c.v * c.v) / (2 * 3) + half + 5, wide = c.type.wid / 2 + 0.4;
+        let n = 0;
+        for (let d = from; d < reach && n < way.length; d += 1.8) this.along(c, d, way[n++]);
+        for (const f of this.about) {
+          if (Math.abs(f.x - c.x) > reach + 2 || Math.abs(f.z - c.z) > reach + 2 || Math.abs(f.y - c.y) > 2) continue;
+          for (let i = 0; i < n; i++) {
+            const q = way[i], rx = f.x - q.x, rz = f.z - q.z, a = rx * q.hx + rz * q.hz;
+            if (a < -1 || a > 1.8 || Math.abs(rx * q.hz - rz * q.hx) > wide) continue;
+            const d = from + i * 1.8 + a;
+            if (d < c.folk) { c.folk = d; c.folkV = Math.max(0, f.v * (Math.sin(f.yaw) * q.hx + Math.cos(f.yaw) * q.hz)); }
+            break;
+          }
+        }
+      } else c.folk -= Math.max(0, c.v - c.folkV) * dt;
+      // (somebody who isn't going to move gets driven round in the end)
+      if (c.folk < Infinity && c.folkT < 6) { a = Math.min(a, Math.max(-7, this.follow(c.v, c.folk - half - 0.3, c.folkV, vt))); if (c.v < 0.5) c.folkT += dt; }
+      else if (c.folk === Infinity) c.folkT = Math.max(0, c.folkT - dt * 0.7);
+    }
+    // the skater
+    let hazard = false;
+    if (dist < 48) {
+      const hx = Math.sin(c.yaw), hz = Math.cos(c.yaw);
+      const rx = px - c.x, rz = pz - c.z;
+      const along = rx * hx + rz * hz, lat = Math.abs(rx * hz - rz * hx);
+      const dy = P.pos.y - c.y;
+      if (ses.carry.on !== c && dy > -1.6 && dy < c.type.roof - 0.2 && along > 0) {
+        const reach = (c.v * c.v) / (2 * 3.5) + half + 10, wide = c.type.wid / 2 + 1;
+        // also where the skater is heading: cutting across the bonnet counts
+        const m = Math.min(this.meet(c, px, pz, reach, wide), this.meet(c, px + P.vel.x * 0.6, pz + P.vel.z * 0.6, reach, wide));
+        if (m < Infinity) {
+          const pv = Math.max(0, P.vel.x * hx + P.vel.z * hz), g = m - half - 0.4, need = c.v > pv ? (c.v - pv) ** 2 / (2 * Math.max(0.3, g - 1.2)) : 0;
+          if (need > 4) { hazard = true; a = -Math.min(SLAM, Math.max(8, need * 1.2)); }
+          else a = Math.min(a, this.follow(c.v, pv < 1 && !c.aim && L.len > 25 ? g - 3 : g, pv, vt)); // (room left to pull out round somebody stood there)
+          // (seen in good time: into the next lane)
+          if (lane && c.path === lane && !hazard && pv < 6 && along < 45 && gap > g) this.overtake(c, lane, g, pv);
+          // (it's for the first in the queue to do something about it)
+          if (c.v < 3 && pv < 3 && gap > g) {
+            c.heldT += dt;
+            if (c.hornCd <= 0 && m < 10 && (c.heldT > 0.4 || hazard)) { ses.sfx('horn', tmpP.set(c.x, c.y + 1, c.z)); c.hornCd = 2.5 + this.rnd() * 2; }
+            // stood there? round them, then
+            if (c.heldT > 2.2 && pv < 1 && lane && !c.aim) { const w = this.around(c, lane, px, pz); if (w !== null) { c.aim = w; c.aimT = 2; c.blink = w < 0 ? -1 : 1; c.blinkT = 2; } }
+          }
+          if (c.aim && pv < 1.5) { c.aimT = 2; if (g > 0.7) a = Math.max(a, c.v < 1.3 ? 1.5 : -1); }
+        } else c.heldT = Math.max(0, c.heldT - dt);
+        if (c.aim && along < 12) c.aimT = Math.max(c.aimT, 1.2);
+      } else c.heldT = 0;
+      // contact
+      if (ses.carry.on !== c && dy > -0.5 && dy < c.type.roof - 0.35 && Math.abs(along) < c.type.len / 2 + 0.35 && lat < c.type.wid / 2 + 0.35 && P.state !== 'grind' && P.state !== 'wall') {
+        if (c.v > 2.5 && along > 0 && P.stun <= 0) {
+          tmpV.set(hx, 0, hz).multiplyScalar(0.8).add(tmpV.clone().set(Math.sign(rx * hz - rz * hx) * hz, 0, -Math.sign(rx * hz - rz * hx) * hx)).normalize();
+          P.knock(ses, tmpV, c.v * 0.7 + 5);
+          ses.sfx('hit', P.pos);
+          ses.camera.shake(0.35, 0.3);
+          c.v *= 0.3; c.braking = 1.5;
+        } else if (P.state !== 'stun') {
+          // stopped or slow car: solid. Push out along the shallowest side
+          const penA = c.type.len / 2 + 0.35 - Math.abs(along), penL = c.type.wid / 2 + 0.35 - lat;
+          if (penA < penL) { const sgn = Math.sign(along) || 1; P.pos.x += hx * penA * sgn; P.pos.z += hz * penA * sgn; const vn = P.vel.x * hx * sgn + P.vel.z * hz * sgn; if (vn < 0) { P.vel.x -= hx * sgn * vn; P.vel.z -= hz * sgn * vn; } }
+          else { const sgn = Math.sign(rx * hz - rz * hx) || 1; const nx = hz * sgn, nz = -hx * sgn; P.pos.x += nx * penL; P.pos.z += nz * penL; const vn = P.vel.x * nx + P.vel.z * nz; if (vn < 0) { P.vel.x -= nx * vn; P.vel.z -= nz * vn; } }
+        }
+      }
+      if (hazard) {
+        if (c.braking <= 0 && c.v > 5) {
+          if (!c.screeched) ses.sfx('screech', tmpP.set(c.x, c.y, c.z), Math.min(1, c.v / 14));
+          c.screeched = true;
+        }
+        c.braking = 0.8;
+      }
+    } else c.heldT = 0;
+    if (c.braking > 0) {
+      c.braking -= dt;
+      if (c.v > 3 && this.rnd() < 0.5) {
+        // tyre smoke off the rear wheels
+        const hx = Math.sin(c.yaw), hz = Math.cos(c.yaw);
+        ses.puffs.ring(tmpP.set(c.x - hx * c.type.len * 0.35, c.y, c.z - hz * c.type.len * 0.35), 2, 1, 0.5, 0.6);
+      }
+      if (c.braking <= 0) {
+        // a near miss: the car stopped short of the skater
+        if (c.screeched && c.closeCd <= 0 && dist < 7 && P.state !== 'stun') { P.addTrick(ses, 'CLOSE CALL', 120); c.closeCd = 6; }
+        c.screeched = false;
+      }
+    }
+    // pull away and slow down without lurching (unless it's an emergency)
+    if (!hazard) { a = Math.max(-8, a); a = a < c.acc ? Math.max(a, c.acc - 14 * dt) : Math.min(a, c.acc + 7 * dt); }
+    c.acc = a;
+    c.v = Math.max(0, c.v + a * dt);
+    if (c.v < 0.06 && a <= 0.05) c.v = 0;
+    if (c.v === 0) c.acc = Math.max(c.acc, -1);
+    // squats as it pulls away, dives as it brakes (and rocks back when it's stopped), leans out of a corner; the tall ones more
+    {
+      const h = Math.min(dt, 0.033), tall = Math.min(1.7, Math.max(0.8, c.type.roof / 1.6)); let dy = c.yaw - c.wasYaw; dy = dy === dy ? Math.atan2(Math.sin(dy), Math.cos(dy)) / Math.max(dt, 1e-3) : 0; c.wasYaw = c.yaw;
+      const n = Math.max(-0.055, Math.min(0.035, (c.v > 0.05 ? a : 0) * 0.0095)) * tall, r = Math.max(-0.042, Math.min(0.042, c.v * dy * 0.0065)) * tall;
+      c.noseV += ((n - c.nose) * 90 - c.noseV * 7) * h; c.nose += c.noseV * h; c.rollV += ((r - c.roll) * 80 - c.rollV * 7) * h; c.roll += c.rollV * h;
+    }
+    c.brake = c.v < 0.3 || a < -0.9;
+    c.stopT = c.v < 0.3 ? c.stopT + dt : 0;
+    // over to where it wants to be, only as fast as it's rolling
+    if (c.aim) { c.aimT -= dt; if (c.aimT <= 0 || !lane) { c.aim = 0; } }
+    if (c.off !== c.aim || c.offV) {
+      const d = c.aim - c.off, cap = Math.min(1.7, c.v * (c.aim ? 0.6 : 0.3)), want = Math.max(-cap, Math.min(cap, d * 1.3));
+      c.offV += Math.max(-4 * dt, Math.min(4 * dt, want - c.offV));
+      if (Math.abs(c.offV) > cap) c.offV = Math.sign(c.offV) * cap;
+      c.off += c.offV * dt;
+      if (Math.abs(d) < 0.02 && Math.abs(c.offV) < 0.05) { c.off = c.aim; c.offV = 0; }
+    }
+    c.s += c.v * dt;
+    let gone = false;
+    while (c.s >= c.path.len) {
+      const n = c.route.shift();
+      if (!n) { gone = true; break; }
+      const i = c.path.cars.indexOf(c); if (i >= 0) c.path.cars.splice(i, 1);
+      c.s -= c.path.len; c.prev = c.path; c.path = n;
+      n.cars.push(c); n.cars.sort((p, q) => p.s - q.s);
+      if (n.isTurn) {
+        const t = n as Turn;
+        if (c.via !== t) { this.leave(c); c.via = t; t.j.users.push(c); }
+        c.blink = Math.abs(t.angle) > 0.5 ? Math.sign(t.angle) : 0; c.blinkT = c.blink ? 1.5 : 0;
+        c.since = 0; c.wait = 0;
+      }
+      this.plan(c);
+    }
+    // off the edge of the map; or at the end of a street there's no way out of, once nobody's looking
+    if (gone) { this.recycle(c, px, pz, U.fx, U.fz); return; }
+    if (lane && !c.route.length && lane.into && c.stopT > 2 && (dist > 90 || !this.view.sees(c.x, c.y + 1, c.z, 3))) { this.recycle(c, px, pz, U.fx, U.fz); return; }
+    // (and one that's been stuck an age, whatever over)
+    if (c.stopT > 70 && dist > 60 && !this.view.sees(c.x, c.y + 1, c.z, 3)) { this.recycle(c, px, pz, U.fx, U.fz); return; }
+    if (c.via && c.path === c.via.to && c.s > half + 0.5) this.leave(c);
+    if (c.blinkT <= 0) { const t = c.route[0]; c.blink = !c.path.isTurn && t?.isTurn && c.path.len - c.s < 32 && Math.abs((t as Turn).angle) > 0.5 ? Math.sign((t as Turn).angle) : 0; }
+    this.pose(c);
+    if (dist < 35) {
+      c.top.set(c.x, c.y, c.z, c.yaw);
+      dyn.push(c.top);
+    }
   }
 
   private recycle(c: Car, px: number, pz: number, fx: number, fz: number) {

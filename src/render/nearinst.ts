@@ -47,8 +47,8 @@ export class NearInstances {
     ALL.add(this);
   }
 
-  /** move one instance (its own index): kept in the full set and, if drawn, in the buffer */
-  setMatrix(idx: number, mtx: THREE.Matrix4) {
+  /** move one instance (its own index): kept in the full set and, if drawn, in the buffer (`flag` false: whoever's moving a lot of them sends them all at the end) */
+  setMatrix(idx: number, mtx: THREE.Matrix4, flag = true) {
     mtx.toArray(this.m, idx * 16);
     let s = this.slot[idx];
     // something that moved into range since the last packing (a can just dropped) joins at the end
@@ -57,7 +57,7 @@ export class NearInstances {
       const dc = this.mesh.instanceColor?.array as Float32Array | undefined;
       if (this.c && dc) { dc.set(this.c.subarray(idx * 3, idx * 3 + 3), s * 3); this.mesh.instanceColor!.needsUpdate = true; }
     }
-    if (s >= 0) { mtx.toArray(this.mesh.instanceMatrix.array, s * 16); this.mesh.instanceMatrix.needsUpdate = true; }
+    if (s >= 0) { mtx.toArray(this.mesh.instanceMatrix.array, s * 16); if (flag) this.mesh.instanceMatrix.needsUpdate = true; }
   }
   private cx = Infinity;
   private cz = Infinity;

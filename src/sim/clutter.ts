@@ -359,6 +359,8 @@ export class Clutter implements Actor {
   readonly group = new THREE.Group();
   readonly items: Item[] = [];
   readonly fixed: Fixed[] = [];
+  /** the fixtures somebody's just run into, till they've settled: the rest needn't be gone through */
+  private struck: Fixed[] = [];
   /** placed count per kind id (tests, stats) */
   readonly counts: Record<string, number> = {};
   private meshes: THREE.InstancedMesh[] = [];
@@ -822,6 +824,7 @@ export class Clutter implements Actor {
 
   private fixedHit(f: Fixed, ses: Session) {
     const def = KINDS[f.k], P = ses.player;
+    if (!this.struck.includes(f)) this.struck.push(f);
     f.cd = 6;
     v1.set(f.x, f.y + 1, f.z);
     switch (def.fx) {
@@ -930,8 +933,10 @@ export class Clutter implements Actor {
         if (d < f.r + 0.55 && sp > 4 && py < f.y + 1.6 && py > f.y - 0.5) this.fixedHit(f, ses);
       }
     }
-    for (const f of this.fixed) {
-      if (f.cd > 0) f.cd -= dt;
+    for (let n = this.struck.length - 1; n >= 0; n--) {
+      const f = this.struck[n];
+      f.cd -= dt;
+      if (f.cd <= 0 && f.spray <= 0) this.struck.splice(n, 1);
       if (f.spray > 0) {
         f.spray -= dt;
         // a fountain from the hydrant's side nozzle

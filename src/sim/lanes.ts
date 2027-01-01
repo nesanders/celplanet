@@ -580,18 +580,27 @@ export function shapeTurn<C>(t: Turn<C>, world: World) {
 const CLEAR = 2.3;
 
 /** where each turn of a junction gets in the way of its others */
+/** points along each turn a stride apart (x, z, how far along), and the box they're in: a junction's turns are each held against all the others */
+const strides = new WeakMap<object, { at: Float64Array; n: number; x0: number; x1: number; z0: number; z1: number }>();
+function strideOf<C>(q: Turn<C>, world: World) {
+  let S = strides.get(q); if (S) return S;
+  shapeTurn(q, world);
+  const l: number[] = [], n = q.cum.length, p = q.p;
+  for (let i = 0; i + 1 < n; i++) { const d = q.cum[i + 1] - q.cum[i], k = Math.max(1, Math.round(d / 1.5)); for (let j = 0; j < k; j++) { const u = j / k; l.push(p[i * 3] + (p[i * 3 + 3] - p[i * 3]) * u, p[i * 3 + 2] + (p[i * 3 + 5] - p[i * 3 + 2]) * u, q.cum[i] + d * u); } }
+  l.push(p[n * 3 - 3], p[n * 3 - 1], q.len);
+  S = { at: Float64Array.from(l), n: l.length / 3, x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
+  for (let i = 0; i < l.length; i += 3) { S.x0 = Math.min(S.x0, l[i]); S.x1 = Math.max(S.x1, l[i]); S.z0 = Math.min(S.z0, l[i + 1]); S.z1 = Math.max(S.z1, l[i + 1]); }
+  strides.set(q, S); return S;
+}
 export function crossings<C>(t: Turn<C>, world: World): Map<Turn<C>, [number, number]> {
   if (t.conf) return t.conf;
-  const out = new Map<Turn<C>, [number, number]>();
-  shapeTurn(t, world);
-  const pts = (q: Turn<C>) => { const l: [number, number, number][] = [], n = q.cum.length; for (let i = 0; i + 1 < n; i++) { const d = q.cum[i + 1] - q.cum[i], k = Math.max(1, Math.round(d / 1.5)); for (let j = 0; j < k; j++) { const u = j / k; l.push([q.p[i * 3] + (q.p[i * 3 + 3] - q.p[i * 3]) * u, q.p[i * 3 + 2] + (q.p[i * 3 + 5] - q.p[i * 3 + 2]) * u, q.cum[i] + d * u]); } } l.push([q.p[n * 3 - 3], q.p[n * 3 - 1], q.len]); return l; };
-  const A = pts(t);
+  const out = new Map<Turn<C>, [number, number]>(), A = strideOf(t, world), a = A.at, C2 = CLEAR * CLEAR;
   for (const L of t.j.into) for (const o of L.turns) {
     if (o === t) continue;
-    shapeTurn(o, world);
+    const B = strideOf(o, world), b = B.at;
+    if (B.x0 - A.x1 >= CLEAR || A.x0 - B.x1 >= CLEAR || B.z0 - A.z1 >= CLEAR || A.z0 - B.z1 >= CLEAR) continue;
     let s0 = 1e9, s1 = -1;
-    const B = pts(o);
-    for (const [x, z, s] of A) for (const [u, w] of B) if ((x - u) ** 2 + (z - w) ** 2 < CLEAR * CLEAR) { if (s < s0) s0 = s; if (s > s1) s1 = s; break; }
+    for (let i = 0; i < a.length; i += 3) for (let j = 0; j < b.length; j += 3) { const dx = a[i] - b[j], dz = a[i + 1] - b[j + 1]; if (dx * dx + dz * dz < C2) { if (a[i + 2] < s0) s0 = a[i + 2]; if (a[i + 2] > s1) s1 = a[i + 2]; break; } }
     if (s1 >= 0) out.set(o, [s0, s1]);
   }
   return t.conf = out;
