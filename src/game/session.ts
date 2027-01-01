@@ -271,8 +271,11 @@ export class Session implements SkateCtx {
     this.camera.snapBehind(p);
   }
 
+  /** something's happened to you that you'd feel (the gamepad shakes) */
+  onFeel: ((name: string, vol: number) => void) | null = null;
   sfx(name: string, pos?: THREE.Vector3, vol = 1) {
     if (pos && (name === 'land' || name === 'bail' || name === 'bigLand')) this.scuff.land(this, pos, name === 'bigLand' ? 0.55 + vol * 0.45 : name === 'bail' ? 0.45 : vol * 0.5);
+    if (pos && this.onFeel && pos.distanceTo(this.player.pos) < 1.2) this.onFeel(name, vol);
     const a = this.audio;
     if (!a || !a.ready) return;
     // the same sound again so soon would stack into a racket: street sounds most of all
@@ -389,7 +392,7 @@ export class Session implements SkateCtx {
       if (m > 1) { it.moveX /= m; it.moveZ /= m; }
       it.jump = f.down.jump; it.jumpPressed = f.pressed.jump;
       it.boost = f.down.boost; it.trickPressed = f.pressed.trick; it.trick = f.down.trick;
-      if (f.pressed.feet && this.canAct() && this.respawnT <= 0) p.toggleFoot(this);
+      if (f.pressed.feet && !this.lock && this.canAct() && this.respawnT <= 0) p.toggleFoot(this);
       // (no power-ups on foot, nor any use for boost)
       if (p.foot || p.swapT > 0) f.pressed.power = f.pressed.ladder = f.pressed.rocket = f.pressed.boost = it.boost = false;
     } else { it.moveX = it.moveZ = 0; it.jump = it.jumpPressed = it.boost = it.trickPressed = it.trick = false; }

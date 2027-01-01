@@ -5,6 +5,7 @@ export type Action = 'jump' | 'shoot' | 'pass' | 'boost' | 'trick' | 'spray' | '
 
 export interface Frame {
   moveX: number; moveY: number; // -1..1, y = forward
+  listY: number; // up and down a list: as moveY, and a gamepad's d-pad too (its up and down do something else skating)
   camX: number; camY: number; // camera delta (radians-ish) this frame
   down: Record<Action, boolean>;
   pressed: Record<Action, boolean>;
@@ -79,8 +80,50 @@ export function keysFor(layout: KeyLayout, act: Action | CamKey | 'move'): strin
 
 export type Device = 'keyboard' | 'gamepad' | 'touch';
 
+// ---------------------------------------------------------------------------
+// Gamepads. Buttons go by where they are (the browser's standard numbering): 0 is the bottom one of the
+// four, whatever's printed on it. What to call each depends on whose pad it is.
+// ---------------------------------------------------------------------------
+export const PAD = { down: 0, right: 1, left: 2, up: 3, l1: 4, r1: 5, l2: 6, r2: 7, view: 8, start: 9, l3: 10, r3: 11, dUp: 12, dDown: 13, dLeft: 14, dRight: 15 } as const;
+type PadKind = 'xbox' | 'ps' | 'nin';
+const PAD_NAMES: Record<PadKind, string[]> = {
+  xbox: ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'VIEW', 'MENU', 'L3', 'R3'],
+  ps: ['✕', '○', '□', '△', 'L1', 'R1', 'L2', 'R2', 'SHARE', 'OPTIONS', 'L3', 'R3'],
+  nin: ['B', 'A', 'Y', 'X', 'L', 'R', 'ZL', 'ZR', '−', '+', 'L3', 'R3'],
+};
+const DPAD = ['D-PAD UP', 'D-PAD DOWN', 'D-PAD LEFT', 'D-PAD RIGHT'];
+const padKind = (id: string): PadKind => (/054c|playstation|dualsense|dualshock|^wireless controller/i.test(id) ? 'ps' : /057e|nintendo|joy-?con|switch pro|^pro controller/i.test(id) ? 'nin' : 'xbox');
+/** the pad as it is this frame, for the screens round the game (ui/padnav.ts) */
+export class PadState {
+  lx = 0; ly = 0; rx = 0; ry = 0; lt = 0; rt = 0;
+  down: boolean[] = Array(16).fill(false);
+  /** gone down since the last look */
+  pressed: boolean[] = Array(16).fill(false);
+  kind: PadKind = 'xbox';
+  /** one's been used since the page opened */
+  seen = false;
+  /** anything on it held or pushed */
+  get busy() { return this.down.some(Boolean) || Math.abs(this.lx) + Math.abs(this.ly) + Math.abs(this.rx) + Math.abs(this.ry) > 0; }
+  /** yes and no: the bottom button and the right one, but on a Nintendo pad the other way about */
+  get ok(): number { return this.kind === 'nin' ? PAD.right : PAD.down; }
+  get no(): number { return this.kind === 'nin' ? PAD.down : PAD.right; }
+  name(i: number) { return PAD_NAMES[this.kind][i] ?? DPAD[i - 12] ?? ''; }
+}
+/** a pad the browser has no standard layout for: most of those on Linux have the triggers and the d-pad among the sticks */
+function readPad(p: Gamepad) {
+  const ax = (i: number) => p.axes[i] ?? 0, b: number[] = [];
+  const raw = (i: number) => { const x = p.buttons[i]; return x ? Math.max(x.value, x.pressed ? 1 : 0) : 0; };
+  if (p.mapping === 'standard' || p.axes.length < 8) {
+    for (let i = 0; i < 16; i++) b.push(raw(i));
+    return { ax: [ax(0), ax(1), ax(2), ax(3)], b };
+  }
+  for (const i of [0, 1, 2, 3, 4, 5]) b.push(raw(i));
+  b.push((ax(2) + 1) / 2, (ax(5) + 1) / 2, raw(6), raw(7), raw(9), raw(10), +(ax(7) < -0.5), +(ax(7) > 0.5), +(ax(6) < -0.5), +(ax(6) > 0.5));
+  return { ax: [ax(0), ax(1), ax(3), ax(4)], b };
+}
+
 export class Input {
-  frame: Frame = { moveX: 0, moveY: 0, camX: 0, camY: 0, down: blank(), pressed: blank(), released: blank() };
+  frame: Frame = { moveX: 0, moveY: 0, listY: 0, camX: 0, camY: 0, down: blank(), pressed: blank(), released: blank() };
   /** what's being played with now; `onDevice` hears when it changes */
   get lastDevice(): Device { return this.device; }
   private device: Device = 'keyboard';
@@ -107,6 +150,10 @@ export class Input {
   private lastPoll = performance.now();
   mouseSensitivity = 0.0028;
   invertY = false;
+  /** how fast the right stick turns the camera (1: as it comes), and whether the pad shakes */
+  stickSpeed = 1;
+  shake = true;
+  readonly pad = new PadState();
   touchUI: HTMLElement | null = null;
 
   constructor(private canvas: HTMLElement) {
@@ -184,37 +231,43 @@ export class Input {
     cx += camTurn * 2.0 * pdt;
     this.mouseDX = this.mouseDY = 0;
 
-    // gamepad (standard mapping)
-    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    // gamepads (any that are plugged in, together)
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [], P = this.pad, held = Array<number>(16).fill(0);
+    P.lx = P.ly = P.rx = P.ry = 0;
     for (const p of pads) {
       if (!p || !p.connected) continue;
       // some phones say they've a gamepad when they haven't: one doesn't count till something on it's moved
       const was = this.idlePads.get(p.id);
       if (was === undefined) { this.idlePads.set(p.id, [...p.axes]); continue; }
       if (was) { if (!p.buttons.some((x) => x.pressed) && !p.axes.some((v, i) => Math.abs(v - (was[i] ?? 0)) > 0.35)) continue; this.idlePads.set(p.id, null); }
-      const dz = (v: number) => (Math.abs(v) < 0.18 ? 0 : (v - Math.sign(v) * 0.18) / 0.82);
-      const lx = dz(p.axes[0] ?? 0), ly = dz(p.axes[1] ?? 0);
-      const rx = dz(p.axes[2] ?? 0), ry = dz(p.axes[3] ?? 0);
-      const b = (i: number) => !!p.buttons[i] && (p.buttons[i].pressed || p.buttons[i].value > 0.5);
-      const any = Math.abs(lx) + Math.abs(ly) + Math.abs(rx) + Math.abs(ry) > 0 || p.buttons.some((x) => x.pressed);
-      if (any) this.use('gamepad');
-      mx += lx; my -= ly;
-      cx += rx * 0.055; cy += ry * 0.04 * (this.invertY ? -1 : 1);
-      if (b(0)) { down.jump = true; down.confirm = true; }
-      if (b(2)) down.trick = true;
-      if (b(1)) { down.spray = true; down.back = true; }
-      if (b(3)) down.power = true; // Y fires a power-up
-      if (b(6) || b(7)) down.boost = true;
-      if (b(4)) down.trick = true;
-      if (b(5)) down.track = true;
-      if (b(9)) down.pause = true;
-      if (b(8)) down.map = true; // Back / Select: hold for the map
-      if (b(11)) down.camReset = true;
-      if (b(10)) down.ladder = true; // left stick click puts up a ladder
-      if (b(12)) down.rocket = true; // d-pad up: rocket jump
-      if (b(13)) down.feet = true; // d-pad down: blades off, blades on
-      if (b(14)) mx -= 1;
-      if (b(15)) mx += 1;
+      const dz = (v: number) => (Math.abs(v) < 0.18 ? 0 : Math.min(1, Math.max(-1, (v - Math.sign(v) * 0.18) / 0.82))), { ax, b } = readPad(p);
+      const [lx, ly, rx, ry] = ax.map(dz);
+      if (Math.abs(lx) + Math.abs(ly) + Math.abs(rx) + Math.abs(ry) > 0 || b.some((v) => v > 0.5)) { this.use('gamepad'); P.kind = padKind(p.id); P.seen = true; }
+      P.lx += lx; P.ly += ly; P.rx += rx; P.ry += ry;
+      b.forEach((v, i) => { held[i] = Math.max(held[i], v); });
+    }
+    P.lt = held[PAD.l2]; P.rt = held[PAD.r2];
+    for (let i = 0; i < 16; i++) { const on = held[i] > 0.5; P.pressed[i] = on && !P.down[i]; P.down[i] = on; }
+    {
+      const b = P.down;
+      mx += P.lx; my -= P.ly;
+      cx += P.rx * 3.3 * pdt * this.stickSpeed; cy += P.ry * 2.4 * pdt * this.stickSpeed * (this.invertY ? -1 : 1);
+      if (b[P.ok]) down.confirm = true;
+      if (b[P.no]) down.back = true;
+      if (b[PAD.down]) down.jump = true;
+      if (b[PAD.right]) down.spray = true;
+      if (b[PAD.left] || b[PAD.l1]) down.trick = true;
+      if (b[PAD.up]) down.power = true; // fires a power-up
+      if (b[PAD.l2] || b[PAD.r2]) down.boost = true;
+      if (b[PAD.r1]) down.track = true;
+      if (b[PAD.start]) down.pause = true;
+      if (b[PAD.view]) down.map = true; // hold for the map
+      if (b[PAD.r3]) down.camReset = true;
+      if (b[PAD.l3]) down.ladder = true;
+      if (b[PAD.dUp]) down.rocket = true; // rocket jump
+      if (b[PAD.dDown]) down.feet = true; // blades off, blades on
+      if (b[PAD.dLeft]) mx -= 1;
+      if (b[PAD.dRight]) mx += 1;
     }
 
     // touch
@@ -228,7 +281,7 @@ export class Input {
     const len = Math.hypot(mx, my);
     if (len > 1) { mx /= len; my /= len; }
     // edges and camera deltas accumulate until consumed by a simulation step
-    f.moveX = mx; f.moveY = my; f.camX += cx; f.camY += cy;
+    f.moveX = mx; f.moveY = my; f.listY = this.pad.down[PAD.dUp] ? 1 : this.pad.down[PAD.dDown] ? -1 : my; f.camX += cx; f.camY += cy;
     for (const a of ACTIONS) {
       f.pressed[a] = f.pressed[a] || (down[a] && !this.prevDown[a]);
       f.released[a] = f.released[a] || (!down[a] && this.prevDown[a]);
@@ -244,12 +297,12 @@ export class Input {
     f.camX = 0; f.camY = 0;
   }
 
+  /** shake the pad, if that's what's being played with */
   rumble(strength = 0.5, ms = 120) {
-    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-    for (const p of pads) {
-      const act = (p as Gamepad | null)?.vibrationActuator as unknown as { playEffect?: (t: string, o: object) => void } | undefined;
-      act?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strength, weakMagnitude: strength * 0.6 });
+    if (!this.shake || this.device !== 'gamepad') return;
+    for (const p of navigator.getGamepads?.() ?? []) {
+      const act = (p as Gamepad | null)?.vibrationActuator as unknown as { playEffect?: (t: string, o: object) => Promise<unknown> } | undefined;
+      act?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: Math.min(1, strength), weakMagnitude: Math.min(1, strength * 0.6) })?.catch?.(() => { /* not one that shakes */ });
     }
-    if (this.lastDevice === 'touch' && navigator.vibrate) navigator.vibrate(Math.min(ms, 60));
   }
 }

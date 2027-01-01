@@ -9,7 +9,9 @@ import '@fontsource/permanent-marker';
 import '@fontsource/rubik-mono-one';
 import './style.css';
 import * as THREE from 'three';
-import { Input, LAYOUTS, keysFor } from './core/input';
+import { Input, LAYOUTS, keysFor, PAD } from './core/input';
+import { PadBar, PadNav, type NavScope } from './ui/padnav';
+import { PadKeys } from './ui/padkeys';
 import { AudioEngine, samplesNeedWav } from './audio/engine';
 import { Babble } from './audio/babble';
 import { Chatter } from './sim/chatter';
@@ -118,9 +120,9 @@ prof.onMark = pumpMusic;
 // settings
 // ---------------------------------------------------------------------------
 type TimeOfDay = 'live' | 'day' | 'sunset' | 'night';
-interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; /** showers and puddles */ rain: boolean; view: number; detailDist: number; lean: boolean; safe: number; keyHints: boolean; fps: boolean; trade: boolean; free: boolean; rooms: boolean; /** the townsfolk talk (audio/babble.ts) */ voices: boolean; /** always take the quick map (overture.ts) over waiting for the full one */ quick: boolean; /** street map: what's been switched on or off in its legend */ map: Record<string, boolean> }
+interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; /** showers and puddles */ rain: boolean; view: number; detailDist: number; lean: boolean; safe: number; keyHints: boolean; fps: boolean; trade: boolean; free: boolean; rooms: boolean; /** the townsfolk talk (audio/babble.ts) */ voices: boolean; /** always take the quick map (overture.ts) over waiting for the full one */ quick: boolean; /** the gamepad: how fast its stick turns the camera (0..2), and whether it shakes */ stick: number; shake: boolean; /** street map: what's been switched on or off in its legend */ map: Record<string, boolean> }
 const mobile = handheld();
-const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, rain: !mobile, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile, safe: 0, keyHints: !mobile, fps: false, trade: true, free: false, rooms: true, voices: true, quick: false, map: {} };
+const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, rain: !mobile, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile, safe: 0, keyHints: !mobile, fps: false, trade: true, free: false, rooms: true, voices: true, quick: false, stick: 1, shake: true, map: {} };
 /** never been here before: nothing of ours is kept in this browser yet (or only since the landing page came up, which they've not got past) */
 const newHere = (() => { try { return !!localStorage.getItem('celplanet.new') || !Object.keys(localStorage).some((k) => /^cel(planet)?[.-]/.test(k)); } catch { return false; } })();
 const settings: Settings = (() => {
@@ -225,7 +227,8 @@ for (const e of ['touchend', 'pointerup', 'keydown'] as const) addEventListener(
 /** the buttons on the screen, whenever it's fingers you're playing with (and not when it isn't): asked at the start, and each time that changes */
 const touchSide = () => touch.show(mode === 'play' && input.lastDevice === 'touch');
 input.layout = LAYOUTS[settings.keys] ?? LAYOUTS[0];
-input.invertY = settings.invertY;
+const STICKS = [0.6, 1, 1.5];
+input.invertY = settings.invertY; input.stickSpeed = STICKS[settings.stick] ?? 1; input.shake = settings.shake;
 
 const h = (html: string) => { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstElementChild as HTMLElement; };
 
@@ -278,10 +281,22 @@ keyHints.className = 'keyhints';
 hud.root.appendChild(keyHints);
 let keyHintsWas = '';
 function drawKeyHints() {
-  const on = settings.keyHints && !touchy() && input.lastDevice === 'keyboard' && !!session && mode === 'play';
+  const pad = input.lastDevice === 'gamepad', on = settings.keyHints && (pad || (!touchy() && input.lastDevice === 'keyboard')) && !!session && mode === 'play';
   const L = input.layout, k = (a: Parameters<typeof keysFor>[1]) => keysFor(L, a).slice(0, 2).join(' / ');
   const near = !!graffiti && (!!graffiti.near || !!graffiti.rhythm);
-  const rows: [string, string, string?][] = !on ? [] : [
+  const foot = !!session?.player.foot, n = (i: number) => input.pad.name(i);
+  const rows: [string, string, string?][] = !on ? [] : pad ? [
+    [n(PAD.down), 'jump'],
+    [n(PAD.dDown), foot ? 'blades on' : 'blades off: climb walls', foot ? 'lit' : ''],
+    ...(foot ? [] : [[`${n(PAD.l2)} / ${n(PAD.r2)}`, 'boost'], [n(PAD.left), 'trick, in the air or rolling']] as [string, string][]),
+    [n(PAD.right), 'spray paint', near ? 'lit' : ''],
+    ...(mag?.held ? [[n(PAD.up), 'MAG power-up', 'lit'] as [string, string, string]] : []),
+    ...(powers?.on('rocket') ? [[n(PAD.dUp), 'rocket jump', powers.rocketCharge >= 1 ? 'lit' : ''] as [string, string, string]] : []),
+    ...(powers?.on('airdash') ? [[n(PAD.r2), 'in the air: air dash', powers.dashReady && session?.player.state === 'air' ? 'lit' : ''] as [string, string, string]] : []),
+    ...(powers?.on('hitch') ? [[n(PAD.left), powers.hitched ? `${n(PAD.down)}: let go of the car` : 'behind a car: hitch', powers.hitched || (session && powers.grabbable(session)) ? 'lit' : ''] as [string, string, string]] : []),
+    ...(ladder?.held ? [[n(PAD.l3), 'put the ladder up', 'lit'] as [string, string, string]] : []),
+    [n(PAD.r3), 'camera behind you'], [n(PAD.view), 'hold: map'], [n(PAD.r1), 'next tune'], [n(PAD.start), 'pause'],
+  ] : [
     [keysFor(L, 'move').join(''), 'skate'],
     [k('jump'), 'jump'],
     [k('feet'), session?.player.foot ? 'blades on' : 'blades off: climb walls', session?.player.foot ? 'lit' : ''],
@@ -466,6 +481,17 @@ function setWaypoint(wp: { x: number; z: number } | null) {
   mapDirty = true; redrawMap();
 }
 let mapPick = false;
+/** show one kind of thing on the map alone (pointing at it in the legend) */
+let soloRow: (row: HTMLElement | null) => void = () => {};
+/** a place on the street map (fractions of it, and how wide it is on the screen): a waypoint put there or taken away, or what's there */
+function tapMap(x: number, y: number, w: number, what: boolean) {
+  const span = hud.mapHalf * 2, wx = mapView.cx + (x - 0.5) * span / mapView.zoom, wz = mapView.cz + (y - 0.5) * span / mapView.zoom;
+  if (what) { lookUp(wx, wz); return; }
+  const mpp = span / mapView.zoom / w, wp = hud.waypoint;
+  // (the flag stands above its foot, so a tap on the flag itself counts too)
+  if (wp && Math.hypot(wp.x - wx, wp.z - (wz + 12 * mpp)) < 22 * mpp) setWaypoint(null);
+  else if (Math.abs(wx) < hud.mapHalf && Math.abs(wz) < hud.mapHalf) setWaypoint({ x: wx, z: wz });
+}
 function setMapPick(on: boolean) {
   mapPick = on;
   bigMap.querySelector('[data-z="what"]')!.classList.toggle('on', on);
@@ -536,7 +562,10 @@ const shots: { cam: THREE.PerspectiveCamera; w: number; h: number; done: (c: HTM
 /** the field guide with keys or a pad */
 function guideKeys(f: typeof input.frame, dt: number) {
   if (f.pressed.pause || f.pressed.back) { guideView.close(); return; }
-  if (Math.abs(f.moveY) > 0.3) guideView.scroll(-f.moveY * 900 * dt);
+  const P = input.pad, pad = input.lastDevice === 'gamepad';
+  if (pad && (P.pressed[PAD.l1] || P.pressed[PAD.r1])) { guideView.turn(P.pressed[PAD.r1] ? 1 : -1); return; }
+  const roll = pad ? P.ly + P.ry + (P.down[PAD.dDown] ? 1 : 0) - (P.down[PAD.dUp] ? 1 : 0) : -f.moveY;
+  if (Math.abs(roll) > 0.3) guideView.scroll(roll * 900 * dt);
   if (Math.abs(f.moveX) > 0.5) { if (menuCd <= 0) { menuCd = 0.28; guideView.turn(Math.sign(f.moveX)); } } else if (Math.abs(f.moveX) < 0.2) menuCd = Math.min(menuCd, 0);
 }
 let shotRest = 0;
@@ -683,13 +712,7 @@ function holdLookUp(x: number, y: number) {
   // mode it asks what's there instead
   bmCanvas.addEventListener('pointerup', (e) => {
     if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 8) return;
-    const [x, y, w] = frac(e), span = hud.mapHalf * 2;
-    const wx = mapView.cx + (x - 0.5) * span / mapView.zoom, wz = mapView.cz + (y - 0.5) * span / mapView.zoom;
-    if (mapPick) { lookUp(wx, wz); return; }
-    const mpp = span / mapView.zoom / w, wp = hud.waypoint;
-    // (the flag stands above its foot, so a tap on the flag itself counts too)
-    if (wp && Math.hypot(wp.x - wx, wp.z - (wz + 12 * mpp)) < 22 * mpp) setWaypoint(null);
-    else if (Math.abs(wx) < hud.mapHalf && Math.abs(wz) < hud.mapHalf) setWaypoint({ x: wx, z: wz });
+    tapMap(...frac(e), mapPick);
   });
   bmCanvas.addEventListener('pointermove', (e) => {
     const p = ptrs.get(e.pointerId);
@@ -730,6 +753,7 @@ function holdLookUp(x: number, y: number) {
     solo(row && !row.classList.contains('off') ? (row.dataset.layer as MapLayer) : null);
   });
   legend.addEventListener('pointerleave', () => { clicked = null; solo(null); });
+  soloRow = (row) => solo(row && !row.classList.contains('off') ? (row.dataset.layer as MapLayer) : null);
   const setLayers = (to: Record<string, boolean>) => { Object.assign(hud.layers, to); Object.assign(settings.map, to); save(); hud.solo = null; redrawMap(); };
   const flip = (row: HTMLElement) => { const l = row.dataset.layer!; clicked = row; setLayers({ [l]: !hud.layers[l] }); };
   legend.addEventListener('click', (e) => {
@@ -866,6 +890,7 @@ globe.onPick = (p: Pick) => {
   if (!p.name) reverse(p.lat, p.lon);
   syncFav();
   audio?.fx('blipHi', 0.4);
+  if (input.lastDevice === 'gamepad') nav.want = '.gpick .go';
 };
 dmap.onMove = (lat, lon) => { globe.movePick(lat, lon); showLL(lat, lon); pname.textContent = 'Somewhere…'; pickName = ''; reverse(lat, lon); syncFav(); };
 // presets
@@ -1409,6 +1434,8 @@ onGpuLost(renderer.domElement, (away) => {
   box.innerHTML = `<b>THE GRAPHICS STOPPED</b><p>${away ? 'Your browser took the graphics back while you were away.' : 'Your browser ran out of graphics memory, or gave up waiting for it.'}${lighter ? ' Reload to carry on with lighter graphics.' : ' Reload to carry on.'}</p><button>RELOAD</button>${lighter ? '<small>To go back: SETTINGS, GRAPHICS, LIGHT GRAPHICS</small>' : ''}`;
   box.querySelector('button')!.addEventListener('click', () => { if (at) setLink(at.lat, at.lon, at.name); location.reload(); });
   document.body.appendChild(box);
+  // (the game's stopped: nothing else is looking at the pad)
+  setInterval(() => { input.poll(); if (input.pad.pressed[input.pad.ok]) box.querySelector('button')!.click(); }, 60);
 });
 const copyText = async (t: string) => { try { await navigator.clipboard.writeText(t); return true; } catch { return false; } };
 
@@ -1658,6 +1685,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       trick: (t, pts) => hud.trick(t, pts),
       combo: (names, pts) => hud.combo(names, pts),
     });
+    session.onFeel = feel;
     prof.mark('crowd+session');
     await breathe(); if (signal.aborted) return;
     session.camera.zoom = [0.8, 1, 1.3][settings.cam] ?? 1;
@@ -1799,7 +1827,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
         area: (x, z) => districts.nearest(x, z),
         prompt: (html) => { hud.ask = html; },
         speak: (by, mood) => { chatter?.say(by, mood, 20); },
-        key: () => (input.lastDevice === 'touch' ? 'TRICK' : input.lastDevice === 'gamepad' ? 'X' : keysFor(input.layout, 'trick')[0] ?? 'Q'),
+        key: () => (input.lastDevice === 'touch' ? 'TRICK' : input.lastDevice === 'gamepad' ? input.pad.name(PAD.left) : keysFor(input.layout, 'trick')[0] ?? 'Q'),
         onCard: (open) => { app.classList.toggle('at-counter', open); if (open) { had = input.pointerLocked; input.exitPointerLock(); } else if (had && !paused) input.requestPointerLock(); },
         others: () => huntsHere,
         canPost: cloud.available,
@@ -1978,7 +2006,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     if (carry && !osm.fromTiles) say('FULL MAP', '#b4ff3a', '', 'chat');
     else say(here.name.split(',')[0].toUpperCase(), '#ffd400', back, 'win');
     // on the quick map: say so, and keep trying for the full one (?src=tiles asked for it: don't)
-    if (osm.fromTiles) fullMap = new FullMapWatch(p.lat, p.lon, hud.voice.el, q.get('src') !== 'tiles' && !quickFirst(), !settings.quick, () => input.lastDevice === 'touch', switchToFullMap, () => { if (paused && menuPage === 'main') { buildMenu('main'); drawMenu(); } });
+    if (osm.fromTiles) fullMap = new FullMapWatch(p.lat, p.lon, hud.voice.el, q.get('src') !== 'tiles' && !quickFirst(), !settings.quick, () => input.lastDevice, switchToFullMap, () => { if (paused && menuPage === 'main') { buildMenu('main'); drawMenu(); } });
   } catch (e) {
     if (signal.aborted) return;
     console.error(e);
@@ -2231,7 +2259,7 @@ function buildMenu(page: typeof menuPage) {
       { label: ' ', head: true },
       ...('share' in navigator ? [{ label: 'SEND…', note: 'messages, mail, whatever’s on this device', act: () => { void sendOut(title, text, to).then((r) => { if (r === 'no') void copyText(to).then((ok) => out(ok ? 'COPIED THE LINK INSTEAD' : 'COULDN’T SEND IT')); else if (r === 'sent') out('SENT'); }); } }] : []),
       { label: 'EMAIL IT', act: () => { mailOut(draft ? 'Find this photo in Cel Planet' : `Skate ${here.name.split(',')[0]} in Cel Planet`, `${text}\n\n${to}\n`); out('IN YOUR EMAIL'); } },
-      { label: 'COPY LINK', act: () => { void copyText(to).then((ok) => { if (ok) out('LINK COPIED'); else prompt('Copy this link:', to); }); } },
+      { label: 'COPY LINK', act: () => { void copyText(to).then((ok) => { if (ok) out('LINK COPIED'); else if (input.lastDevice === 'gamepad') out('THE BROWSER WANTS A KEY OR A CLICK TO COPY'); else prompt('Copy this link:', to); }); } },
       { label: '◂ BACK', act: () => menuBack() },
     ];
   } else if (page === 'hunts') {
@@ -2279,12 +2307,16 @@ function buildMenu(page: typeof menuPage) {
       { label: 'MAPS', note: 'FULL: wait for all the detail (you can still skip the wait); QUICK: always skip it, for a square in seconds with some walls, parks, rides and monuments missing', value: () => (settings.quick ? 'QUICK' : 'FULL'), change: () => { settings.quick = !settings.quick; save(); } },
       { label: 'ROOMS INSIDE', note: 'arcades, stations, malls, bowling alleys, libraries, skate halls, picture houses, garages, a secret or two and more to skate into, cut into real buildings (from the next square)', value: () => (settings.rooms ? 'ON' : 'OFF'), change: () => { settings.rooms = !settings.rooms; save(); } },
       { label: 'HELP TIPS', value: () => HELP_NAMES[settings.helpers] ?? 'ON', change: (d) => { settings.helpers = cycle(HELP_NAMES.length, settings.helpers, d); hud.helpers = settings.helpers; save(); } },
-      ...(touchy() ? [] : [{ label: 'KEY HINTS', value: () => (settings.keyHints ? 'ON' : 'OFF'), change: () => { settings.keyHints = !settings.keyHints; save(); drawKeyHints(); } }]),
+      ...(touchy() && !input.pad.seen ? [] : [{ label: 'KEY HINTS', value: () => (settings.keyHints ? 'ON' : 'OFF'), change: () => { settings.keyHints = !settings.keyHints; save(); drawKeyHints(); } }]),
       { label: 'NAME TAGS', value: () => (settings.sights ? 'ON' : 'OFF'), change: () => { settings.sights = !settings.sights; if (sights) sights.enabled = settings.sights; save(); } },
       { label: 'CONTROLS', head: true },
       { label: 'LAYOUT', value: () => input.layout.name, change: (d) => { settings.keys = cycle(LAYOUTS.length, settings.keys, d); input.layout = LAYOUTS[settings.keys]; save(); } },
       { label: 'CAMERA', value: () => ['CLOSE', 'NORMAL', 'WIDE'][settings.cam], change: (d) => { settings.cam = cycle(3, settings.cam, d); save(); if (session) session.camera.zoom = [0.8, 1, 1.3][settings.cam]; } },
       { label: 'INVERT CAMERA Y', value: () => (settings.invertY ? 'ON' : 'OFF'), change: () => { settings.invertY = !settings.invertY; input.invertY = settings.invertY; save(); } },
+      ...(input.pad.seen ? [
+        { label: 'STICK CAMERA', value: () => ['SLOW', 'NORMAL', 'FAST'][settings.stick] ?? 'NORMAL', change: (d: number) => { settings.stick = cycle(3, settings.stick, d); input.stickSpeed = STICKS[settings.stick]; save(); } },
+        { label: 'RUMBLE', value: () => (settings.shake ? 'ON' : 'OFF'), change: () => { settings.shake = input.shake = !settings.shake; save(); input.rumble(0.6, 160); } },
+      ] : []),
       ...(canFull() ? [{ label: 'FULLSCREEN', value: () => (isFull() ? 'ON' : 'OFF'), change: () => {
         const on = !isFull(); settings.full = on; save();
         if (on) enterFull(); else exitFull();
@@ -2328,9 +2360,20 @@ function showSetup(on: boolean) {
 gscreen.querySelectorAll('.gset').forEach((b) => b.addEventListener('click', () => showSetup(true)));
 /** the menu by keys or pad: up / down, left / right on a setting, confirm */
 function menuKeys(f: typeof input.frame) {
-  if (menuCd <= 0 && Math.abs(f.moveY) > 0.5) { stepSel(f.moveY > 0 ? -1 : 1); menuCd = 0.18; drawMenu(); menu.querySelector('.mitem.sel')?.scrollIntoView({ block: 'nearest' }); }
-  if (menuCd <= 0 && Math.abs(f.moveX) > 0.5 && items[sel].change) { items[sel].change!(f.moveX > 0 ? 1 : -1); menuCd = 0.2; drawMenu(); stillFrame(); }
-  if (f.pressed.confirm || f.pressed.jump) { const it = items[sel]; if (it.act) it.act(); else it.change?.(1); if (paused || setup) drawMenu(); }
+  const P = input.pad, pad = input.lastDevice === 'gamepad', up = f.listY;
+  // (let go between one press and the next: the next counts at once. Held, it runs on)
+  if (Math.abs(f.moveX) < 0.3 && Math.abs(up) < 0.3) { menuCd = 0; menuRun = false; }
+  const wait = () => { const t = menuRun ? 0.11 : 0.32; menuRun = true; return t; }, show = () => { drawMenu(); menu.querySelector('.mitem.sel')?.scrollIntoView({ block: 'nearest' }); };
+  if (menuCd <= 0 && Math.abs(up) > 0.5) { stepSel(up > 0 ? -1 : 1); menuCd = wait(); show(); }
+  else if (menuCd <= 0 && Math.abs(f.moveX) > 0.5 && items[sel].change) { items[sel].change!(f.moveX > 0 ? 1 : -1); menuCd = wait(); drawMenu(); stillFrame(); }
+  // the shoulder buttons go a section at a time
+  const hop = !pad ? 0 : P.pressed[PAD.r1] ? 1 : P.pressed[PAD.l1] ? -1 : 0;
+  if (hop) {
+    const tops = items.flatMap((it, i) => (i === 0 || it.head) && items.findIndex((q, k) => k >= i && !q.head) >= 0 ? [items.findIndex((q, k) => k >= i && !q.head)] : []);
+    const to = hop > 0 ? tops.find((i) => i > sel) : tops.filter((i) => i < sel).pop();
+    if (to !== undefined) { sel = to; show(); }
+  }
+  if (f.pressed.confirm || (f.pressed.jump && !pad)) { const it = items[sel]; if (it.act) it.act(); else it.change?.(1); if (paused || setup) drawMenu(); }
 }
 /** back out of a sub-page, or resume from the main page */
 function menuBack() {
@@ -2364,6 +2407,7 @@ function setPaused(on: boolean) {
     audio?.suspend();
     sel = 0;
     buildMenu('main');
+    if (fullMap?.offering && input.lastDevice === 'gamepad') sel = Math.max(0, items.findIndex((i) => i.label === fullMap?.label));
     drawMenu();
   } else {
     audio?.resume();
@@ -2465,8 +2509,169 @@ function bot(dt: number) {
   input.setTouchButton('trick', botT % 1.7 > 0.35 && botT % 1.7 < 0.45);
 }
 
+// ---------------------------------------------------------------------------
+// the gamepad, everywhere but the skating itself (ui/padnav.ts): which screen's in front, and what its buttons do there
+// ---------------------------------------------------------------------------
+const padToast = (t: string) => { const e = h('<div class="toast"></div>'); e.textContent = t; app.appendChild(e); setTimeout(() => e.remove(), 3200); };
+const nav = new PadNav(app, {
+  type: (el) => typeInto(el),
+  // (a page opened by a button on a pad can be stopped by the browser: say so)
+  link: (a) => {
+    if (!navigator.onLine) { padToast('OFFLINE · LINK NOT OPENED'); return; }
+    const w = window.open(a.href, '_blank');
+    if (w) w.opener = null; else padToast('YOUR BROWSER STOPPED THE LINK: CLICK IT INSTEAD');
+  },
+  drag: (x, y) => dmap.slide(x, y),
+  tick: () => audio?.fx('tick', 0.12),
+});
+const padBar = new PadBar(app), padKeys = new PadKeys(app);
+/** type into a text box; the last key sends off whatever form it's on */
+function typeInto(el: HTMLInputElement) { padKeys.open(el, (ok) => { if (ok) { if (el.form === form) nav.want = '.gres'; el.form?.requestSubmit(); } }); }
+/** the name box the keyboard has already come up for */
+let askedFor: Element | null = null;
+/** the pointers: on the street map (fractions of it), and on the view for WHAT'S THIS? (pixels) */
+const mapCur = h('<div class="padcur hidden"></div>'), viewCur = h('<div class="padcur hidden"></div>'), midCur = h('<div class="padcur mid hidden"></div>');
+bigMap.querySelector('.bmframe')!.appendChild(mapCur); app.append(viewCur, midCur);
+const mapAt = { x: 0.5, y: 0.5, on: false, legend: false }, viewAt = { x: 0, y: 0, on: false };
+let midT = 0, soundSaid = false;
+const padOff = () => { nav.hide(); padBar.show([]); for (const c of [mapCur, viewCur, midCur]) c.classList.add('hidden'); mapAt.on = viewAt.on = false; };
+/** true: this screen's been seen to, and the keys' way of doing it isn't wanted */
+function padUi(dt: number): boolean {
+  const P = input.pad, n = (i: number) => P.name(i), ok = n(P.ok), no = n(P.no);
+  if (input.lastDevice !== 'gamepad') {
+    // (gone back to the keys with the keyboard up: carry on in the box itself)
+    if (padKeys.isOpen) padKeys.close(false);
+    padOff();
+    return false;
+  }
+  if (P.pressed.some(Boolean)) {
+    wakeSound();
+    // (some browsers won't let a pad be the first thing to make a sound)
+    if (!soundSaid && audio && settings.sound && mode === 'globe') { soundSaid = true; setTimeout(() => { if (audio?.ctx.state === 'suspended' && mode === 'globe') padToast('CLICK OR PRESS ANY KEY ONCE FOR SOUND'); }, 900); }
+  }
+  const go = (sc: NavScope, bar: [string, string][]) => { const r = nav.update(sc, P, dt); padBar.show(nav.held ? [['STICK', 'MOVE IT'], [ok, 'DONE']] : bar, sc.id === 'globe'); return r; };
+  const edge = P.pressed[P.no] || P.pressed[PAD.start];
+  viewCur.classList.toggle('hidden', !viewPick || whatsThis.isOpen || !paused); midT -= dt; midCur.classList.toggle('hidden', midT <= 0 || mode !== 'globe');
+  mapCur.classList.toggle('hidden', !mapOpen || mapAt.legend);
+  if (!mapOpen) mapAt.on = mapAt.legend = false; if (!viewPick) viewAt.on = false;
+  if (!asking()) askedFor = null;
+  if (padKeys.isOpen) {
+    nav.hide(); padKeys.update(P, dt);
+    padBar.show([[ok, 'TYPE'], [n(PAD.left), 'RUB OUT'], [n(PAD.up), 'SPACE'], [n(PAD.l1), 'CAPITALS'], [n(PAD.start), 'DONE'], [no, 'CANCEL']]);
+    return true;
+  }
+  if (asking()) {
+    const box = app.querySelector<HTMLInputElement>('.askname input');
+    if (box && askedFor !== box) { askedFor = box; typeInto(box); return true; }
+    if (edge) cancelAsk(); else go({ id: 'ask', roots: [app.querySelector('.askname')], start: '.yes' }, [[ok, 'CHOOSE'], [no, 'NEVER MIND']]);
+    return true;
+  }
+  if (landing) { go({ id: 'landing', roots: [landing.root], start: '.ldgo' }, [[ok, 'SKATE IT']]); return true; }
+  if (whatsThis.isOpen) {
+    if (edge) whatsThis.close(); else go({ id: 'what', roots: [whatsThis.el] }, [[ok, 'OPEN'], ['R-STICK', 'SCROLL'], [no, 'CLOSE']]);
+    return true;
+  }
+  if (maker.isOpen) {
+    if (P.pressed[P.no] || P.pressed[PAD.start]) { nav.held ? nav.update({ id: 'maker', roots: [maker.root] }, P, dt) : maker.close(true); return true; }
+    if (P.pressed[PAD.up]) maker.root.querySelector<HTMLElement>('.tm-rand')!.click();
+    go({ id: 'maker', roots: [maker.root], start: '.tm-pre' }, [[ok, 'CHOOSE'], ['LEFT RIGHT', 'SLIDE'], [n(PAD.up), 'SURPRISE ME'], [no, 'SPRAY IT']]);
+    return true;
+  }
+  if (guideView.isOpen) { nav.hide(); padBar.show([[`${n(PAD.l1)} ${n(PAD.r1)}`, 'PAGES'], ['STICK', 'SCROLL'], [no, 'CLOSE']]); return false; }
+  if (mode === 'loading') {
+    const bad = !!loadErr.textContent;
+    if (P.pressed[P.no]) nav.to(bad ? '.back' : '.cancel');
+    go({ id: bad ? 'loaderr' : 'load', roots: [loadBox], start: bad ? '.retry' : '.cancel' }, []);
+    return true;
+  }
+  if (mode === 'globe' && !setup) { padGlobe(dt, go); return true; }
+  if (mode === 'play' && mapOpen) { padMap(dt, go); return true; }
+  if (mode === 'play' && viewPick && paused) {
+    nav.hide();
+    if (edge) { endViewPick(); return true; }
+    if (!viewAt.on) { viewAt.on = true; viewAt.x = innerWidth / 2; viewAt.y = innerHeight / 2; }
+    const [x, y] = padStick(), k = Math.min(innerWidth, innerHeight) * 0.9 * dt;
+    viewAt.x = Math.min(innerWidth - 4, Math.max(4, viewAt.x + x * k)); viewAt.y = Math.min(innerHeight - 4, Math.max(4, viewAt.y + y * k));
+    viewCur.style.left = `${viewAt.x}px`; viewCur.style.top = `${viewAt.y}px`;
+    padBar.show([['STICK', 'POINT'], [ok, 'LOOK IT UP'], [no, 'BACK']]);
+    if (P.pressed[P.ok]) pickAt(viewAt.x, viewAt.y);
+    return true;
+  }
+  nav.hide();
+  padBar.show(paused || (mode === 'globe' && setup) ? [[ok, 'CHOOSE'], ...(items[sel]?.change ? [['LEFT RIGHT', 'CHANGE'] as [string, string]] : []), ...(items.filter((i) => i.head).length > 2 ? [[`${n(PAD.l1)} ${n(PAD.r1)}`, 'SECTIONS'] as [string, string]] : []), [no, 'BACK']] : []);
+  return false;
+}
+/** the left stick, or the d-pad for small steps */
+function padStick(): [number, number] {
+  const P = input.pad;
+  return [P.lx + (P.down[PAD.dRight] ? 0.3 : 0) - (P.down[PAD.dLeft] ? 0.3 : 0), P.ly + (P.down[PAD.dDown] ? 0.3 : 0) - (P.down[PAD.dUp] ? 0.3 : 0)];
+}
+type PadGo = (sc: NavScope, bar: [string, string][]) => boolean;
+/** the select screen: the left stick for the panels, the right one for the globe */
+function padGlobe(dt: number, go: PadGo) {
+  const P = input.pad, n = (i: number) => P.name(i), side = gsideEl, tape = deck?.root ?? null, picked = !pickBox.classList.contains('hidden');
+  if (!nav.held) {
+    globe.steer(P.rx, -P.ry, P.rt - P.lt, dt);
+    if (Math.abs(P.rx) + Math.abs(P.ry) + P.lt + P.rt > 0.1) midT = 2.5;
+    if (P.pressed[PAD.left]) { midT = 2.5; globe.pickMiddle(); }
+    if (P.pressed[PAD.up]) { showResults(false); typeInto(form.querySelector('input')!); return; }
+    if (P.pressed[PAD.view]) { showSetup(true); return; }
+    if (P.pressed[PAD.start] && globe.pick && picked) { autoFull(); void startSkate(globe.pick); return; }
+    if (P.pressed[PAD.r1]) { walkman?.next(); settings.menuMusic = true; save(); }
+    if (P.pressed[PAD.l1]) {
+      // round the parts of the screen: places, the one you've picked, the tape
+      const parts = [side, picked ? pickBox : null, tape].filter((e): e is HTMLElement => !!e && e.getClientRects().length > 0), i = parts.findIndex((e) => nav.cur && e.contains(nav.cur));
+      if (i >= 0) nav.leave(parts[i]);
+      for (let k = 1; k <= parts.length; k++) if (nav.into(parts[(i + k) % parts.length])) break;
+    }
+    if (P.pressed[P.no]) {
+      if (tape?.classList.contains('listing')) { deck!.showList(false); nav.to('[data-a=list]'); }
+      else if (!results.classList.contains('hidden')) showResults(false);
+      else if (picked) { showPick(false); nav.want = '.chip.place, .chip.rand'; }
+    }
+  }
+  const was = tape?.classList.contains('listing');
+  go({ id: 'globe', roots: [side, pickBox, tape], start: '.chip.rand' }, [[n(P.ok), 'CHOOSE'], ...(picked ? [[n(PAD.start), 'SKATE IT'] as [string, string], [n(P.no), 'CLOSE'] as [string, string]] : []), ['R-STICK', 'GLOBE'], [`${n(PAD.l2)} ${n(PAD.r2)}`, 'ZOOM'], [n(PAD.left), 'DROP PIN'], [n(PAD.up), 'SEARCH'], [n(PAD.l1), 'NEXT PANEL']]);
+  if (!was && tape?.classList.contains('listing')) nav.want = '.gb-track.cur, .gb-track';
+}
+/** the street map: a pointer on it, or going down its legend */
+function padMap(dt: number, go: PadGo) {
+  const P = input.pad, n = (i: number) => P.name(i);
+  if (P.pressed[PAD.l1] || P.pressed[PAD.r1]) { mapAt.legend = !mapAt.legend; soloRow(null); }
+  if (P.pressed[PAD.view] || P.pressed[PAD.start] || (P.pressed[P.no] && !mapAt.legend)) { soloRow(null); showMap(false); return; }
+  if (P.pressed[P.no]) { mapAt.legend = false; soloRow(null); }
+  if (mapAt.legend) {
+    const was = nav.cur;
+    go({ id: 'legend', roots: [bigMap.querySelector('.bmlegend')], start: '[data-layer]' }, [[n(P.ok), 'SHOW / HIDE'], [n(P.no), 'BACK TO THE MAP']]);
+    if (nav.cur !== was) soloRow(nav.cur?.matches('[data-layer]') ? nav.cur : null);
+    return;
+  }
+  nav.hide();
+  const span = hud.mapHalf * 2, me = session!.player.pos, toMe = () => { mapAt.x = 0.5 + ((me.x - mapView.cx) * mapView.zoom) / span; mapAt.y = 0.5 + ((me.z - mapView.cz) * mapView.zoom) / span; };
+  if (!mapAt.on) { mapAt.on = true; toMe(); }
+  const [x, y] = padStick(), pan = (dx: number, dy: number) => { mapView.cx += (dx * span) / mapView.zoom; mapView.cz += (dy * span) / mapView.zoom; clampView(); };
+  mapAt.x += x * 0.55 * dt; mapAt.y += y * 0.55 * dt;
+  // (pushed against the edge, the map moves under it)
+  const e = 0.06, ox = Math.min(0, mapAt.x - e) + Math.max(0, mapAt.x - 1 + e), oy = Math.min(0, mapAt.y - e) + Math.max(0, mapAt.y - 1 + e);
+  if (ox || oy) { const cx = mapView.cx, cz = mapView.cz; pan(ox, oy); mapAt.x -= ((mapView.cx - cx) * mapView.zoom) / span; mapAt.y -= ((mapView.cz - cz) * mapView.zoom) / span; }
+  if (P.rx || P.ry) pan(P.rx * 0.9 * dt, P.ry * 0.9 * dt);
+  mapAt.x = Math.min(1, Math.max(0, mapAt.x)); mapAt.y = Math.min(1, Math.max(0, mapAt.y));
+  if (P.rt > 0.1 || P.lt > 0.1) zoomMap(Math.exp((P.rt - P.lt) * 1.8 * dt), mapAt.x, mapAt.y);
+  if (P.pressed[PAD.up]) { if (mapView.zoom < 3) mapView.zoom = 3; centreMapOnMe(); toMe(); }
+  const w = bmCanvas.getBoundingClientRect().width;
+  if (P.pressed[P.ok] || P.pressed[PAD.left]) tapMap(mapAt.x, mapAt.y, w, P.pressed[PAD.left]);
+  mapCur.style.left = `${bmCanvas.offsetLeft + mapAt.x * bmCanvas.offsetWidth}px`; mapCur.style.top = `${bmCanvas.offsetTop + mapAt.y * bmCanvas.offsetHeight}px`;
+  if (mapDirty) redrawMap();
+  padBar.show([[n(P.ok), 'WAYPOINT'], [n(PAD.left), 'WHAT’S HERE?'], [`${n(PAD.l2)} ${n(PAD.r2)}`, 'ZOOM'], [n(PAD.up), 'FIND ME'], [n(PAD.l1), 'LEGEND'], [n(P.no), 'CLOSE']]);
+}
+// unplugged, or its battery's gone: wait for you
+addEventListener('gamepaddisconnected', () => { if (mode === 'play' && !paused && input.lastDevice === 'gamepad' && ![...(navigator.getGamepads?.() ?? [])].some((p) => p?.connected)) setPaused(true); });
+/** what you'd feel of what happens to you: how hard, how long (ms) */
+const FEEL: Record<string, [number, number]> = { bail: [0.9, 260], bigLand: [0.7, 190], land: [0.3, 80], bonk: [0.6, 120], hit: [0.8, 200], pad: [0.5, 140], grindStart: [0.35, 90], boost: [0.3, 120], clunk: [0.3, 80] };
+const feel = (name: string, vol: number) => { const f = FEEL[name.split(':')[0]]; if (f) input.rumble(f[0] * Math.min(1, 0.4 + vol * 0.6), f[1]); };
+
 let last = performance.now();
-let menuCd = 0;
+let menuCd = 0, menuRun = false;
 // While the pause menu is up the loop parks: no requestAnimationFrame, nothing rendered (the last
 // frame stays on screen). Menu input wakes it for as long as something is held, then it parks again.
 let parked = false;
@@ -2484,7 +2689,7 @@ function park() {
   parked = true;
   // pads can't send events: look at them a few times a second while one is plugged in
   const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
-  if (pads.length) padPoll = window.setTimeout(wake, 120);
+  if (pads.length) padPoll = window.setTimeout(wake, 40);
 }
 
 const globeDrawn = { at: -1e9, cam: new THREE.Vector3(), w: 0, h: 0 };
@@ -2498,12 +2703,12 @@ function frame(now: number) {
   last = now;
   ROOMS.uRoomTime.value = (now / 1000) % 3600;
   if (lostGpu) return;
-  if (mode === 'boot') { requestAnimationFrame(frame); return; }
+  if (mode === 'boot') { requestAnimationFrame(frame); input.poll(); if (input.pad.pressed.some(Boolean)) void startBoot(); input.consumeEdges(); return; }
   if (mode === 'globe' || mode === 'loading' || !scene || !session) {
     requestAnimationFrame(frame);
     fps.gap();
     // (with the landing page in front, the globe's map needn't even go to the GPU)
-    if (landing) { input.poll(); input.consumeEdges(); return; }
+    if (landing) { input.poll(); padUi(dt); input.consumeEdges(); return; }
     globe.update(dt, innerWidth, innerHeight);
     dmap.draw();
     // (behind the loading screen it's drawn again only when it has moved, or twice a second in case
@@ -2515,9 +2720,11 @@ function frame(now: number) {
     }
     // the crew preview draws only while the pick panel is showing
     if (mode === 'globe' && !pickBox.classList.contains('hidden')) crewView.update(dt);
+    if (mode === 'loading') { input.poll(); padUi(dt); input.consumeEdges(); }
     if (mode === 'globe') {
       input.poll();
       const f = input.frame;
+      if (padUi(dt)) { globeArmed = false; input.consumeEdges(); walkman?.update(); deck?.update(); return; }
       if (setup) { menuCd -= dt; if (f.pressed.pause || f.pressed.back) menuBack(); else menuKeys(f); input.consumeEdges(); walkman?.update(); deck?.update(); return; }
       if (guideView.isOpen) { menuCd -= dt; guideKeys(f, dt); globeArmed = false; input.consumeEdges(); walkman?.update(); deck?.update(); return; }
       if (Math.abs(f.moveX) + Math.abs(f.moveY) > 0.1) globe.rotate(f.moveX * dt * 40, f.moveY * dt * 30);
@@ -2532,13 +2739,15 @@ function frame(now: number) {
     return;
   }
   fps.tick(now);
-  if (landing) { fps.gap(); input.poll(); input.consumeEdges(); park(); return; }
+  if (landing) { fps.gap(); input.poll(); padUi(dt); input.consumeEdges(); if (landing) park(); else requestAnimationFrame(frame); return; }
   if (q.has('bot')) bot(dt);
   input.poll();
   const f = input.frame;
   menuCd -= dt;
-  const wasMap = mapOpen || maker.isOpen || asking() || guideView.isOpen;
-  if (asking()) {
+  const wasMap = mapOpen || maker.isOpen || asking() || guideView.isOpen, padded = padUi(dt);
+  if (padded) {
+    // (the pad's had its turn)
+  } else if (asking()) {
     if (f.pressed.pause || f.pressed.back) cancelAsk();
   } else if (maker.isOpen) {
     if (f.pressed.pause) maker.close(true);
@@ -2562,7 +2771,7 @@ function frame(now: number) {
   } else if (stores?.open && !paused) {
     // the shop counter is up: its own BACK (Esc) leaves it
   } else if (f.pressed.pause) { if (paused && menuPage !== 'main') menuBack(); else setPaused(!paused); }
-  if (paused && (wasMap || viewPick || whatsThis.isOpen)) { /* the map is up (or just closed): nothing else moves */ } else if (paused) {
+  if (paused && (padded || wasMap || viewPick || whatsThis.isOpen)) { /* the map is up (or just closed): nothing else moves */ } else if (paused) {
     // keyboard / pad menu navigation
     menuKeys(f);
     if (f.pressed.back && !f.pressed.pause) menuBack();
@@ -2571,7 +2780,7 @@ function frame(now: number) {
     fps.gap();
     // nothing moves and nothing is drawn; keep ticking only while menu input is held
     input.consumeEdges();
-    const held = Math.abs(f.moveX) + Math.abs(f.moveY) > 0.3 || Object.values(f.down).some(Boolean);
+    const held = Math.abs(f.moveX) + Math.abs(f.moveY) > 0.3 || Object.values(f.down).some(Boolean) || input.pad.busy;
     if (held || (mapOpen && mapDirty)) requestAnimationFrame(frame); else park();
     return;
   }
@@ -2618,22 +2827,22 @@ function frame(now: number) {
     hud.hint(`<kbd>${hud.jumpKey}</kbd> in the air: hang glider`, 3);
   }
   if (session?.player.gliding && glideTips < 99) { glideTips = 99; localStorage.setItem('cel.glideTips', '99'); }
-  hud.jumpKey = input.lastDevice === 'touch' ? 'JUMP' : input.lastDevice === 'gamepad' ? 'A' : (keysFor(input.layout, 'jump')[0] ?? 'SPACE');
-  hud.sprayKey = input.lastDevice === 'touch' ? 'SPRAY' : input.lastDevice === 'gamepad' ? 'B' : (keysFor(input.layout, 'spray')[0] ?? 'F');
+  hud.jumpKey = input.lastDevice === 'touch' ? 'JUMP' : input.lastDevice === 'gamepad' ? input.pad.name(PAD.down) : (keysFor(input.layout, 'jump')[0] ?? 'SPACE');
+  hud.sprayKey = input.lastDevice === 'touch' ? 'SPRAY' : input.lastDevice === 'gamepad' ? input.pad.name(PAD.right) : (keysFor(input.layout, 'spray')[0] ?? 'F');
   if (mag) {
-    mag.keyLabel = input.lastDevice === 'touch' ? 'MAG' : input.lastDevice === 'gamepad' ? 'Y' : (keysFor(input.layout, 'power')[0] ?? 'E');
+    mag.keyLabel = input.lastDevice === 'touch' ? 'MAG' : input.lastDevice === 'gamepad' ? input.pad.name(PAD.up) : (keysFor(input.layout, 'power')[0] ?? 'E');
     document.body.classList.toggle('has-mag', mag.held);
     document.body.classList.toggle('on-foot', !!session?.player.foot); touch.setFeet(!!session?.player.foot);
   }
-  if (stores) stores.keys = input.lastDevice === 'touch' ? 'TAP TO TRADE · ✕ TO LEAVE' : input.lastDevice === 'gamepad' ? 'A: TRADE · B: LEAVE' : 'ENTER / SPACE: TRADE · ESC: LEAVE';
+  if (stores) stores.keys = input.lastDevice === 'touch' ? 'TAP TO TRADE · ✕ TO LEAVE' : input.lastDevice === 'gamepad' ? `${input.pad.name(input.pad.ok)}: TRADE · ${input.pad.name(input.pad.no)}: LEAVE` : 'ENTER / SPACE: TRADE · ESC: LEAVE';
   // HITCH: say so when there's a car to grab
   if (powers && session && !powers.hitched && hud.helpers > 0 && powers.grabbable(session) && performance.now() > hitchTipAt) {
     hitchTipAt = performance.now() + 4000;
-    hud.hint(`<kbd>${input.lastDevice === 'touch' ? 'TRICK' : input.lastDevice === 'gamepad' ? 'X' : (keysFor(input.layout, 'trick')[0] ?? 'Q')}</kbd> grab the car`, 1.5);
+    hud.hint(`<kbd>${input.lastDevice === 'touch' ? 'TRICK' : input.lastDevice === 'gamepad' ? input.pad.name(PAD.left) : (keysFor(input.layout, 'trick')[0] ?? 'Q')}</kbd> grab the car`, 1.5);
   }
   if (powers) document.body.classList.toggle('has-rocket', powers.on('rocket'));
   if (ladder) {
-    ladder.keyLabel = input.lastDevice === 'touch' ? 'LADDER' : input.lastDevice === 'gamepad' ? 'L3' : (keysFor(input.layout, 'ladder')[0] ?? 'G');
+    ladder.keyLabel = input.lastDevice === 'touch' ? 'LADDER' : input.lastDevice === 'gamepad' ? input.pad.name(PAD.l3) : (keysFor(input.layout, 'ladder')[0] ?? 'G');
     document.body.classList.toggle('has-ladder', ladder.held);
   }
   { const on = !!graffiti?.painting; document.body.classList.toggle('painting', on); touch.setPainting(on); }

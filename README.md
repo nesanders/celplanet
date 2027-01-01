@@ -42,7 +42,7 @@ Needs a WebGL2 browser and network access to the map services below.
 | | Keys + mouse (default) | Gamepad | Touch |
 |---|---|---|---|
 | Skate | WASD / arrows | left stick | left-side stick |
-| Jump (near a rail = grind) | Space | A | JUMP |
+| Jump (near a rail = grind) | Space | bottom button (A) | JUMP |
 | Trick (in the air, rolling, or standing still) | Q or left click | X / LB | TRICK (turns SPRAY by a wall) |
 | Fire a power-up (MAG) | E | Y | MAG (shows when you have one) |
 | Put up a ladder | G (two-hand: N, arrows: B) | left stick click | LADDER (shows when you carry one) |
@@ -54,7 +54,13 @@ Needs a WebGL2 browser and network access to the map services below.
 | Peek at the map (hold) | Tab or M | Back / Select | hold the minimap to peek; tap or click it to open the full map |
 | Pause / menu | Esc or P | Start | II |
 | Blades off / on | X (B two-hand, F arrows) | d-pad down | ON FOOT / BLADES |
-| What's this? | pause menu, then tap | | hold a finger still on the view (away from the buttons) |
+| What's this? | pause menu, then tap | pause menu, then point with the stick; or X on the street map | hold a finger still on the view (away from the buttons) |
+
+**With a gamepad** everything works from the pad, menus and typing included; the buttons above are an Xbox
+pad's, and the game names them as they're printed on a PlayStation or Nintendo one. On the select screen the left stick or d-pad goes
+round the panels, the right stick and triggers turn and zoom the globe, X drops a pin in the middle of it, Y searches, LB
+goes to the next panel and Menu skates. On the street map the stick moves a pointer: A puts a waypoint there, X looks the
+place up, the triggers zoom, Y finds you and LB goes to the legend. *Stick camera* and *Rumble* are in Settings › Controls once a pad's been used.
 
 Other keyboard layouts (two-hand, arrows) are under Settings in the pause menu (Controls › Layout, along with Invert camera Y).
 
@@ -1240,6 +1246,10 @@ an icon. Every wall you've hit shows your current tag.
 - **What the wheels kick up** (`src/game/scuff.ts`, `src/render/kick.ts`): dust, blades of grass, pebbles, spray, and the marks left
   behind. What's underfoot is read off the ground's own paint (`World.paint`, 2 m a square), so it's the right stuff in the right
   colour anywhere. Puffs are drawn twice, ink and then paint, so a heap of them has one outline; they break up, never fade.
+- **Gamepads** (`src/core/input.ts`, `src/ui/padnav.ts`, `src/ui/padkeys.ts`): menus don't know about the pad. `PadNav` finds whatever
+  can be clicked on the screen in front and moves a ring between them by where they are, so a new button needs nothing done for it
+  unless it isn't a `button`, `a`, `input` or `.chip` (then `role="button"` or `data-nav`). Which screen's in front, and what its other
+  buttons do, is `padUi` in `main.ts`. Buttons go by position; `PadState.name` says what to call them.
 - **Doing a piece** (`src/game/piece.ts` for the rules, `graffiti.ts` for the paint, `hud.ts` for the strip): a few stages in time
   to the tune, dealt out differently each time: SHAKE IT (tap fast), SKETCH (push the way the arrows point), FILL (hold, and
   let go at the end), OUTLINE (taps, on the beat and off it), and SIGN IT, one big one to finish. A street wall gets two and

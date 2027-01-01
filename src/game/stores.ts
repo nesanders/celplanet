@@ -415,7 +415,7 @@ export class Stores implements Actor {
     if (!f) return;
     const n = s.sells.length;
     // the stick steps through the list (one step per push); back or a pull away leaves
-    const y = f.moveY;
+    const y = f.listY;
     if (y > 0.6 && this.prevY <= 0.6) this.sel = (this.sel - 1 + n) % n;
     if (y < -0.6 && this.prevY >= -0.6) this.sel = (this.sel + 1) % n;
     this.prevY = y;

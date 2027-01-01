@@ -32,6 +32,7 @@ export class Landing {
     parent.appendChild(this.el);
     this.btn.focus({ preventScroll: true });
   }
+  get root() { return this.el; }
   name(n: string) { this.place.textContent = n || 'Somewhere on Earth'; }
   status(m: string, p?: number) { this.note.textContent = m; if (p !== undefined) this.bar.style.transform = `scaleX(${p})`; }
 

@@ -440,7 +440,7 @@ export class PhotoQuests implements Actor {
     this.openT += dt;
     P.vel.x *= Math.exp(-dt * 8); P.vel.z *= Math.exp(-dt * 8);
     if (!f) return;
-    const m = Math.abs(f.moveX) > Math.abs(f.moveY) ? f.moveX : -f.moveY, n = this.picks.length;
+    const m = Math.abs(f.moveX) > Math.abs(f.listY) ? f.moveX : -f.listY, n = this.picks.length;
     if (Math.abs(m) > 0.6 && Math.abs(this.prev) <= 0.6) { this.sel = (this.sel + Math.sign(m) + n) % n; this.draw(); }
     this.prev = m;
     if (this.openT < 0.3) return;

@@ -243,6 +243,15 @@ export class GlobeView {
     this.target = { lat: p ? p.lat : this.camLat, lon: p ? p.lon : this.camLon, dist };
   }
 
+  /** with a stick: turn it (slower the closer you are) and zoom */
+  steer(x: number, y: number, zoom: number, dt: number) {
+    const k = Math.min(60, (this.dist - 1) * 32) * dt;
+    if (x || y) { this.rotate((x * k) / Math.max(0.3, Math.cos(this.camLat * DEG)), y * k); this.spinT = 0; }
+    if (zoom) this.zoom(Math.exp(-zoom * 1.6 * dt));
+  }
+  /** drop the pin in the middle of the view */
+  pickMiddle() { const r = this.dom.getBoundingClientRect(); this.clickAt(r.left + r.width / 2, r.top + r.height / 2); }
+
   rotate(dLon: number, dLat: number) { this.camLon += dLon; this.camLat = Math.max(-85, Math.min(85, this.camLat + dLat)); this.target = null; }
 
   update(dt: number, w: number, h: number) {
@@ -308,16 +317,20 @@ export class DetailMap {
       if (!this.drag) return;
       const dx = e.clientX - this.drag.x, dy = e.clientY - this.drag.y;
       this.drag = { x: e.clientX, y: e.clientY };
-      const k = c.width / size;
-      const px = lonToX(this.lon, this.zoom) - (dx * k) / this.scale, py = latToY(this.lat, this.zoom) - (dy * k) / this.scale;
-      this.lon = xToLon(px, this.zoom); this.lat = yToLat(py, this.zoom);
-      this.dirty = true;
-      this.onMove(this.lat, this.lon);
+      this.slide(-dx, -dy);
     });
     c.addEventListener('pointerup', () => { this.drag = null; });
+    c.dataset.nav = 'grab';
     c.addEventListener('wheel', (e) => e.stopPropagation());
   }
   private scale = 1;
+  /** move the square over the map, in css pixels of it */
+  slide(x: number, y: number) {
+    const k = this.canvas.width / this.size / this.scale;
+    this.lon = xToLon(lonToX(this.lon, this.zoom) + x * k, this.zoom); this.lat = yToLat(latToY(this.lat, this.zoom) + y * k, this.zoom);
+    this.dirty = true;
+    this.onMove(this.lat, this.lon);
+  }
 
   set(lat: number, lon: number) {
     this.lat = lat; this.lon = lon;
