@@ -60,7 +60,7 @@ export class StreetPaint {
   private taken: Grid<Placed>;
   private turf: { x: number; z: number }[];
 
-  constructor(private city: City, private spots: Spot[], private dens: DensityMap, private seed: number, lat: number, lon: number) {
+  constructor(private city: City, private spots: Pick<Spot, 'kind' | 'c' | 'n' | 'u' | 'w' | 'h'>[], private dens: DensityMap, private seed: number, lat: number, lon: number) {
     this.group.name = 'street paint';
     this.town = townAt(lat, lon);
     const r = mulberry32(seed ^ 0x7e1f), H = city.world.half;

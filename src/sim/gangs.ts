@@ -62,7 +62,9 @@ export const crewLook = (c: Crew): Look => ({
   eyes: EYES[0], brow: 0.1, mouth: 'grin', outfit: c.outfit, build: 1, bulk: 1, aug: 'some', glow: new THREE.Color(c.css).getHex(), seam: 2,
 });
 
-interface Rider {
+export interface Rider {
+  /** the same skater every time the square's built: their crew and place in it. Their name's recruits.ts's doing */
+  id: string; look: Look; name: string;
   model: CharacterModel; shadow: THREE.Mesh;
   anim: AnimInput;
   /** how far behind the leader's wheels, and which side of its line */
@@ -78,7 +80,9 @@ interface Rider {
   voice: VoiceName; who: number;
 }
 
-interface Gang {
+export interface Gang {
+  /** pulled over, for a word with you; and easing off as you come alongside */
+  hold?: boolean; ease?: boolean;
   crew: Crew; riders: Rider[];
   seg: Seg; dir: 1 | -1; s: number; v: number; vt: number;
   /** the leader's trail, newest last: x, y, z, yaw every TRAIL metres */
@@ -132,6 +136,11 @@ export class Gangs implements Actor {
     }
   }
 
+  /** one of them goes off on their own: the rest close up */
+  leave(r: Rider) { for (const g of this.gangs) { const i = g.riders.indexOf(r); if (i >= 0) { g.riders.splice(i, 1); r.model.root.visible = r.shadow.visible = r.visible = false; return g; } } return null; }
+  /** and back again */
+  rejoin(g: Gang, r: Rider) { g.riders.push(r); r.visible = false; }
+
   get count() { return this.gangs.reduce((n, g) => n + g.riders.length, 0); }
 
   /** everyone's whereabouts, for the street map */
@@ -160,7 +169,7 @@ export class Gangs implements Actor {
       model.root.visible = shadow.visible = false;
       this.group.add(model.root, shadow);
       g.riders.push({
-        model, shadow, back: i === 0 ? 0 : i * 3.4 + this.rnd() * 1.2, side: i === 0 ? 0 : (i % 2 ? 1 : -1) * (0.7 + this.rnd() * 0.5),
+        id: `${crew.name}:${i}`, look, name: '', model, shadow, back: i === 0 ? 0 : i * 3.4 + this.rnd() * 1.2, side: i === 0 ? 0 : (i % 2 ? 1 : -1) * (0.7 + this.rnd() * 0.5),
         x: 0, y: 0, z: 0, yaw: 0, dodge: 0, gy: 0, hop: -1, pushT: 0, pushPh: this.rnd() * 6, waveCd: 0, near: false, visible: false, ...voiced(Math.floor(seg.len * 977) ^ (this.gangs.length * 7919 + i)),
         anim: {
           state: 'skate', speed: 0, push: 0, boost: false, brake: false, lean: 0, velY: 0, grounded: true, shootCharge: -1, hasBall: false,
@@ -218,6 +227,8 @@ export class Gangs implements Actor {
       let vt = g.vt;
       if (g.seg.len - g.s < 8) vt *= 0.75;
       if (Math.hypot(pp.x - look.x, pp.z - look.z) < 3) vt *= 0.4;
+      if (g.ease) vt = Math.min(vt * 0.5, 3.2);
+      if (g.hold) vt = 0;
       g.v += (vt - g.v) * Math.min(1, dt * (vt > g.v ? 0.8 : 2.5));
       this.advance(g, g.v * dt);
       const t = g.trail, n = t.length / 4;

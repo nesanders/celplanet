@@ -177,6 +177,11 @@ city has up to four of them, a town two, the wilds one if there's anything there
 Subjects are things that are really there (art, landmarks, named buildings, rides, waterfalls, streets)
 with a clear line of sight, and a photo with nothing in it is thrown away (`src/game/photoquest.ts`).
 
+**Your crew:** skate up to one of the crews and press TRICK. Do somebody a favour (put their mark up somewhere hard to reach, find
+what they've lost, take their photo) and they ride with you, up to three at once; swap them under CREW in the pause menu. Each adds
+10% to your combos. In GAME mode some walls want one, two or three skaters with you (the little heads under the pin) and pay more.
+In FREE SKATE they'll come along for the asking and no wall needs them.
+
 **Field guide:** 198 things to spot in twelve sections: animals, characters, crews, boom boxes, street
 life, boats, trains, planes, rooms, art, big things and places. Get close with it in view and it's
 stamped in. THIS MAP lists only what's really in the square you're in, from scratch the first time
@@ -1250,6 +1255,12 @@ an icon. Every wall you've hit shows your current tag.
   can be clicked on the screen in front and moves a ring between them by where they are, so a new button needs nothing done for it
   unless it isn't a `button`, `a`, `input` or `.chip` (then `role="button"` or `data-nav`). Which screen's in front, and what its other
   buttons do, is `padUi` in `main.ts`. Buttons go by position; `PadState.name` says what to call them.
+- **Getting skaters to join you** (`src/game/recruits.ts`, `src/game/mates.ts`): everybody in the crews has a name (the town's
+  writers' first) and a favour to ask: their mark put up somewhere high (`Graffiti.spare`: walls nobody else is using), three to five
+  things fetched from where cans would be, or their picture taken (`PhotoQuests.portrait`). Do it and they're yours in that square,
+  three at a time. In GAME mode `Graffiti.gate` makes some walls need them: one for the biggest third of the pieces, two for rooftops,
+  three for the crown, and never more than the square has to offer; anything painted already is left alone. They don't steer: you
+  leave a trail of where you were and what you were doing, and they ride it, alongside in the open and in a line on rails and walls.
 - **Doing a piece** (`src/game/piece.ts` for the rules, `graffiti.ts` for the paint, `hud.ts` for the strip): a few stages in time
   to the tune, dealt out differently each time: SHAKE IT (tap fast), SKETCH (push the way the arrows point), FILL (hold, and
   let go at the end), OUTLINE (taps, on the beat and off it), and SIGN IT, one big one to finish. A street wall gets two and

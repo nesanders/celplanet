@@ -61,6 +61,8 @@ export class Session implements SkateCtx {
   /** this step's input, for actors that read buttons */
   frame: Frame | null = null;
   styleTotal = 0;
+  /** how many are riding with you: a combo's worth a tenth more for each */
+  mates = 0;
   bestCombo = 0;
   private respawnT = 0;
   /** a hit-pause: the world nearly stops for a beat on a big impact */
@@ -93,6 +95,7 @@ export class Session implements SkateCtx {
   styleEvent(text: string, points: number) { this.hooks.trick?.(text, points); }
 
   comboBanked(points: number, names: string[]) {
+    if (this.mates && points > 0 && names.length > 1) { points = Math.round(points * (1 + this.mates * 0.1)); names = [...names, `CREW +${this.mates * 10}%`]; }
     this.styleTotal += points;
     this.bestCombo = Math.max(this.bestCombo, points);
     this.hooks.combo?.(names, points);

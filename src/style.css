@@ -867,3 +867,6 @@ body.on-foot :is(.b-boost, .b-mag, .b-ladder, .b-rocket) { display: none; }
 @media (max-height: 560px) { .padkeys { bottom: 40px; padding: 8px; gap: 4px; } .pkrow { gap: 4px; } .pkrow button { padding: 3px 0; font-size: 14px; } .pktext { min-height: 28px; font-size: 14px; } .padbar { font-size: 9px; padding: 4px 10px; bottom: 4px; gap: 2px 10px; } }
 .padhelp .mpanel { scroll-padding-bottom: 44px; padding-bottom: 48px; }
 @media (max-width: 1000px), (max-height: 560px) { .padbar.top { left: 37.5%; max-width: 34vw; } .padbar.top span:nth-child(n+4) { display: none; } }
+/* (a word with one of the crews: their picture stands up) */
+.rccard .pqpol { width: min(290px, 34vw, 62vh); }
+.rccard .pqside small { margin-top: 2px; }

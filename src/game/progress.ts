@@ -1,5 +1,6 @@
 import type { PowerId, PowerTrade } from './powers';
 import type { Patch } from './uncover';
+import type { Mate, Owed } from './recruits';
 
 // What you've earned, kept between visits: tagging points, power-ups traded for, ladders, cans and
 // style. A square mile is cut round wherever you picked, and two picks of the same place are seldom
@@ -15,6 +16,8 @@ interface Saved {
   power: Pack; cans: number; style: number; best: number;
   /** how much of the street map has been uncovered: a patch for each square played */
   map?: Patch[];
+  /** who rides with you here, and the favour you're in the middle of (recruits.ts) */
+  crew?: Mate[]; favour?: Owed | null;
   /** when it was last played */
   t: number;
 }
@@ -32,6 +35,8 @@ function tidy(s: Partial<Saved> | null): Saved | null {
   return {
     at: s.at.filter((c) => Array.isArray(c) && isFinite(c[0]) && isFinite(c[1])), t: num(s.t), cans: num(s.cans, 3), style: num(s.style), best: num(s.best),
     map: Array.isArray(s.map) ? s.map.filter((m) => m && isFinite(m.lat) && isFinite(m.lon) && typeof m.b === 'string') : undefined,
+    crew: Array.isArray(s.crew) ? s.crew.filter((m) => m && typeof m.id === 'string' && typeof m.name === 'string' && typeof m.crew === 'string' && m.look && typeof m.look === 'object').slice(0, 40) : undefined,
+    favour: s.favour && typeof s.favour.id === 'string' ? s.favour : undefined,
     power: {
       points: num(p.points), earned: num(p.earned), owned: p.owned, equipped: Array.isArray(p.equipped) ? p.equipped : [],
       ladders: num(p.ladders), superCharge: num(p.superCharge), magCharge: num(p.magCharge), rocketCharge: num(p.rocketCharge),
@@ -49,6 +54,7 @@ function merge(a: Saved, b: Saved): Saved {
   const [p, q] = [a.power, b.power];
   return {
     at: [...a.at, ...b.at], t: Math.max(a.t, b.t), cans: Math.max(a.cans, b.cans), style: a.style + b.style, best: Math.max(a.best, b.best),
+    crew: a.crew || b.crew ? [...(a.crew ?? []), ...(b.crew ?? []).filter((m) => !a.crew?.some((o) => o.id === m.id))] : undefined, favour: a.favour ?? b.favour,
     map: a.map || b.map ? [...(a.map ?? []), ...(b.map ?? [])] : undefined,
     power: {
       points: p.points + q.points, earned: p.earned + q.earned, owned: both(p.owned, q.owned), equipped: both(p.equipped, q.equipped), ladders: p.ladders + q.ladders,
@@ -62,6 +68,8 @@ export class Progress {
   readonly had: Saved | null;
   private at: Saved['at'];
   private last = '';
+  /** who was riding with you when last heard (the square may be half taken down by the last save) */
+  private crew: { crew?: Mate[]; favour?: Owed | null };
   private asked = false;
   /** the browser wouldn't keep it (private browsing, or full) */
   onFail: (() => void) | null = null;
@@ -69,14 +77,15 @@ export class Progress {
   constructor(lat: number, lon: number) {
     const here = read().filter((s) => this.covers(s, lat, lon));
     this.had = here.length ? here.reduce(merge) : null;
-    this.at = this.had?.at.slice() ?? [];
+    this.at = this.had?.at.slice() ?? []; this.crew = { crew: this.had?.crew, favour: this.had?.favour };
     if (!this.at.some(([a, o]) => apart(a, o, lat, lon) < 100)) this.at.push([lat, lon]);
   }
   private covers(s: Saved, lat: number, lon: number) { return s.at.some(([a, o]) => apart(a, o, lat, lon) < REACH); }
 
-  save(now: { power: Pack; cans: number; style: number; best: number; map?: Patch }) {
+  save(now: { power: Pack; cans: number; style: number; best: number; map?: Patch; crew?: Mate[]; favour?: Owed | null }) {
+    if ('crew' in now) this.crew = { crew: now.crew, favour: now.favour }; now = { ...now, ...this.crew };
     // (the charges creep up by themselves: not worth writing for)
-    const mark = JSON.stringify([{ ...now.power, superCharge: 0, magCharge: 0, rocketCharge: 0 }, now.cans, now.style, now.map?.b]);
+    const mark = JSON.stringify([{ ...now.power, superCharge: 0, magCharge: 0, rocketCharge: 0 }, now.cans, now.style, now.map?.b, now.crew?.map((m) => [m.id, m.on]), now.favour]);
     if (mark === this.last) return;
     this.last = mark;
     try {

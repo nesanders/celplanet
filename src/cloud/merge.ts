@@ -33,11 +33,17 @@ function byKey<T>(b: T[], m: T[], t: T[], key: (v: T) => string, both: (b: T | u
 // ---- what's earned, square by square (game/progress.ts) ----------------------------------------
 interface Rec {
   at: [number, number][]; t: number; cans: number; style: number; best: number; map?: { lat: number; lon: number; b: string }[];
+  crew?: { id: string; on?: boolean }[]; favour?: unknown;
   power: { points: number; earned: number; owned: string[]; equipped: string[]; ladders: number; superCharge: number; magCharge: number; rocketCharge: number };
 }
 const spot = (p: [number, number]) => `${p[0]},${p[1]}`;
 const recs = (v: unknown) => arr<Rec>(v).filter((r) => r && Array.isArray(r.at) && r.at.length && r.power && Array.isArray(r.power.owned));
 
+function crew(newest: Rec, all: Rec[]): Pick<Rec, 'crew' | 'favour'> {
+  const out = new Map(arr<NonNullable<Rec['crew']>[number]>(newest.crew).map((c) => [c.id, c]));
+  for (const r of all) for (const c of arr<NonNullable<Rec['crew']>[number]>(r.crew)) if (c?.id && !out.has(c.id)) out.set(c.id, { ...c, on: false });
+  return out.size || newest.favour ? { crew: [...out.values()].slice(0, 40), favour: newest.favour } : {};
+}
 function progress(bv: unknown, mv: unknown, tv: unknown, floor: boolean): Rec[] {
   // the same stretch of ground may be one record here and two there (you've skated the square between
   // them since): whatever shares a centre goes together
@@ -62,6 +68,8 @@ function progress(bv: unknown, mv: unknown, tv: unknown, floor: boolean): Rec[] 
     out.push({
       at: [...at.values()], t: num(newest.t), cans: num(newest.cans), style: add((r) => r.style), best: most((r) => r.best),
       ...(patch.size ? { map: [...patch.values()].slice(0, 9) } : {}),
+      // (everyone who's joined on either; who's along today goes by the last one played)
+      ...crew(newest, [...m, ...t]),
       power: {
         points: add((r) => r.power.points), earned: add((r) => r.power.earned), owned, equipped: arr<string>(newest.power.equipped),
         ladders: add((r) => r.power.ladders), superCharge: num(newest.power.superCharge), magCharge: num(newest.power.magCharge), rocketCharge: num(newest.power.rocketCharge),

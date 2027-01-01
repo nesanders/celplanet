@@ -91,6 +91,8 @@ import { askName, asking, cancelAsk } from './ui/askname';
 import { dropFav, favSimple, favorites, favSaved, storeFav, MAX_FAVS } from './geo/favorites';
 import { makeCloud } from './cloud/sync';
 import { forgetHunts, huntsBy, huntsIn, newHunts } from './cloud/hunts';
+import { Recruits, type Mate, type Owed } from './game/recruits';
+import { CREWS } from './sim/gangs';
 import { CLUES, huntId, huntView, myName, nameOf, newName, squareFor, type Hunt } from './game/hunts';
 import { Landing } from './ui/landing';
 import { LINK_KEYS, linkTo, mailOut, readLink, sendOut } from './game/sharelink';
@@ -100,7 +102,7 @@ import { Overlay } from './render/fx';
 import { CrewPreview } from './ui/crewpreview';
 import { HUD, MAP_COLS, MAP_LAYERS, MAP_GROUND, HELP_NAMES, wallLayer, type MapLayer } from './ui/hud';
 import { BuildViz } from './ui/buildviz';
-import { MARK, markIcon, drawYou, drawCan, drawPin, drawSkater, strokeRoute, drawFlag, drawShop, drawLift, drawDraft, drawRadio, drawDoor, drawPlane, drawBoat, drawTrain, drawPhoto } from './ui/mapmarks';
+import { MARK, markIcon, drawYou, drawCan, drawPin, drawSkater, strokeRoute, drawFlag, drawShop, drawLift, drawDraft, drawRadio, drawDoor, drawPlane, drawBoat, drawTrain, drawPhoto, drawFavour } from './ui/mapmarks';
 import { Gangs, CREW_DICE } from './sim/gangs';
 import { GlassRoofs } from './game/glassroof';
 import { Secrets, NAMES, unseen } from './game/secrets';
@@ -322,6 +324,8 @@ hud.extras.route = () => route?.path ?? [];
 hud.extras.skaters = () => gangs?.dots() ?? [];
 hud.extras.radios = () => boomboxes?.dots() ?? [];
 hud.extras.photos = () => photos?.dots() ?? [];
+hud.extras.favour = () => recruits?.marks() ?? [];
+hud.extras.goal = (p) => recruits?.goal(p) ?? null;
 hud.extras.shops = () => stores?.dots() ?? [];
 hud.extras.radar = () => !!powers?.on('radar');
 hud.extras.high = () => city?.high.route.links ?? [];
@@ -361,6 +365,8 @@ const bigMap = h(`<div class="bigmap hidden"><div class="bmwrap">
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'roof')), 'ROOFTOP PIECE', '', 'roof')}
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 29 * s, s * 0.8, 'tag', false, 3)), 'UP HIGH', '★ PAYS ×2, ★★ ×3', 'high')}
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 29 * s, s * 0.78, 'roof', false, 5)), 'CROWN PIECE', 'TOP ROOF, PAYS ×5', 'crown')}
+      ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 23 * s, s * 0.78, 'piece', false, 1, 2, 1)), 'NEEDS A CREW', 'THAT MANY SKATERS WITH YOU')}
+      ${legendRow(markIcon((g, s) => drawFavour(g, 15 * s, 28 * s, s * 1.1, '#ffd400')), 'A FAVOUR', 'FOR SOMEBODY WHO’LL JOIN YOU')}
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'tag', true)), 'PAINTED', '', 'done')}
       ${legendRow(markIcon((g, s) => drawSkater(g, 15 * s, 15 * s, s * 1.3, MARK.skater)), 'SKATERS', '', 'skaters')}
       ${legendRow(markIcon((g, s) => drawPhoto(g, 15 * s, 15 * s, s * 1.3)), 'PHOTO HUNT', 'SOMEBODY WITH A CAMERA', 'photos')}
@@ -553,8 +559,22 @@ const guideView = new GuideView(app, renderer), stamps = new Stamps(hud.root);
 const openGuide = (tab?: 'photos') => { guideView.open(guide, readPhotos().album, tab); wake(); };
 /** somebody with a camera, and the photo they've given you */
 let photos: PhotoQuests | null = null;
+/** the crews you can get to ride with you, and whoever does */
+let recruits: Recruits | null = null;
 /** photos kept in the album: the oldest go when it's full */
 const ALBUM = 60;
+function keepShot(shot: HTMLCanvasElement, name: string) {
+  const key = `album:${Date.now()}`, at = here.name;
+  void toJpeg(shot).then(async (b) => {
+    if (!b) return;
+    await putPic(key, b);
+    const k = readPhotos(); k.album.push({ key, name, at });
+    while (k.album.length > ALBUM) void dropPic(k.album.shift()!.key);
+    writePhotos(k);
+  });
+}
+/** what there is to press, over the view: the crews' and the photographers' */
+const asks = { crew: '', photo: '' };
 guideView.onClose = () => { if (mode === 'play') { if (menuPage === 'main') buildMenu('main'); drawMenu(); stillFrame(); wake(); } };
 /** pictures to take on the next frame, each from its own camera */
 const shots: { cam: THREE.PerspectiveCamera; w: number; h: number; done: (c: HTMLCanvasElement) => void }[] = [];
@@ -1274,7 +1294,7 @@ let uncover: Uncover | null = null;
 /** for finding everything in a square */
 const GUIDE_POINTS = 10;
 /** (from the moment play starts to the moment it's torn down; a half-built square has nothing to say) */
-const saveProgress = () => { if (progress && powers && graffiti && session) progress.save({ power: powers.toSave(), cans: graffiti.held, style: session.styleTotal, best: session.bestCombo, map: uncover?.save() }); };
+const saveProgress = () => { if (progress && powers && graffiti && session) progress.save({ power: powers.toSave(), cans: graffiti.held, style: session.styleTotal, best: session.bestCombo, map: uncover?.save(), ...recruits?.save() }); };
 setInterval(() => { if (mode === 'play') saveProgress(); }, 5000);
 addEventListener('pagehide', () => { route?.save(); saveProgress(); });
 // (an installed app that's swiped away may only ever hear that it was hidden)
@@ -1389,7 +1409,7 @@ function teardown() {
   sights?.dispose(); sights = null;
   photos?.dispose(); photos = null; hud.ask = '';
   showPeek(false);
-  route?.save(); route = null; gangs = null;
+  route?.save(); route = null; gangs = null; recruits?.dispose(); recruits = null;
   boomboxes?.dispose(); boomboxes = null; secrets = null;
   chatter?.dispose(); chatter = null;
   fullMap?.dispose(); fullMap = null;
@@ -1456,7 +1476,7 @@ function shareUrl(): string {
   });
 }
 const redraw = (page: typeof menuPage) => { if (menuPage === page && (paused || setup)) { buildMenu(page); drawMenu(); } };
-function openPage(page: 'share' | 'hunts') {
+function openPage(page: 'share' | 'hunts' | 'crew') {
   shareMsg = huntMsg = huntSure = '';
   if (page === 'share') shareOpts.start = draft ? 'usual' : 'here';
   buildMenu(page); sel = 0; drawMenu();
@@ -1502,6 +1522,7 @@ function skateableRelief(t: Terrain) {
 interface Carry {
   pos: THREE.Vector3; facing: number; free: boolean; foot: boolean;
   power: ReturnType<PowerTrade['pack']> | null; cans: number;
+  crew?: Mate[]; favour?: Owed | null;
   style: number; best: number; route: RouteRecorder | null; waypoint: { x: number; z: number } | null;
 }
 /** swap the quick map for the full one, just downloaded: the same square again, with you where you were */
@@ -1514,7 +1535,7 @@ function switchToFullMap() {
   if (!P.grounded) pos.y = w.groundAt(pos.x, pos.z, pos.y);
   const carry: Carry = {
     pos, facing: P.facing, foot: P.foot, free: !!powers?.free, power: powers && !powers.free ? powers.pack() : null, cans: graffiti?.held ?? 3,
-    style: session.styleTotal, best: session.bestCombo, route, waypoint: hud.waypoint ? { ...hud.waypoint } : null,
+    ...recruits?.pack(), style: session.styleTotal, best: session.bestCombo, route, waypoint: hud.waypoint ? { ...hud.waypoint } : null,
   };
   const { lat, lon, name } = here;
   backToGlobe();
@@ -1705,7 +1726,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     prof.mark('flocks, steam, fireflies');
     await breathe(); if (signal.aborted) return;
     graffiti = await steps(new Graffiti(c, design, { lat: p.lat, lon: p.lon, name: here.name, seed: seedFor(p.lat, p.lon) }, dens.richness).build()); if (signal.aborted) return;
-    if (q.get('paint') !== '0') { street = await steps(new StreetPaint(c, graffiti.spots, dens, seedFor(p.lat, p.lon), p.lat, p.lon).build(settings.quality ? 2048 : 1024)); if (signal.aborted) return; dropSourceAfterUpload(street.tex); c.group.add(street.group); if (trains) trains.group.add((trains.paint = new RidingPaint(street, 160, seedFor(p.lat, p.lon))).mesh); if (traffic) traffic.group.add((traffic.paint = new RidingPaint(street, 60, seedFor(p.lat, p.lon) ^ 5)).mesh); painters = new Painters(street, graffiti, seedFor(p.lat, p.lon)); prof.mark('street paint'); }
+    if (q.get('paint') !== '0') { street = await steps(new StreetPaint(c, [...graffiti.spots, ...graffiti.spare], dens, seedFor(p.lat, p.lon), p.lat, p.lon).build(settings.quality ? 2048 : 1024)); if (signal.aborted) return; dropSourceAfterUpload(street.tex); c.group.add(street.group); if (trains) trains.group.add((trains.paint = new RidingPaint(street, 160, seedFor(p.lat, p.lon))).mesh); if (traffic) traffic.group.add((traffic.paint = new RidingPaint(street, 60, seedFor(p.lat, p.lon) ^ 5)).mesh); painters = new Painters(street, graffiti, seedFor(p.lat, p.lon)); prof.mark('street paint'); }
     // pieces earn flair; any painted before flair existed earn theirs now
     graffiti.onPiece = () => earnFlair(true);
     { const pieces = graffiti.spots.filter((s) => s.tagged && s.kind !== 'tag').length; let n = 0; while (flair.have.length < pieces && earnFlair(false)) n++; if (n) { saveFlair(flairSeed, flair); session.player.setLook(crewDef().look); } }
@@ -1751,7 +1772,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     sights.enabled = settings.sights;
     ladder = new LadderPower(c, dens, seedFor(p.lat, p.lon) ^ 0x1add, hud.root, say, !trade);
     powers = trade ? new PowerTrade(mag, ladder, hud.root, say) : null;
-    { const pw = powers; graffiti.onTagged = (s) => { pw?.earn(TAG_POINTS[s.kind] * s.mult); painters?.seen(s); }; }
+    { const pw = powers; graffiti.onTagged = (s) => { pw?.earn(TAG_POINTS[s.kind] * s.mult + (s.crew ?? 0) * 2); painters?.seen(s); }; }
     // what you had here last time
     const kept = powers ? new Progress(p.lat, p.lon) : null;
     let back = '';
@@ -1794,6 +1815,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       traffic.folk = (x, z, r, out) => {
         const near = (q: { x: number; z: number }) => Math.abs(q.x - x) < r && Math.abs(q.z - z) < r;
         for (const g of gg.gangs) for (const q of g.riders) if (near(q)) out.push({ x: q.x, y: q.y, z: q.z, yaw: q.yaw, v: g.v });
+        for (const q of recruits?.mates.list ?? []) if (q.seen && near(q)) out.push({ x: q.x, y: q.y, z: q.z, yaw: q.yaw, v: q.v });
         for (const b of bb.list) if (b.on && near(b)) out.push(b);
         for (const p of cr.peds) if (p.active && near(p)) out.push({ x: p.x, y: p.y, z: p.z, yaw: p.yaw, v: p.speed * (1 - p.still) });
       };
@@ -1825,7 +1847,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       photos = new PhotoQuests(c, hud.root, seedFor(p.lat, p.lon) ^ 0xca3e4a, {
         take: shotFrom,
         area: (x, z) => districts.nearest(x, z),
-        prompt: (html) => { hud.ask = html; },
+        prompt: (html) => { asks.photo = html; hud.ask = asks.crew || html; },
         speak: (by, mood) => { chatter?.say(by, mood, 20); },
         key: () => (input.lastDevice === 'touch' ? 'TRICK' : input.lastDevice === 'gamepad' ? input.pad.name(PAD.left) : keysFor(input.layout, 'trick')[0] ?? 'Q'),
         onCard: (open) => { app.classList.toggle('at-counter', open); if (open) { had = input.pointerLocked; input.exitPointerLock(); } else if (had && !paused) input.requestPointerLock(); },
@@ -1840,19 +1862,27 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
           if (pw && !pw.free) pw.earn(pts);
           ss.styleTotal += hinted ? 2000 : 3000; ss.sfx('secret');
           say(name.toUpperCase(), '#5cff6a', `found it · in your album${pw && !pw.free ? ` · +${pts} pts` : ''}`, 'win');
-          const key = `album:${Date.now()}`, at = here.name;
-          void toJpeg(shot).then(async (b) => {
-            if (!b) return;
-            await putPic(key, b);
-            const k = readPhotos(); k.album.push({ key, name, at });
-            while (k.album.length > ALBUM) void dropPic(k.album.shift()!.key);
-            writePhotos(k);
-          });
+          keepShot(shot, name);
         },
       });
       photos.populate(c.spawn, dens.urban);
       // (ahead of whatever else TRICK does here)
       session.actors.unshift(photos);
+    }
+    // getting the crews to ride with you
+    {
+      const ss = session, gr = graffiti, had = { lock: false }; asks.crew = asks.photo = '';
+      recruits = new Recruits(c, gangs, gr, photos, hud.root, { lat: p.lat, lon: p.lon, seed: seedFor(p.lat, p.lon) }, free, carry ? { crew: carry.crew, favour: carry.favour } : kept?.had ?? null, {
+        take: shotFrom,
+        prompt: (html) => { asks.crew = html; hud.ask = html || asks.photo; },
+        key: (w) => (input.lastDevice === 'touch' ? w.toUpperCase() : input.lastDevice === 'gamepad' ? input.pad.name(w === 'trick' ? PAD.left : PAD.right) : keysFor(input.layout, w)[0] ?? (w === 'trick' ? 'Q' : 'F')),
+        onCard: (open) => { app.classList.toggle('at-counter', open); if (open) { had.lock = input.pointerLocked; input.exitPointerLock(); } else if (had.lock && !paused) input.requestPointerLock(); },
+        say, speak: (by, mood) => { chatter?.say(by, mood, 20); }, keep: keepShot,
+        changed: () => { ss.mates = recruits?.mates.count ?? 0; saveProgress(); },
+      });
+      ss.mates = recruits.mates.count;
+      session.actors.unshift(recruits);
+      prof.mark('recruits');
     }
     // the street map, uncovered as you go
     uncover = null;
@@ -1880,8 +1910,8 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       // (nobody waits for these: people just start talking once they're here)
       if (settings.voices && settings.sound) void babble.load();
     }
-    { const cr = crowd, gg = gangs, ss = session; ss.witnesses.unshift((at, k) => { cr.witness(at, k, ss); gg.witness(at, k); }); }
-    scene.add(session.group, traffic.group, trains.group, boats.group, flights.group, crowd.group, fauna.group, flocks.group, steam.group, flies.group, weather.group, graffiti.group, clutter.group, locals.group, mag.group, ladder.group, gangs.group, boomboxes.group, photos.group);
+    { const cr = crowd, gg = gangs, ss = session; ss.witnesses.unshift((at, k) => { cr.witness(at, k, ss); gg.witness(at, k); recruits?.mates.cheer(at); }); }
+    scene.add(session.group, traffic.group, trains.group, boats.group, flights.group, crowd.group, fauna.group, flocks.group, steam.group, flies.group, weather.group, graffiti.group, clutter.group, locals.group, mag.group, ladder.group, gangs.group, boomboxes.group, photos.group, recruits.group);
     if (stores) scene.add(stores.group);
     await fontReady(design); await graffiti.setDesign(design);
     prof.mark('tag design');
@@ -2074,7 +2104,9 @@ function backToGlobe() {
 interface Item { label: string; value?: () => string; act?: () => void; change?: (d: number) => void; head?: boolean; note?: string; /** the size of a setting, not of a way on */ small?: boolean }
 let items: Item[] = [];
 let sel = 0;
-let menuPage: 'main' | 'settings' | 'flair' | 'powers' | 'cloud' | 'share' | 'hunts' = 'main';
+let menuPage: 'main' | 'settings' | 'flair' | 'powers' | 'cloud' | 'share' | 'hunts' | 'crew' = 'main';
+/** a word on the crew page */
+let crewMsg = '';
 /** the settings page is up over the select screen */
 let setup = false;
 
@@ -2154,12 +2186,12 @@ function drawMenu() {
     });
     list.appendChild(d);
   });
-  menu.querySelector<HTMLElement>('.mtitle')!.textContent = menuPage === 'settings' ? 'SETTINGS' : menuPage === 'flair' ? 'FLAIR' : menuPage === 'powers' ? 'POWER-UPS' : menuPage === 'cloud' ? 'SYNC DEVICES' : menuPage === 'share' ? 'SHARE' : menuPage === 'hunts' ? 'PHOTO HUNTS' : 'PAUSED';
+  menu.querySelector<HTMLElement>('.mtitle')!.textContent = menuPage === 'settings' ? 'SETTINGS' : menuPage === 'flair' ? 'FLAIR' : menuPage === 'crew' ? 'YOUR CREW' : menuPage === 'powers' ? 'POWER-UPS' : menuPage === 'cloud' ? 'SYNC DEVICES' : menuPage === 'share' ? 'SHARE' : menuPage === 'hunts' ? 'PHOTO HUNTS' : 'PAUSED';
   menu.classList.toggle('settings', menuPage !== 'main');
   menu.classList.toggle('flairpage', menuPage === 'flair');
   menu.querySelector<HTMLElement>('.msub')!.textContent = setup ? 'before you skate' : here.name;
   const s = session;
-  menu.querySelector<HTMLElement>('.mfoot')!.innerHTML = menuPage === 'settings' || menuPage === 'cloud' || menuPage === 'share' || menuPage === 'hunts'
+  menu.querySelector<HTMLElement>('.mfoot')!.innerHTML = menuPage === 'settings' || menuPage === 'cloud' || menuPage === 'share' || menuPage === 'hunts' || menuPage === 'crew'
     ? ''
     : `${s ? `STYLE <b>${s.styleTotal.toLocaleString()}</b> · BEST COMBO <b>${s.bestCombo.toLocaleString()}</b>${graffiti ? ` · WALLS <b>${graffiti.done}/${graffiti.spots.length}</b>` : ''}${powers ? ` · PTS EARNED <b>${powers.earned}</b>` : ''}` : ''}`;
 }
@@ -2195,6 +2227,7 @@ function buildMenu(page: typeof menuPage) {
       { label: 'STREET MAP', act: () => showMap(true) },
       ...(guide ? [{ label: 'FIELD GUIDE', value: () => (guide ? `${guide.found}/${guide.total}` : ''), act: () => openGuide() }] : []),
       ...(photos ? [{ label: 'PHOTO HUNTS ▸', value: () => (photos?.quest ? 'ON ONE' : ''), act: () => openPage('hunts') }] : []),
+      ...(recruits && (recruits.crew.length || recruits.favour || gangs?.count) ? [{ label: 'CREW ▸', value: () => (recruits?.favour ? 'A FAVOUR TO DO' : `${recruits?.mates.count ?? 0} WITH YOU`), act: () => { crewMsg = ''; openPage('crew'); } }] : []),
       { label: "WHAT'S THIS?", act: () => startViewPick() },
       ...(powers ? [{ label: 'POWER-UPS ▸', value: () => powers?.free ? 'FREE SKATE' : `${powers?.points ?? 0} PTS`, act: () => { powerMsg = ''; buildMenu('powers'); sel = 0; drawMenu(); } }] : []),
       { label: 'YOU', head: true },
@@ -2229,6 +2262,18 @@ function buildMenu(page: typeof menuPage) {
           buildMenu('powers'); drawMenu();
         },
       })),
+      { label: '◂ BACK', act: () => menuBack() },
+    ];
+  } else if (page === 'crew') {
+    const R = recruits, go = R && session ? R.goal(session.player.pos) : null;
+    items = [
+      ...(R?.favour ? [
+        { label: 'DOING A FAVOUR', head: true },
+        { label: esc(R.task), note: go ? 'choose it to put your waypoint there' : '', act: () => { if (go) { setWaypoint({ x: go.x, z: go.z }); setPaused(false); } } },
+        { label: 'DROP IT', small: true, act: () => { R.drop(); buildMenu('crew'); } },
+      ] : []),
+      { label: esc(crewMsg) || (R?.crew.length ? 'WHO’S WITH YOU · THREE AT A TIME' : R?.free ? 'SKATE UP TO ONE OF THE CREWS AND ASK THEM ALONG' : 'DO A FAVOUR FOR ONE OF THE CREWS OUT SKATING'), head: true },
+      ...(R?.crew ?? []).map((m) => ({ label: esc(m.name), note: `${m.crew}${CREWS.find((c) => c.name === m.crew) ? ` · ${CREWS.find((c) => c.name === m.crew)!.motto}` : ''}`, value: () => (m.on ? 'RIDING WITH YOU' : 'AT HOME'), change: () => { crewMsg = R!.toggle(m.id); buildMenu('crew'); } })),
       { label: '◂ BACK', act: () => menuBack() },
     ];
   } else if (page === 'flair') {
@@ -2380,7 +2425,7 @@ function menuBack() {
   if (menuPage === 'cloud' && setup && cloudFromGlobe) { showSetup(false); return; }
   if (menuPage === 'cloud') { buildMenu('settings'); sel = items.findIndex((it) => it.label.startsWith('SYNC DEVICES')); drawMenu(); menu.querySelector('.mitem.sel')?.scrollIntoView({ block: 'nearest' }); return; }
   if (setup) { showSetup(false); return; }
-  if (menuPage === 'share' || menuPage === 'hunts') { const was = menuPage === 'share' ? 'SHARE' : 'PHOTO HUNTS'; buildMenu('main'); sel = Math.max(0, items.findIndex((it) => it.label.startsWith(was))); drawMenu(); return; }
+  if (menuPage === 'share' || menuPage === 'hunts' || menuPage === 'crew') { const was = menuPage === 'share' ? 'SHARE' : menuPage === 'crew' ? 'CREW' : 'PHOTO HUNTS'; buildMenu('main'); sel = Math.max(0, items.findIndex((it) => it.label.startsWith(was))); drawMenu(); return; }
   if (menuPage === 'settings' || menuPage === 'flair' || menuPage === 'powers') {
     const was = menuPage;
     if (was === 'flair') { flairView(false); stillFrame(); }
@@ -2852,7 +2897,7 @@ function frame(now: number) {
   }
   { const on = !!graffiti?.painting; document.body.classList.toggle('painting', on); touch.setPainting(on); }
   touch.setIdle(!!session?.player.foot && !hud.ask); // (nothing to do with TRICK on foot, but answer somebody)
-  touch.setSpray(!hud.ask && !!graffiti && (!!graffiti.near || !!graffiti.rhythm));
+  touch.setSpray(!!recruits?.atWall || (!hud.ask && !!graffiti && (!!graffiti.near || !!graffiti.rhythm)));
   drawKeyHints();
   hud.update(dt, session); stamps.update(dt);
   // made it to the waypoint
@@ -2887,4 +2932,4 @@ requestAnimationFrame(frame);
 setTimeout(() => void cloud.start(), 1200);
 document.addEventListener('visibilitychange', () => cloud.nudge(document.hidden ? 45 : 120));
 addEventListener('online', () => cloud.nudge(5));
-(window as unknown as Record<string, unknown>).cel = { get street() { return street; }, get painters() { return painters; }, fps, cloud, get sunlight() { return sunlight; }, get babble() { return babble; }, get chatter() { return chatter; }, get flights() { return flights; }, get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get flocks() { return flocks; }, get weather() { return weather; }, get steam() { return steam; }, get flies() { return flies; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get trains() { return trains; }, get boats() { return boats; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, get uncover() { return uncover; }, get guide() { return guide; }, get photos() { return photos; }, readPhotos, guideView, shots, stamps, readGuide, ENTRIES, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };
+(window as unknown as Record<string, unknown>).cel = { get recruits() { return recruits; }, get street() { return street; }, get painters() { return painters; }, fps, cloud, get sunlight() { return sunlight; }, get babble() { return babble; }, get chatter() { return chatter; }, get flights() { return flights; }, get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get flocks() { return flocks; }, get weather() { return weather; }, get steam() { return steam; }, get flies() { return flies; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get trains() { return trains; }, get boats() { return boats; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, get uncover() { return uncover; }, get guide() { return guide; }, get photos() { return photos; }, readPhotos, guideView, shots, stamps, readGuide, ENTRIES, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };

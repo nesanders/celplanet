@@ -43,6 +43,8 @@ export interface Spot {
   room?: Room;
   /** the one at the top of the square */
   crown?: boolean;
+  /** how many skaters you need riding with you to paint it (recruits.ts) */
+  crew?: number;
   art: THREE.Mesh | null;
   reveal: { value: number };
   /** its blank frame is showing */
@@ -58,7 +60,9 @@ interface GeoTag { la: number; lo: number; dy: number; nx: number; ny: number; n
 type CanSpot = 'room' | 'rail' | 'roof' | 'ground' | 'air' | 'park' | 'steps' | 'water' | 'path';
 interface Can { pos: THREE.Vector3; away: number; where: CanSpot; room?: Room | null }
 /** what's coming up, for the on-screen helper tips (the HUD words it) */
-export interface Ahead { key: string; what: SpotKind; dist: number; dir: number; need: number }
+export interface Ahead { key: string; what: SpotKind; dist: number; dir: number; need: number; /** skaters it still wants with you */ crew: number }
+/** somewhere to paint that isn't one of the square's own spots */
+export type Wall = Pick<Spot, 'kind' | 'c' | 'n' | 'u' | 'w' | 'h' | 'stand' | 'panel'>;
 
 export const CAN_MAX = 10;
 /** metres up that a spot pays double and triple from, and what the crown piece pays */
@@ -80,7 +84,7 @@ export interface Rhythm {
 
 const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
 
-function spriteCanvas(kind: SpotKind, mult = 1) {
+function spriteCanvas(kind: SpotKind, mult = 1, crew = 0) {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
   const g = c.getContext('2d')!;
@@ -101,7 +105,14 @@ function spriteCanvas(kind: SpotKind, mult = 1) {
       g.closePath(); g.fillStyle = '#ffd400'; g.strokeStyle = '#14082b'; g.lineWidth = 6; g.stroke(); g.fill();
     }
   }
-  if (kind !== 'tag') { g.fillStyle = '#14082b'; g.font = 'bold 18px Bungee, sans-serif'; g.textAlign = 'center'; g.fillText('×3', 0, 44); }
+  // it takes more than one: a head for each skater wanted
+  for (let k = 0; k < crew; k++) {
+    const x = (k - (crew - 1) / 2) * 27, y = 48;
+    g.fillStyle = '#b4ff3a'; g.strokeStyle = '#14082b'; g.lineWidth = 6;
+    g.beginPath(); g.moveTo(x - 13, y + 17); g.quadraticCurveTo(x, y - 4, x + 13, y + 17); g.closePath(); g.stroke(); g.fill();
+    g.beginPath(); g.arc(x, y - 4, 8, 0, 7); g.stroke(); g.fill();
+  }
+  if (kind !== 'tag' && !crew) { g.fillStyle = '#14082b'; g.font = 'bold 18px Bungee, sans-serif'; g.textAlign = 'center'; g.fillText('×3', 0, 44); }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
@@ -144,6 +155,12 @@ function canGeometry() {
 export class Graffiti implements Actor {
   readonly group = new THREE.Group();
   spots: Spot[] = [];
+  /** a few hard-to-reach walls nobody's using: for somebody else's mark */
+  spare: Wall[] = [];
+  /** how many skaters are riding with you */
+  mates: () => number = () => 0;
+  /** the wall being painted now */
+  get wall(): Spot | null { return this.piece?.spot ?? null; }
   cans: Can[] = [];
   held = 3;
   design: TagDesign;
@@ -368,9 +385,9 @@ export class Graffiti implements Actor {
     this.roomSpots(add); // (after the rest: their numbers stay as they were)
     const buffMat = new THREE.MeshToonMaterial({ map: frameTexture(), gradientMap: GRADIENT_3, alphaTest: 0.4, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
     const pins = new Map<string, THREE.SpriteMaterial>();
-    const pin = (k: SpotKind, mult: number) => {
-      const id = k + mult; let m = pins.get(id);
-      if (!m) pins.set(id, (m = new THREE.SpriteMaterial({ map: spriteCanvas(k, mult), alphaTest: 0.5 })));
+    const pin = this.pin = (k: SpotKind, mult: number, crew = 0) => {
+      const id = `${k}${mult} ${crew}`; let m = pins.get(id);
+      if (!m) pins.set(id, (m = new THREE.SpriteMaterial({ map: spriteCanvas(k, mult, crew), alphaTest: 0.5 })));
       return m;
     };
     chosen.forEach((s, i) => {
@@ -483,6 +500,12 @@ export class Graffiti implements Actor {
       if (!s || chosen.some((o) => o.c.distanceTo(s.c) < (o.kind === 'tag' && s.kind === 'tag' ? 14 : 17))) continue;
       add(s); n[p.kind]++; k++;
     }
+    // (what's left over, well clear of all of those; or the roofs of low buildings, where there's nothing high)
+    const bare = (s: Wall) => s.kind !== 'roof' || [-0.55, -0.2, 0.2, 0.55].every((a) => [-0.6, 0, 0.6].every((b) => Math.abs(world.groundAt(s.c.x + s.u.x * a * s.w - s.u.z * b * s.h, s.c.z + s.u.z * a * s.w + s.u.x * b * s.h) - s.stand.y) < 0.15));
+    const clear = (s: Wall) => bare(s) && chosen.every((o) => o.c.distanceTo(s.c) > 11) && this.spare.every((o) => o.c.distanceTo(s.c) > 30);
+    // (somewhere you can climb to: walls first, then roofs, and neither too near the clouds)
+    for (const [kind, most] of [['tag', 6], ['roof', 10]] as const) for (const p of picks) { if (this.spare.length >= most) break; if (p.kind !== kind) continue; const s = p.make(); if (s && s.stand.y - world.terrainAt(s.stand.x, s.stand.z) < 42 && clear(s)) this.spare.push(s); }
+    for (const i of buildings.infos) { if (this.spare.length >= 10) break; if (i.pitched || i.crowned || i.top - i.base < 3.4 || i.b.area < 90 || i.b.holes.length || MONUMENT.has(i.facade)) continue; const s = roofSpot(i, 4.6); if (s && clear(s)) this.spare.push(s); }
     for (const s of chosen) { const up = this.heightOf(s); s.mult = up >= HIGHER ? 3 : up >= HIGH ? 2 : 1; }
     // the crown: the highest roof with a way up, else the highest a glider could reach
     let crown: Spot | null = null;
@@ -507,6 +530,22 @@ export class Graffiti implements Actor {
     }
     if (crown) { crown.crown = true; crown.mult = CROWN_PAYS; this.crown = crown; this.raiseCrown(crown); }
   }
+
+  private pin: (k: SpotKind, mult: number, crew?: number) => THREE.SpriteMaterial = () => new THREE.SpriteMaterial();
+  /**
+   * Walls that take more than one of you: the crown three, the rooftops two, and the biggest third of the
+   * pieces one; never more than there are to be had here (`cap`), nor anything you've painted already.
+   */
+  gate(cap: number) {
+    const pieces = this.spots.filter((s) => s.kind === 'piece' && !s.room && !s.crown).sort((a, b) => b.w * b.h - a.w * a.h || a.id - b.id), big = new Set(pieces.slice(0, Math.floor(pieces.length / 3)));
+    for (const s of this.spots) {
+      const n = s.tagged || s.room ? 0 : Math.min(cap, s.crown ? 3 : s.kind === 'roof' ? 2 : big.has(s) ? 1 : 0);
+      if (n === (s.crew ?? 0)) continue;
+      s.crew = n || undefined; s.marker.material = this.pin(s.kind, Math.min(3, s.mult), n);
+    }
+  }
+  /** how many more skaters a wall wants than you have with you */
+  short(s: Spot) { return Math.max(0, (s.crew ?? 0) - this.mates()); }
 
   /** the crown piece, and the gold crown turning over it with a light you can see from the street */
   crown: Spot | null = null;
@@ -542,7 +581,7 @@ export class Graffiti implements Actor {
   private buffs!: THREE.InstancedMesh;
 
   /** place a plane on the spot: on the wall facing out, or flat on the roof */
-  private orient(m: THREE.Object3D, s: Spot, lift: number) {
+  orient(m: THREE.Object3D, s: Wall, lift: number) {
     m.position.copy(s.c).addScaledVector(s.n, lift + 0.02);
     const z = s.n, x = s.u, y = tmp2.crossVectors(z, x).normalize();
     m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
@@ -602,8 +641,8 @@ export class Graffiti implements Actor {
       const tx = s.kind === 'roof' ? s.c.x : s.stand.x, tz = s.kind === 'roof' ? s.c.z : s.stand.z;
       const d = Math.hypot(P.pos.x - tx, P.pos.z - tz);
       if (d > 28 || (best && d >= best.dist) || (s.mult > 1 && Math.abs(P.pos.y - s.stand.y) > 14)) continue;
-      const need = Math.max(0, COST[s.kind] - this.held);
-      best = { key: need ? 'broke' : s.kind, what: s.kind, dist: d, dir: dirTo(tx, tz), need };
+      const need = Math.max(0, COST[s.kind] - this.held), crew = this.short(s);
+      best = { key: crew ? 'crew' : need ? 'broke' : s.kind, what: s.kind, dist: d, dir: dirTo(tx, tz), need, crew };
     }
     // (no tips for the cans: they're easy enough to see, and the banner over every one was noise)
     return best;
@@ -945,7 +984,8 @@ export class Graffiti implements Actor {
     if (sprayPressed && ses.canAct()) {
       const s = this.near;
       if (!s) { this.hiss(ses, 0.25, 0.15); return; }
-      const cost = COST[s.kind];
+      const cost = COST[s.kind], more = this.short(s);
+      if (more) { this.announce(more > 1 ? `${more} MORE SKATERS NEEDED` : 'ONE MORE SKATER NEEDED', '#b4ff3a', 'do a favour for one of the crews out skating', 'reply'); ses.audio?.fx('blipLo', 0.3, 0.8); return; }
       if (this.held < cost) { this.announce('NOT ENOUGH PAINT', '#ff4d2e', '', 'reply'); return; }
       this.held -= cost;
       ses.audio?.fx('rattle', 0.6, 1);
@@ -1129,7 +1169,7 @@ export class Graffiti implements Actor {
       pc.end = { text: 'BUFFED', good: false, t: 0, fresh: false }; return;
     }
     s.tagged = true; C.set(1, 1, 1);
-    const long = G.plan.stages.length / 3, base = s.kind === 'roof' ? 900 : 600, pts = Math.round((base + q * 1400 * long) * (all ? 1.5 : 1) * s.mult);
+    const long = G.plan.stages.length / 3, base = s.kind === 'roof' ? 900 : 600, pts = Math.round((base + q * 1400 * long) * (all ? 1.5 : 1) * s.mult * (1 + (s.crew ?? 0) * 0.25));
     const name = s.crown ? 'CROWN PIECE' : all ? 'BURNER!' : q >= 0.6 ? (s.kind === 'roof' ? 'ROOFTOP PIECE' : 'PIECE') : 'THROW-UP';
     P.addTrick(ses, s.mult > 1 && !s.crown ? `${name} ×${s.mult}` : name, pts);
     if (s.crown) { this.announce('CROWNED!', '#ffd400', 'the top of the square is yours', 'win'); ses.audio?.fx('ahh', 0.8, 1.1); }

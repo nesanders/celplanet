@@ -11,7 +11,7 @@ export const MARK = {
 export type SpotKind = 'tag' | 'piece' | 'roof';
 
 /** a map pin whose point sits on (x, y); s = pixels per unit (a pin is about 30 units tall) */
-export function drawPin(g: CanvasRenderingContext2D, x: number, y: number, s: number, kind: SpotKind, done = false, mult = 1) {
+export function drawPin(g: CanvasRenderingContext2D, x: number, y: number, s: number, kind: SpotKind, done = false, mult = 1, crew = 0, have = 0) {
   const col = done ? MARK.done : MARK[kind], r = 9 * s, cy = y - 19 * s;
   g.save();
   g.lineJoin = 'round';
@@ -50,6 +50,11 @@ export function drawPin(g: CanvasRenderingContext2D, x: number, y: number, s: nu
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(kind === 'tag' ? '1' : '3', x, cy + 0.8 * s);
   }
+  // the skaters it takes: a head for each, lit for the ones you've got
+  for (let k = 0; k < crew; k++) {
+    const hx = x + (k - (crew - 1) / 2) * 8.4 * s, hy = y + 5 * s;
+    g.beginPath(); g.arc(hx, hy, 3.5 * s, 0, 7); g.lineWidth = 2.2 * s; g.strokeStyle = INK; g.stroke(); g.fillStyle = k < have ? '#b4ff3a' : '#8d84b5'; g.fill();
+  }
   g.restore();
 }
 
@@ -87,6 +92,14 @@ export function drawSkater(g: CanvasRenderingContext2D, x: number, y: number, s:
   g.fillStyle = col; g.strokeStyle = INK; g.lineWidth = 2 * s;
   g.beginPath(); g.arc(x, y, 5.6 * s, 0, 7); g.fill(); g.stroke();
   g.strokeStyle = '#fffbe0'; g.lineWidth = 1.2 * s; g.beginPath(); g.arc(x, y, 8.4 * s, 0, 7); g.stroke();
+  g.restore();
+}
+
+/** where a favour's to be done: a speech bubble in the crew's colour, its foot on (x, y) */
+export function drawFavour(g: CanvasRenderingContext2D, x: number, y: number, s: number, col: string) {
+  g.save(); g.lineJoin = 'round'; g.strokeStyle = INK; g.lineWidth = 2.4 * s; g.fillStyle = col;
+  g.beginPath(); g.moveTo(x, y); g.lineTo(x - 4 * s, y - 7 * s); g.arcTo(x - 11 * s, y - 7 * s, x - 11 * s, y - 20 * s, 4 * s); g.arcTo(x - 11 * s, y - 22 * s, x + 11 * s, y - 22 * s, 4 * s); g.arcTo(x + 11 * s, y - 22 * s, x + 11 * s, y - 7 * s, 4 * s); g.arcTo(x + 11 * s, y - 7 * s, x + 4 * s, y - 7 * s, 4 * s); g.lineTo(x + 4 * s, y - 7 * s); g.closePath(); g.fill(); g.stroke();
+  g.fillStyle = INK; g.beginPath(); g.moveTo(x, y - 9 * s); g.bezierCurveTo(x - 9 * s, y - 15 * s, x - 5 * s, y - 21 * s, x, y - 17 * s); g.bezierCurveTo(x + 5 * s, y - 21 * s, x + 9 * s, y - 15 * s, x, y - 9 * s); g.fill();
   g.restore();
 }
 

@@ -4,7 +4,7 @@ import type { MapData } from '../geo/mapdata';
 import { clipLine } from '../geo/geom';
 import type { Session } from '../game/session';
 import { CAN_MAX, type Graffiti, type Ahead } from '../game/graffiti';
-import { MARK, INK, drawPin, drawCan, drawYou, drawSkater, strokeRoute, drawFlag, drawArrow, drawShop, drawLift, drawDraft, drawRadio, drawDoor, drawPlane, drawBoat, drawTrain, drawPhoto } from './mapmarks';
+import { MARK, INK, drawPin, drawCan, drawYou, drawSkater, strokeRoute, drawFlag, drawArrow, drawShop, drawLift, drawDraft, drawRadio, drawDoor, drawPlane, drawBoat, drawTrain, drawPhoto, drawFavour } from './mapmarks';
 import { unseen } from '../game/secrets';
 import type { Uncover } from '../game/uncover';
 
@@ -52,6 +52,9 @@ export interface MapExtras {
   radios?: () => { x: number; z: number }[];
   /** people with a photo hunt to give */
   photos?: () => { x: number; z: number }[];
+  /** where a favour's to be done, and the nearest of those */
+  favour?: () => { x: number; z: number; col: string }[];
+  goal?: (p: { x: number; z: number }) => { x: number; z: number; col: string } | null;
   /** power-up shops (trade-ins) */
   shops?: () => { x: number; z: number; col: string; glyph: string }[];
   /** PAINT RADAR is on: the nearest walls and cans out of the minimap's reach point in from its rim */
@@ -381,7 +384,7 @@ export class HUD {
     };
     put('draft', this.extras.drafts?.() ?? [], drawDraft); put('lift', this.extras.lifts?.() ?? [], drawLift); put('door', this.extras.doors?.() ?? [], drawDoor);
     for (const c of this.graffiti?.cans ?? []) if (by(c.pos.x, c.pos.z)) n.marks.push({ key: 'can', x: c.pos.x, z: c.pos.z, on: () => c.away <= 0 && !unseen(c.room), draw: (g) => drawCan(g, 0, 0, 1.15) });
-    for (const q of this.graffiti?.spots ?? []) if (!q.tagged && by(q.c.x, q.c.z)) n.marks.push({ key: `pin ${q.kind} ${q.mult}`, x: q.c.x, z: q.c.z, on: () => !q.tagged && !unseen(q.room), draw: (g) => drawPin(g, 0, 0, q.kind === 'tag' ? 1.05 : 1.2, q.kind, false, q.mult) });
+    for (const q of this.graffiti?.spots ?? []) if (!q.tagged && by(q.c.x, q.c.z)) n.marks.push({ key: `pin ${q.kind} ${q.mult} ${q.crew ?? 0}`, x: q.c.x, z: q.c.z, on: () => !q.tagged && !unseen(q.room), draw: (g) => drawPin(g, 0, 0, q.kind === 'tag' ? 1.05 : 1.2, q.kind, false, q.mult) });
     return n;
   }
   private radar: { x: number; z: number; d: number; col: string }[] = [];
@@ -505,11 +508,12 @@ export class HUD {
         if (dots) { g.beginPath(); g.arc(x, y, 4.5 * f, 0, 7); g.fill(); g.stroke(); } else drawCan(g, x, y, ms * 0.9);
       }
       const spots = gr.spots.filter((sp) => show(wallLayer(sp)) && inKnown(sp.c.x, sp.c.z) && !unseen(sp.room)).sort((a, b) => (+b.tagged - +a.tagged) || a.c.z - b.c.z);
-      for (const sp of spots) { const [x, y] = P(sp.c.x, sp.c.z); drawPin(g, x, y, ms * (sp.tagged ? 0.85 : sp.kind === 'tag' ? 1 : 1.15) * (sp.crown && !sp.tagged ? 1.35 : 1), sp.kind, sp.tagged, sp.mult); }
+      for (const sp of spots) { const [x, y] = P(sp.c.x, sp.c.z); drawPin(g, x, y, ms * (sp.tagged ? 0.85 : sp.kind === 'tag' ? 1 : 1.15) * (sp.crown && !sp.tagged ? 1.35 : 1), sp.kind, sp.tagged, sp.mult, sp.tagged ? 0 : sp.crew ?? 0, gr.mates()); }
     }
     // other skaters
     if (show('skaters')) for (const o of this.extras.skaters?.() ?? []) { if (!inKnown(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawSkater(g, x, y, ms, o.col); }
     if (show('photos')) for (const o of this.extras.photos?.() ?? []) if (inKnown(o.x, o.z)) { const [x, y] = P(o.x, o.z); drawPhoto(g, x, y, ms * 1.1); }
+    for (const o of this.extras.favour?.() ?? []) { const [x, y] = P(o.x, o.z); drawFavour(g, x, y, ms * 1.25, o.col); }
     if (show('radios')) for (const o of this.extras.radios?.() ?? []) { if (!inKnown(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawRadio(g, x, y, ms * 1.1, MARK.radio); }
     if (show('shops')) for (const o of this.shopsKnown(s)) { if (!inView(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawShop(g, x, y, ms * 1.15, o.col, o.glyph); }
     // your waypoint, and a dotted line to it
@@ -561,7 +565,7 @@ export class HUD {
       this.helpKey = a.key; this.helpSince = now;
     }
     const arrow = Math.abs(a.dir) < 0.5 ? '▲' : Math.abs(a.dir) > 2.4 ? '▼' : a.dir > 0 ? '◀' : '▶';
-    this.tipHtml = `<i>${arrow}</i>${a.what === 'tag' ? 'TAG SPOT' : a.what === 'roof' ? 'PIECE SPOT, ON THE ROOF' : 'PIECE SPOT'}<em>${a.need > 0 ? `${a.need} more can${a.need > 1 ? 's' : ''} first` : `${Math.round(a.dist)} m`}</em>`;
+    this.tipHtml = `<i>${arrow}</i>${a.what === 'tag' ? 'TAG SPOT' : a.what === 'roof' ? 'PIECE SPOT, ON THE ROOF' : 'PIECE SPOT'}<em>${a.crew ? `${a.crew} more skater${a.crew > 1 ? 's' : ''} with you first` : a.need > 0 ? `${a.need} more can${a.need > 1 ? 's' : ''} first` : `${Math.round(a.dist)} m`}</em>`;
   }
 
   private updatePaint() {
@@ -586,8 +590,9 @@ export class HUD {
     if (this.ask && !gr.rhythm) this.voice.stand('prompt', this.ask);
     else if (n && !gr.rhythm) {
       const cost = n.kind === 'tag' ? 1 : 3, cans = `${cost} can${cost > 1 ? 's' : ''}`, what = n.crown ? 'CROWN PIECE' : n.kind === 'tag' ? 'TAG' : 'PIECE';
-      this.voice.stand('prompt', gr.held >= cost
-        ? `<kbd>${this.sprayKey}</kbd>${what}<em>${cans}</em>${n.mult > 1 ? `<em class="pays">pays ×${n.mult}</em>` : ''}`
+      const short = gr.short(n), crew = n.crew ?? 0;
+      this.voice.stand('prompt', short ? `${what}<em class="short">needs ${crew} skater${crew > 1 ? 's' : ''} with you${crew > short ? ` · ${crew - short} here` : ''}</em>` : gr.held >= cost
+        ? `<kbd>${this.sprayKey}</kbd>${what}<em>${cans}</em>${n.mult > 1 ? `<em class="pays">pays ×${n.mult}</em>` : ''}${crew ? `<em class="pays">+${crew * 2} with the crew</em>` : ''}`
         : `${what}<em class="short">needs ${cans}</em>`);
     } else this.voice.stand('prompt', '');
     // the beat bar while spraying a piece: notes slide in from the right to the line
@@ -766,17 +771,19 @@ export class HUD {
     }
     g.restore();
     // the waypoint: a flag where it is if it's on the minimap, and an arrow round the rim pointing at it
-    const wp = this.waypoint;
-    if (wp && this.mapBase) {
+    const goal = this.extras.goal?.(p.pos), W0 = this.waypoint;
+    for (const wp of [goal, W0]) if (wp && this.mapBase) {
+      const col = wp === goal ? goal!.col : MARK.flag;
       const span = 360, rot = -(Math.PI - s.camera.yaw), dx = wp.x - p.pos.x, dz = wp.z - p.pos.z;
       const sx = dx * Math.cos(rot) - dz * Math.sin(rot), sy = dx * Math.sin(rot) + dz * Math.cos(rot);
       const px = W / span, d = Math.hypot(dx, dz), R = W / 2 - 10, a = Math.atan2(sy, sx);
       g.save(); g.beginPath(); g.arc(W / 2, W / 2, W / 2 - 4, 0, Math.PI * 2); g.clip();
-      if (d * px < R - 20) drawFlag(g, W / 2 + sx * px, W / 2 + sy * px, 2.2);
+      if (d * px < R - 20) { if (wp === goal) drawFavour(g, W / 2 + sx * px, W / 2 + sy * px, 2, col); else drawFlag(g, W / 2 + sx * px, W / 2 + sy * px, 2.2); }
       g.restore();
+      if (wp === goal && d * px < R - 20) continue;
       // pulse a little so it catches the eye
       const pulse = 1 + 0.08 * Math.sin(performance.now() / 160);
-      drawArrow(g, W / 2 + Math.cos(a) * R, W / 2 + Math.sin(a) * R, 2.6 * pulse, a, MARK.flag);
+      drawArrow(g, W / 2 + Math.cos(a) * R, W / 2 + Math.sin(a) * R, 2.6 * pulse, a, col);
       const t = d >= 1000 ? `${(d / 1000).toFixed(1)}km` : `${Math.round(d)}m`, tr = R - 62;
       g.font = 'bold 30px Bungee, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
       g.lineWidth = 7; g.strokeStyle = INK; g.fillStyle = '#fffbe0';
