@@ -104,7 +104,9 @@ function guide(m: Obj, t: Obj): Obj {
     const late = num(p.t) >= num(o.t) ? p : o, done = [o.done, p.done].filter((d): d is number => typeof d === 'number');
     by.set(k, { ...o, ...late, ids: union(o.ids, p.ids), ...(done.length ? { done: Math.min(...done) } : {}) });
   }
-  return { all, places: [...by.values()].sort((p, q) => num(q.t) - num(p.t) || p.lat - q.lat || p.lon - q.lon).slice(0, 250) };
+  const pals = new Map<string, { id: string; t: number }>();
+  for (const f of [...arr<{ id: string; t: number }>(t.friends), ...arr<{ id: string; t: number }>(m.friends)]) { const o = f?.id ? pals.get(f.id) : undefined; if (f?.id && (!o || (num(f.t) && (!num(o.t) || num(f.t) < num(o.t))))) pals.set(f.id, f); }
+  return { all, ...(pals.size ? { friends: [...pals.values()].sort((p, q) => num(q.t) - num(p.t) || (p.id < q.id ? -1 : 1)).slice(0, 150) } : {}), places: [...by.values()].sort((p, q) => num(q.t) - num(p.t) || p.lat - q.lat || p.lon - q.lon).slice(0, 250) };
 }
 
 // ---- tags --------------------------------------------------------------------------------------------

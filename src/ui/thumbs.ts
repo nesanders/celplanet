@@ -33,6 +33,11 @@ function painted(geo: THREE.BufferGeometry, colour: number, mat = toon(0xffffff,
   return m;
 }
 
+/** people by name, rather than kinds of thing: how they look, by id */
+const people = new Map<string, Look>();
+/** somebody's picture, as an entry to ask `thumb` for */
+export const sitter = (id: string, look: Look): Entry => { people.set(id, look); return { id: `mate:${id}`, cat: 'crew', key: `@${id}`, name: '', clue: '' }; };
+
 /** the thing itself, and which way round it looks best (radians) */
 function build(e: Entry): [THREE.Object3D, number] | null {
   const g = new THREE.Group(), glass = () => toon(GLASS, { detail: false });
@@ -67,9 +72,9 @@ function build(e: Entry): [THREE.Object3D, number] | null {
       return [l.g, 0.35 - l.yaw];
     }
     case 'crew': {
-      const c = CREWS.find((q) => q.name === e.key);
-      if (!c) return null;
-      const m = new CharacterModel(crewLook(c));
+      const c = CREWS.find((q) => q.name === e.key), who = e.key[0] === '@' ? people.get(e.key.slice(1)) : undefined;
+      if (!c && !who) return null;
+      const m = new CharacterModel(who ?? crewLook(c!));
       for (let i = 0; i < 30; i++) m.update(1 / 30, STILL);
       return [m.root, 0.45];
     }

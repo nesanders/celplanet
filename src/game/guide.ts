@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import type { Actor, Session } from './session';
 import type { City } from '../world/city';
 import type { Room } from '../world/interiors';
-import { apart } from './progress';
+import { apart, everyMate } from './progress';
+import type { Mate } from './recruits';
+import type { Look } from './character';
 import { ringCentroid } from '../geo/geom';
 import type { FeatKind } from '../geo/features';
 import { ANIMALS, byTheSea, homeOf, rangeOf, type Fauna } from '../sim/fauna';
@@ -107,15 +109,27 @@ const KEY = 'celplanet.guide', MAX = 250;
 /** squares whose middles are this near each other are the same map (m) */
 const SAME = 400;
 export interface GuidePlace { lat: number; lon: number; name: string; ids: string[]; t: number; /** how many there were when the last was found, and when that was */ done?: number; of?: number }
-export interface GuideBook { all: Record<string, { t: number; at: string }>; places: GuidePlace[] }
+/** somebody who's ridden with you (recruits.ts): who they are, where you met, and what you did for them */
+export interface Friend { id: string; name: string; crew: string; look: Look; at: string; lat: number; lon: number; t: number; did?: Mate['did'] | 'favour' }
+export interface GuideBook { all: Record<string, { t: number; at: string }>; places: GuidePlace[]; friends: Friend[] }
+const FRIENDS = 150;
+/** (anybody kept from before it was written down did have something done for them) */
+const owing = (m: Mate): Friend['did'] => m.did ?? (m.mark ? 'mark' : 'favour');
+/** all of them, newest first: those joined before the guide kept them too */
+export function friends(book = readGuide()): Friend[] {
+  const out = book.friends.slice(), had = new Set(out.map((f) => f.id));
+  for (const m of everyMate()) if (!had.has(m.id)) { had.add(m.id); out.push({ id: m.id, name: m.name, crew: m.crew, look: m.look, at: '', lat: m.at?.[0] ?? 0, lon: m.at?.[1] ?? 0, t: 0, did: owing(m) }); }
+  return out.sort((a, b) => b.t - a.t);
+}
 export function readGuide(): GuideBook {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     return {
       all: s.all && typeof s.all === 'object' ? s.all : {},
       places: Array.isArray(s.places) ? s.places.filter((p: GuidePlace) => p && isFinite(p.lat) && isFinite(p.lon) && Array.isArray(p.ids)) : [],
+      friends: Array.isArray(s.friends) ? s.friends.filter((f: Friend) => f && typeof f.id === 'string' && typeof f.name === 'string' && typeof f.crew === 'string' && f.look && typeof f.look === 'object') : [],
     };
-  } catch { return { all: {}, places: [] }; }
+  } catch { return { all: {}, places: [], friends: [] }; }
 }
 
 // ---- spotting --------------------------------------------------------------------------------
@@ -166,6 +180,16 @@ export class Guide implements Actor {
   has(id: string) { return this.got.has(id); }
   get all() { return this.book.all; }
   get places() { return this.book.places; }
+  /** everyone who's ridden with you, and those of them you met on this map */
+  get friends() { return friends(this.book); }
+  get met() { return this.friends.filter((f) => apart(f.lat, f.lon, this.place.lat, this.place.lon) < SAME); }
+  /** somebody's joined you: written in, and their crew with them (you've certainly seen it). True if they're new to the book */
+  befriend(m: Mate, before: boolean): boolean {
+    const id = `crew:${m.crew}`, fresh = !this.book.friends.some((f) => f.id === m.id);
+    if (fresh) { const here = apart(m.at[0], m.at[1], this.place.lat, this.place.lon) < SAME; this.book.friends = [{ id: m.id, name: m.name, crew: m.crew, look: m.look, at: here ? this.place.name : '', lat: m.at[0], lon: m.at[1], t: before ? 0 : Date.now(), did: before ? owing(m) : m.did }, ...this.book.friends].slice(0, FRIENDS); }
+    if (ENTRY.has(id) && !this.got.has(id)) this.find({ id, x: 0, y: 0, z: 0, r: 1, near: 1 }); else if (fresh) this.save();
+    return fresh && !before;
+  }
 
   /** what stays put */
   private standing(): Thing[] {
@@ -261,6 +285,7 @@ export class Guide implements Actor {
     // (another tab may have been out too)
     const o = readGuide();
     for (const [id, a] of Object.entries(o.all)) if (!this.book.all[id]) this.book.all[id] = a;
+    this.book.friends = [...this.book.friends, ...o.friends.filter((f) => !this.book.friends.some((q) => q.id === f.id))].sort((a, b) => b.t - a.t).slice(0, FRIENDS);
     this.book.places = [this.place, ...o.places.filter((p) => p.lat !== this.place.lat || p.lon !== this.place.lon)].slice(0, MAX);
     try { localStorage.setItem(KEY, JSON.stringify(this.book)); } catch { /* full, or private */ }
   }

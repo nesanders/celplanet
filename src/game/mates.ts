@@ -65,7 +65,11 @@ export class Mates {
       // from where they're standing
       m.s = Math.max(this.trail[0].d, h.d - LINE[k % 3]); const at = this.at(m.s);
       m.off.set(from.x - at.p.x, from.y - at.p.y, from.z - at.p.z); m.seen = true; m.yaw = from.yaw;
-    } else this.lost = true;
+    } else {
+      this.lost = true;
+      // (nobody's been following, so there's no trail yet: they wait where they are till there is)
+      if (from) { m.x = from.x; m.y = from.y; m.z = from.z; m.yaw = from.yaw; m.seen = true; }
+    }
     this.show(m, m.seen);
     return m;
   }
@@ -88,7 +92,7 @@ export class Mates {
 
   /** where you are now, if it's somewhere that can be followed */
   private mark(ses: Session) {
-    const P = ses.player, root = P.model.root, can = !P.gliding && !ses.carry.on && root.visible && !ses.world.inWater(P.pos.x, P.pos.z, P.pos.y);
+    const P = ses.player, root = P.model.root, can = !P.gliding && !ses.carry.on && !ses.camera.lift && root.visible && !ses.world.inWater(P.pos.x, P.pos.z, P.pos.y);
     const hop = Math.hypot(P.pos.x - this.last.x, P.pos.y - this.last.y, P.pos.z - this.last.z), fast = P.vel.length();
     if (!can || !(hop < Math.max(4, fast * 0.25))) { if (this.trail.length) this.lost = true; this.steady = 0; }
     this.last.copy(P.pos);
@@ -122,7 +126,10 @@ export class Mates {
       const at = this.at(m.s);
       // (still about: from where they are. Otherwise they've been round the corner all along)
       const far = Math.hypot(m.x - at.p.x, m.z - at.p.z);
-      if (m.seen && far < 22 && Math.abs(m.y - at.p.y) < 2.5) m.off.set(m.x - at.p.x, m.y - at.p.y, m.z - at.p.z);
+      if (m.seen && Math.hypot(m.x - P.pos.x, m.z - P.pos.z) < 14 && Math.abs(m.y - P.pos.y) < 2.5) {
+        // (beside you already: straight to their place, not round behind the camera first)
+        m.s = Math.max(0, d - LINE[k % 3]); const by = this.at(m.s); m.off.set(m.x - by.p.x, m.y - by.p.y, m.z - by.p.z);
+      } else if (m.seen && far < 22 && Math.abs(m.y - at.p.y) < 2.5) m.off.set(m.x - at.p.x, m.y - at.p.y, m.z - at.p.z);
       else { m.off.set(0, 0, 0); m.yaw = yaw; if (d < 5) ses.puffs.ring(at.p, 7, 1.8, 0.5, 0.4); }
       this.show(m, true);
     });
@@ -149,12 +156,12 @@ export class Mates {
     if (!this.list.length) { this.trail.length = 0; this.lost = true; this.last.set(NaN, 0, 0); return; }
     const P = ses.player; this.mark(ses);
     if (this.lost) {
-      this.steady = P.grounded && P.state === 'skate' && !P.gliding && !ses.carry.on && P.model.root.visible ? this.steady + dt : 0;
+      this.steady = P.grounded && P.state === 'skate' && !P.gliding && !ses.carry.on && !ses.camera.lift && P.model.root.visible ? this.steady + dt : 0;
       if (this.steady > 0.45) this.arrive(ses);
     }
     const H = this.head, T = ses.time;
     this.list.forEach((m, k) => {
-      if (!H) { this.show(m, false); return; }
+      if (!H) { if (m.seen) { Object.assign(m.anim, still()); m.model.root.position.set(m.x, m.y, m.z); m.model.root.rotation.set(0, m.yaw, 0); m.model.update(dt, m.anim); m.shadow.position.set(m.x, m.y + 0.03, m.z); } return; }
       const end = H.d + (this.lost ? 0 : Math.min(2, H.p.distanceTo(P.pos))), slot = job ? this.place(job.s, k, _slot) : null;
       // ---- along the trail: a few metres back, and never stopping anywhere but on their feet
       let c = this.at(m.s); const open = H.rest && P.grounded && P.state === 'skate' && c.rest, gap = (open ? NEAR : LINE)[k % 3], yours = open ? Math.hypot(P.vel.x, P.vel.z) : 0, want = end - (this.lost ? 0.6 + k * 1.1 : gap), fast = Math.max(9, P.vel.length() * 1.35 + 4);
@@ -213,6 +220,8 @@ export class Mates {
   }
   /** you pulled something off: they let you know */
   cheer(at: THREE.Vector3) { for (const m of this.list) if (m.seen && m.was === 'skate' && Math.hypot(m.x - at.x, m.z - at.z) < 22) m.model.animator.trigger('wave', Math.random() < 0.5 ? 1 : -1); }
+  /** out of the picture for a moment: anyone nearer than `near` to somewhere a photo's taken from. Call what it gives back after */
+  aside(eye: THREE.Vector3, near: number) { const l = this.list.filter((m) => m.model.root.visible && Math.hypot(m.x - eye.x, m.y + 1.2 - eye.y, m.z - eye.z) < near); for (const m of l) m.model.root.visible = m.shadow.visible = false; return () => { for (const m of l) m.model.root.visible = m.shadow.visible = true; }; }
   /** how many are near enough to count */
   get count() { return this.list.length; }
 }

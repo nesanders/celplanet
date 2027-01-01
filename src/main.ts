@@ -619,7 +619,9 @@ function shotFrom(eye: THREE.Vector3, at: THREE.Vector3, fov: number, w: number,
   sky?.position.copy(eye);
   city?.cull.update(eye); cullNear(eye.x, eye.z, session.time, true, cam);
   post.keepColour(eye);
-  const got = takeShot(cam, w, h) ?? c;
+  // (nor anybody of yours with their back to it)
+  const back = recruits?.mates.aside(eye, 2.6), got = takeShot(cam, w, h) ?? c;
+  back?.();
   sky?.position.copy(session.camera.cam.position);
   city?.cull.update(session.camera.cam.position); cullNear(me.x, me.z, session.time, true, session.camera.cam);
   post.keepColour(me);
@@ -1772,7 +1774,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     sights.enabled = settings.sights;
     ladder = new LadderPower(c, dens, seedFor(p.lat, p.lon) ^ 0x1add, hud.root, say, !trade);
     powers = trade ? new PowerTrade(mag, ladder, hud.root, say) : null;
-    { const pw = powers; graffiti.onTagged = (s) => { pw?.earn(TAG_POINTS[s.kind] * s.mult + (s.crew ?? 0) * 2); painters?.seen(s); }; }
+    { const pw = powers; graffiti.onTagged = (s) => { pw?.earn(TAG_POINTS[s.kind] * s.mult + (s.crew ?? 0) * 2); if (s.crew) recruits?.mates.cheer(s.stand); painters?.seen(s); }; }
     // what you had here last time
     const kept = powers ? new Progress(p.lat, p.lon) : null;
     let back = '';
@@ -1816,6 +1818,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
         const near = (q: { x: number; z: number }) => Math.abs(q.x - x) < r && Math.abs(q.z - z) < r;
         for (const g of gg.gangs) for (const q of g.riders) if (near(q)) out.push({ x: q.x, y: q.y, z: q.z, yaw: q.yaw, v: g.v });
         for (const q of recruits?.mates.list ?? []) if (q.seen && near(q)) out.push({ x: q.x, y: q.y, z: q.z, yaw: q.yaw, v: q.v });
+        { const q = recruits?.posing; if (q && near(q)) out.push({ x: q.x, y: q.y, z: q.z, yaw: q.yaw, v: 0 }); }
         for (const b of bb.list) if (b.on && near(b)) out.push(b);
         for (const p of cr.peds) if (p.active && near(p)) out.push({ x: p.x, y: p.y, z: p.z, yaw: p.yaw, v: p.speed * (1 - p.still) });
       };
@@ -1872,7 +1875,8 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     // getting the crews to ride with you
     {
       const ss = session, gr = graffiti, had = { lock: false }; asks.crew = asks.photo = '';
-      recruits = new Recruits(c, gangs, gr, photos, hud.root, { lat: p.lat, lon: p.lon, seed: seedFor(p.lat, p.lon) }, free, carry ? { crew: carry.crew, favour: carry.favour } : kept?.had ?? null, {
+      recruits = new Recruits(c, gangs, gr, photos, hud.root, { lat: p.lat, lon: p.lon, seed: seedFor(p.lat, p.lon) }, free, carry ? { crew: carry.crew, favour: carry.favour } : kept?.had ?? null, kept?.had ?? null, {
+        met: (m, before) => { if (guide?.befriend(m, before)) stamps.add(m.name, `${guide.friends.length}`, true); },
         take: shotFrom,
         prompt: (html) => { asks.crew = html; hud.ask = html || asks.photo; },
         key: (w) => (input.lastDevice === 'touch' ? w.toUpperCase() : input.lastDevice === 'gamepad' ? input.pad.name(w === 'trick' ? PAD.left : PAD.right) : keysFor(input.layout, w)[0] ?? (w === 'trick' ? 'Q' : 'F')),

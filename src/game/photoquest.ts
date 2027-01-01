@@ -355,6 +355,7 @@ export class PhotoQuests implements Actor {
     this.show();
   }
   private begin(s: Subject, v: View, pic: HTMLCanvasElement, asked: boolean, by?: Hunt, sit?: Sitting) {
+    if (this.quest?.sit) this.end(); // (whoever was waiting for theirs hears it's off)
     this.compose(false);
     const area = this.hooks.area(v.eye.x, v.eye.z), h = this.city.md.half / 3, ns = v.eye.z < -h ? 'north' : v.eye.z > h ? 'south' : '', ew = v.eye.x < -h ? 'west' : v.eye.x > h ? 'east' : '';
     this.quest = { s, v, pic, asked, by, sit, hint: sit ? 'They’re on the map. Stand back till you’ve both in view.' : (by?.clue ? `${CLUES[by.clue]} ` : '') + (area ? `Somewhere in ${area}.` : ns || ew ? `Somewhere in the ${ns}${ns && ew ? '-' : ''}${ew} of the map.` : 'Somewhere near the middle of the map.') };

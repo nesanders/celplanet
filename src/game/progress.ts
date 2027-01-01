@@ -35,7 +35,7 @@ function tidy(s: Partial<Saved> | null): Saved | null {
   return {
     at: s.at.filter((c) => Array.isArray(c) && isFinite(c[0]) && isFinite(c[1])), t: num(s.t), cans: num(s.cans, 3), style: num(s.style), best: num(s.best),
     map: Array.isArray(s.map) ? s.map.filter((m) => m && isFinite(m.lat) && isFinite(m.lon) && typeof m.b === 'string') : undefined,
-    crew: Array.isArray(s.crew) ? s.crew.filter((m) => m && typeof m.id === 'string' && typeof m.name === 'string' && typeof m.crew === 'string' && m.look && typeof m.look === 'object').slice(0, 40) : undefined,
+    crew: Array.isArray(s.crew) ? s.crew.filter((m) => m && typeof m.id === 'string' && typeof m.name === 'string' && /^[\p{L}\p{N}]{1,14}$/u.test(m.name) && typeof m.crew === 'string' && m.look && typeof m.look === 'object').slice(0, 40) : undefined,
     favour: s.favour && typeof s.favour.id === 'string' ? s.favour : undefined,
     power: {
       points: num(p.points), earned: num(p.earned), owned: p.owned, equipped: Array.isArray(p.equipped) ? p.equipped : [],
@@ -62,6 +62,9 @@ function merge(a: Saved, b: Saved): Saved {
     },
   };
 }
+
+/** everybody who's ever joined you, whichever square it was in */
+export const everyMate = (): Mate[] => read().flatMap((s) => s.crew ?? []);
 
 export class Progress {
   /** what was kept for this square, if anything */

@@ -26,9 +26,9 @@ export type Favour = 'mark' | 'things' | 'photo';
 /** a mark of theirs you've put up: where it is on Earth */
 interface Mark { la: number; lo: number; dy: number; n: [number, number, number]; u: [number, number]; w: number; h: number; k: Wall['kind']; p?: boolean }
 /** somebody who's joined: kept with the square (progress.ts) */
-export interface Mate { id: string; name: string; crew: string; look: Look; voice: VoiceName; who: number; /** riding with you now */ on: boolean; /** where you met */ at: [number, number]; mark?: Mark }
+export interface Mate { id: string; name: string; crew: string; look: Look; voice: VoiceName; who: number; /** riding with you now */ on: boolean; /** where you met */ at: [number, number]; mark?: Mark; /** what you did for them, if anything */ did?: Favour }
 /** a favour you're in the middle of */
-export interface Owed { id: string; kind: Favour }
+export interface Owed { id: string; kind: Favour; /** how far you'd got, of how many; and which wall */ got?: number; of?: number; at?: [number, number] }
 
 interface Thing { one: string; many: string; line: string; parts: () => Part[] }
 const cyl = (a: number, b: number, h: number, n = 14) => new THREE.CylinderGeometry(a, b, h, n);
@@ -60,6 +60,8 @@ export interface RecruitHooks {
   keep(shot: HTMLCanvasElement, name: string): void;
   /** somebody's joined, left or been sent home; or a favour's begun or done */
   changed(): void;
+  /** for the field guide: they've joined, just now or (`before`) some other time */
+  met(m: Mate, before: boolean): void;
 }
 
 const REACH = 4.6, PW = 360, PH = 420, FETCH = [3, 4, 5];
@@ -76,7 +78,7 @@ export class Recruits implements Actor {
   private owed: Owed | null; private goods: THREE.Mesh[] = []; private geo: THREE.BufferGeometry | null = null; private badge: THREE.Sprite; private board: THREE.Mesh | null = null; private fresh: { m: THREE.Mesh; t: number; w: Wall } | null = null;
   private time = 0; private note = ''; private poser: Rider | null = null;
 
-  constructor(private city: City, private gangs: Gangs, private graffiti: Graffiti, private photos: PhotoQuests | null, hud: HTMLElement, private here: { lat: number; lon: number; seed: number }, readonly free: boolean, private kept: { crew?: Mate[]; favour?: Owed | null } | null, private hooks: RecruitHooks) {
+  constructor(private city: City, private gangs: Gangs, private graffiti: Graffiti, private photos: PhotoQuests | null, hud: HTMLElement, private here: { lat: number; lon: number; seed: number }, readonly free: boolean, kept: { crew?: Mate[]; favour?: Owed | null } | null, /** what game mode has here, for free skate to leave as it was */ private aside: { crew?: Mate[]; favour?: Owed | null } | null, private hooks: RecruitHooks) {
     this.group.name = 'recruits'; this.rnd = mulberry32(here.seed ^ 0x3c91); this.mates = new Mates(city.world); this.group.add(this.mates.group);
     this.town = makeWriters(here.lat, here.lon, here.seed);
     // everybody has a name: the town's writers first (it's their crews that skate here), then whoever else
@@ -92,6 +94,7 @@ export class Recruits implements Actor {
       m.on = m.on && this.mates.count < WITH_YOU;
       if (m.on) this.mates.add(this.rides(m), undefined, q); else if (q) this.scrap(q);
       if (m.mark) this.paintMark(m);
+      hooks.met(m, true);
     }
     this.owed = free ? null : kept?.favour ?? null;
     this.card = document.createElement('div'); this.card.className = 'pqcard rccard hidden'; hud.appendChild(this.card);
@@ -99,7 +102,7 @@ export class Recruits implements Actor {
     this.card.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-i]'); if (b) { this.sel = Number(b.dataset.i); this.choose(); } });
     this.badge = new THREE.Sprite(new THREE.SpriteMaterial({ alphaTest: 0.5, map: badge('#ffffff') })); this.badge.scale.setScalar(2.2); this.badge.visible = false; this.group.add(this.badge);
     graffiti.mates = () => this.mates.count;
-    if (!free) graffiti.gate(this.most);
+    if (!free) graffiti.gate(this.most, city.spawn);
     gangs.maxVisible = 8 - this.mates.count;
   }
   private scrap(r: Rider) { r.model.root.removeFromParent(); r.shadow.removeFromParent(); disposeTree(r.model.root); disposeTree(r.shadow); }
@@ -110,11 +113,13 @@ export class Recruits implements Actor {
   private rides(m: Mate) { return { id: m.id, name: m.name, look: m.look, col: CREWS.find((c) => c.name === m.crew)?.css ?? '#ffd400', voice: m.voice, who: m.who }; }
   /** to be kept. (What happens in free skate stays there) */
   save(): { crew?: Mate[]; favour?: Owed | null } {
-    if (this.free) return { crew: this.kept?.crew, favour: this.kept?.favour };
+    if (this.free) return { crew: this.aside?.crew, favour: this.aside?.favour };
     return this.pack();
   }
   /** all of it, free skate's too: for the same square built again */
-  pack() { const f = this.favour; return { crew: this.crew.map((m) => ({ ...m })), favour: f ? { id: f.rider.id, kind: f.kind } : this.owed }; }
+  pack() { const f = this.favour; return { crew: this.crew.map((m) => ({ ...m })), favour: f ? { id: f.rider.id, kind: f.kind, ...(f.cans ? { got: f.got, of: f.of } : {}), ...(f.wall ? { at: [Math.round(f.wall.c.x), Math.round(f.wall.c.z)] as [number, number] } : {}) } : this.owed }; }
+  /** whoever's standing for their picture: the traffic goes round them */
+  get posing() { return this.poser; }
 
   // ---- for the maps and the menu -----------------------------------------------------------------
 
@@ -143,11 +148,11 @@ export class Recruits implements Actor {
 
   // ---- joining -------------------------------------------------------------------------------------
 
-  private join(r: Rider, g: Gang, mark?: Mark) {
+  private join(r: Rider, g: Gang, mark?: Mark, did?: Favour) {
     const body = { model: r.model, shadow: r.shadow }, from = { x: r.x, y: r.y, z: r.z, yaw: r.yaw }, P = this.ses!.player.pos;
     this.gangs.leave(r); if (this.poser === r) this.poser = null;
-    const m: Mate = { id: r.id, name: r.name, crew: g.crew.name, look: r.look, voice: r.voice, who: r.who, on: this.mates.count < WITH_YOU, at: [this.here.lat, this.here.lon], mark };
-    this.crew.push(m);
+    const m: Mate = { id: r.id, name: r.name, crew: g.crew.name, look: r.look, voice: r.voice, who: r.who, on: this.mates.count < WITH_YOU, at: [this.here.lat, this.here.lon], mark, did };
+    this.crew.push(m); this.hooks.met(m, false);
     if (m.on) this.mates.add(this.rides(m), Math.hypot(from.x - P.x, from.z - P.z) < 22 && Math.abs(from.y - P.y) < 2.5 ? from : undefined, body);
     else this.scrap(r);
     this.gangs.maxVisible = 8 - this.mates.count;
@@ -155,7 +160,7 @@ export class Recruits implements Actor {
     this.ses!.audio?.fx('ahh', 0.5, 1.15); this.hooks.speak({ ...r, x: P.x, y: P.y, z: P.z } as unknown as Speaker, 'cheer'); this.hooks.changed();
   }
   /** it's done: they're yours */
-  private done(pts: number, mark?: Mark) { const f = this.favour!; this.clear(); this.ses!.styleTotal += pts; this.join(f.rider, f.gang, mark); }
+  private done(pts: number, mark?: Mark) { const f = this.favour!; this.clear(); this.ses!.styleTotal += pts; this.join(f.rider, f.gang, mark, f.kind); }
   /** nothing on the go: everything that was out for it's put away */
   private clear() {
     const f = this.favour; this.favour = null; this.owed = null; if (!f) return;
@@ -169,14 +174,15 @@ export class Recruits implements Actor {
   private can(kind: Favour, p: { x: number; z: number }): boolean {
     return kind === 'mark' ? !!this.wallFor(p) : kind === 'photo' ? !!this.photos?.idle && this.photos.subjects.length > 1 : this.thingsFor(p).length >= 3;
   }
-  private wallFor(p: { x: number; z: number }) {
+  private wallFor(p: { x: number; z: number }, at?: [number, number]) {
+    if (at) { const s = this.graffiti.spare.find((o) => Math.hypot(o.c.x - at[0], o.c.z - at[1]) < 2.5); if (s) return s; }
     const up = this.crew.flatMap((m) => (m.mark ? [this.spotOf(m.mark)] : []));
     const l = this.graffiti.spare.filter((s) => !up.some((o) => o.c.distanceTo(s.c) < 8)).sort((a, b) => Math.hypot(a.c.x - p.x, a.c.z - p.z) - Math.hypot(b.c.x - p.x, b.c.z - p.z));
     return l[Math.min(l.length - 1, Math.floor(this.rnd() * 3))];
   }
   /** they're where cans would be: those keep out of the way meanwhile */
-  private thingsFor(p: { x: number; z: number }) {
-    const n = FETCH[Math.floor(this.rnd() * FETCH.length)], out: Graffiti['cans'] = [], l = this.graffiti.cans.filter((c) => c.away <= 0 && !c.room && c.where !== 'water').map((c) => ({ c, d: Math.hypot(c.pos.x - p.x, c.pos.z - p.z) })).filter((o) => o.d > 22 && o.d < 260).map((o) => ({ ...o, k: o.d * 0.006 + this.rnd() })).sort((a, b) => a.k - b.k);
+  private thingsFor(p: { x: number; z: number }, n = FETCH[Math.floor(this.rnd() * FETCH.length)]) {
+    const out: Graffiti['cans'] = [], l = this.graffiti.cans.filter((c) => c.away <= 0 && !c.room && c.where !== 'water').map((c) => ({ c, d: Math.hypot(c.pos.x - p.x, c.pos.z - p.z) })).filter((o) => o.d > 22 && o.d < 260).map((o) => ({ ...o, k: o.d * 0.006 + this.rnd() })).sort((a, b) => a.k - b.k);
     for (const pass of [1, 2]) for (const { c } of l) { if (out.length >= n) break; if (out.includes(c) || out.some((o) => o.pos.distanceTo(c.pos) < 24) || (pass === 1 && out.some((o) => o.where === c.where))) continue; out.push(c); }
     return out;
   }
@@ -185,17 +191,19 @@ export class Recruits implements Actor {
     for (const list of [l.filter((k) => !this.tried.includes(k)), l]) { const k = list.find((q) => this.can(q, r)); if (k) { if (list === l) this.tried = []; this.tried.push(k); return k; } }
     return null;
   }
-  private begin(r: Rider, g: Gang, kind: Favour, quiet = false): boolean {
+  /** `was`: picking up one you'd started before */
+  private begin(r: Rider, g: Gang, kind: Favour, was?: Owed): boolean {
+    const quiet = !!was;
     if (this.favour) this.drop();
     const col = g.crew.css; this.badge.material.color.set(col);
     if (kind === 'mark') {
-      const wall = this.wallFor(r); if (!wall) return false;
+      const wall = this.wallFor(r, was?.at); if (!wall) return false;
       this.favour = { rider: r, gang: g, kind, wall, col };
       // chalked out, on a board if it'd be over windows
       this.board = new THREE.Mesh(new THREE.BoxGeometry(wall.w * 1.14, wall.h * 1.18, 0.08), toon(0xe8dcc8, { bands: 3 })); this.graffiti.orient(this.board, wall, wall.kind === 'roof' ? -0.045 : -0.07); this.group.add(this.board);
     } else if (kind === 'things') {
-      const cans = this.thingsFor(r); if (cans.length < 3) return false;
-      this.favour = { rider: r, gang: g, kind, cans, got: 0, of: cans.length, col };
+      const got = Math.min(4, Math.max(0, was?.got ?? 0)), cans = was?.of ? this.thingsFor(r, Math.min(5, Math.max(1, was.of - got))) : this.thingsFor(r); if (cans.length < (was ? 1 : 3)) return false;
+      this.favour = { rider: r, gang: g, kind, cans, got, of: cans.length + got, col };
       const geo = this.geo = bake(THINGS[g.crew.name].parts()).scale(1.5, 1.5, 1.5), mat = toon(0xffffff, { vertexColors: true, detail: false });
       for (const c of cans) { c.away = Infinity; const m = new THREE.Mesh(geo, mat); m.position.copy(c.pos); this.goods.push(m); this.group.add(m); }
     } else {
@@ -250,7 +258,8 @@ export class Recruits implements Actor {
     return { kind: k.k, c, n, u: new THREE.Vector3(k.u[0], 0, k.u[1]), w: k.w, h: k.h, stand: c };
   }
   private paintMark(m: Mate) {
-    const s = this.spotOf(m.mark!), h = this.city.world.half; if (Math.abs(s.c.x) > h || Math.abs(s.c.z) > h) return;
+    // (from another square, it may be where one of this one's walls is: yours come first)
+    const s = this.spotOf(m.mark!), h = this.city.world.half; if (Math.abs(s.c.x) > h || Math.abs(s.c.z) > h || this.graffiti.yours(s)) return;
     const b = new THREE.Mesh(new THREE.BoxGeometry(s.w * 1.14, s.h * 1.18, 0.08), toon(0xe8dcc8, { bands: 3 })); this.graffiti.orient(b, s, s.kind === 'roof' ? -0.045 : -0.07);
     this.group.add(b); this.art(m.name, m.crew, m.at, s);
   }
@@ -259,7 +268,9 @@ export class Recruits implements Actor {
 
   private line(k: keyof typeof LINES) { const l = LINES[k]; return l[Math.floor(this.rnd() * l.length)]; }
   private portrait(r: Rider) {
-    r.model.root.visible = true; const a = r.yaw + 0.5, eye = new THREE.Vector3(r.x + Math.sin(a) * 2.9, r.y + 1.8, r.z + Math.cos(a) * 2.9); return this.hooks.take(eye, new THREE.Vector3(r.x, r.y + 1.5, r.z), 36, PW, PH);
+    r.model.root.visible = true;
+    const a = r.yaw + 0.5, back = this.mates.aside(_v.set(r.x, r.y + 1.2, r.z), 5), eye = new THREE.Vector3(r.x + Math.sin(a) * 2.9, r.y + 1.8, r.z + Math.cos(a) * 2.9), pic = this.hooks.take(eye, new THREE.Vector3(r.x, r.y + 1.5, r.z), 36, PW, PH);
+    back(); return pic;
   }
   private meet(r: Rider, g: Gang) {
     const ses = this.ses!; g.hold = true; this.hooks.prompt('');
@@ -312,14 +323,14 @@ export class Recruits implements Actor {
     this.mates.update(dt, ses, job && job.crew ? { s: job, on: !!beat && !beat.end && !beat.soon && beat.stage !== 'shake', over: !!beat?.end } : null);
     if (this.fresh) { const q = this.fresh; q.t += dt; const k = Math.min(1, q.t / 0.7); q.m.scale.x = Math.max(0.01, k); q.m.position.copy(q.w.c).addScaledVector(q.w.n, 0.05).addScaledVector(q.w.u, (-q.w.w * (1 - k)) / 2); if (k >= 1) this.fresh = null; }
     // the one you were in the middle of last time
-    if (this.owed && ses.time > 2.5 && !this.open && !ses.lock) { const o = this.owed; this.owed = null; for (const g of this.gangs.gangs) { const r = g.riders.find((q) => q.id === o.id); if (r) { this.begin(r, g, o.kind, true); break; } } }
+    if (this.owed && ses.time > 2.5 && !this.open && !ses.lock) { const o = this.owed; this.owed = null; for (const g of this.gangs.gangs) { const r = g.riders.find((q) => q.id === o.id); if (r) { this.begin(r, g, o.kind, o); break; } } }
     if (this.open) { this.counter(dt, ses); return; }
     const can = !!f && ses.canAct() && !ses.lock && P.grounded && P.state === 'skate', F = this.favour;
     if (this.poser) { const r = this.poser; r.model.update(dt, r.anim); const d = Math.hypot(r.x - p.x, r.z - p.z); r.model.root.visible = r.shadow.visible = d < 120; if (d < 16) r.yaw += Math.atan2(Math.sin(Math.atan2(p.x - r.x, p.z - r.z) - r.yaw), Math.cos(Math.atan2(p.x - r.x, p.z - r.z) - r.yaw)) * Math.min(1, dt * 4); r.model.root.rotation.y = r.yaw; }
     let asked = ''; this.atWall = false;
     if (F?.wall) {
       const s = F.wall, q = s.stand, d = Math.hypot(p.x - q.x, p.z - q.z);
-      this.badge.position.copy(s.c).addScaledVector(s.n, s.kind === 'roof' ? 2.6 : 0.5).y += (s.kind === 'roof' ? 0 : s.h / 2 + 1.5) + Math.sin(this.time * 2.4) * 0.12; this.badge.visible = Math.hypot(p.x - s.c.x, p.z - s.c.z) < 260;
+      this.badge.position.copy(s.c).addScaledVector(s.n, s.kind === 'roof' ? 2.6 : 0.5).y += (s.kind === 'roof' ? 0 : s.h / 2 + 1.5) + Math.sin(this.time * 2.4) * 0.12; this.badge.visible = d > 7 && d < 260;
       if (d < (s.kind === 'roof' ? 4.6 : 4) && p.y > q.y - 1.5 && p.y < s.c.y + s.h + 1 && !this.graffiti.painting) {
         this.atWall = true; asked = `<kbd>${this.hooks.key('spray')}</kbd>${esc(F.rider.name)}’S MARK`;
         if (f?.pressed.spray && ses.canAct()) { f.pressed.spray = false; this.spray(ses, s); return; }
@@ -336,7 +347,7 @@ export class Recruits implements Actor {
       if (!this.favour) return;
       const n = F.cans.reduce<Graffiti['cans'][number] | null>((a, c) => (!a || c.pos.distanceToSquared(p) < a.pos.distanceToSquared(p) ? c : a), null);
       if (n) { this.badge.position.copy(n.pos); this.badge.position.y += 1.5; this.badge.visible = n.pos.distanceTo(p) < 220 && n.pos.distanceTo(p) > 6; }
-    } else if (F?.at) { this.badge.position.copy(F.at); this.badge.position.y += 2.9 + Math.sin(this.time * 2.4) * 0.08; this.badge.visible = this.badge.position.distanceTo(p) < 260 && !this.photos?.match; }
+    } else if (F?.at) { this.badge.position.copy(F.at); this.badge.position.y += 2.9 + Math.sin(this.time * 2.4) * 0.08; { const d = this.badge.position.distanceTo(p); this.badge.visible = d > 9 && d < 260; } }
     // somebody from a crew, alongside
     let by: Rider | null = null, of: Gang | null = null, bd = REACH;
     for (const g of this.gangs.gangs) {

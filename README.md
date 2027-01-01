@@ -1258,8 +1258,9 @@ an icon. Every wall you've hit shows your current tag.
 - **Getting skaters to join you** (`src/game/recruits.ts`, `src/game/mates.ts`): everybody in the crews has a name (the town's
   writers' first) and a favour to ask: their mark put up somewhere high (`Graffiti.spare`: walls nobody else is using), three to five
   things fetched from where cans would be, or their picture taken (`PhotoQuests.portrait`). Do it and they're yours in that square,
-  three at a time. In GAME mode `Graffiti.gate` makes some walls need them: one for the biggest third of the pieces, two for rooftops,
-  three for the crown, and never more than the square has to offer; anything painted already is left alone. They don't steer: you
+  three at a time. In GAME mode `Graffiti.gate` makes about one wall in seven need them, the same share of every kind (tags, pieces,
+  rooftops) and spread over the square, and the crown three; never more than the square has to offer, and anything painted already is
+  left alone. The field guide keeps everyone who's ever joined (`Guide.befriend`), free skate's too. They don't steer: you
   leave a trail of where you were and what you were doing, and they ride it, alongside in the open and in a line on rails and walls.
 - **Doing a piece** (`src/game/piece.ts` for the rules, `graffiti.ts` for the paint, `hud.ts` for the strip): a few stages in time
   to the tune, dealt out differently each time: SHAKE IT (tap fast), SKETCH (push the way the arrows point), FILL (hold, and

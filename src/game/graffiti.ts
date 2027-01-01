@@ -226,6 +226,8 @@ export class Graffiti implements Actor {
     this.storeKey = `celplanet.walls2.${(place.seed >>> 0).toString(16)}`;
     this.load();
     this.loadGeo();
+    // (nobody's mark goes where you've painted, this square or the next one over)
+    this.spare = this.spare.filter((s) => !this.yours(s));
     const can = canGeometry();
     this.canMesh = new THREE.InstancedMesh(can, toon(0xffffff, { vertexColors: true, paintMask: true, detail: false }), this.cans.length);
     this.canMesh.frustumCulled = false;
@@ -533,13 +535,23 @@ export class Graffiti implements Actor {
 
   private pin: (k: SpotKind, mult: number, crew?: number) => THREE.SpriteMaterial = () => new THREE.SpriteMaterial();
   /**
-   * Walls that take more than one of you: the crown three, the rooftops two, and the biggest third of the
-   * pieces one; never more than there are to be had here (`cap`), nor anything you've painted already.
+   * Walls that take more than one of you: about one in seven of every kind there is (tags on the street and up
+   * high, pieces, rooftops), spread over the square and clear of where you start, and the crown, which takes
+   * three. Never more than there are to be had here (`cap`), nor anything you've painted already.
    */
-  gate(cap: number) {
-    const pieces = this.spots.filter((s) => s.kind === 'piece' && !s.room && !s.crown).sort((a, b) => b.w * b.h - a.w * a.h || a.id - b.id), big = new Set(pieces.slice(0, Math.floor(pieces.length / 3)));
+  gate(cap: number, start: { x: number; z: number }) {
+    const dice = (s: Spot) => mulberry32((this.place.seed ^ Math.imul(Math.round(home(s).x), 73856093) ^ Math.imul(Math.round(home(s).z), 19349663)) >>> 0)();
+    const sorts = new Map<string, Spot[]>(), want = new Map<Spot, number>(), far = (s: Spot, o: { x: number; z: number }, d: number) => Math.hypot(s.c.x - o.x, s.c.z - o.z) > d;
+    for (const s of this.spots) if (!s.room && !s.crown) { const k = `${s.kind}${s.kind !== 'roof' && s.mult > 1 ? ' high' : ''}`, l = sorts.get(k); if (l) l.push(s); else sorts.set(k, [s]); }
+    for (const l of sorts.values()) {
+      const n = Math.round(l.length / 7), got: Spot[] = [];
+      // (far apart if there's room for that, and nearer if there isn't)
+      const order = l.map((s) => ({ s, k: dice(s) })).sort((a, b) => a.k - b.k).map((o) => o.s);
+      for (const gap of [90, 45, 15]) for (const s of order) if (got.length < n && !got.includes(s) && far(s, start, 90) && [...want.keys(), ...got].every((o) => far(s, o.c, gap))) got.push(s);
+      got.forEach((s, i) => want.set(s, s.kind === 'tag' ? 1 + (i % 3 === 2 ? 1 : 0) : 1 + [0, 1, 0, 2, 1][i % 5]));
+    }
     for (const s of this.spots) {
-      const n = s.tagged || s.room ? 0 : Math.min(cap, s.crown ? 3 : s.kind === 'roof' ? 2 : big.has(s) ? 1 : 0);
+      const n = s.tagged ? 0 : Math.min(cap, s.crown ? 3 : want.get(s) ?? 0);
       if (n === (s.crew ?? 0)) continue;
       s.crew = n || undefined; s.marker.material = this.pin(s.kind, Math.min(3, s.mult), n);
     }
@@ -867,6 +879,8 @@ export class Graffiti implements Actor {
     if (!mine && this.spots.some((sp) => sp.tagged)) this.saveGeo();
   }
 
+  /** is any of your paint there, or a wall kept for it? */
+  yours(s: Wall) { const hit = (c: THREE.Vector3, w: number) => c.distanceTo(s.c) < (w + s.w) * 0.55 + 0.4; return this.geoArt.some((m) => hit(m.position, (m.geometry as THREE.PlaneGeometry).parameters.width)) || this.spots.some((o) => hit(o.c, o.w)); }
   private save() {
     this.saveGeo();
     try {
