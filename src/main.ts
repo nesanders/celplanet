@@ -344,7 +344,7 @@ function logLook() {
     flags: (weather && weather.rain > 0 ? 'r' : '') + (city!.world.roomAt(p.pos.x, p.pos.y + 0.3, p.pos.z) ? 'i' : '') + (p.boosting ? 'b' : '') + (graffiti?.painting ? 'p' : '') + (city!.near.busy ? 'g' : '') + (sunFull < 1 ? 'n' : ''), peds: crowd?.activeCount ?? 0, cars: traffic?.activeCount ?? 0, textures: r.memory.textures, geometries: r.memory.geometries, programs: r.programs?.length ?? 0 };
 }
 
-// ---- key hints: the keyboard's controls in a corner (Settings > KEY HINTS), lit up when they apply
+// ---- key hints: the keyboard's controls in a corner (Settings > CONTROL HINTS), lit up when they apply
 const keyHints = document.createElement('div');
 keyHints.className = 'keyhints';
 hud.root.appendChild(keyHints);
@@ -1113,7 +1113,7 @@ function starred() {
   renBtn.hidden = !on;
   pname.classList.toggle('mine', on);
 }
-// your progress on your other devices, for whoever's signed in (Settings ▸ SYNC DEVICES)
+// your progress on your other devices, for whoever's signed in (Settings ▸ CLOUD SAVE)
 /** the square on its way in has read what was kept: from here it's in memory, and written from there */
 let keptRead = false;
 const cloud = makeCloud({
@@ -1397,7 +1397,7 @@ let sky: THREE.Mesh | null = null;
 /** how bright the sky's fill is out of doors, and how far into a lit room you are (0..1) */
 let skyLight = 1.6, lampLight = 0;
 const skyCol = new THREE.Color(), skyGround = new THREE.Color(), LAMP = new THREE.Color(0xfff0dc), CLUB_LAMP = new THREE.Color(0xc99cff), LAMP_FLOOR = new THREE.Color(0xa890a0);
-/** shadows from the sun (not with LIGHT GRAPHICS: those are painted on the ground) */
+/** shadows from the sun (not with PERFORMANCE MODE: those are painted on the ground) */
 let sunlight: Sunlight | null = null, casting: CastShadows | null = null;
 /** the sun's strength out of doors */
 let sunFull = 1.8;
@@ -1549,7 +1549,7 @@ onGpuLost(renderer.domElement, (away) => {
   if (!away) { if (settings.safe < 1) settings.safe = 1; else settings.windows = false; settings.quality = 0; settings.view = Math.min(settings.view, 0); settings.detailDist = 0; settings.lean = true; save(); }
   const box = document.createElement('div');
   box.className = 'gpulost';
-  box.innerHTML = `<b>THE GRAPHICS STOPPED</b><p>${away ? 'Your browser took the graphics back while you were away.' : 'Your browser ran out of graphics memory, or gave up waiting for it.'}${lighter ? ' Reload to carry on with lighter graphics.' : ' Reload to carry on.'}</p><button>RELOAD</button>${lighter ? `<small>To go back: SETTINGS, GRAPHICS, ${settings.windows ? 'LIGHT GRAPHICS' : 'ROOMS IN WINDOWS'}</small>` : ''}`;
+  box.innerHTML = `<b>THE GRAPHICS STOPPED</b><p>${away ? 'Your browser took the graphics back while you were away.' : 'Your browser ran out of graphics memory, or gave up waiting for it.'}${lighter ? ' Reload to carry on with lighter graphics.' : ' Reload to carry on.'}</p><button>RELOAD</button>${lighter ? `<small>To go back: SETTINGS, GRAPHICS, ${settings.windows ? 'PERFORMANCE MODE' : 'WINDOW INTERIORS'}</small>` : ''}`;
   box.querySelector('button')!.addEventListener('click', () => { if (at) setLink(at.lat, at.lon, at.name); location.reload(); });
   document.body.appendChild(box);
   // (the game's stopped: nothing else is looking at the pad)
@@ -2312,7 +2312,7 @@ function backToGlobe() {
 // ---------------------------------------------------------------------------
 // pause menu
 // ---------------------------------------------------------------------------
-interface Item { label: string; value?: () => string; act?: () => void; change?: (d: number) => void; head?: boolean; note?: string; /** the size of a setting, not of a way on */ small?: boolean }
+interface Item { label: string; value?: () => string; act?: () => void; change?: (d: number) => void; head?: boolean; /** a line on what it does, shown while it's highlighted (`keep`: always) */ note?: string | (() => string); keep?: boolean; /** takes effect when a square's next loaded */ next?: boolean; /** the size of a setting, not of a way on */ small?: boolean }
 let items: Item[] = [];
 let sel = 0;
 let menuPage: 'main' | 'settings' | 'flair' | 'powers' | 'cloud' | 'share' | 'hunts' | 'crew' = 'main';
@@ -2381,13 +2381,20 @@ const selectable = (i: number) => !!items[i] && !items[i].head;
 function stepSel(d: number) {
   for (let k = 0; k < items.length; k++) { sel = (sel + d + items.length) % items.length; if (selectable(sel)) return; }
 }
+/** what's said of a row while it's highlighted. (Before you've loaded anything, everything's for the next square) */
+const noteOf = (it: Item) => [typeof it.note === 'function' ? it.note() : it.note, it.next && !setup ? '<i>Applies next square.</i>' : ''].filter(Boolean).join(' ');
 function drawMenu() {
   const list = menu.querySelector<HTMLElement>('.mlist')!;
   list.innerHTML = '';
   if (!selectable(sel)) stepSel(1);
   items.forEach((it, i) => {
     if (it.head) { list.appendChild(h(`<div class="mhead">${it.label}</div>`)); return; }
-    const d = h(`<div class="mitem${i === sel ? ' sel' : ''}${it.change || it.small ? ' opt' : ''}"><span>${it.label}${it.note ? `<small>${it.note}</small>` : ''}</span>${it.value ? `<span class="mv">${it.change ? '<b class="marr" data-d="-1">◀</b>' : ''}${it.value()}${it.change ? '<b class="marr" data-d="1">▶</b>' : ''}</span>` : ''}</div>`);
+    const d = h(`<div class="mitem${i === sel ? ' sel' : ''}${it.change || it.small ? ' opt' : ''}${it.keep ? ' keep' : ''}"><span>${it.label}${noteOf(it) ? `<small>${noteOf(it)}</small>` : ''}</span>${it.value ? `<span class="mv">${it.change ? '<b class="marr" data-d="-1">◀</b>' : ''}${it.value()}${it.change ? '<b class="marr" data-d="1">▶</b>' : ''}</span>` : ''}</div>`);
+    // (a mouse over a row highlights it, as the keys do. One that's really moved: the list scrolls under it too)
+    d.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse' || sel === i || (!e.movementX && !e.movementY)) return;
+      sel = i; list.querySelector('.mitem.sel')?.classList.remove('sel'); d.classList.add('sel');
+    });
     d.addEventListener('click', (e) => {
       sel = i;
       if (it.act) it.act();
@@ -2397,7 +2404,7 @@ function drawMenu() {
     });
     list.appendChild(d);
   });
-  menu.querySelector<HTMLElement>('.mtitle')!.textContent = menuPage === 'settings' ? 'SETTINGS' : menuPage === 'flair' ? 'FLAIR' : menuPage === 'crew' ? 'YOUR CREW' : menuPage === 'powers' ? 'POWER-UPS' : menuPage === 'cloud' ? 'SYNC DEVICES' : menuPage === 'share' ? 'SHARE' : menuPage === 'hunts' ? 'PHOTO HUNTS' : 'PAUSED';
+  menu.querySelector<HTMLElement>('.mtitle')!.textContent = menuPage === 'settings' ? 'SETTINGS' : menuPage === 'flair' ? 'FLAIR' : menuPage === 'crew' ? 'YOUR CREW' : menuPage === 'powers' ? 'POWER-UPS' : menuPage === 'cloud' ? 'CLOUD SAVE' : menuPage === 'share' ? 'SHARE' : menuPage === 'hunts' ? 'PHOTO HUNTS' : 'PAUSED';
   menu.classList.toggle('settings', menuPage !== 'main');
   menu.classList.toggle('flairpage', menuPage === 'flair');
   menu.querySelector<HTMLElement>('.msub')!.textContent = setup ? 'before you skate' : here.name;
@@ -2440,8 +2447,8 @@ function buildMenu(page: typeof menuPage) {
       { label: 'RESUME', act: () => { autoFull(); setPaused(false); } },
       { label: 'STREET MAP', act: () => showMap(true) },
       ...(guide ? [{ label: 'FIELD GUIDE', value: () => (guide ? `${guide.found}/${guide.total}` : ''), act: () => openGuide() }] : []),
-      ...(photos ? [{ label: 'PHOTO HUNTS ▸', value: () => (photos?.quests.length ? `ON ${photos.quests.length} OF ${HUNTS}` : ''), act: () => openPage('hunts') }] : []),
-      ...(recruits && (recruits.crew.length || recruits.favour || gangs?.count) ? [{ label: 'CREW ▸', value: () => (recruits?.favour ? 'A FAVOUR TO DO' : `${recruits?.mates.count ?? 0} WITH YOU`), act: () => { crewMsg = ''; openPage('crew'); } }] : []),
+      ...(photos ? [{ label: 'PHOTO HUNTS ▸', value: () => (photos?.quests.length ? `${photos.quests.length}/${HUNTS} ACTIVE` : ''), act: () => openPage('hunts') }] : []),
+      ...(recruits && (recruits.crew.length || recruits.favour || gangs?.count) ? [{ label: 'CREW ▸', value: () => (recruits?.favour ? 'FAVOUR ACTIVE' : `${recruits?.mates.count ?? 0} RIDING`), act: () => { crewMsg = ''; openPage('crew'); } }] : []),
       { label: "WHAT'S THIS?", act: () => startViewPick() },
       ...(powers ? [{ label: 'POWER-UPS ▸', value: () => powers?.free ? 'FREE SKATE' : `${powers?.points ?? 0} PTS`, act: () => { powerMsg = ''; buildMenu('powers'); sel = 0; drawMenu(); } }] : []),
       { label: 'YOU', head: true },
@@ -2460,11 +2467,11 @@ function buildMenu(page: typeof menuPage) {
   } else if (page === 'powers') {
     const pw = powers;
     items = [
-      { label: !pw ? 'OFF' : pw.free ? 'FREE SKATE · EVERYTHING UNLOCKED · SWITCH THEM ON AND OFF' : `${powerMsg || `${pw.points} PTS TO SPEND`} · TAG 1 · PIECE 3 · TRADE AT THE SHOPS`, head: true },
+      { label: !pw ? 'OFF' : pw.free ? 'FREE SKATE · ALL UNLOCKED' : `${powerMsg || `${pw.points} PTS`} · TAG +1 · PIECE +3 · SPEND IN SHOPS`, head: true },
       ...POWERS.map((p) => ({
         label: p.name,
         // what it does, or (not had yet) where it's sold: choosing it then flags the nearest one
-        note: pw?.owned.has(p.id) ? p.blurb : `${p.blurb} · ${stores?.soldAt(p.id).join(', ') || 'not sold here'}`,
+        note: pw?.owned.has(p.id) ? p.blurb : `${p.blurb} ${stores?.soldAt(p.id).length ? `Sold at: ${stores.soldAt(p.id).join(', ')}` : 'Not sold in this square.'}`,
         value: () => pw?.menuValue(p) ?? '—',
         act: () => {
           if (!pw) return;
@@ -2482,12 +2489,12 @@ function buildMenu(page: typeof menuPage) {
     const R = recruits, go = R && session ? R.goal(session.player.pos) : null;
     items = [
       ...(R?.favour ? [
-        { label: 'DOING A FAVOUR', head: true },
-        { label: esc(R.task), note: go ? 'choose it to put your waypoint there' : '', act: () => { if (go) { setWaypoint({ x: go.x, z: go.z }); setPaused(false); } } },
-        { label: 'DROP IT', small: true, act: () => { R.drop(); buildMenu('crew'); } },
+        { label: 'ACTIVE FAVOUR', head: true },
+        { label: esc(R.task), note: go ? 'Set waypoint.' : '', act: () => { if (go) { setWaypoint({ x: go.x, z: go.z }); setPaused(false); } } },
+        { label: 'ABANDON', small: true, act: () => { R.drop(); buildMenu('crew'); } },
       ] : []),
-      { label: esc(crewMsg) || (R?.crew.length ? 'WHO’S WITH YOU · THREE AT A TIME' : R?.free ? 'SKATE UP TO ONE OF THE CREWS AND ASK THEM ALONG' : 'DO A FAVOUR FOR ONE OF THE CREWS OUT SKATING'), head: true },
-      ...(R?.crew ?? []).map((m) => ({ label: esc(m.name), note: `${m.crew}${CREWS.find((c) => c.name === m.crew) ? ` · ${CREWS.find((c) => c.name === m.crew)!.motto}` : ''}`, value: () => (m.on ? 'RIDING WITH YOU' : 'AT HOME'), change: () => { crewMsg = R!.toggle(m.id); buildMenu('crew'); } })),
+      { label: esc(crewMsg) || (R?.crew.length ? 'UP TO 3 RIDE WITH YOU' : R?.free ? 'SKATE UP TO A CREW TO RECRUIT' : 'DO A CREW A FAVOUR TO RECRUIT'), head: true },
+      ...(R?.crew ?? []).map((m) => ({ label: esc(m.name), note: `${m.crew}${CREWS.find((c) => c.name === m.crew) ? ` · ${CREWS.find((c) => c.name === m.crew)!.motto}` : ''}`, value: () => (m.on ? 'RIDING' : 'RESTING'), change: () => { crewMsg = R!.toggle(m.id); buildMenu('crew'); } })),
       { label: '◂ BACK', act: () => menuBack() },
     ];
   } else if (page === 'flair') {
@@ -2496,50 +2503,50 @@ function buildMenu(page: typeof menuPage) {
       ...FLAIR_SLOTS.map((slot) => {
         const owned = FLAIR.filter((f) => f.slot === slot && flair.have.includes(f.id)).length, all = FLAIR.filter((f) => f.slot === slot).length;
         return {
-          label: SLOT_NAMES[slot], note: `${owned}/${all}`,
+          label: SLOT_NAMES[slot], note: `${owned}/${all}`, keep: true,
           value: () => { const id = flair.wear.find((w) => FLAIR_BY_ID.get(w)?.slot === slot); return id ? FLAIR_BY_ID.get(id)!.name : owned ? 'NONE' : '—'; },
           change: (d: number) => wearSlot(slot, d),
         };
       }),
-      { label: 'TAKE IT ALL OFF', act: () => { flair.wear = []; saveFlair(flairSeed, flair); session?.player.setLook(crewDef().look); drawMenu(); stillFrame(); } },
+      { label: 'REMOVE ALL', act: () => { flair.wear = []; saveFlair(flairSeed, flair); session?.player.setLook(crewDef().look); drawMenu(); stillFrame(); } },
       { label: '◂ BACK', act: () => menuBack() },
     ];
   } else if (page === 'share') {
-    const to = shareUrl(), what = draft || photos?.quest ? 'a photo to find' : 'this square mile', title = 'Cel Planet', text = draft ? `Can you find where I took this photo? It’s somewhere in ${here.name.split(',')[0]}, in Cel Planet:` : `Skate ${here.name.split(',')[0]} with me in Cel Planet:`;
+    const to = shareUrl(), what = draft || photos?.quest ? 'PHOTO HUNT' : 'THIS SQUARE', title = 'Cel Planet', text = draft ? `Can you find where I took this photo? It’s somewhere in ${here.name.split(',')[0]}, in Cel Planet:` : `Skate ${here.name.split(',')[0]} with me in Cel Planet:`;
     const S = shareOpts, turn = <K extends keyof typeof S>(k: K, l: readonly (typeof S)[K][]) => (d: number) => { S[k] = l[cycle(l.length, l.indexOf(S[k]), d)]; buildMenu('share'); };
     const out = (did: string) => { shareMsg = did; if (menuPage === 'share') { buildMenu('share'); drawMenu(); } };
     items = [
-      { label: esc(shareMsg || `A LINK TO ${what.toUpperCase()}, WITH:`), head: true },
-      { label: 'MODE', note: S.mode === 'theirs' ? 'whichever they usually play' : '', value: () => ({ theirs: 'THEIR CHOICE', game: 'GAME', free: 'FREE SKATE' })[S.mode], change: turn('mode', ['theirs', 'game', 'free']) },
-      { label: 'STARTING', note: draft && S.start === 'here' ? 'that gives the photo away: it’s where you’re standing' : '', value: () => (S.start === 'here' ? 'RIGHT WHERE I AM' : 'THE USUAL PLACE'), change: turn('start', ['here', 'usual']) },
-      { label: 'TIME OF DAY', value: () => ({ theirs: 'THEIR SETTING', day: 'DAY', sunset: 'SUNSET', night: 'NIGHT' })[S.time], change: turn('time', ['theirs', 'day', 'sunset', 'night']) },
-      ...(hud.waypoint ? [{ label: 'MY WAYPOINT', value: () => (S.way ? 'ON' : 'OFF'), change: turn('way', [true, false]) }] : []),
-      ...(!draft && photos?.quest ? [{ label: 'THE PHOTO I’M LOOKING FOR', value: () => (S.hunt ? 'ON' : 'OFF'), change: turn('hunt', [true, false]) }] : []),
+      { label: esc(shareMsg || `SHARE ${what}`), head: true },
+      { label: 'MODE', value: () => ({ theirs: 'PLAYER’S CHOICE', game: 'GAME', free: 'FREE SKATE' })[S.mode], change: turn('mode', ['theirs', 'game', 'free']) },
+      { label: 'START POINT', note: draft && S.start === 'here' ? 'Spoiler: drops them right at the photo spot.' : '', value: () => (S.start === 'here' ? 'MY LOCATION' : 'DEFAULT'), change: turn('start', ['here', 'usual']) },
+      { label: 'TIME OF DAY', value: () => ({ theirs: 'PLAYER’S CHOICE', day: 'DAY', sunset: 'SUNSET', night: 'NIGHT' })[S.time], change: turn('time', ['theirs', 'day', 'sunset', 'night']) },
+      ...(hud.waypoint ? [{ label: 'INCLUDE WAYPOINT', value: () => (S.way ? 'ON' : 'OFF'), change: turn('way', [true, false]) }] : []),
+      ...(!draft && photos?.quest ? [{ label: 'INCLUDE PHOTO HUNT', value: () => (S.hunt ? 'ON' : 'OFF'), change: turn('hunt', [true, false]) }] : []),
       { label: ' ', head: true },
-      ...('share' in navigator ? [{ label: 'SEND…', note: 'messages, mail, whatever’s on this device', act: () => { void sendOut(title, text, to).then((r) => { if (r === 'no') void copyText(to).then((ok) => out(ok ? 'COPIED THE LINK INSTEAD' : 'COULDN’T SEND IT')); else if (r === 'sent') out('SENT'); }); } }] : []),
-      { label: 'EMAIL IT', act: () => { mailOut(draft ? 'Find this photo in Cel Planet' : `Skate ${here.name.split(',')[0]} in Cel Planet`, `${text}\n\n${to}\n`); out('IN YOUR EMAIL'); } },
-      { label: 'COPY LINK', act: () => { void copyText(to).then((ok) => { if (ok) out('LINK COPIED'); else if (input.lastDevice === 'gamepad') out('THE BROWSER WANTS A KEY OR A CLICK TO COPY'); else prompt('Copy this link:', to); }); } },
+      ...('share' in navigator ? [{ label: 'SEND…', act: () => { void sendOut(title, text, to).then((r) => { if (r === 'no') void copyText(to).then((ok) => out(ok ? 'LINK COPIED' : 'SEND FAILED')); else if (r === 'sent') out('SENT'); }); } }] : []),
+      { label: 'EMAIL', act: () => { mailOut(draft ? 'Find this photo in Cel Planet' : `Skate ${here.name.split(',')[0]} in Cel Planet`, `${text}\n\n${to}\n`); out('EMAIL OPENED'); } },
+      { label: 'COPY LINK', act: () => { void copyText(to).then((ok) => { if (ok) out('LINK COPIED'); else if (input.lastDevice === 'gamepad') out('PRESS A KEY OR CLICK TO COPY'); else prompt('Copy this link:', to); }); } },
       { label: '◂ BACK', act: () => menuBack() },
     ];
   } else if (page === 'hunts') {
     const n = photos?.waiting().length ?? 0, last = draft;
     items = [
-      { label: esc(huntMsg) || (n ? `${n} HIDDEN HERE BY OTHER PLAYERS` : 'NOBODY’S HIDDEN ONE HERE THAT YOU HAVEN’T FOUND'), head: true },
-      ...(photos?.quest ? [{ label: photos.quests.length > 1 ? 'SEE YOUR PHOTOS' : 'SEE THE PHOTO', note: photos.full ? 'three’s as many as you can look for at once' : 'what you’re looking for: you can be after three at once', value: () => `${photos?.quests.length} OF ${HUNTS}`, act: () => { setPaused(false); photos?.show(); } }] : []),
-      ...(n && !photos?.full ? [{ label: photos?.quest ? 'FIND ANOTHER' : 'FIND ONE', note: 'or ask anybody with a camera: some of theirs are players’ too', act: () => { const l = photos?.waiting().sort(() => Math.random() - 0.5) ?? []; setPaused(false); if (photos?.play(l)) photos.show(); } }] : []),
-      ...(photos?.composing ? [{ label: 'PUT THE CAMERA AWAY', act: () => { photos?.compose(false); setPaused(false); } }] : []),
-      ...(!photos?.composing ? [{ label: 'HIDE ONE', note: 'take a photo from anywhere you can stand, for others to find the spot', act: () => { draft = null; setPaused(false); photos?.compose(); } }] : []),
+      { label: esc(huntMsg) || (n ? `${n} TO FIND IN THIS SQUARE` : 'NO NEW HUNTS IN THIS SQUARE'), head: true },
+      ...(photos?.quest ? [{ label: 'ACTIVE HUNTS', note: photos.full ? 'Hunt log full. Find one to free a slot.' : '', value: () => `${photos?.quests.length}/${HUNTS}`, act: () => { setPaused(false); photos?.show(); } }] : []),
+      ...(n && !photos?.full ? [{ label: 'START A HUNT', note: 'Photographers around town hand them out too.', act: () => { const l = photos?.waiting().sort(() => Math.random() - 0.5) ?? []; setPaused(false); if (photos?.play(l)) photos.show(); } }] : []),
+      ...(photos?.composing ? [{ label: 'CLOSE CAMERA', act: () => { photos?.compose(false); setPaused(false); } }] : []),
+      ...(!photos?.composing ? [{ label: 'CREATE A HUNT', note: 'Snap a photo. Other players track down the spot.', act: () => { draft = null; setPaused(false); photos?.compose(); } }] : []),
       ...(last ? [
-        ...(cloud.available ? [{ label: cloud.signedIn ? 'POST YOUR LAST PHOTO' : 'SIGN IN TO POST YOUR PHOTO', act: () => { if (cloud.signedIn) void postHunt(last); else openCloud(false); } }] : []),
-        { label: 'SEND YOUR LAST PHOTO ▸', act: () => openPage('share') },
+        ...(cloud.available ? [{ label: cloud.signedIn ? 'POST LAST PHOTO' : 'SIGN IN TO POST', act: () => { if (cloud.signedIn) void postHunt(last); else openCloud(false); } }] : []),
+        { label: 'SHARE LAST PHOTO ▸', act: () => openPage('share') },
       ] : []),
-      { label: 'YOUR NAME APPEARS AS', note: 'a made-up one: it’s all other players ever see of you. Change it for another', value: () => nameOf(myName()), change: () => { newName(); if (draft) draft.who = myName(); } },
-      ...(cloud.signedIn ? [{ label: `YOURS, ANYWHERE · ${myHunts?.length ?? '…'}/10`, head: true }, ...(myHunts ?? []).map((h) => ({
-        label: esc(placeOf(h)), small: true, note: huntSure === h.id ? 'PRESS AGAIN TO TAKE IT DOWN' : 'choose it to take it down', value: () => `FOUND ${h.found}×`,
+      { label: 'PUBLIC NAME', note: 'The only thing other players see. Change it to reroll.', value: () => nameOf(myName()), change: () => { newName(); if (draft) draft.who = myName(); } },
+      ...(cloud.signedIn ? [{ label: `YOUR HUNTS · ${myHunts?.length ?? '…'}/10`, head: true }, ...(myHunts ?? []).map((h) => ({
+        label: esc(placeOf(h)), small: true, note: huntSure === h.id ? 'Press again to delete.' : 'Delete this hunt.', value: () => `FOUND ${h.found}×`,
         act: () => {
           if (huntSure !== h.id) { huntSure = h.id; buildMenu('hunts'); return; }
           huntSure = '';
-          void cloud.act((f) => f.drop(h.id)).then((bad) => { huntMsg = bad ?? 'TAKEN DOWN'; if (!bad) { myHunts = myHunts?.filter((o) => o !== h) ?? null; forgetHunts(); } redraw('hunts'); });
+          void cloud.act((f) => f.drop(h.id)).then((bad) => { huntMsg = bad ?? 'HUNT DELETED'; if (!bad) { myHunts = myHunts?.filter((o) => o !== h) ?? null; forgetHunts(); } redraw('hunts'); });
         },
       }))] : []),
       { label: '◂ BACK', act: () => menuBack() },
@@ -2547,33 +2554,33 @@ function buildMenu(page: typeof menuPage) {
   } else if (page === 'cloud') {
     const on = cloud.signedIn, word = cloud.word || (cloud.state === 'busy' ? 'SYNCING…' : '');
     items = [
-      { label: on ? esc(cloud.email) : 'OPTIONAL · THE GAME PLAYS THE SAME WITHOUT', head: true },
+      { label: on ? esc(cloud.email) : 'OPTIONAL · NO ACCOUNT NEEDED TO PLAY', head: true },
       ...(on ? [
-        { label: 'SYNC NOW', note: esc(word), value: () => (cloud.state === 'busy' ? '…' : cloud.at ? ago(cloud.at) : ''), act: () => { void cloud.sync(); } },
-        { label: 'SIGN OUT', note: 'your progress stays on this device', act: () => { void cloud.signOut(); } },
-        { label: sure ? 'SURE? PRESS AGAIN TO DELETE' : 'DELETE CLOUD SAVE', note: 'the save online and your account here; your progress stays on this device', act: () => { if (sure) { sure = false; void cloud.remove(); } else { sure = true; buildMenu('cloud'); } } },
+        { label: 'SYNC NOW', note: esc(word), keep: true, value: () => (cloud.state === 'busy' ? '…' : cloud.at ? ago(cloud.at) : ''), act: () => { void cloud.sync(); } },
+        { label: 'SIGN OUT', note: 'Progress stays on this device.', act: () => { void cloud.signOut(); } },
+        { label: sure ? 'PRESS AGAIN TO DELETE' : 'DELETE CLOUD SAVE', note: 'Erases your online save and account. This device keeps its progress.', act: () => { if (sure) { sure = false; void cloud.remove(); } else { sure = true; buildMenu('cloud'); } } },
       ] : [
-        { label: 'SIGN IN WITH GOOGLE', note: esc(word || 'the same points, power-ups, tags, map, field guide, flair, favorites and routes on every device you sign in on'), act: () => { void cloud.signIn(); } },
+        { label: 'SIGN IN WITH GOOGLE', note: esc(word || 'Carry your progress across devices.'), keep: !!word, act: () => { void cloud.signIn(); } },
       ]),
-      { label: 'PRIVACY ↗', small: true, note: 'what’s kept: your save, and the email, name and picture Google signs you in with. No other player can see them', act: () => { window.open('privacy.html', '_blank', 'noopener'); } },
+      { label: 'PRIVACY ↗', small: true, keep: true, note: 'Stores your save plus your Google name, email and photo. Hidden from other players.', act: () => { window.open('privacy.html', '_blank', 'noopener'); } },
       { label: '◂ BACK', act: () => menuBack() },
     ];
   } else {
     items = [
       { label: 'GAMEPLAY', head: true },
-      { label: 'BOOST', value: () => (TUNE.boost === 1 ? 'CLASSIC' : `${TUNE.boost}× LONGER`), change: (d) => { settings.boost = cycle(BOOST_LEVELS.length, settings.boost, d); TUNE.boost = BOOST_LEVELS[settings.boost]; save(); } },
-      { label: 'MODE', note: 'GAME: earn power-ups by tagging and trade at the shops; FREE SKATE: all of them from the start (from the next square)', value: () => (settings.free ? 'FREE SKATE' : 'GAME'), change: () => { settings.free = !settings.free; save(); drawModes(); } },
-      { label: 'MAPS', note: 'FULL: wait for all the detail (you can still skip the wait); QUICK: always skip it, for a square in seconds with some walls, parks, rides and monuments missing', value: () => (settings.quick ? 'QUICK' : 'FULL'), change: () => { settings.quick = !settings.quick; save(); } },
-      { label: 'ROOMS INSIDE', note: 'arcades, stations, malls, bowling alleys, libraries, skate halls, picture houses, garages, a secret or two and more to skate into, cut into real buildings (from the next square)', value: () => (settings.rooms ? 'ON' : 'OFF'), change: () => { settings.rooms = !settings.rooms; save(); } },
-      { label: 'HELP TIPS', value: () => HELP_NAMES[settings.helpers] ?? 'ON', change: (d) => { settings.helpers = cycle(HELP_NAMES.length, settings.helpers, d); hud.helpers = settings.helpers; save(); } },
-      ...(touchy() && !input.pad.seen ? [] : [{ label: 'KEY HINTS', value: () => (settings.keyHints ? 'ON' : 'OFF'), change: () => { settings.keyHints = !settings.keyHints; save(); drawKeyHints(); } }]),
-      { label: 'NAME TAGS', value: () => (settings.sights ? 'ON' : 'OFF'), change: () => { settings.sights = !settings.sights; if (sights) sights.enabled = settings.sights; save(); } },
+      { label: 'BOOST', note: 'Burn time and recharge speed.', value: () => `${TUNE.boost}×`, change: (d) => { settings.boost = cycle(BOOST_LEVELS.length, settings.boost, d); TUNE.boost = BOOST_LEVELS[settings.boost]; save(); } },
+      { label: 'MODE', next: true, note: () => (settings.free ? 'Every power-up unlocked.' : 'Tag walls. Earn points. Buy power-ups.'), value: () => (settings.free ? 'FREE SKATE' : 'GAME'), change: () => { settings.free = !settings.free; save(); drawModes(); } },
+      { label: 'MAP DETAIL', note: () => (settings.quick ? 'Loads in seconds. Some parks, rides and monuments missing.' : 'The full city. Takes longer to load.'), value: () => (settings.quick ? 'QUICK' : 'FULL'), change: () => { settings.quick = !settings.quick; save(); } },
+      { label: 'INTERIORS', next: true, note: 'Skate into arcades, malls, stations and more.', value: () => (settings.rooms ? 'ON' : 'OFF'), change: () => { settings.rooms = !settings.rooms; save(); } },
+      { label: 'TIPS', value: () => HELP_NAMES[settings.helpers] ?? 'ON', change: (d) => { settings.helpers = cycle(HELP_NAMES.length, settings.helpers, d); hud.helpers = settings.helpers; save(); } },
+      ...(touchy() && !input.pad.seen ? [] : [{ label: 'CONTROL HINTS', value: () => (settings.keyHints ? 'ON' : 'OFF'), change: () => { settings.keyHints = !settings.keyHints; save(); drawKeyHints(); } }]),
+      { label: 'LANDMARK NAMES', value: () => (settings.sights ? 'ON' : 'OFF'), change: () => { settings.sights = !settings.sights; if (sights) sights.enabled = settings.sights; save(); } },
       { label: 'CONTROLS', head: true },
-      { label: 'LAYOUT', value: () => input.layout.name, change: (d) => { settings.keys = cycle(LAYOUTS.length, settings.keys, d); input.layout = LAYOUTS[settings.keys]; save(); } },
-      { label: 'CAMERA', value: () => ['CLOSE', 'NORMAL', 'WIDE'][settings.cam], change: (d) => { settings.cam = cycle(3, settings.cam, d); save(); if (session) session.camera.zoom = [0.8, 1, 1.3][settings.cam]; } },
-      { label: 'INVERT CAMERA Y', value: () => (settings.invertY ? 'ON' : 'OFF'), change: () => { settings.invertY = !settings.invertY; input.invertY = settings.invertY; save(); } },
+      { label: 'KEY LAYOUT', value: () => input.layout.name, change: (d) => { settings.keys = cycle(LAYOUTS.length, settings.keys, d); input.layout = LAYOUTS[settings.keys]; save(); } },
+      { label: 'CAMERA DISTANCE', value: () => ['CLOSE', 'NORMAL', 'FAR'][settings.cam], change: (d) => { settings.cam = cycle(3, settings.cam, d); save(); if (session) session.camera.zoom = [0.8, 1, 1.3][settings.cam]; } },
+      { label: 'INVERT Y-AXIS', value: () => (settings.invertY ? 'ON' : 'OFF'), change: () => { settings.invertY = !settings.invertY; input.invertY = settings.invertY; save(); } },
       ...(input.pad.seen ? [
-        { label: 'STICK CAMERA', value: () => ['SLOW', 'NORMAL', 'FAST'][settings.stick] ?? 'NORMAL', change: (d: number) => { settings.stick = cycle(3, settings.stick, d); input.stickSpeed = STICKS[settings.stick]; save(); } },
+        { label: 'STICK SENSITIVITY', value: () => ['LOW', 'NORMAL', 'HIGH'][settings.stick] ?? 'NORMAL', change: (d: number) => { settings.stick = cycle(3, settings.stick, d); input.stickSpeed = STICKS[settings.stick]; save(); } },
         { label: 'RUMBLE', value: () => (settings.shake ? 'ON' : 'OFF'), change: () => { settings.shake = input.shake = !settings.shake; save(); input.rumble(0.6, 160); } },
       ] : []),
       ...(canFull() ? [{ label: 'FULLSCREEN', value: () => (isFull() ? 'ON' : 'OFF'), change: () => {
@@ -2583,29 +2590,29 @@ function buildMenu(page: typeof menuPage) {
       } }] : []),
       { label: 'GRAPHICS', head: true },
       { label: 'QUALITY', value: () => (settings.quality ? 'HIGH' : 'LOW'), change: () => { settings.quality = settings.quality ? 0 : 1; save(); resetPR(); postFor(); post.setSize(); fauna?.setQuality(settings.quality); } },
-      { label: 'RAIN SHOWERS', value: () => (settings.rain ? 'NOW AND THEN' : 'OFF'), change: () => { settings.rain = !settings.rain; save(); if (weather) { weather.on = rainOn(); weather.update(0, session!); overcast.put(); } } },
-      { label: 'VIEW DISTANCE', value: () => VIEW_NAMES[settings.view] ?? 'FAR', change: (d) => { settings.view = cycle(VIEW_NAMES.length, settings.view, d); save(); applyTime(); applyCull(); } },
-      { label: 'DETAIL DISTANCE', value: () => DETAIL_NAMES[settings.detailDist] ?? 'ALL', change: (d) => { settings.detailDist = cycle(DETAIL_NAMES.length, settings.detailDist, d); save(); applyCull(); } },
-      { label: 'MEMORY SAVER', note: 'next square', value: () => (settings.lean ? 'ON' : 'OFF'), change: () => { settings.lean = !settings.lean; save(); } },
-      { label: 'ROOMS IN WINDOWS', note: 'somebody’s home behind every pane, to look in on as you pass (from the next square)', value: () => (settings.windows ? 'ON' : 'OFF'), change: () => { settings.windows = !settings.windows; save(); } },
-      { label: 'LIGHT GRAPHICS', note: 'for phones short of memory: smaller textures, no cast shadows (from the next square)', value: () => (settings.safe ? 'ON' : 'OFF'), change: () => { settings.safe = settings.safe ? 0 : 1; save(); } },
-      { label: 'FPS MONITOR', value: () => (settings.fps ? 'ON' : 'OFF'), change: () => { fps.on = settings.fps = !settings.fps; save(); } },
-      { label: 'PERFORMANCE LOG', note: plog.can ? 'writes down the frame rate and what’s being drawn, once a second, into a file you choose, as you skate. It goes nowhere else' : 'writes down the frame rate and what’s being drawn, once a second, on this device only. Switch it on, skate about, then save it', value: () => (settings.log ? 'ON' : 'OFF'), change: () => { void logSwitch(); } },
-      ...(settings.log && plog.can ? [{ label: 'LOG FILE', small: true, note: plog.state === 'ok' ? `${plog.called}: added to twice a minute, and whenever you pause` : plog.state === 'ask' ? `${plog.called}: the browser wants to know it’s all right to go on with it` : plog.state === 'bad' ? `${plog.called} can’t be written to. Nothing’s lost: choose another, and what it hasn’t got goes into that` : 'choose one, and it’s kept up to date by itself',
-        value: () => ({ ok: 'UP TO DATE', ask: 'ALLOW', bad: 'CHOOSE ANOTHER', none: 'CHOOSE' })[plog.state], act: () => { void (plog.state === 'ask' ? plog.allow() : plog.state === 'ok' ? plog.flush() : plog.choose()); } }] : []),
+      { label: 'RAIN', value: () => (settings.rain ? 'ON' : 'OFF'), change: () => { settings.rain = !settings.rain; save(); if (weather) { weather.on = rainOn(); weather.update(0, session!); overcast.put(); } } },
+      { label: 'VIEW DISTANCE', note: 'How far the city draws. Lower runs faster.', value: () => VIEW_NAMES[settings.view] ?? 'FAR', change: (d) => { settings.view = cycle(VIEW_NAMES.length, settings.view, d); save(); applyTime(); applyCull(); } },
+      { label: 'DETAIL DISTANCE', note: 'How far small props draw. Lower runs faster.', value: () => DETAIL_NAMES[settings.detailDist] ?? 'ALL', change: (d) => { settings.detailDist = cycle(DETAIL_NAMES.length, settings.detailDist, d); save(); applyCull(); } },
+      { label: 'MEMORY SAVER', next: true, note: 'Recommended on phones.', value: () => (settings.lean ? 'ON' : 'OFF'), change: () => { settings.lean = !settings.lean; save(); } },
+      { label: 'WINDOW INTERIORS', next: true, note: 'Living, lit rooms behind the glass.', value: () => (settings.windows ? 'ON' : 'OFF'), change: () => { settings.windows = !settings.windows; save(); } },
+      { label: 'PERFORMANCE MODE', next: true, note: 'Lighter textures, no cast shadows.', value: () => (settings.safe ? 'ON' : 'OFF'), change: () => { settings.safe = settings.safe ? 0 : 1; save(); } },
+      { label: 'FPS COUNTER', value: () => (settings.fps ? 'ON' : 'OFF'), change: () => { fps.on = settings.fps = !settings.fps; save(); } },
+      { label: 'PERFORMANCE LOG', note: plog.can ? 'Records performance to a file you pick. Never uploaded.' : 'Records performance on this device. Never uploaded.', value: () => (settings.log ? 'ON' : 'OFF'), change: () => { void logSwitch(); } },
+      ...(settings.log && plog.can ? [{ label: 'LOG FILE', small: true, note: plog.state === 'ok' ? `Saving to ${esc(plog.called)}` : plog.state === 'ask' ? `Needs permission to keep writing to ${esc(plog.called)}` : plog.state === 'bad' ? `Can’t reach ${esc(plog.called)}. Pick a new file to keep recording.` : 'Saves automatically as you skate.',
+        value: () => ({ ok: 'AUTOSAVE ON', ask: 'ALLOW', bad: 'PICK A FILE', none: 'PICK A FILE' })[plog.state], act: () => { void (plog.state === 'ask' ? plog.allow() : plog.state === 'ok' ? plog.flush() : plog.choose()); } }] : []),
       ...(logged && plog.state !== 'ok' ? [
-        { label: 'SAVE THE LOG', small: true, note: 'a text file, to send to whoever’s asked for it. It says what sort of device this is and where in the game you skated, and nothing about you', value: () => (logged < 90 ? `${logged} SECONDS` : `${Math.round(logged / 60)} MINUTES`), act: () => { void plog.file().then(handOver); } },
-        { label: 'EMPTY THE LOG', small: true, act: () => { void plog.clear().then(countLog); } },
+        { label: 'EXPORT LOG', small: true, note: 'Includes device specs and in-game locations. Nothing personal.', value: () => (logged < 90 ? `${logged} SEC` : `${Math.round(logged / 60)} MIN`), act: () => { void plog.file().then(handOver); } },
+        { label: 'CLEAR LOG', small: true, act: () => { void plog.clear().then(countLog); } },
       ] : []),
       { label: 'TIME OF DAY', value: () => (settings.time === 'live' ? 'LOCAL' : settings.time.toUpperCase()), change: (d) => { settings.time = TIMES[cycle(TIMES.length, TIMES.indexOf(settings.time), d)]; save(); applyTime(); drawTimes(); if (session) setLink(here.lat, here.lon, here.name); } },
       { label: 'AUDIO', head: true },
       { label: 'SOUND', value: () => (settings.sound ? 'ON' : 'OFF'), change: () => { settings.sound = !settings.sound; save(); applyVolumes(); } },
       { label: 'MUSIC', value: () => bar(settings.music), change: vol('music') },
       { label: 'SFX', value: () => bar(settings.sfx), change: vol('sfx') },
-      { label: 'VOICES', note: 'passers-by, shopkeepers and the rest, chattering in a language of their own', value: () => (settings.voices ? 'ON' : 'OFF'), change: () => { settings.voices = !settings.voices; save(); applyVolumes(); } },
-      { label: 'TUNE', value: () => walkman?.track.title ?? '—', change: (d) => { if (d < 0) walkman?.prev(); else walkman?.next(); if (paused) { walkman?.seq?.hold(true); audio?.suspend(); } } },
+      { label: 'VOICES', note: 'Street chatter.', value: () => (settings.voices ? 'ON' : 'OFF'), change: () => { settings.voices = !settings.voices; save(); applyVolumes(); } },
+      { label: 'TRACK', value: () => walkman?.track.title ?? '—', change: (d) => { if (d < 0) walkman?.prev(); else walkman?.next(); if (paused) { walkman?.seq?.hold(true); audio?.suspend(); } } },
       { label: ' ', head: true },
-      ...(cloud.available ? [{ label: 'SYNC DEVICES ▸', small: true, value: () => (cloud.signedIn || cloud.wanted ? (cloud.state === 'error' ? 'WAITING' : cloud.state === 'off' ? 'OFF' : 'ON') : 'OFF'), act: () => openCloud(false) }] : []),
+      ...(cloud.available ? [{ label: 'CLOUD SAVE ▸', small: true, value: () => (cloud.signedIn || cloud.wanted ? (cloud.state === 'error' ? 'RETRYING' : cloud.state === 'off' ? 'OFF' : 'ON') : 'OFF'), act: () => openCloud(false) }] : []),
       { label: '◂ BACK', act: () => menuBack() },
     ];
     // before a square is loaded it's the graphics that matter: those first
@@ -2646,7 +2653,7 @@ const selInView = () => menu.querySelector('.mitem.sel')?.scrollIntoView({ block
 /** back out of a sub-page, or resume from the main page */
 function menuBack() {
   if (menuPage === 'cloud' && setup && cloudFromGlobe) { showSetup(false); return; }
-  if (menuPage === 'cloud') { buildMenu('settings'); sel = items.findIndex((it) => it.label.startsWith('SYNC DEVICES')); drawMenu(); menu.querySelector('.mitem.sel')?.scrollIntoView({ block: 'nearest' }); return; }
+  if (menuPage === 'cloud') { buildMenu('settings'); sel = items.findIndex((it) => it.label.startsWith('CLOUD SAVE')); drawMenu(); menu.querySelector('.mitem.sel')?.scrollIntoView({ block: 'nearest' }); return; }
   if (setup) { showSetup(false); return; }
   if (menuPage === 'share' || menuPage === 'hunts' || menuPage === 'crew') { const was = menuPage === 'share' ? 'SHARE' : menuPage === 'crew' ? 'CREW' : 'PHOTO HUNTS'; buildMenu('main'); sel = Math.max(0, items.findIndex((it) => it.label.startsWith(was))); drawMenu(); selInView(); return; }
   if (menuPage === 'settings' || menuPage === 'flair' || menuPage === 'powers') {

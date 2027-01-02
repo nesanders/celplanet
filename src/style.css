@@ -181,7 +181,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
   display: flex; align-items: center; gap: 10px; min-height: 4px; }
 .mhead::after { content: ''; flex: 1; height: 2px; background: linear-gradient(90deg, rgba(30,227,255,.6), transparent); max-width: 300px; }
 .mhead:first-child { margin-top: 0; }
-.mitem small { display: block; font-family: var(--mono); font-size: 9px; letter-spacing: .5px; opacity: .7; margin-top: 2px; }
+/* (what a row does is said while it's highlighted, and only then) */
+.mitem small { display: none; font-family: var(--mono); font-size: 10px; line-height: 1.35; letter-spacing: .5px; opacity: .85; margin: 2px 0 1px; }
+.mitem.sel small, .mitem.keep small { display: block; }
+.mitem.sel small { color: var(--cream); opacity: 1; }
+.mitem small i { font-style: normal; white-space: nowrap; }
 .mitem .marr { font-weight: normal; display: inline-block; padding: 2px 8px; margin: -2px 2px; border-radius: 4px; cursor: pointer; }
 .mitem .marr:hover { background: var(--yel); color: var(--ink); }
 .mitem.opt { font-size: clamp(13px, 1.6vw, 18px); padding: 4px 18px; }
@@ -189,7 +193,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .menu.setup { background: rgba(18,10,46,.93); }
 .menu.settings .mtitle { font-size: clamp(32px, 5vw, 60px); }
 .menu.settings .msub { margin-bottom: 8px; }
-.menu.settings .mlist { gap: 4px; }
+/* (one width, whatever's highlighted) */
+.menu.settings .mlist { gap: 4px; width: min(540px, 86vw); }
+.menu.flairpage .mlist { width: auto; }
 .menu.settings .mhead { margin-top: 6px; }
 /* (on a phone the list keeps to one side or the top, so you can see what you're putting on) */
 @media (max-width: 760px) and (orientation: portrait) { .menu.flairpage { align-items: flex-start; } .menu.flairpage .mtitle { font-size: 26px; } .menu.flairpage .mitem { padding-top: 3px; padding-bottom: 3px; } .menu.flairpage .mfoot { display: none; } }
@@ -200,10 +206,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* (on a phone there's no room beside the menu: the minimap and what was being said go too) */
 @media (max-width: 760px), (max-height: 520px) { .app-paused .hud .minimap, .app-paused .hud .voice, .app-paused .hud .loc { visibility: hidden; } }
 .mitem { font-size: clamp(16px, 2.3vw, 24px); padding: 7px 20px; color: var(--cream); background: rgba(20,8,43,.75); border: 3px solid var(--ink); transform: skewX(-12deg); cursor: pointer;
-  display: flex; justify-content: space-between; gap: 30px; min-width: min(420px, 86vw); transition: transform .08s, background .08s; }
-.mitem.sel, .mitem:hover { background: var(--mag); color: var(--yel); transform: skewX(-12deg) translateX(12px); box-shadow: 6px 6px 0 var(--ink); }
+  display: flex; justify-content: space-between; gap: clamp(10px, 3vw, 30px); min-width: min(420px, 86vw); transition: transform .08s, background .08s; }
+.mitem.sel { background: var(--mag); color: var(--yel); transform: skewX(-12deg) translateX(12px); box-shadow: 6px 6px 0 var(--ink); }
 .mitem .mv { font-family: var(--mono); font-size: .65em; align-self: center; color: var(--cya); white-space: nowrap; flex: none; }
-.mitem.sel .mv, .mitem:hover .mv { color: var(--cream); }
+.mitem.sel .mv { color: var(--cream); }
 .mfoot { margin-top: 18px; font-family: var(--mono); font-size: 11px; letter-spacing: 1px; opacity: .85; max-width: 560px; line-height: 1.7; text-shadow: 1px 1px 0 var(--ink); }
 .mfoot b { color: var(--yel); font-weight: normal; }
 

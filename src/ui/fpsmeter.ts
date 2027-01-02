@@ -1,4 +1,4 @@
-// Settings > FPS MONITOR: the frame rate and a sparkline of the last few seconds (one step a frame,
+// Settings > FPS COUNTER: the frame rate and a sparkline of the last few seconds (one step a frame,
 // so a dip is a hitch), small, under the place's name.
 
 /** frames kept: three seconds at 60 a second */

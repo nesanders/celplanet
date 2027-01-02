@@ -1,7 +1,7 @@
 // Settings > PERFORMANCE LOG (off unless asked for): a row a second of how fast it's going and what's
 // being asked of the phone, and a line for every frame that took far too long. It's kept on this device,
 // in a store of its own. Where the browser lets a page write to a file you've picked, switching it on asks
-// which, and the log's added to that as it goes, and carried on with next time; elsewhere SAVE THE LOG makes
+// which, and the log's added to that as it goes, and carried on with next time; elsewhere EXPORT LOG makes
 // a file of it. Either way it's your file, to pass on or not. (tools/readlog.mjs reads one.) Nothing says who
 // you are; it does say where in the game you skated.
 

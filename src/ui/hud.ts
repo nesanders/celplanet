@@ -8,7 +8,7 @@ import { MARK, INK, drawPin, drawCan, drawYou, drawSkater, strokeRoute, drawFlag
 import { unseen } from '../game/secrets';
 import type { Uncover } from '../game/uncover';
 
-/** HELP TIPS setting: 0 always, 1 each kind of tip a few times then quiet, 2 never */
+/** TIPS setting: 0 always, 1 each kind of tip a few times then quiet, 2 never */
 export const HELP_NAMES = ['ON', 'LESS', 'OFF'];
 
 /** map colours, shared with the legend */
@@ -107,7 +107,7 @@ export class HUD {
   /** what to call the spray button on the current device */
   sprayKey = 'F';
   jumpKey = 'SPACE';
-  /** HELP TIPS level (see HELP_NAMES) */
+  /** TIPS level (see HELP_NAMES) */
   helpers = 0;
   /** somebody's asking something of you (a photo hunt): goes before the spray prompt */
   ask = '';

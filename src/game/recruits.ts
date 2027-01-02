@@ -141,7 +141,7 @@ export class Recruits implements Actor {
   /** along today, or not: what stopped it, if anything did */
   toggle(id: string): string {
     const m = this.crew.find((q) => q.id === id); if (!m) return '';
-    if (m.on) { m.on = false; this.mates.remove(id); } else if (this.mates.count >= WITH_YOU) return `${WITH_YOU} AT A TIME: SEND SOMEBODY HOME FIRST`; else { m.on = true; this.mates.add(this.rides(m)); }
+    if (m.on) { m.on = false; this.mates.remove(id); } else if (this.mates.count >= WITH_YOU) return `CREW FULL · REST SOMEONE FIRST`; else { m.on = true; this.mates.add(this.rides(m)); }
     this.gangs.maxVisible = 8 - this.mates.count; this.hooks.changed(); return '';
   }
   drop() { const f = this.favour; if (!f) return; if (f.kind === 'photo') this.photos?.endSitting(); else this.clear(); this.hooks.changed(); }

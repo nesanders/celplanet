@@ -314,7 +314,7 @@ calls.
 A square has rooms cut into its real buildings, with open doorways you skate straight through: the
 denser it is the more there are, from 3 in a suburb and 11 in a town to 24 or so in Paris, 33 in
 Shibuya and 44 round Times Square. They're the same rooms in the same places on a phone as on a
-desktop. **ROOMS INSIDE** in the settings turns them off from the next square (`?interiors=0` or `1` overrides it):
+desktop. **INTERIORS** in the settings turns them off from the next square (`?interiors=0` or `1` overrides it):
 
 - **An arcade**: a glass-vaulted walk through a block from one street to the next, shop fronts down
   both sides, benches to grind and planters to dodge down the middle.
@@ -490,9 +490,11 @@ let go.
 
 RESUME, STREET MAP, FIELD GUIDE, PHOTO HUNT (when you're on one), WHAT'S THIS? and POWER-UPS (when trade-ins are on) at the top; then **YOU**
 (TAG MAKER, FLAIR) and **THIS SQUARE** (BACK TO START, FAVORITE, RENAME FAVORITE for one you've starred, COPY LINK, NEW SQUARE MILE); then
-SETTINGS, in four sections: GAMEPLAY (mode, boost, help tips, key hints, name tags), CONTROLS
-(layout, camera, invert Y, fullscreen), GRAPHICS (quality, view and detail distance, memory saver,
-light graphics, time of day) and AUDIO (sound, music, effects, voices, and TUNE, which steps through the tape either way).
+SETTINGS, in four sections: GAMEPLAY (boost, mode, map detail, interiors, tips, control hints, landmark names), CONTROLS
+(key layout, camera distance, invert Y, fullscreen), GRAPHICS (quality, rain, view and detail distance, memory saver,
+window interiors, performance mode, time of day) and AUDIO (sound, music, effects, voices, and TRACK, which steps
+through the tape either way). A row is a name and a value. What it does is a line of a few words (`note` in
+`buildMenu`), shown only while the row's highlighted; `next: true` adds that it takes effect on the next square.
 The same settings open from the select screen, graphics first: ⚙ beside the search box, or ⚙ SETTINGS
 on the card of the place you've picked.
 The footer shows style, best combo, walls and points earned. BACK from a page lands on the row that
@@ -533,7 +535,7 @@ or artwork, a shop or café up close) and a small tag appears over it with what 
 under the street name. Both are kept moderate so a dense old town doesn't chatter: one tag at a time
 and six quiet seconds after each, cards at least 25 s apart and only for landmarks of some size,
 nothing named again within a couple of minutes, and no tags while the camera's swinging round.
-Settings › Gameplay › NAME TAGS turns them off.
+Settings › Gameplay › LANDMARK NAMES turns them off.
 
 Hold **Tab** or **M** (Back/Select on a gamepad; press and hold the minimap on touch or with the
 mouse) and the whole square's street map comes up over the live game, with the walls left to paint,
@@ -581,7 +583,7 @@ street map):
   them.
 
 As you get near a tag or piece spot, a tip at the top of the screen says what it is, which way and
-how far, and how to spray it (stop by the pin, get on the roof). Cans get no tip. **HELP TIPS** in the
+how far, and how to spray it (stop by the pin, get on the roof). Cans get no tip. **TIPS** in the
 pause menu › Settings sets them to ON, LESS (each kind of tip a few times, then quiet) or OFF.
 
 What you've tagged is saved in your browser per square mile, by where each spot is (older saves,
@@ -601,7 +603,7 @@ square with walls of yours but no save of its own starts with the points those w
 browser and an app installed from it can keep separate storage (iPhones and iPads do), and private
 browsing keeps none: the game says so if it can't save.
 
-On a keyboard, **KEY HINTS** (pause menu › Settings, on by default, not offered on touch screens)
+On a keyboard, **CONTROL HINTS** (pause menu › Settings, on by default, not offered on touch screens)
 lists the keys for your layout down the left edge: skating, jumping, boost, tricks, spray, the
 camera, the map, the next tune and pause, plus the MAG power and the ladder while you have them,
 the row lighting up when it's the key to press now.
@@ -889,7 +891,7 @@ an icon. Every wall you've hit shows your current tag.
   the skater (120 m on LOW) is redone every dozen metres, over several frames and swapped in when it's
   finished, and only the skater's own silhouette is made each frame. Every cel-shaded surface looks
   itself up in one of them. Cars, trains and everyone on foot are plain solids pressed flat along the
-  sun's rays, two draw calls in all. Indoors it fades out for the room's own lamps. LIGHT GRAPHICS goes
+  sun's rays, two draw calls in all. Indoors it fades out for the room's own lamps. PERFORMANCE MODE goes
   without, and paints the shadows on the ground instead. The air glows a little toward the sun
   (`post.ts`), using the depth the ink lines already read.
 - **Lines** (`src/world/lines.ts`, scored by `src/game/gaps.ts`): roof-to-roof runs with lift rails,
@@ -1232,7 +1234,7 @@ an icon. Every wall you've hit shows your current tag.
   spread over whatever's paved and take two minutes to dry; by day there's a rainbow opposite the sun. What's in a
   puddle is what's really there: the ground only marks where the water is, and the last pass over the picture follows the
   light back from those pixels, through the picture's own depths, to the neon, the windows and you. 3–5% of a frame while
-  it's wet and nothing when it's dry. RAIN SHOWERS in the settings; off to begin with on phones. `?rain=1` for one right
+  it's wet and nothing when it's dry. RAIN in the settings; off to begin with on phones. `?rain=1` for one right
   away, `?rain=0` for none. Snowy places have snow in the air instead.
 - **Flocks, steam, fireflies**: pigeons by the squareful (`src/sim/flocks.ts`, up to eight flocks of 15–34 on the bigger
   squares and city parks) peck about till you come through too fast, then go up all at once, wheel round over the roofs and come down
@@ -1401,11 +1403,11 @@ until you ask.
   you open that page or have signed in. `src/cloud/config.ts` names the Firebase project (null: the row isn't
   there at all) and `firebase/firestore.rules` are its access rules: each player's save is theirs alone.
   `public/privacy.html` says what's kept; DELETE CLOUD SAVE removes the save and the account.
-- **Players' photo hunts** (`src/game/hunts.ts`, `src/cloud/hunts.ts`): PHOTO HUNTS in the pause menu, HIDE ONE, and
+- **Players' photo hunts** (`src/game/hunts.ts`, `src/cloud/hunts.ts`): PHOTO HUNTS in the pause menu, CREATE A HUNT, and
   TRICK takes a photo from your own eyes, the way you're looking. Pick a clue, then post it for everyone (signed in,
   up to ten at a time) or send it to somebody in a link (no sign-in). A hunt is only numbers: where the camera was,
   which way it looked, a clue from a set list and a made-up name (SUGAR CORGI 90); whoever plays it draws the photo
-  from their own copy of the square, so there's nothing to upload and nothing to moderate. FIND ONE starts one of those
+  from their own copy of the square, so there's nothing to upload and nothing to moderate. START A HUNT starts one of those
   hidden in this square, people with cameras hand them out too, and the globe screen lists the latest from anywhere.
   Finding one pays the same as any photo, and whoever hid it sees how many have.
 - **Landing** (`src/ui/landing.ts`): somebody who opens a link and has never been here gets a page with a picture of
@@ -1416,7 +1418,7 @@ until you ask.
   (the site is static, so it's the same one for every place).
 - **Sharing** (`src/game/sharelink.ts`): SHARE in the pause menu makes a link to this square with what you choose in it:
   game mode or free skate, starting right where you are, the time of day, your waypoint, the photo you're looking for.
-  SEND… opens the phone's own share sheet (where the browser has one), EMAIL IT starts an email, COPY LINK copies it.
+  SEND… opens the phone's own share sheet (where the browser has one), EMAIL starts an email, COPY LINK copies it.
   What a link sets lasts for that visit: whoever opens it keeps their own settings.
 - **http and https** (`src/cloud/carry.ts`): a browser keeps a separate store for each, so opening the http
   address hands what's saved there over to the https one and sends you to it. `?stay=1` stays put.
@@ -1470,7 +1472,7 @@ ready-made tile files, read a piece at a time in a few seconds (3 MB for a small
   being asked and offers **SKIP TO THE QUICK MAP** (`src/geo/mapwait.ts`, `src/ui/mapbusy.ts`). Nothing
   of the quick map is downloaded until it's wanted. With no answer in two minutes it starts by itself,
   counted down for the last 20 seconds; KEEP WAITING gives the servers two more. Offline, it says so.
-- **MAPS: QUICK** in the settings always skips the wait, unless the full map is already on the device.
+- **MAP DETAIL: QUICK** in the settings always skips the wait, unless the full map is already on the device.
   `?src=quick` does the same for one visit.
 - **While skating on the quick map**, a note says so, and the pause menu has **TRY FOR THE FULL MAP**.
   The game also tries by itself after 1, 3 and 7 minutes, one round of the servers each time, then
@@ -1616,7 +1618,7 @@ One set of rules (`src/render/style.ts`), after the street-cartoon games of the 
 
 ### Performance
 
-Settings > GRAPHICS > FPS MONITOR (off at first) puts the frame rate on the HUD, small, under the
+Settings > GRAPHICS > FPS COUNTER (off at first) puts the frame rate on the HUD, small, under the
 place's name, with a sparkline of the last few seconds (`src/ui/fpsmeter.ts`).
 
 PERFORMANCE LOG, under it (off at first), writes down a row a second while you skate: the frame rate, how long
@@ -1625,7 +1627,7 @@ were and what was going on; and a line for every frame that stuck, with what too
 on Android too, switching it on asks where to put the file, and it's added to twice a minute and whenever you
 pause or look away, a line to an entry. The next time you play it goes on with the same file; the browser may
 want a yes to that, asked for at the first tap. Elsewhere, or with the file out of reach, the last hour and
-a half is in a store of its own on the device and SAVE THE LOG hands over a text file (`src/core/perflog.ts`).
+a half is in a store of its own on the device and EXPORT LOG hands over a text file (`src/core/perflog.ts`).
 Either way it goes nowhere else. `node tools/readlog.mjs log.txt` says what's in one: what goes with the slow
 seconds, the slowest places, and the frames that stuck. Each row also times the same small sum, so a phone
 that's slow for reasons of its own can be told from a game that's asking too much.
@@ -1825,8 +1827,8 @@ triangles a frame) and memory (a 462 MB heap after garbage collection).
 - **When the browser takes the graphics away** (`src/core/gpu.ts`): a phone short of graphics memory
   drops the page's WebGL context, and everything but the HUD goes white. The game stops and offers
   to reload the same square; if the graphics went while they were in use (not while the page was in
-  the background), LIGHT GRAPHICS comes on in the settings (smaller textures, nearer view and detail
-  distances, no cast shadows), and if that wasn't enough ROOMS IN WINDOWS goes off. The globe's texture
+  the background), PERFORMANCE MODE comes on in the settings (smaller textures, nearer view and detail
+  distances, no cast shadows), and if that wasn't enough WINDOW INTERIORS goes off. The globe's texture
   is 4096 px wide on phones and tablets, 8192 px elsewhere, and is off the GPU while you skate
   (or packed, a quarter of the size, where there's packing).
   `?safe=0|1` and `?windows=0|1` pick for a test.
