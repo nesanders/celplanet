@@ -167,7 +167,12 @@ const DETAIL_DISTS = [150, 280, 500, Infinity], DETAIL_NAMES = ['NEAR', 'MEDIUM'
 const viewDist = () => VIEW_DISTS[settings.view] ?? Infinity;
 const detailDist = () => DETAIL_DISTS[settings.detailDist] ?? Infinity;
 const applyCull = () => { city?.cull.set(viewDist(), detailDist()); };
-const autoFull = () => { if (settings.full && touchy()) enterFull(); };
+const autoFull = () => {
+  const full = () => { if (settings.full && touchy()) enterFull(); };
+  // (the log's file may need allowing again, which takes a tap too; and the question can put you out of fullscreen)
+  if (settings.log && plog.state === 'ask') void plog.allow(true).then(full);
+  full();
+};
 /** what a link set for this visit, and what was there before: not kept, unless it's been changed since */
 const lent = new Map<keyof Settings, [now: unknown, own: unknown]>();
 const save = () => {
@@ -304,13 +309,21 @@ const fps = new FpsMeter(hud.root.querySelector('.loc')!);
 fps.on = settings.fps;
 declare const __BUILD__: string;
 /** Settings > PERFORMANCE LOG, and how many seconds there are of it */
-const plog = new PerfLog(); let logged = 0;
+const plog = new PerfLog(__BUILD__); let logged = 0;
+const logMenu = () => { if (menuPage === 'settings' && (paused || setup)) { const at = sel; buildMenu('settings'); sel = at; drawMenu(); } };
+plog.changed = logMenu; if (settings.log) void plog.again();
 function logOn(on: boolean) {
   plog.on = DRAWN.on = on; renderer.info.autoReset = !on;
   if (session) session.clock = on ? (i, ms) => plog.moved(i, ms) : null;
   if (on && session && mode === 'play') logSquare();
 }
-const countLog = () => plog.length().then((n) => { if (n !== logged) { logged = n; if (menuPage === 'settings') { const at = sel; buildMenu('settings'); sel = at; drawMenu(); } } });
+const countLog = () => plog.length().then((n) => { if (n !== logged) { logged = n; logMenu(); } });
+/** switch it on, having asked where it's to go where that can be asked, or off */
+async function logSwitch() {
+  const on = !settings.log; if (on && plog.can && (await plog.choose()) === 'stopped') return;
+  settings.log = on; save(); logOn(on); if (!on) await plog.finish();
+  logMenu(); void countLog();
+}
 /** what the log says of a square before the rows start: where it is, what it's on, and how it's set */
 function logSquare() {
   const c = city, s = session; if (!c || !s) return;
@@ -2575,9 +2588,11 @@ function buildMenu(page: typeof menuPage) {
       { label: 'ROOMS IN WINDOWS', note: 'somebody’s home behind every pane, to look in on as you pass (from the next square)', value: () => (settings.windows ? 'ON' : 'OFF'), change: () => { settings.windows = !settings.windows; save(); } },
       { label: 'LIGHT GRAPHICS', note: 'for phones short of memory: smaller textures, no cast shadows (from the next square)', value: () => (settings.safe ? 'ON' : 'OFF'), change: () => { settings.safe = settings.safe ? 0 : 1; save(); } },
       { label: 'FPS MONITOR', value: () => (settings.fps ? 'ON' : 'OFF'), change: () => { fps.on = settings.fps = !settings.fps; save(); } },
-      { label: 'PERFORMANCE LOG', note: 'writes down the frame rate and what’s being drawn, once a second, on this device only. Switch it on, skate about, then save it', value: () => (settings.log ? 'ON' : 'OFF'), change: () => { settings.log = !settings.log; save(); logOn(settings.log); void countLog(); } },
-      ...(logged ? [
-        { label: 'SAVE THE LOG', small: true, note: 'a text file, to send to whoever’s asked for it. It says what sort of device this is and where in the game you skated, and nothing about you', value: () => (logged < 90 ? `${logged} SECONDS` : `${Math.round(logged / 60)} MINUTES`), act: () => { void plog.file(__BUILD__).then(handOver); } },
+      { label: 'PERFORMANCE LOG', note: plog.can ? 'writes down the frame rate and what’s being drawn, once a second, into a file you choose, as you skate. It goes nowhere else' : 'writes down the frame rate and what’s being drawn, once a second, on this device only. Switch it on, skate about, then save it', value: () => (settings.log ? 'ON' : 'OFF'), change: () => { void logSwitch(); } },
+      ...(settings.log && plog.can ? [{ label: 'LOG FILE', small: true, note: plog.state === 'ok' ? `${plog.called}: added to twice a minute, and whenever you pause` : plog.state === 'ask' ? `${plog.called}: the browser wants to know it’s all right to go on with it` : plog.state === 'bad' ? `${plog.called} can’t be written to. Nothing’s lost: choose another, and what it hasn’t got goes into that` : 'choose one, and it’s kept up to date by itself',
+        value: () => ({ ok: 'UP TO DATE', ask: 'ALLOW', bad: 'CHOOSE ANOTHER', none: 'CHOOSE' })[plog.state], act: () => { void (plog.state === 'ask' ? plog.allow() : plog.state === 'ok' ? plog.flush() : plog.choose()); } }] : []),
+      ...(logged && plog.state !== 'ok' ? [
+        { label: 'SAVE THE LOG', small: true, note: 'a text file, to send to whoever’s asked for it. It says what sort of device this is and where in the game you skated, and nothing about you', value: () => (logged < 90 ? `${logged} SECONDS` : `${Math.round(logged / 60)} MINUTES`), act: () => { void plog.file().then(handOver); } },
         { label: 'EMPTY THE LOG', small: true, act: () => { void plog.clear().then(countLog); } },
       ] : []),
       { label: 'TIME OF DAY', value: () => (settings.time === 'live' ? 'LOCAL' : settings.time.toUpperCase()), change: (d) => { settings.time = TIMES[cycle(TIMES.length, TIMES.indexOf(settings.time), d)]; save(); applyTime(); drawTimes(); if (session) setLink(here.lat, here.lon, here.name); } },
@@ -2648,7 +2663,7 @@ function setPaused(on: boolean) {
   paused = on;
   if (!on) dyn.hold(1);
   if (session) session.paused = on;
-  if (on) { route?.save(); saveProgress(true); cloud.nudge(60); }
+  if (on) { route?.save(); saveProgress(true); cloud.nudge(60); if (settings.log) void plog.flush(); }
   menu.classList.toggle('hidden', !on);
   app.classList.toggle('app-paused', on);
   if (on) {

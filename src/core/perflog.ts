@@ -1,7 +1,9 @@
 // Settings > PERFORMANCE LOG (off unless asked for): a row a second of how fast it's going and what's
 // being asked of the phone, and a line for every frame that took far too long. It's kept on this device,
-// in a store of its own, and goes nowhere by itself: SAVE THE LOG makes a file of it, to pass on or not.
-// (tools/readlog.mjs reads one.) Nothing says who you are; it does say where in the game you skated.
+// in a store of its own. Where the browser lets a page write to a file you've picked, switching it on asks
+// which, and the log's added to that as it goes, and carried on with next time; elsewhere SAVE THE LOG makes
+// a file of it. Either way it's your file, to pass on or not. (tools/readlog.mjs reads one.) Nothing says who
+// you are; it does say where in the game you skated.
 
 /** what each row holds, in order (ms unless it says) */
 export const COLS = ['t', 'frames', 'avg', 'worst', 'cpu', 'step', 'hud', 'ground', 'cull', 'draw', 'gpu', 'ratio', 'every', 'calls', 'ktri', 'kcity', 'pieces', 'x', 'y', 'z', 'yaw', 'pitch', 'speed', 'state', 'flags', 'peds', 'cars', 'heap', 'textures', 'geometries', 'programs', 'slowest', 'slowestMs', 'sum'] as const;
@@ -16,10 +18,19 @@ interface Square { k: 'square'; id: number; at: string; place: string; lat: numb
 interface Rows { k: 'rows'; id: number; rows: (number | string)[][]; slow: number[][]; parts: [string, number, number, number][] }
 interface Note { k: 'note'; id: number; t: number; what: string }
 type Entry = Square | Rows | Note;
+/** the file it's going into: what's in it is the entries after `from`, up to `upto`, and that came to `size` bytes, the last of them from `build` */
+interface Into { handle: FileSystemFileHandle; from: number; upto: number; size: number; build: string }
+/** no file; written to as it goes; waiting to be let; or it can't be got at (moved, or the disk's full) */
+export type FileState = 'none' | 'ok' | 'ask' | 'bad';
+// (not in TypeScript's own list yet)
+type Ask = { mode: 'readwrite' };
+type Handle = FileSystemFileHandle & { queryPermission?(o: Ask): Promise<PermissionState>; requestPermission?(o: Ask): Promise<PermissionState> };
+type Picker = (o: { id?: string; suggestedName: string; types: { description: string; accept: Record<string, string[]> }[] }) => Promise<FileSystemFileHandle>;
+const picker = () => (window as unknown as { showSaveFilePicker?: Picker }).showSaveFilePicker;
 
-const DB = 'celplanet.perflog', STORE = 'log';
-/** kept: about this many seconds (the oldest go first); and written down this often */
-const MOST = 5400, WRITE = 15;
+const DB = 'celplanet.perflog', STORE = 'log', FILE = 'file';
+/** kept: about this many seconds (the oldest go first); written down this often, and into the file every other time */
+const MOST = 5400, WRITE = 15, FILL = 28;
 const one = (v: number) => Math.round(v * 10) / 10;
 /** the same sum, every time: how long it takes says how fast the phone itself is running just now, whatever the game's doing (ms) */
 const BENCH = new Float32Array(4096).map((_, i) => i % 97);
@@ -30,15 +41,27 @@ const heap = () => ((performance as unknown as { memory?: { usedJSHeapSize: numb
 let db: Promise<IDBDatabase | null> | null = null;
 const open = () => (db ??= new Promise((ok) => {
   try {
-    const r = indexedDB.open(DB, 1);
-    r.onupgradeneeded = () => { r.result.createObjectStore(STORE, { autoIncrement: true }); };
-    r.onsuccess = () => ok(r.result);
+    const r = indexedDB.open(DB, 2);
+    r.onupgradeneeded = () => { const has = r.result.objectStoreNames; if (!has.contains(STORE)) r.result.createObjectStore(STORE, { autoIncrement: true }); if (!has.contains(FILE)) r.result.createObjectStore(FILE); };
+    // (a newer version of the game in another tab mustn't be kept waiting)
+    r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); db = null; }; ok(r.result); };
     r.onerror = r.onblocked = () => ok(null);
   } catch { ok(null); }
 }));
-async function ask<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T | undefined> {
+async function ask<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>, where = STORE): Promise<T | undefined> {
   const d = await open(); if (!d) return undefined;
-  return new Promise((ok) => { try { const r = f(d.transaction(STORE, mode).objectStore(STORE)); r.onsuccess = () => ok(r.result); r.onerror = () => ok(undefined); } catch { ok(undefined); } });
+  return new Promise((ok) => { try { const r = f(d.transaction(where, mode).objectStore(where)); r.onsuccess = () => ok(r.result); r.onerror = () => ok(undefined); } catch { ok(undefined); } });
+}
+
+/** everything written down after this, and what it's numbered */
+async function after(n: number): Promise<[number, Entry][]> {
+  const d = await open(); if (!d) return [];
+  return new Promise((ok) => {
+    try {
+      const t = d.transaction(STORE, 'readonly'), s = t.objectStore(STORE), past = IDBKeyRange.lowerBound(n, true), k = s.getAllKeys(past), v = s.getAll(past);
+      t.oncomplete = () => ok((k.result as number[]).map((key, i) => [key, v.result[i] as Entry])); t.onerror = t.onabort = () => ok([]);
+    } catch { ok([]); }
+  });
 }
 
 export class PerfLog {
@@ -64,10 +87,14 @@ export class PerfLog {
   private gl: WebGL2RenderingContext | null = null; private timer: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null = null;
   private asked: WebGLQuery | null = null; private timing = false; private gpu = 0; private gpuN = 0; private turn = 0;
 
-  constructor() {
-    const keep = () => { if (document.hidden) void this.write(); };
+  /** how it stands with the file; and told when that changes */
+  state: FileState = 'none'; changed: () => void = () => {};
+  private into: Into | null = null; private filled = 0; private begged = false; private line: Promise<unknown> = Promise.resolve();
+
+  constructor(private build: string) {
+    const keep = () => { if (document.hidden) void this.flush(); };
     document.addEventListener('visibilitychange', keep);
-    addEventListener('pagehide', () => void this.write());
+    addEventListener('pagehide', () => void this.flush());
   }
 
   /** a square's loaded: what it is, what it's on, and the names of what moves in it */
@@ -126,7 +153,7 @@ export class PerfLog {
       s.ratio, s.every, s.calls, Math.round(s.tris / 1000), Math.round(s.city / 1000), s.pieces, one(s.x), one(s.y), one(s.z), Math.round(s.yaw * 57.3), Math.round(s.pitch * 57.3), one(s.speed), s.state, s.flags, s.peds, s.cars, one(mem), s.textures, s.geometries, s.programs, w, w < 0 ? 0 : one(this.part[w] / n), sumOf()]);
     this.was.heap = mem; this.next = t + 1000;
     this.frames = this.took = this.worst = this.cpu = this.gpu = this.gpuN = 0; L.fill(0); this.part.fill(0);
-    if (t - this.wrote > WRITE * 1000) { this.wrote = t; void this.write(); }
+    if (t - this.wrote > WRITE * 1000) { this.wrote = t; void (t - this.filled > FILL * 1000 ? this.flush() : this.write()); }
   }
 
   // ---- kept -----------------------------------------------------------------------------------------
@@ -139,24 +166,76 @@ export class PerfLog {
     const keys = (await ask('readonly', (s) => s.getAllKeys())) ?? [], over = keys.length - MOST / WRITE;
     if (over > 0) await ask('readwrite', (s) => s.delete(IDBKeyRange.upperBound(keys[over - 1])));
   }
-  private async all() { await this.write(); return ((await ask('readonly', (s) => s.getAll())) ?? []) as Entry[]; }
   /** how many seconds of it there are */
-  async length() { return (await this.all()).reduce((n, e) => n + (e.k === 'rows' ? e.rows.length : 0), 0); }
+  async length() { await this.write(); return (await after(0)).reduce((n, [, e]) => n + (e.k === 'rows' ? e.rows.length : 0), 0); }
   async clear() { this.rows = []; this.slow = []; await ask('readwrite', (s) => s.clear()); }
+  /** what goes at the top: what the numbers in it are */
+  private head() { return JSON.stringify({ celplanet: 'performance log', v: 2, build: this.build, made: new Date().toISOString(), cols: COLS, slowCols: SLOW, partCols: ['name', 'ms', 'worstFrame', 'seconds'] }) + '\n'; }
+  private name() { const d = new Date(), p = (n: number) => String(n).padStart(2, '0'); return `celplanet-performance-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.txt`; }
   /** the whole of it, as a file */
-  async file(build: string): Promise<File> {
-    const all = await this.all(), by = new Map<number, { square?: Square; rows: Rows['rows']; slow: Rows['slow']; parts: Map<string, [number, number, number]>; notes: [number, string][] }>();
-    for (const e of all) {
-      let q = by.get(e.id); if (!q) by.set(e.id, (q = { rows: [], slow: [], parts: new Map(), notes: [] }));
-      if (e.k === 'square') q.square = e; else if (e.k === 'note') q.notes.push([e.t, e.what]);
-      else { q.rows.push(...e.rows); q.slow.push(...e.slow); for (const [n, ms, top, secs] of e.parts) { const p = q.parts.get(n) ?? [0, 0, 0]; q.parts.set(n, [p[0] + ms, Math.max(p[1], top), p[2] + secs]); } }
-    }
-    const squares = [...by.values()].map((q) => ({ ...q.square, k: undefined, notes: q.notes, parts: [...q.parts].map(([n, [ms, top, secs]]) => [n, one(ms / Math.max(1, secs)), top]), rows: q.rows, slow: q.slow }));
-    // (a row to a line: it's to be read by people too)
-    const body = JSON.stringify({ celplanet: 'performance log', v: 1, build, made: new Date().toISOString(), cols: COLS, slowCols: SLOW, partCols: ['name', 'msPerSecond', 'worstFrame'], squares }).replace(/\],\[/g, '],\n[');
-    const d = new Date(), p = (n: number) => String(n).padStart(2, '0');
-    return new File([body], `celplanet-performance-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.txt`, { type: 'text/plain' });
+  async file(): Promise<File> { await this.write(); return new File([this.head(), ...(await after(0)).map(lineOf)], this.name(), { type: 'text/plain' }); }
+
+  // ---- a file of your own, added to as it goes ------------------------------------------------------
+  /** does this browser let a page do that? */
+  get can() { return !!picker(); }
+  /** what it's called */
+  get called() { return this.into?.handle.name ?? ''; }
+  private is(s: FileState) { if (s === this.state) return; this.state = s; this.changed(); }
+  private keep() { const f = this.into; return f ? ask('readwrite', (s) => s.put(f, FILE), FILE) : ask('readwrite', (s) => s.delete(FILE), FILE); }
+  /** ask where it's to go (from a tap, or the browser won't): 'picked', 'stopped' if they thought better of it, or 'no' where it can't be done */
+  async choose(): Promise<'picked' | 'stopped' | 'no'> {
+    const pick = picker(); if (!pick) return 'no';
+    let handle: FileSystemFileHandle;
+    try { handle = await pick.call(window, { id: 'celplanet-log', suggestedName: this.name(), types: [{ description: 'Text', accept: { 'text/plain': ['.txt'] } }] }); } catch (e) { return (e as Error).name === 'AbortError' ? 'stopped' : 'no'; }
+    // (what the last one never got goes into this one; and if there wasn't one, all there is)
+    await this.line;
+    const from = (await ask<number | undefined>('readonly', (s) => s.get('upto'), FILE)) ?? 0;
+    this.into = { handle, from, upto: from, size: 0, build: this.build }; await this.keep();
+    this.is('ok'); await this.flush();
+    return 'picked';
   }
+  /** pick up with the file there was the last time the game was open, if it's still allowed */
+  async again() {
+    const f = await ask<Into | undefined>('readonly', (s) => s.get(FILE), FILE); if (!f?.handle || this.into) return;
+    this.into = f; this.is((await allowed(f.handle, false)) ? 'ok' : 'ask');
+    if (this.state === 'ok') await this.flush();
+  }
+  /** ask to be let write to it again (from a tap). `unasked`: nobody pressed for it, so only the once */
+  async allow(unasked = false) {
+    if (this.state !== 'ask' || !this.into || (unasked && this.begged)) return;
+    const yes = await allowed(this.into.handle, true); if (yes === undefined) return;
+    this.begged = true; if (yes) { this.is('ok'); await this.flush(); }
+  }
+  /** that's the end of that file: everything so far goes into it, and it's let go of */
+  async finish() {
+    await this.flush();
+    this.into = null; await this.keep(); this.is('none');
+  }
+  /** write down what there is, and add it to the file */
+  async flush() {
+    this.filled = performance.now(); await this.write();
+    return (this.line = this.line.then(() => this.fill()));
+  }
+  private async fill() {
+    const f = this.into; if (!f || this.state === 'ask') return;
+    try {
+      const at = (await f.handle.getFile()).size;
+      // (it's been emptied, or there's no telling how long it is: all of it again, rather than make a mess of it)
+      const whole = !f.size || at < f.size, l = await after(whole ? f.from : f.upto); if (!l.length && !whole) { this.is('ok'); return; }
+      const text = new TextEncoder().encode((whole || f.build !== this.build ? this.head() : '') + l.map(lineOf).join('')), w = await f.handle.createWritable({ keepExistingData: !whole });
+      try { await w.write({ type: 'write', position: whole ? 0 : at, data: text }); await w.close(); } catch (e) { await w.abort().catch(() => {}); throw e; }
+      f.size = (whole ? 0 : at) + text.length; f.build = this.build; if (l.length) f.upto = l[l.length - 1][0];
+      await this.keep(); await ask('readwrite', (s) => s.put(f.upto, 'upto'), FILE);
+      this.is('ok');
+    } catch (e) { this.is((e as Error).name === 'NotAllowedError' ? 'ask' : 'bad'); }
+  }
+}
+/** one entry, on a line of its own, with its number: if the same one's ever written twice, it's counted once */
+const lineOf = ([n, e]: [number, Entry]) => JSON.stringify({ n, ...e }) + '\n';
+/** may it be written to? `beg`: ask, if not. (Nothing back: it couldn't be asked just then) */
+async function allowed(h: Handle, beg: boolean) {
+  const o: Ask = { mode: 'readwrite' };
+  try { return !h.queryPermission || (await (beg ? h.requestPermission!(o) : h.queryPermission(o))) === 'granted'; } catch { return undefined; }
 }
 
 /** hand a file over: the phone's own share sheet if it takes files, or else a download */

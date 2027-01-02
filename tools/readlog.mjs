@@ -1,8 +1,23 @@
-// What a performance log (Settings > PERFORMANCE LOG > SAVE THE LOG) says: node tools/readlog.mjs log.txt
+// What a performance log (Settings > PERFORMANCE LOG) says: node tools/readlog.mjs log.txt
 // For each square: how fast it went, where the time in a frame goes, what goes with the slow seconds,
 // the slowest places, and the frames that stuck.
 import { readFileSync } from 'node:fs';
-const log = JSON.parse(readFileSync(process.argv[2], 'utf8')), C = Object.fromEntries(log.cols.map((c, i) => [c, i])), S = Object.fromEntries(log.slowCols.map((c, i) => [c, i]));
+/** a log that was written as it went: a line to an entry, and a line at the top (and wherever the game had been updated) of what the numbers are */
+function lines(text) {
+  const by = new Map(), seen = new Set(), heads = []; let cols = null, slowCols = null;
+  for (const t of text.split('\n')) {
+    // (one that was cut short says nothing of the rest)
+    let e; try { e = JSON.parse(t); } catch { if (t.trim()) console.log('(a line that can’t be read: left out)'); continue; }
+    if (e.celplanet) { heads.push(e); cols ??= e.cols; slowCols ??= e.slowCols; continue; }
+    if (seen.has(e.n)) continue; seen.add(e.n);
+    const head = heads[heads.length - 1], to = (l, was, now) => (was.join() === now.join() ? l : l.map((r) => now.map((c) => r[was.indexOf(c)])));
+    let q = by.get(e.id); if (!q) by.set(e.id, (q = { notes: [], parts: new Map(), rows: [], slow: [] }));
+    if (e.k === 'square') Object.assign(q, e); else if (e.k === 'note') q.notes.push([e.t, e.what]);
+    else { q.rows.push(...to(e.rows, head.cols, cols)); q.slow.push(...to(e.slow, head.slowCols, slowCols)); for (const [n, ms, top, secs] of e.parts) { const p = q.parts.get(n) ?? [0, 0, 0]; q.parts.set(n, [p[0] + ms, Math.max(p[1], top), p[2] + secs]); } }
+  }
+  return { build: [...new Set(heads.map((q) => q.build))].join(', '), made: heads[0]?.made, cols, slowCols, squares: [...by.values()].map((q) => ({ ...q, parts: [...q.parts].map(([n, [ms, top, secs]]) => [n, ms / Math.max(1, secs), top]) })) };
+}
+const text = readFileSync(process.argv[2], 'utf8'), log = /^\{[^\n]*"v":2/.test(text) ? lines(text) : JSON.parse(text), C = Object.fromEntries(log.cols.map((c, i) => [c, i])), S = Object.fromEntries(log.slowCols.map((c, i) => [c, i]));
 const avg = (l) => l.reduce((a, b) => a + b, 0) / Math.max(1, l.length), pct = (l, p) => { const s = [...l].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(s.length * p))] ?? 0; }, f = (v, d = 1) => v.toFixed(d);
 // how closely two things go together, -1 to 1, by rank
 const rank = (l) => { const o = l.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]), r = []; for (let i = 0; i < o.length;) { let j = i; while (j < o.length && o[j][0] === o[i][0]) j++; for (let k = i; k < j; k++) r[o[k][1]] = (i + j) / 2; i = j; } return r; };
