@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { keepAlive } from './dispose';
-import { rebase, unorder, type NearOrder } from './nearorder';
+import { pixels, unorder, type NearOrder } from './nearorder';
+import { sizes } from './size';
 import { addNearFade } from './toon';
 
 // A phone spends more of a frame telling its graphics chip what to draw than the chip does drawing it,
@@ -13,6 +14,19 @@ import { addNearFade } from './toon';
 
 /** one piece: its mesh, and what has to be shown for it to be */
 export interface Part { o: THREE.Mesh; up: THREE.Object3D[]; /** past the distance it's drawn to */ out: boolean }
+/**
+ * A piece's triangles are put in order once, the biggest things' first, and how many there are as big as
+ * each of these. So what's under a pixel from where you are is left out by stopping short, and nothing's
+ * ever sent again. (Sorted nearest first as you went, they had to be: and some phones copy a whole buffer
+ * to change a corner of it, which was the whole city's roofs, every time.)
+ */
+const STEPS = 40, LEAST = 0.01, RATIO = 1.25;
+/** which step a thing this big (metres) is in: 0 the biggest */
+const stepOf = (size: number) => Math.max(0, Math.min(STEPS - 1, STEPS - 1 - Math.floor(Math.log(Math.max(size, LEAST) / LEAST) / Math.log(RATIO))));
+/** the biggest there is in each */
+const BIG = new Float32Array(STEPS).map((_, k) => (k ? LEAST * RATIO ** (STEPS - k) : Infinity));
+/** whose pieces are made of things (posts, slides, goals), not ground or water; and how much of a pixel one may shrink to */
+const THINGS = /^(small|big|playgrounds|venues)$/, BIT = 0.35;
 
 let pending: Gathered | null = null;
 const _m = new THREE.Matrix4(), _f = new THREE.Frustum(), _s = new THREE.Sphere(), _e = new THREE.Vector3();
@@ -20,14 +34,57 @@ let seenBy: THREE.Camera | null = null, seenAt = -1;
 /** counts the pictures: what's worked out as one's put together holds till it's drawn */
 let pass = 0;
 
+/**
+ * A piece cut into smaller squares of ground, each with its own stretch of the index, so that what's
+ * off the picture or too small to see is told street by street rather than by the whole chunk.
+ */
+interface Cell { from: number; n: number; x: number; y: number; z: number; r: number; x0: number; x1: number; z0: number; z1: number; cut: Uint32Array | null }
+/** triangles in a cell: no more than this, unless it's small already (metres); and no fewer than a quarter of it or so */
+const MANY = 1400, SMALL = 36;
+/** put this stretch of the index in order, square by square and in each biggest things first. `S`: how big the thing each triangle's part of is, if that matters */
+function cells(index: Uint32Array, from: number, n: number, P: Float32Array, S: Float32Array | null): Cell[] {
+  const T = n / 3, was = index.slice(from, from + n), cx = new Float32Array(T), cz = new Float32Array(T), at = new Uint8Array(T), out: Cell[] = [];
+  for (let t = 0; t < T; t++) {
+    const a = was[t * 3] * 3, b = was[t * 3 + 1] * 3, c = was[t * 3 + 2] * 3;
+    cx[t] = (P[a] + P[b] + P[c]) / 3; cz[t] = (P[a + 2] + P[b + 2] + P[c + 2]) / 3;
+    if (S) at[t] = stepOf(S[t]);
+  }
+  const cutUp = (l: Uint32Array) => {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let i = 0; i < l.length; i++) { const x = cx[l[i]], z = cz[l[i]]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+    const w = x1 - x0, d = z1 - z0;
+    if (l.length > MANY && Math.max(w, d) > SMALL) {
+      // (in two, across the longer way)
+      const by = w > d ? cx : cz, mid = w > d ? (x0 + x1) / 2 : (z0 + z1) / 2, a: number[] = [], b: number[] = [];
+      for (let i = 0; i < l.length; i++) (by[l[i]] < mid ? a : b).push(l[i]);
+      if (a.length && b.length) { cutUp(Uint32Array.from(a)); cutUp(Uint32Array.from(b)); return; }
+    }
+    // its own order, and the box round it
+    const start = from + (out.length ? out[out.length - 1].from + out[out.length - 1].n - from : 0), cut = S ? new Uint32Array(STEPS) : null, to = new Uint32Array(STEPS);
+    if (cut) { for (let i = 0; i < l.length; i++) cut[at[l[i]]]++; for (let k = 0, c = 0; k < STEPS; k++) { to[k] = c; c += cut[k]; cut[k] = c * 3; } }
+    let bx0 = Infinity, by0 = Infinity, bz0 = Infinity, bx1 = -Infinity, by1 = -Infinity, bz1 = -Infinity;
+    for (let i = 0; i < l.length; i++) {
+      const t = l[i], o = start + (cut ? to[at[t]]++ : i) * 3;
+      for (let k = 0; k < 3; k++) {
+        const v = was[t * 3 + k], q = v * 3; index[o + k] = v;
+        if (P[q] < bx0) bx0 = P[q]; if (P[q] > bx1) bx1 = P[q]; if (P[q + 1] < by0) by0 = P[q + 1]; if (P[q + 1] > by1) by1 = P[q + 1]; if (P[q + 2] < bz0) bz0 = P[q + 2]; if (P[q + 2] > bz1) bz1 = P[q + 2];
+      }
+    }
+    out.push({ from: start, n: l.length * 3, x: (bx0 + bx1) / 2, y: (by0 + by1) / 2, z: (bz0 + bz1) / 2, r: Math.hypot(bx1 - bx0, by1 - by0, bz1 - bz0) / 2, x0: bx0, x1: bx1, z0: bz0, z1: bz1, cut });
+  };
+  cutUp(new Uint32Array(T).map((_, i) => i));
+  return out;
+}
+
 class Gathered extends THREE.Mesh {
   readonly starts: Int32Array; readonly counts: Int32Array; n = 0;
-  private far: Float32Array;
+  private far: Float32Array; private near: Int32Array;
   private cam: THREE.Camera | null = null; private at = -1;
   /** `like`: one with the same pieces, drawn before this is */
   constructor(g: THREE.BufferGeometry, mat: THREE.Material, readonly parts: Part[], private like: Gathered | null = null) {
     super(g, mat);
-    this.starts = new Int32Array(parts.length); this.counts = new Int32Array(parts.length); this.far = new Float32Array(parts.length);
+    let most = 0; for (const p of parts) most += (p.o.geometry.userData.cells as Cell[] | undefined)?.length ?? 1;
+    this.starts = new Int32Array(most); this.counts = new Int32Array(most); this.far = new Float32Array(parts.length); this.near = new Int32Array(parts.length);
     this.frustumCulled = false; this.matrixAutoUpdate = this.matrixWorldAutoUpdate = false;
     this.userData.noSun = true; this.userData.keepArrays = true;
     this.raycast = () => {};
@@ -53,21 +110,38 @@ class Gathered extends THREE.Mesh {
       seenBy = cam; seenAt = pass;
       _f.setFromProjectionMatrix(_m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); _e.setFromMatrixPosition(cam.matrixWorld);
     }
-    const { parts, starts, counts, far } = this;
-    let n = 0;
+    const { parts, starts, counts, far, near } = this, SHARP = pixels(), ex = _e.x, ez = _e.z;
+    let m = 0;
     next: for (let i = 0; i < parts.length; i++) {
       const p = parts[i], o = p.o;
       if (p.out || !o.visible) continue;
       for (let k = 0; k < p.up.length; k++) if (!p.up[k].visible) continue next;
-      const g = o.geometry, b = g.boundingSphere!, d = g.drawRange;
-      if (d.count <= 0) continue;
+      const b = o.geometry.boundingSphere!;
+      if (o.geometry.drawRange.count <= 0) continue;
       _s.center.copy(b.center); _s.radius = b.radius;
       if (!_f.intersectsSphere(_s)) continue;
-      const at = (o.userData.order as NearOrder | undefined)?.dist ?? Math.max(0, b.center.distanceTo(_e) - b.radius);
+      // (how far to the nearest of it, on the map)
+      const q = o.geometry.boundingBox!, qx = Math.max(q.min.x - ex, 0, ex - q.max.x), qz = Math.max(q.min.z - ez, 0, ez - q.max.z), at = Math.sqrt(qx * qx + qz * qz);
       // (put in its place as it comes: there are seldom more than a couple of dozen)
-      let k = n++;
-      for (; k > 0 && far[k - 1] > at; k--) { far[k] = far[k - 1]; starts[k] = starts[k - 1]; counts[k] = counts[k - 1]; }
-      far[k] = at; starts[k] = d.start * 4; counts[k] = d.count;
+      let k = m++;
+      for (; k > 0 && far[k - 1] > at; k--) { far[k] = far[k - 1]; near[k] = near[k - 1]; }
+      far[k] = at; near[k] = i;
+    }
+    let n = 0;
+    const put = (from: number, count: number) => { if (n && starts[n - 1] + counts[n - 1] * 4 === from * 4) counts[n - 1] += count; else { starts[n] = from * 4; counts[n++] = count; } };
+    for (let j = 0; j < m; j++) {
+      const g = parts[near[j]].o.geometry, C = g.userData.cells as Cell[] | undefined;
+      if (!C) { put(g.drawRange.start, g.drawRange.count); continue; }
+      const bit = g.userData.bit as number;
+      for (let i = 0; i < C.length; i++) {
+        const c = C[i];
+        _s.center.set(c.x, c.y, c.z); _s.radius = c.r;
+        if (C.length > 1 && !_f.intersectsSphere(_s)) continue;
+        if (!c.cut) { put(c.from, c.n); continue; }
+        const qx = Math.max(c.x0 - ex, 0, ex - c.x1), qz = Math.max(c.z0 - ez, 0, ez - c.z1), least = (Math.sqrt(qx * qx + qz * qz) / SHARP) * bit;
+        let k = STEPS - 1; while (k >= 0 && BIG[k] < least) k--;
+        if (k >= 0 && c.cut[k]) put(c.from, c.cut[k]);
+      }
     }
     this.n = n;
     this.geometry.drawRange.count = n ? 3 : 0;
@@ -117,6 +191,14 @@ function teach(gl: WebGL2RenderingContext) {
   };
 }
 
+/** how big the thing each triangle of it is part of is, metres */
+function sizesOf(g: THREE.BufferGeometry, ix: ArrayLike<number> | undefined, n: number): Float32Array {
+  const P = g.attributes.position.array as Float32Array, a = g.attributes.normal as THREE.BufferAttribute | undefined, v = P.length / 3;
+  let N: Float32Array;
+  if (a && a.array instanceof Float32Array && a.itemSize === 3) N = a.array; else { N = new Float32Array(v * 3); if (a) for (let i = 0; i < v; i++) { N[i * 3] = a.getX(i); N[i * 3 + 1] = a.getY(i); N[i * 3 + 2] = a.getZ(i); } }
+  if (!ix) { const all = new Uint32Array(n); for (let i = 0; i < n; i++) all[i] = i; ix = all; }
+  return sizes(P, N, ix);
+}
 type Arr = Float32Array | Uint16Array | Int8Array | Uint8Array | Uint32Array;
 /** what only some pieces have: noughts for the rest */
 const SPARE = new Set(['aCorner', 'aCornerBox']);
@@ -156,6 +238,8 @@ export function* gather(root: THREE.Object3D, renderer: THREE.WebGLRenderer, rel
   for (const l of lots.values()) {
     if (l.parts.length < 2) continue;
     yield;
+    // (the ground's in squares already, and changes them by how far off it is)
+    const spare = new Set(l.parts.flatMap((p) => (p.o.userData.spare ? [p.o.geometry, ...(p.o.userData.spare as THREE.BufferGeometry[])] : [])));
     const geos = l.parts.flatMap((p) => [p.o.geometry, ...((p.o.userData.spare as THREE.BufferGeometry[] | undefined) ?? [])]);
     let most = 0, tris = 0;
     const whole = new Set<unknown>();
@@ -163,7 +247,10 @@ export function* gather(root: THREE.Object3D, renderer: THREE.WebGLRenderer, rel
     const names = [...l.names.entries()].map(([k, a]) => ({ k, size: a.itemSize, norm: a.normalized, to: new (a.array.constructor as new (n: number) => Arr)(most * a.itemSize) }));
     const index = new Uint32Array(tris), moved = new Map<unknown, Int32Array>(), ranges: [number, number][] = [];
     let nv = 0, ni = 0;
+    // (the walls are as big as houses, and some know already how big their things are)
+    const first = !!l.mat.userData.first, things = THINGS.test(l.parts[0].up[0]?.name ?? '') && l.parts[0].o.name !== 'outline', big = new Map(l.parts.map((p) => [p.o.geometry, p.o]));
     for (const g of geos) {
+      const known = (big.get(g)?.userData.order as NearOrder | undefined)?.size;
       const src = names.map(({ k }) => (g.attributes[k] as THREE.BufferAttribute | undefined)?.array as Arr | undefined), ix = g.index?.array, n = g.index?.count ?? g.attributes.position.count, start = ni;
       if (ix && users.get(g.attributes.position)! > 1) {
         // (only the vertices it uses, and once each)
@@ -177,22 +264,24 @@ export function* gather(root: THREE.Object3D, renderer: THREE.WebGLRenderer, rel
         nv += g.attributes.position.count;
       }
       ranges.push([start, n]);
+      // (what's small on a roof goes at a pixel, as it always has; what you skate among not till it's a speck)
+      if (!spare.has(g) && n > 300) {
+        const S = known ?? (things && !first ? sizesOf(g, ix, n) : null);
+        g.userData.cells = cells(index, start, n, names.find((q) => q.k === 'position')!.to as Float32Array, S); g.userData.bit = known ? 1 : BIT; yield;
+      }
     }
     const all = new THREE.BufferGeometry(), put = new THREE.BufferAttribute(index, 1), attrs = names.map(({ k, size, norm, to }) => [k, new THREE.BufferAttribute(to.slice(0, nv * size), size, norm)] as const);
     const wear = (g: THREE.BufferGeometry) => { for (const [k, a] of attrs) g.setAttribute(k, a); g.setIndex(put); };
     wear(all); all.boundingSphere = new THREE.Sphere(new THREE.Vector3(), Infinity);
     geos.forEach((g, i) => {
       if (!g.boundingSphere) g.computeBoundingSphere();
+      if (!g.boundingBox) g.computeBoundingBox();
       for (const k of Object.keys(g.attributes)) g.deleteAttribute(k);
       wear(g);
-      g.setDrawRange(ranges[i][0], Math.min(ranges[i][1], g.drawRange.count));
+      g.setDrawRange(ranges[i][0], ranges[i][1]);
     });
-    let sorted = false;
-    // (walls: what hides what is settled before they're painted, so they needn't be kept in order)
-    const first = !!l.mat.userData.first;
-    l.parts.forEach((p) => { const g = p.o.geometry, i = geos.indexOf(g), [s, n] = ranges[i]; if (first) unorder(p.o); else if (rebase(p.o, index.subarray(s, s + n), s)) sorted = true; p.o.userData.part = p; p.o.layers.mask = 0; });
-    if (sorted) put.setUsage(THREE.DynamicDrawUsage);
-    if (release) { const drop = function (this: THREE.BufferAttribute) { (this as unknown as { array: null }).array = null; }; for (const [, a] of attrs) a.onUpload(drop); if (!sorted) put.onUpload(drop); }
+    for (const p of l.parts) { if (p.o.userData.order) { unorder(p.o); p.o.visible = true; } p.o.userData.part = p; p.o.layers.mask = 0; }
+    if (release) { const drop = function (this: THREE.BufferAttribute) { (this as unknown as { array: null }).array = null; }; for (const [, a] of attrs) a.onUpload(drop); put.onUpload(drop); }
     let deep: Gathered | null = null;
     if (first) { deep = new Gathered(all, DEEP, l.parts); deep.renderOrder = -9; deep.name = 'walls first'; into.add(deep); }
     const mesh = new Gathered(all, l.mat, l.parts, deep); mesh.renderOrder = l.parts[0].o.renderOrder; mesh.name = l.parts[0].o.name;

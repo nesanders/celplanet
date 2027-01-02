@@ -12,21 +12,18 @@ export class NearOrder {
   private cx: Float32Array;
   private cz: Float32Array;
   readonly tris: number;
-  /** its own stretch of the index, and where that starts (the index may be many meshes': see gather.ts) */
-  ix: Uint16Array | Uint32Array;
-  from = 0;
   private box: THREE.Box3;
   /** where the camera was when it was last put in order */
   sx = Infinity;
   sz = Infinity;
   dist = 0;
   /** how big the thing each triangle is part of looks, metres (thin) */
-  private size: Float32Array | null = null;
+  size: Float32Array | null = null;
   /** the pixels a metre was, a metre away, when it was last put in order */
   scale = 0;
 
   constructor(readonly mesh: THREE.Mesh, thin: boolean, small?: { from: number; size: number }[]) {
-    const g = mesh.geometry, p = g.attributes.position.array, ix = (this.ix = g.index!.array as Uint16Array | Uint32Array), n = (this.tris = ix.length / 3);
+    const g = mesh.geometry, p = g.attributes.position.array, ix = g.index!.array, n = (this.tris = ix.length / 3);
     this.cx = new Float32Array(n); this.cz = new Float32Array(n);
     for (let t = 0; t < n; t++) {
       const a = ix[t * 3] * 3, b = ix[t * 3 + 1] * 3, c = ix[t * 3 + 2] * 3;
@@ -55,7 +52,7 @@ export class NearOrder {
   /** a counting sort into 256 rings round the camera */
   sort(x: number, z: number) {
     this.sx = x; this.sz = z; this.scale = SCALE;
-    const { cx, cz, size, tris: n, ix } = this, at = this.mesh.geometry.index!;
+    const { cx, cz, size, tris: n } = this, at = this.mesh.geometry.index!, ix = at.array as Uint16Array | Uint32Array;
     room(n);
     let lo = Infinity, hi = 0, seen = n;
     // (a bit over, for how far the camera can go before the next time)
@@ -78,9 +75,8 @@ export class NearOrder {
       cx[to] = TX[t]; cz[to] = TZ[t]; if (size) size[to] = TS[t];
       ix[to * 3] = TI[t * 3]; ix[to * 3 + 1] = TI[t * 3 + 1]; ix[to * 3 + 2] = TI[t * 3 + 2];
     }
-    if (ix.length < at.count) at.addUpdateRange(this.from, ix.length);
     at.needsUpdate = true;
-    if (size) { this.mesh.geometry.setDrawRange(this.from, seen * 3); this.mesh.visible = seen > 0; }
+    if (size) { this.mesh.geometry.setDrawRange(0, seen * 3); this.mesh.visible = seen > 0; }
   }
 }
 
@@ -96,6 +92,7 @@ const PER_FRAME = 24000;
 const slack = (dist: number) => Math.max(8, dist * 0.1);
 /** how many pixels a metre is, a metre away */
 let SCALE = Infinity;
+export const pixels = () => SCALE;
 /** the picture is this many pixels tall (at its sharpest) */
 export function picture(tall: number) { SCALE = tall / 2 / Math.tan(((ZOOM / 2) * Math.PI) / 180); }
 /** the narrowest the camera's view gets, degrees up and down */
@@ -109,12 +106,6 @@ export function nearOrder(mesh: THREE.Mesh, thin = false, small?: { from: number
 
 /** leave this mesh's triangles as they are from now on */
 export function unorder(mesh: THREE.Mesh) { const o = mesh.userData.order as NearOrder | undefined; if (o) { ALL.delete(o); delete mesh.userData.order; delete mesh.userData.nearZ; } }
-
-/** this mesh's index is now a stretch of a longer one, which starts `from` along it; false if it isn't kept in order */
-export function rebase(mesh: THREE.Mesh, ix: Uint32Array, from: number): boolean {
-  const o = mesh.userData.order as NearOrder | undefined; if (!o) return false;
-  o.ix = ix; o.from = from; return true;
-}
 
 /** once a frame, with the camera where it will be drawn from; force: all of them now */
 export function sortNear(cam: THREE.PerspectiveCamera, force: boolean) {

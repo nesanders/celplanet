@@ -1015,12 +1015,12 @@ function blocks(pos: Float32Array, w: number, h: number, ix: ArrayLike<number>, 
   return out;
 }
 
-/** how far off the true ground the drawn one may be: near, and past `FAR_GROUND` metres */
-const NEAR_TOL = 0.012, FAR_TOL = 0.14, FAR_GROUND = 170;
+/** how far off the true ground the drawn one may be (metres), from how far off it's seen: never a pixel of a phone's screen, nor much more of a big one's */
+const GROUND_TOL = [[0, 0.012], [90, 0.06], [170, 0.16], [330, 0.4], [520, 0.8]] as const;
 
 /** The terrain as chunked grid meshes carrying the painted map; `at` says where it's seen from. */
 export function* terrainMeshes(world: World, tex: THREE.Texture, near?: NearGround, chunks = 8, extra?: THREE.BufferGeometry | null): Generator<void, { group: THREE.Group; at(eye: THREE.Vector3): void }> {
-  const hf = world.terrain, half = world.half, both: { m: THREE.Mesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry }[] = [];
+  const hf = world.terrain, half = world.half, both: { m: THREE.Mesh; by: THREE.BufferGeometry[]; now: number }[] = [];
   const grp = new THREE.Group();
   grp.name = 'terrain';
   const mat = toon(0xffffff, { map: tex, bands: 3 });
@@ -1063,15 +1063,18 @@ export function* terrainMeshes(world: World, tex: THREE.Texture, near?: NearGrou
     geo.computeBoundingSphere();
     if (world.pits.length || world.sinks.length) cutPits(geo, [...world.pits, ...world.sinks], loose);
     const ix = geo.index!.array, small = (a: number[]) => new THREE.BufferAttribute(new Uint16Array(a), 1);
-    const far = new THREE.BufferGeometry();
-    for (const k of ['position', 'uv', 'normal']) far.setAttribute(k, geo.getAttribute(k));
-    far.setIndex(small(blocks(pos, w, h, ix, FAR_TOL)));
-    geo.setIndex(small(blocks(pos, w, h, ix, NEAR_TOL)));
-    far.boundingSphere = geo.boundingSphere;
+    // (the ground's own corners, whichever it is: the further off, the fewer of them are used)
+    const by = GROUND_TOL.map(([, tol], i) => {
+      const g = i ? new THREE.BufferGeometry() : geo;
+      if (i) for (const k of ['position', 'uv', 'normal']) g.setAttribute(k, geo.getAttribute(k));
+      g.setIndex(small(blocks(pos, w, h, ix, tol)));
+      g.boundingSphere = geo.boundingSphere;
+      return g;
+    });
     const m = new THREE.Mesh(geo, mat);
-    m.userData.disposables = [geo, far];
-    both.push({ m, near: geo, far });
-    m.userData.spare = [far];
+    m.userData.disposables = by;
+    both.push({ m, by, now: 0 });
+    m.userData.spare = by.slice(1);
     grp.add(m);
     yield;
   }
@@ -1086,8 +1089,10 @@ export function* terrainMeshes(world: World, tex: THREE.Texture, near?: NearGrou
     group: grp,
     at(eye) {
       for (const q of both) {
-        const s = q.near.boundingSphere!, d = s.center.distanceTo(eye) - s.radius, was = q.m.geometry === q.far;
-        q.m.geometry = d > FAR_GROUND + (was ? -10 : 10) ? q.far : q.near;
+        const s = q.by[0].boundingSphere!, d = s.center.distanceTo(eye) - s.radius;
+        let k = GROUND_TOL.length - 1; while (k > 0 && d < GROUND_TOL[k][0] + (q.now >= k ? -10 : 10)) k--;
+        if (q.now === k) continue;
+        q.now = k; q.m.geometry = q.by[k]; q.m.userData.spare = q.by.filter((g) => g !== q.by[k]);
       }
     },
   };

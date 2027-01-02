@@ -2953,7 +2953,7 @@ function frame(now: number) {
     speedFx.update(dt);
   }
   if (sky) sky.position.copy(session.camera.cam.position);
-  if (dynOn && dyn.update(raw, worked)) renderer.setPixelRatio(dyn.pr);
+  if (dynOn && dyn.update(raw, worked)) { renderer.setPixelRatio(dyn.pr); if (ORDER.walls) picture(innerHeight * dyn.pr); }
   city?.near.update(renderer, session.player.pos.x, session.player.pos.z);
   cullNear(session.player.pos.x, session.player.pos.z, session.time, false, session.camera.cam);
   city?.cull.update(session.camera.cam.position);

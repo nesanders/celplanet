@@ -126,6 +126,8 @@ export function releaseAfterUpload(root: THREE.Object3D): number {
     if (!g.boundingSphere) g.computeBoundingSphere();
     if (!g.boundingBox) g.computeBoundingBox();
     slim(g);
+    // (what it changes into shares its corners: the same ones, slimmed)
+    for (const s of (m.userData.spare as THREE.BufferGeometry[] | undefined) ?? []) { slim(s); seen.add(s); if (s.index) s.index.onUpload(drop); }
     for (const a of Object.values(g.attributes)) if ((a as THREE.BufferAttribute).isBufferAttribute) (a as THREE.BufferAttribute).onUpload(drop);
     if (g.index && !m.userData.keepIndex) g.index.onUpload(drop);
     m.userData.released = true;
@@ -217,9 +219,10 @@ export async function sendRest(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     for (const q of hidden) q.visible = false;
   };
   // what they have on, and then what they change into (a mesh is in a lot once)
-  const spare = all.flatMap((o) => ((o.userData.spare as THREE.BufferGeometry[] | undefined) ?? []).map((g) => [o, g] as [THREE.Mesh, THREE.BufferGeometry]));
+  const spare: [THREE.Mesh, THREE.BufferGeometry][][] = [];
+  for (const o of all) (o.userData.spare as THREE.BufferGeometry[] | undefined)?.forEach((g, i) => (spare[i] ??= []).push([o, g]));
   let t0 = performance.now();
-  for (const list of [all.map((o) => [o, o.geometry] as [THREE.Mesh, THREE.BufferGeometry]), spare]) {
+  for (const list of [all.map((o) => [o, o.geometry] as [THREE.Mesh, THREE.BufferGeometry]), ...spare]) {
     for (let i = 0; i < list.length; ) {
       const lot: typeof list = [];
       for (let size = 0; i < list.length && size < 4e6 && lot.length < 200; i++) {
