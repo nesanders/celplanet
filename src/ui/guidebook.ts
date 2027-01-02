@@ -9,7 +9,7 @@ import { sitter, thumb, restThumbs } from './thumbs';
 
 export interface AlbumPhoto { key: string; name: string; at: string }
 type Tab = 'here' | 'all' | 'friends' | 'photos';
-const DID: Record<string, string> = { mark: 'You put their mark up', things: 'You found what they’d lost', photo: 'You took their picture', favour: 'You did them a favour' };
+const DID: Record<string, string> = { mark: 'You sprayed their mark', things: 'You recovered their stash', photo: 'You shot their portrait', favour: 'You did them a favor' };
 const el = (html: string) => { const d = document.createElement('div'); d.innerHTML = html; return d.firstElementChild as HTMLElement; };
 
 export class GuideView {
@@ -73,18 +73,18 @@ export class GuideView {
   private show(tab: Tab) {
     this.tab = tab; this.clear();
     const g = this.guide, book = g ? { all: g.all, places: g.places } : readGuide(), all = ENTRIES.filter((e) => book.all[e.id]).length, pals = g ? g.friends : friends();
-    const label: Record<Tab, string> = { here: `THIS MAP <i>${g?.found ?? 0}/${g?.total ?? 0}</i>`, all: `EVERYWHERE <i>${all}/${ENTRIES.length}</i>`, friends: `YOUR CREW <i>${pals.length}</i>`, photos: `PHOTOS <i>${this.album.length}</i>` };
+    const label: Record<Tab, string> = { here: `THIS MAP <i>${g?.found ?? 0}/${g?.total ?? 0}</i>`, all: `WORLD <i>${all}/${ENTRIES.length}</i>`, friends: `YOUR CREW <i>${pals.length}</i>`, photos: `PHOTOS <i>${this.album.length}</i>` };
     this.root.querySelector('.gdtabs')!.innerHTML = this.tabs().map((t) => `<button data-tab="${t}" class="${t === tab ? 'on' : ''}">${label[t]}</button>`).join('');
     if (tab === 'photos') this.photos();
     else if (tab === 'friends') {
-      if (pals.length) this.people(pals, 'RIDDEN WITH YOU', true); else this.body.appendChild(el('<p class="gdnone">Nobody yet. Skate up to one of the crews and press TRICK: do them a favour and they’ll ride with you.</p>'));
+      if (pals.length) this.people(pals, 'EVERYONE YOU’VE RECRUITED', true); else this.body.appendChild(el('<p class="gdnone">No crew yet. Skate up to a crew, press TRICK and do them a favor to recruit them.</p>'));
     } else {
       const here = tab === 'here' && g, list = here ? g.here : ENTRIES, got = (e: Entry) => (here ? g.has(e.id) : !!book.all[e.id]);
-      if (here && g.place.done) this.body.appendChild(el(`<div class="gddone"><span>COMPLETE</span><small>everything there is to see in ${esc(g.place.name || 'this square mile')}</small></div>`));
+      if (here && g.place.done) this.body.appendChild(el(`<div class="gddone"><span>COMPLETE</span><small>100% of ${esc(g.place.name || 'this square mile')} found</small></div>`));
       if (!here) {
         const full = book.places.filter((p) => p.done);
         this.body.appendChild(el(full.length ? `<div class="gdplaces"><b>${full.length} ${full.length === 1 ? 'MAP' : 'MAPS'} COMPLETE</b>${full.map((p) => `<span>${esc(p.name || `${p.lat.toFixed(2)}, ${p.lon.toFixed(2)}`)}</span>`).join('')}</div>`
-          : '<div class="gdplaces"><small>Find everything on a map and it’s listed here.</small></div>'));
+          : '<div class="gdplaces"><small>Complete a map to add it here.</small></div>'));
       }
       if (here && g.met.length) this.people(g.met, 'YOUR CREW', false);
       for (const [cat, title] of CATS) {
@@ -95,7 +95,7 @@ export class GuideView {
         for (const e of [...l.filter(got), ...l.filter((q) => !got(q))]) grid.appendChild(this.card(e, got(e), !!book.all[e.id], here ? '' : book.all[e.id]?.at ?? ''));
         this.body.appendChild(sec);
       }
-      if (here && !list.length) this.body.appendChild(el('<p class="gdnone">Nothing but you and the hills.</p>'));
+      if (here && !list.length) this.body.appendChild(el('<p class="gdnone">Nothing to find out here. Just hills.</p>'));
     }
     this.body.scrollTop = 0;
   }
@@ -105,7 +105,7 @@ export class GuideView {
     const sec = el(`<section><h3>${title}<i>${l.length}</i></h3><div class="gdgrid"></div></section>`), grid = sec.lastElementChild!;
     for (const f of l) {
       const e = sitter(f.id, f.look); this.pals.set(e.id, e);
-      const line = [DID[f.did ?? ''] ?? 'Came along for the asking', where && f.at ? `Met in ${f.at}` : ''].filter(Boolean).join('. ');
+      const line = [DID[f.did ?? ''] ?? 'Joined on the spot', where && f.at ? `Met in ${f.at}` : ''].filter(Boolean).join('. ');
       const c = el(`<div class="gdcard got"><div class="gdpic" data-id="${esc(e.id)}"></div><b>${esc(f.name)}</b><small>${esc(f.crew)}</small><small>${esc(line)}</small></div>`);
       this.watch.observe(c.firstElementChild!); grid.appendChild(c);
     }
@@ -121,7 +121,7 @@ export class GuideView {
   }
 
   private photos() {
-    if (!this.album.length) { this.body.appendChild(el('<p class="gdnone">No photos yet. Somebody with a camera may have a job for you: skate up to them and press TRICK.</p>')); return; }
+    if (!this.album.length) { this.body.appendChild(el('<p class="gdnone">No photos yet. Find a photographer and press TRICK to start a hunt.</p>')); return; }
     const grid = el('<div class="gdalbum"></div>');
     for (const p of [...this.album].reverse()) {
       const f = el(`<figure><img alt="${esc(p.name)}"><figcaption>${esc(p.name)}<small>${esc(p.at)}</small></figcaption></figure>`);

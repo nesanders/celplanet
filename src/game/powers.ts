@@ -172,7 +172,7 @@ export class PowerTrade implements Actor {
   /** for the pause menu */
   menuValue(p: PowerDef) {
     if (this.owned.has(p.id)) return this.equipped.has(p.id) ? 'ON' : 'OFF';
-    return this.points >= p.cost ? `${p.cost} PTS ✓` : `${p.cost - this.points} MORE PTS`;
+    return this.points >= p.cost ? `${p.cost} PTS ✓` : `NEED ${p.cost - this.points} PTS`;
   }
 
   update(dt: number, ses: Session) {
@@ -205,7 +205,7 @@ export class PowerTrade implements Actor {
         ses.particles.burst(tmp.copy(P.pos).setY(P.pos.y + 0.2), 70, [ORANGE, YELLOW, WHITE], 10, 1.1, 3);
         ses.puffs.ring(P.pos, 18, 5, 0.9, 0.8);
         ses.camera.punch(0.8);
-      } else { this.announce('FROM THE GROUND ONLY', '#ff8a3d', '', 'reply'); ses.audio?.fx('blipLo', 0.3, 0.8); }
+      } else { this.announce('GROUND ONLY', '#ff8a3d', '', 'reply'); ses.audio?.fx('blipLo', 0.3, 0.8); }
     }
     // a trail of fire on the way up
     if (P.state === 'air' && P.vel.y > 10 && P.airTricks.includes('ROCKET')) for (let i = 0; i < 3; i++) {

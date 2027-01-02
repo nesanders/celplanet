@@ -1028,7 +1028,7 @@ export class Graffiti implements Actor {
       const s = this.near;
       if (!s) { this.hiss(ses, 0.25, 0.15); return; }
       const cost = COST[s.kind], more = this.short(s);
-      if (more) { this.announce(more > 1 ? `${more} MORE SKATERS NEEDED` : 'ONE MORE SKATER NEEDED', '#b4ff3a', 'do a favour for one of the crews out skating', 'reply'); ses.audio?.fx('blipLo', 0.3, 0.8); return; }
+      if (more) { this.announce(more > 1 ? `NEED ${more} MORE SKATERS` : 'NEED 1 MORE SKATER', '#b4ff3a', 'recruit from the crews out skating', 'reply'); ses.audio?.fx('blipLo', 0.3, 0.8); return; }
       if (this.held < cost) { this.announce('NOT ENOUGH PAINT', '#ff4d2e', '', 'reply'); return; }
       this.held -= cost;
       ses.audio?.fx('rattle', 0.6, 1);
@@ -1230,8 +1230,8 @@ export class Graffiti implements Actor {
     const long = G.plan.stages.length / 3, base = s.kind === 'roof' ? 900 : 600, pts = Math.round((base + q * 1400 * long) * (all ? 1.5 : 1) * s.mult * (1 + (s.crew ?? 0) * 0.25));
     const name = s.crown ? 'CROWN PIECE' : all ? 'BURNER!' : q >= 0.6 ? (s.kind === 'roof' ? 'ROOFTOP PIECE' : 'PIECE') : 'THROW-UP';
     P.addTrick(ses, s.mult > 1 && !s.crown ? `${name} ×${s.mult}` : name, pts);
-    if (s.crown) { this.announce('CROWNED!', '#ffd400', 'the top of the square is yours', 'win'); ses.audio?.fx('ahh', 0.8, 1.1); }
-    pc.end = { text: s.crown ? 'CROWNED!' : all ? 'BURNER!' : q >= 0.85 ? 'KILLED IT' : q >= 0.6 ? 'SOLID' : 'ROUGH, BUT IT’S UP', good: true, t: 0, fresh: all };
+    if (s.crown) { this.announce('CROWNED!', '#ffd400', 'you own the skyline', 'win'); ses.audio?.fx('ahh', 0.8, 1.1); }
+    pc.end = { text: s.crown ? 'CROWNED!' : all ? 'BURNER!' : q >= 0.85 ? 'KILLED IT' : q >= 0.6 ? 'SOLID' : 'SKETCHY', good: true, t: 0, fresh: all };
     pc.work.uPop.value = 1.6; ses.camera.punch(0.45); (all ? [1, 1.26, 1.5, 2] : q >= 0.6 ? [1, 1.26, 1.5] : [1]).forEach((r, i) => setTimeout(() => ses.audio?.fx('ding', 0.32, r), i * 85));
     this.pointOn(s, 0, 0, tmp).addScaledVector(s.n, 0.3); ses.puffs.ring(tmp, 14, 3, 0.9, 0.7); for (const x of all ? [-0.35, 0, 0.35] : [0]) ses.particles.burst(this.pointOn(s, x, 0.1, tmp).addScaledVector(s.n, 0.3), all ? 26 : 16, this.paints, 5.5, 1.1, 7);
     this.afterTag(ses); this.onPiece(s, all); this.onTagged(s);

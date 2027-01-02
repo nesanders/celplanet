@@ -22,7 +22,7 @@ const NAME = /museum|museo|musée|museu|muzeum|múzeum|museet|museu|musei|mus[e�
 const POI = /^(museum|gallery|theatre|arts_centre|library|concert_hall|opera)$/;
 
 const WORDS: Record<string, { kind: string[]; titles: string[] }> = {
-  en: { kind: ['EXHIBITION', 'NOW ON', 'NEW SEASON'], titles: ['MOON & TIDE', 'NEON GARDENS', 'CITY OF GLASS', 'ECHOES', 'WILD COLOUR', 'PAPER SKIES', 'THE BLUE HOUR', 'SALT & GOLD'] },
+  en: { kind: ['EXHIBITION', 'NOW ON', 'NEW SEASON'], titles: ['MOON & TIDE', 'NEON GARDENS', 'CITY OF GLASS', 'ECHOES', 'WILD COLOR', 'PAPER SKIES', 'THE BLUE HOUR', 'SALT & GOLD'] },
   fr: { kind: ['EXPOSITION'], titles: ['LUMIÈRE', 'JARDINS NÉON', 'LA VILLE BLEUE', 'ÉCHOS', 'CIEL DE PAPIER'] },
   de: { kind: ['AUSSTELLUNG'], titles: ['LICHT', 'NEONGARTEN', 'DIE BLAUE STUNDE', 'ECHO', 'SALZ & GOLD'] },
   es: { kind: ['EXPOSICIÓN'], titles: ['LUZ Y SOMBRA', 'JARDÍN NEÓN', 'LA HORA AZUL', 'ECOS', 'CIELO DE PAPEL'] },

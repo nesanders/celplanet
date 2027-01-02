@@ -20,7 +20,7 @@ export interface Hunt {
 }
 
 /** what a player can say about where it is */
-export const CLUES = ['', 'Look up.', 'Look down.', 'By the water.', 'Near the tracks.', 'Up high.', 'Round a corner.', 'Among the trees.', 'You’ll hear it first.', 'Easy to skate past.', 'Best from the middle of the road.', 'There’s something famous near.', 'Ask a local.', 'Closer to the edge than you’d think.', 'It’s in the details.'];
+export const CLUES = ['', 'Look up.', 'Look down.', 'By the water.', 'Near the tracks.', 'Up high.', 'Around a corner.', 'In the trees.', 'Follow the noise.', 'Easy to miss.', 'Stand in the road.', 'Near a famous landmark.', 'Ask a local.', 'Out near the edge.', 'Check the details.'];
 
 const ONE = ['NEON', 'TURBO', 'VELVET', 'COSMIC', 'LUCKY', 'SOLAR', 'ELECTRIC', 'MIDNIGHT', 'RUBBER', 'CHROME', 'PAPER', 'THUNDER', 'SUGAR', 'LUNAR', 'GOLDEN', 'STATIC', 'COPPER', 'SILENT', 'PIXEL', 'MANGO', 'ARCTIC', 'CRIMSON', 'ROCKET', 'JELLY', 'MARBLE', 'COBALT', 'WILD', 'PEPPER', 'SONIC', 'AMBER', 'TANGERINE', 'DOUBLE'];
 const TWO = ['HERON', 'BADGER', 'COMET', 'NOODLE', 'FALCON', 'OTTER', 'WAFFLE', 'TIGER', 'LANTERN', 'GECKO', 'ROBOT', 'PIGEON', 'CACTUS', 'PANDA', 'WALRUS', 'KITE', 'LEMUR', 'BISCUIT', 'DRAGON', 'TOUCAN', 'MOOSE', 'PICKLE', 'JACKAL', 'MAGPIE', 'DOLPHIN', 'RACCOON', 'YETI', 'MANTIS', 'FERRET', 'CORGI', 'NARWHAL', 'BANDIT'];

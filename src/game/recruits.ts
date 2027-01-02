@@ -34,20 +34,28 @@ interface Thing { one: string; many: string; line: string; parts: () => Part[] }
 const cyl = (a: number, b: number, h: number, n = 14) => new THREE.CylinderGeometry(a, b, h, n);
 /** what each crew's forever losing */
 const THINGS: Record<string, Thing> = {
-  'NEON NOMADS': { one: 'TAPE', many: 'TAPES', line: 'My mixtapes came off my belt on the last run. Could be anywhere round here.', parts: () => [{ g: box(0.62, 0.4, 0.12, 0, 0, 0), c: 0x22e4ff }, { g: box(0.48, 0.16, 0.13, 0, 0.05, 0), c: 0xfffbe0 }, ...[-0.12, 0.12].map((x) => ({ g: cyl(0.06, 0.06, 0.15, 10).rotateX(Math.PI / 2).translate(x, 0.05, 0), c: 0x14082b }))] },
-  'SODA RIOT': { one: 'BOTTLE CAP', many: 'BOTTLE CAPS', line: 'I had the full set of caps. Then I had a hole in my pocket.', parts: () => [{ g: cyl(0.27, 0.32, 0.12, 12).rotateX(Math.PI / 2), c: 0xff5ac8 }, { g: cyl(0.19, 0.19, 0.14, 12).rotateX(Math.PI / 2), c: 0xfff36a }] },
-  'NIGHT BUS': { one: 'TICKET', many: 'TICKETS', line: 'Every night bus I ever rode, I kept the ticket. The wind’s had them.', parts: () => [{ g: box(0.34, 0.6, 0.05, 0, 0, 0), c: 0x8c7bff }, { g: box(0.24, 0.1, 0.06, 0, 0.17, 0), c: 0xfffbe0 }, { g: box(0.24, 0.05, 0.06, 0, 0, 0), c: 0xfffbe0 }, { g: box(0.34, 0.03, 0.06, 0, -0.14, 0), c: 0x14082b }] },
-  'MANGO SQUAD': { one: 'MANGO', many: 'MANGOES', line: 'The bag split at forty an hour. Nobody wastes a mango. Nobody.', parts: () => [{ g: new THREE.SphereGeometry(0.28, 12, 9).scale(0.9, 1.15, 0.85), c: 0xffb21e }, { g: new THREE.SphereGeometry(0.2, 10, 8).scale(1, 1.1, 0.9).translate(0.1, 0.07, 0.06), c: 0xff6a3d }, { g: box(0.2, 0.04, 0.1, 0.1, 0.36, 0), c: 0x18c3a0 }] },
-  'CONCRETE KITES': { one: 'KITE', many: 'KITES', line: 'Strings snapped, the lot of them. They’ll have come down somewhere.', parts: () => [{ g: new THREE.OctahedronGeometry(0.38).scale(0.8, 1.1, 0.12), c: 0xb4ff3a }, ...[0, 1, 2].map((i) => ({ g: box(0.16, 0.08, 0.04, (i % 2 ? 1 : -1) * 0.05, -0.5 - i * 0.14, 0), c: [0xff2e88, 0x22e4ff, 0xffd400][i] }))] },
-  'PAPER TIGERS': { one: 'PAPER CRANE', many: 'PAPER CRANES', line: 'I fold one a day. Somebody opened a window.', parts: () => [{ g: new THREE.ConeGeometry(0.14, 0.5, 4).rotateX(Math.PI / 2), c: 0xff6a3d }, ...[-1, 1].map((e) => ({ g: new THREE.ConeGeometry(0.15, 0.46, 4).scale(1, 1, 0.25).rotateZ(-e * 1.1).translate(e * 0.22, 0.12, 0), c: 0xfffbe0 })), { g: new THREE.ConeGeometry(0.05, 0.3, 4).rotateX(0.5).translate(0, 0.2, 0.24), c: 0xff6a3d }] },
-  'BUBBLEGUM BANDITS': { one: 'GUMBALL', many: 'GUMBALLS', line: 'The machine paid out and I had no hands free. Help me round them up.', parts: () => [{ g: new THREE.SphereGeometry(0.28, 14, 10), c: 0xff3d8b }, { g: new THREE.SphereGeometry(0.07, 8, 6).translate(-0.12, 0.13, 0.2), c: 0xffffff }] },
-  'STATIC HEADS': { one: 'BATTERY', many: 'BATTERIES', line: 'The radio’s dead and the batteries are all over town. Don’t ask.', parts: () => [{ g: cyl(0.16, 0.16, 0.5), c: 0x2a2440 }, { g: cyl(0.165, 0.165, 0.16).translate(0, 0.17, 0), c: 0xe8ff4a }, { g: cyl(0.06, 0.06, 0.08, 10).translate(0, 0.29, 0), c: 0xd4d8ea }] },
+  'NEON NOMADS': { one: 'TAPE', many: 'TAPES', line: 'Dropped my mixtapes mid-run. Months of work! Help me track them down.', parts: () => [{ g: box(0.62, 0.4, 0.12, 0, 0, 0), c: 0x22e4ff }, { g: box(0.48, 0.16, 0.13, 0, 0.05, 0), c: 0xfffbe0 }, ...[-0.12, 0.12].map((x) => ({ g: cyl(0.06, 0.06, 0.15, 10).rotateX(Math.PI / 2).translate(x, 0.05, 0), c: 0x14082b }))] },
+  'SODA RIOT': { one: 'BOTTLE CAP', many: 'BOTTLE CAPS', line: 'My bottle caps went EVERYWHERE! Grab them before somebody else does!', parts: () => [{ g: cyl(0.27, 0.32, 0.12, 12).rotateX(Math.PI / 2), c: 0xff5ac8 }, { g: cyl(0.19, 0.19, 0.14, 12).rotateX(Math.PI / 2), c: 0xfff36a }] },
+  'NIGHT BUS': { one: 'TICKET', many: 'TICKETS', line: 'Wind took my ticket stubs. Every ride I ever had. Help me out?', parts: () => [{ g: box(0.34, 0.6, 0.05, 0, 0, 0), c: 0x8c7bff }, { g: box(0.24, 0.1, 0.06, 0, 0.17, 0), c: 0xfffbe0 }, { g: box(0.24, 0.05, 0.06, 0, 0, 0), c: 0xfffbe0 }, { g: box(0.34, 0.03, 0.06, 0, -0.14, 0), c: 0x14082b }] },
+  'MANGO SQUAD': { one: 'MANGO', many: 'MANGOES', line: 'Bag ripped at full speed. Mangoes all over town! Save them!', parts: () => [{ g: new THREE.SphereGeometry(0.28, 12, 9).scale(0.9, 1.15, 0.85), c: 0xffb21e }, { g: new THREE.SphereGeometry(0.2, 10, 8).scale(1, 1.1, 0.9).translate(0.1, 0.07, 0.06), c: 0xff6a3d }, { g: box(0.2, 0.04, 0.1, 0.1, 0.36, 0), c: 0x18c3a0 }] },
+  'CONCRETE KITES': { one: 'KITE', many: 'KITES', line: 'Strings snapped. Kites down all over the block. Bring them home!', parts: () => [{ g: new THREE.OctahedronGeometry(0.38).scale(0.8, 1.1, 0.12), c: 0xb4ff3a }, ...[0, 1, 2].map((i) => ({ g: box(0.16, 0.08, 0.04, (i % 2 ? 1 : -1) * 0.05, -0.5 - i * 0.14, 0), c: [0xff2e88, 0x22e4ff, 0xffd400][i] }))] },
+  'PAPER TIGERS': { one: 'PAPER CRANE', many: 'PAPER CRANES', line: 'My paper cranes blew away. I want every last one back. No creases!', parts: () => [{ g: new THREE.ConeGeometry(0.14, 0.5, 4).rotateX(Math.PI / 2), c: 0xff6a3d }, ...[-1, 1].map((e) => ({ g: new THREE.ConeGeometry(0.15, 0.46, 4).scale(1, 1, 0.25).rotateZ(-e * 1.1).translate(e * 0.22, 0.12, 0), c: 0xfffbe0 })), { g: new THREE.ConeGeometry(0.05, 0.3, 4).rotateX(0.5).translate(0, 0.2, 0.24), c: 0xff6a3d }] },
+  'BUBBLEGUM BANDITS': { one: 'GUMBALL', many: 'GUMBALLS', line: 'Hit the gumball jackpot and dropped the lot! Help me scoop them up!', parts: () => [{ g: new THREE.SphereGeometry(0.28, 14, 10), c: 0xff3d8b }, { g: new THREE.SphereGeometry(0.07, 8, 6).translate(-0.12, 0.13, 0.2), c: 0xffffff }] },
+  'STATIC HEADS': { one: 'BATTERY', many: 'BATTERIES', line: 'Radio’s dead. Batteries all over town. Get me back on the air!', parts: () => [{ g: cyl(0.16, 0.16, 0.5), c: 0x2a2440 }, { g: cyl(0.165, 0.165, 0.16).translate(0, 0.17, 0), c: 0xe8ff4a }, { g: cyl(0.06, 0.06, 0.08, 10).translate(0, 0.29, 0), c: 0xd4d8ea }] },
 };
-const LINES: Record<'mark' | 'photo' | 'free' | 'busy', string[]> = {
-  mark: ['There’s a wall up there with nothing on it. I can’t get to it. Bet you can.', 'I want my name somewhere nobody else can reach. You climb, I’ll owe you.', 'Everybody’s seen me at street level. Get me up high.'],
-  photo: ['I need a picture that says I was here. Me in front, the good bit behind.', 'Nobody ever takes one of me. Five minutes, I’ve found the spot.', 'New skates, no photo. Help me out.'],
-  free: ['Going our way? Say the word.', 'You skate all right. Want company?', 'This lot are too slow for me anyway.'], busy: ['How’s it coming along?', 'No rush. Well, a bit of rush.'],
+/** what they say: a wall they want marked, a photo they want, asking you along. Each crew has its own way of putting it */
+const LINES: Record<string, Record<'mark' | 'photo' | 'free', string>> = {
+  'NEON NOMADS': { mark: 'See that blank wall up top? Put our name in lights.', photo: 'We never stay put. Get a shot of me before we roll.', free: 'We’re always moving. Keep up and you’re in.' },
+  'SODA RIOT': { mark: 'Shake it! Spray it! Hit that wall way up there!', photo: 'Quick, get my good side! They’re ALL good sides!', free: 'Let’s GO! Ride with us! Come on, come on!' },
+  'NIGHT BUS': { mark: 'Put our mark way up there. Somewhere the last bus can see it.', photo: 'One photo before my stop. Make it count.', free: 'Got a spare seat. Hop on.' },
+  'MANGO SQUAD': { mark: 'That wall needs some sunshine. Get our mark up there!', photo: 'The light’s perfect. Snap me before it goes!', free: 'You’ve got the juice. Roll with the Squad!' },
+  'CONCRETE KITES': { mark: 'We only tag where the air gets thin. Think you can get up there?', photo: 'Big sky, big view, me in front. Take the shot!', free: 'You’ve got air. Fly with us.' },
+  'PAPER TIGERS': { mark: 'Show this town our stripes. Highest wall you can reach.', photo: 'Get the pose. Get the view. Make me a legend.', free: 'Not bad. Ready to run with tigers?' },
+  'BUBBLEGUM BANDITS': { mark: 'Stick our name up high, where it’ll never scrape off.', photo: 'Wanted poster time! Me in front, scenery behind.', free: 'We could use a getaway skater. You in?' },
+  'STATIC HEADS': { mark: 'Signal’s best up high. Put our mark where everyone picks it up.', photo: 'I need a cover shot for the next tape. You’re shooting it.', free: 'Reading you loud and clear. Tune in and ride.' },
 };
+/** while you're on a job for them */
+const BUSY = ['How’s that job going?', 'Clock’s ticking!', 'I’m counting on you!'];
 
 export interface RecruitHooks {
   take(eye: THREE.Vector3, at: THREE.Vector3, fov: number, w: number, h: number): HTMLCanvasElement;
@@ -136,7 +144,7 @@ export class Recruits implements Actor {
   /** what it is, in a line */
   get task(): string {
     const f = this.favour; if (!f) return '';
-    return f.kind === 'mark' ? `PUT ${f.rider.name}’S MARK UP` : f.kind === 'photo' ? `TAKE ${f.rider.name}’S PHOTO` : `${f.got}/${f.of} ${THINGS[f.gang.crew.name].many} FOR ${f.rider.name}`;
+    return f.kind === 'mark' ? `SPRAY ${f.rider.name}’S MARK` : f.kind === 'photo' ? `SNAP ${f.rider.name}’S PHOTO` : `${f.got}/${f.of} ${THINGS[f.gang.crew.name].many} FOR ${f.rider.name}`;
   }
   /** along today, or not: what stopped it, if anything did */
   toggle(id: string): string {
@@ -156,7 +164,7 @@ export class Recruits implements Actor {
     if (m.on) this.mates.add(this.rides(m), Math.hypot(from.x - P.x, from.z - P.z) < 22 && Math.abs(from.y - P.y) < 2.5 ? from : undefined, body);
     else this.scrap(r);
     this.gangs.maxVisible = 8 - this.mates.count;
-    const n = this.mates.count; this.hooks.say(`${r.name} IS WITH YOU`, g.crew.css, m.on ? (this.free ? '' : n < WITH_YOU ? `${n} riding with you · bigger walls are open` : 'a full crew of three: the crown’s yours to take') : 'three with you already: swap them in the pause menu', 'win');
+    const n = this.mates.count; this.hooks.say(`${r.name} JOINED!`, g.crew.css, m.on ? (this.free ? '' : n < WITH_YOU ? `crew ${n}/${WITH_YOU} · bigger walls unlocked` : 'full crew · go take the crown') : 'crew full · swap in the pause menu', 'win');
     this.ses!.audio?.fx('ahh', 0.5, 1.15); this.hooks.speak({ ...r, x: P.x, y: P.y, z: P.z } as unknown as Speaker, 'cheer'); this.hooks.changed();
   }
   /** it's done: they're yours */
@@ -207,7 +215,7 @@ export class Recruits implements Actor {
       const geo = this.geo = bake(THINGS[g.crew.name].parts()).scale(1.5, 1.5, 1.5), mat = toon(0xffffff, { vertexColors: true, detail: false });
       for (const c of cans) { c.away = Infinity; const m = new THREE.Mesh(geo, mat); m.position.copy(c.pos); this.goods.push(m); this.group.add(m); }
     } else {
-      const ok = this.photos?.portrait(r.x, r.z, r.name, this.line('photo'), (v) => this.pose(r, v), (shot, place) => {
+      const ok = this.photos?.portrait(r.x, r.z, r.name, this.line('photo', g), (v) => this.pose(r, v), (shot, place) => {
         const f = this.favour; if (!f || f.kind !== 'photo') return;
         if (!shot) { this.unpose(); this.clear(); this.hooks.changed(); return; }
         this.hooks.keep(shot, `${f.rider.name}${place ? ` and ${place}` : ''}`); this.done(2500);
@@ -216,7 +224,7 @@ export class Recruits implements Actor {
       this.favour = { rider: r, gang: g, kind, at: new THREE.Vector3(r.x, r.y, r.z), col };
       if (!quiet) this.photos!.show();
     }
-    this.owed = null; if (!quiet) this.hooks.say(this.task, col, 'it’s on the map', 'reply');
+    this.owed = null; if (!quiet) this.hooks.say(this.task, col, 'marked on your map', 'reply');
     this.hooks.changed(); return true;
   }
   private back: Gang | null = null;
@@ -266,7 +274,7 @@ export class Recruits implements Actor {
 
   // ---- a word with them -----------------------------------------------------------------------------
 
-  private line(k: keyof typeof LINES) { const l = LINES[k]; return l[Math.floor(this.rnd() * l.length)]; }
+  private line(k: 'mark' | 'photo' | 'free', g: Gang) { return LINES[g.crew.name][k]; }
   private portrait(r: Rider) {
     r.model.root.visible = true;
     const a = r.yaw + 0.5, back = this.mates.aside(_v.set(r.x, r.y + 1.2, r.z), 5), eye = new THREE.Vector3(r.x + Math.sin(a) * 2.9, r.y + 1.8, r.z + Math.cos(a) * 2.9), pic = this.hooks.take(eye, new THREE.Vector3(r.x, r.y + 1.5, r.z), 36, PW, PH);
@@ -275,21 +283,21 @@ export class Recruits implements Actor {
   private meet(r: Rider, g: Gang) {
     const ses = this.ses!; g.hold = true; this.hooks.prompt('');
     const mine = this.favour?.rider === r, kind = mine ? this.favour!.kind : this.free ? null : this.offer(r);
-    const line = mine ? this.line('busy') : this.lineFor(kind, g);
+    const line = mine ? BUSY[Math.floor(this.rnd() * BUSY.length)] : this.lineFor(kind, g);
     ses.audio?.fx('sfxPop', 0.3, 1.2); this.hooks.speak(r, 'tell');
     this.talk = { r, g, kind, line, pic: this.portrait(r) }; this.note = '';
     this.open = true; this.sel = 0; this.openT = 0; this.prev = ses.frame ? ses.frame.moveX || ses.frame.listY : 0; ses.lock = ses.atCounter = true;
     this.card.classList.remove('hidden'); this.draw(); this.hooks.onCard(true);
   }
-  private lineFor(kind: Favour | null, g: Gang) { return kind === 'things' ? THINGS[g.crew.name].line : kind ? this.line(kind) : this.line('free'); }
+  private lineFor(kind: Favour | null, g: Gang) { return kind === 'things' ? THINGS[g.crew.name].line : this.line(kind ?? 'free', g); }
   private get picks(): [string, () => void][] {
     const t = this.talk!, shut = (f?: () => void) => () => { this.hide(); f?.(); };
-    if (this.favour?.rider === t.r) return [['STILL ON IT', shut()], ['DROP IT', shut(() => this.drop())]];
-    const ask = () => { const k = this.offer(t.r); t.kind = k; t.line = k ? this.lineFor(k, t.g) : 'Nothing I need, as it goes.'; this.sel = 0; this.draw(); };
-    const go: [string, () => void] = ['I’M ON IT', shut(() => { if (!this.begin(t.r, t.g, t.kind!)) this.hooks.say('ANOTHER TIME', t.g.crew.css, 'nowhere for it just now', 'reply'); })];
+    if (this.favour?.rider === t.r) return [['STILL ON IT', shut()], ['ABANDON', shut(() => this.drop())]];
+    const ask = () => { const k = this.offer(t.r); t.kind = k; t.line = k ? this.lineFor(k, t.g) : 'All good here. Catch you later!'; this.sel = 0; this.draw(); };
+    const go: [string, () => void] = ['ON IT', shut(() => { if (!this.begin(t.r, t.g, t.kind!)) this.hooks.say('NOT HERE', t.g.crew.css, 'no good spot nearby', 'reply'); })];
     return [
-      ...(this.free ? [['SKATE WITH ME', this.mates.count >= WITH_YOU ? () => { this.note = `${WITH_YOU} with you already`; this.draw(); } : shut(() => this.join(t.r, t.g))] as [string, () => void]] : []),
-      ...(t.kind ? [go, ['SOMETHING ELSE?', ask] as [string, () => void]] : this.free ? [['NEED A HAND?', ask] as [string, () => void]] : []),
+      ...(this.free ? [['RIDE WITH ME', this.mates.count >= WITH_YOU ? () => { this.note = 'Crew full. Swap in the pause menu.'; this.draw(); } : shut(() => this.join(t.r, t.g))] as [string, () => void]] : []),
+      ...(t.kind ? [go, ['ANYTHING ELSE?', ask] as [string, () => void]] : this.free ? [['GOT A JOB?', ask] as [string, () => void]] : []),
       ['NOT NOW', shut()],
     ];
   }
@@ -301,8 +309,8 @@ export class Recruits implements Actor {
   get isOpen() { return this.open; }
   private choose() { const p = this.picks; p[Math.min(this.sel, p.length - 1)]?.[1](); }
   private draw() {
-    const t = this.talk!, f = this.favour, what = !t.kind ? '' : t.kind === 'mark' ? 'Put their mark up where it’s hard to get to.' : t.kind === 'photo' ? 'Take their picture, with what’s behind them.' : `Find their ${THINGS[t.g.crew.name].many.toLowerCase()}.`;
-    this.card.innerHTML = `<div class="pqpol"></div><div class="pqside"><b style="color:${t.g.crew.css}">${esc(t.r.name)}</b><small>${esc(t.g.crew.name)}</small><p>“${esc(t.line)}”</p>${what ? `<small>${what}${this.free || f?.rider === t.r ? '' : ' They’ll ride with you after.'}</small>` : ''}${this.note ? `<em>${esc(this.note)}</em>` : ''}${f && f.rider !== t.r && t.kind ? `<em>You’d be dropping ${esc(f.rider.name)}’s favour for this one.</em>` : ''}
+    const t = this.talk!, f = this.favour, what = !t.kind ? '' : t.kind === 'mark' ? 'Spray their mark on a hard-to-reach wall.' : t.kind === 'photo' ? 'Take their photo with the view behind them.' : `Find their ${THINGS[t.g.crew.name].many.toLowerCase()}.`;
+    this.card.innerHTML = `<div class="pqpol"></div><div class="pqside"><b style="color:${t.g.crew.css}">${esc(t.r.name)}</b><small>${esc(t.g.crew.name)}</small><p>“${esc(t.line)}”</p>${what ? `<small>${what}${this.free || f?.rider === t.r ? '' : ' Reward: they join your crew.'}</small>` : ''}${this.note ? `<em>${esc(this.note)}</em>` : ''}${f && f.rider !== t.r && t.kind ? `<em>Replaces ${esc(f.rider.name)}’s favor.</em>` : ''}
       <div class="pqbtns">${this.picks.map(([n], i) => `<button data-i="${i}" class="${i === this.sel ? 'sel' : ''}">${n}</button>`).join('')}</div></div>`;
     this.card.firstElementChild!.append(t.pic, Object.assign(document.createElement('span'), { textContent: t.g.crew.motto }));
   }

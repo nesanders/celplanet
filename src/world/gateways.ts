@@ -157,8 +157,8 @@ export class Gateways implements Actor {
     // a note higher for every quarter of the way
     const q = Math.floor(k * 4); if (q > this.step && out > 0 && !no) this.hooks.sfx('blipHi', 0.24, 0.8 + q * 0.14); this.step = q;
     this.box.classList.toggle('no', !!no);
-    this.head.textContent = no ? 'NO WAY THROUGH' : k >= 1 ? 'NEARLY THERE' : `ON TO THE NEXT SQUARE: ${g.side}`;
-    this.sub.textContent = no || (k >= 1 ? 'fetching the map · turn round to stay' : 'keep going to cross over · turn round to stay');
+    this.head.textContent = no ? 'DEAD END' : k >= 1 ? 'LOADING NEXT SQUARE' : `NEXT SQUARE: ${g.side}`;
+    this.sub.textContent = no || (k >= 1 ? 'turn back to stay' : 'keep going to cross · turn back to stay');
     this.bar.style.transform = `scaleX(${no ? 0 : k.toFixed(3)})`;
     if (k < 1) { this.waited = 0; return; }
     if (no) return;
@@ -175,7 +175,7 @@ export class Gateways implements Actor {
     this.quiet = 25;
     const g = this.gates.reduce((a, b) => (Math.hypot(a.x - p.x, a.z - p.z) < Math.hypot(b.x - p.x, b.z - p.z) ? a : b)), b = s.camera.basis(), dx = g.x - p.x, dz = g.z - p.z, r = dx * b.rx + dz * b.rz, f = dx * b.fx + dz * b.fz;
     const way = Math.abs(r) > Math.abs(f) ? (r > 0 ? 'to your right' : 'to your left') : f > 0 ? 'ahead' : 'behind you';
-    this.hooks.hint(`<b>THE EDGE OF THE SQUARE</b> the nearest way out is ${g.name ? `${esc(g.name)}, ` : ''}${Math.round(Math.hypot(dx, dz) / 10) * 10} m ${way}`);
+    this.hooks.hint(`<b>EDGE OF THE SQUARE</b> nearest exit: ${g.name ? `${esc(g.name)}, ` : ''}${Math.round(Math.hypot(dx, dz) / 10) * 10} m ${way}`);
   }
 
   // ---- what it looks like ---------------------------------------------------------------------------
@@ -221,7 +221,7 @@ export class Gateways implements Actor {
     const o = new THREE.Group(); o.add(new THREE.Mesh(geo, this.paint));
     // ---- the sign
     const wide = hw * 2 + 1.3, tall = 2.1, cv = document.createElement('canvas'); cv.width = 768; cv.height = Math.round((768 * tall) / wide);
-    const x = cv.getContext('2d')!, css = `#${hue.toString(16).padStart(6, '0')}`, h = cv.height, text = (g.name || `THE NEXT SQUARE`).toUpperCase();
+    const x = cv.getContext('2d')!, css = `#${hue.toString(16).padStart(6, '0')}`, h = cv.height, text = (g.name || `NEXT SQUARE`).toUpperCase();
     x.fillStyle = '#14082b'; x.fillRect(0, 0, 768, h); x.fillStyle = css; x.fillRect(12, 12, 744, h - 24); x.fillStyle = '#14082b'; x.fillRect(20, 20, 728, h - 40);
     x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fffbe0';
     let size = h * 0.42; do { x.font = `${Math.round(size)}px Bungee, "Arial Black", sans-serif`; size *= 0.92; } while (x.measureText(text).width > 660 && size > 16);

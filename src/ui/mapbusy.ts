@@ -34,14 +34,14 @@ export class BusyPanel {
     this.toggle(w.show);
     if (!w.show) return;
     const off = !navigator.onLine, busy = w.refused >= w.of, name = w.saved ? 'SAVED MAP' : 'QUICK MAP';
-    set(this.title, off ? "YOU'RE OFFLINE" : w.wantsSimple ? `GETTING THE ${name}` : busy ? 'THE MAP SERVERS ARE BUSY' : 'GETTING THE FULL MAP');
-    set(this.line, w.wantsSimple ? 'Nearly there…'
-      : `${w.server ? `Asking server ${w.server} of ${w.of}` : 'All busy: next try in a few seconds'} · ${clock(w.elapsed)}`);
-    set(this.more, w.simple === 'failed' ? "The quick map isn't answering either. Still trying for the full one."
-      : w.wantsSimple ? 'The full map can still take its place while you skate.'
-      : `${busy ? 'Still trying. ' : ''}In a hurry? ${w.saved ? 'The quick map saved on this device is ready' : 'The quick map takes seconds'}: the same streets and buildings, but some walls, parks, rides and monuments are missing.`);
+    set(this.title, off ? "YOU'RE OFFLINE" : w.wantsSimple ? `LOADING ${name}` : busy ? 'MAP SERVERS BUSY' : 'LOADING FULL MAP');
+    set(this.line, w.wantsSimple ? 'Almost there…'
+      : `${w.server ? `Server ${w.server} of ${w.of}` : 'Retrying shortly'} · ${clock(w.elapsed)}`);
+    set(this.more, w.simple === 'failed' ? 'Quick map unavailable. Still trying for the full map.'
+      : w.wantsSimple ? 'Switch to the full map any time while you skate.'
+      : `${w.saved ? 'Your saved quick map is ready to go.' : 'The quick map loads in seconds.'} Same streets and buildings, fewer parks, rides and monuments.`);
     // (left alone, the quick map starts when the wait is up)
-    set(this.simple, `SKIP TO THE ${name}${w.soon ? ` · ${Math.ceil(w.left / 1000)}` : ''}`);
+    set(this.simple, `PLAY THE ${name}${w.soon ? ` · ${Math.ceil(w.left / 1000)}` : ''}`);
     this.simple.classList.toggle('hidden', w.simple === 'failed' || w.wantsSimple);
     this.keep.classList.toggle('hidden', !w.soon);
   }
@@ -66,7 +66,7 @@ export class FullMapWatch {
    * `onChange`: the pause menu's line has changed
    */
   constructor(private lat: number, private lon: number, private root: HTMLElement, auto: boolean, note: boolean, private device: () => 'keyboard' | 'gamepad' | 'touch', private onSwitch: () => void, private onChange: () => void) {
-    if (note) this.say('QUICK MAP', auto ? 'The full map is on its way.' : 'The full map: from the pause menu.', 5);
+    if (note) this.say('QUICK MAP', auto ? 'Full map still loading.' : 'Get the full map in the pause menu.', 5);
     if (auto) for (const m of TRIES) this.timers.push(window.setTimeout(() => this.due(), m * 60_000));
     addEventListener('keydown', this.key, true);
   }
@@ -83,8 +83,8 @@ export class FullMapWatch {
   /** the offer's up now */
   get offering() { return !!this.offer; }
   /** for the pause menu */
-  get label() { return this.state === 'ready' ? 'SWITCH TO THE FULL MAP' : 'TRY FOR THE FULL MAP'; }
-  get value() { return this.state === 'ready' ? 'READY' : this.state === 'trying' ? 'TRYING…' : !navigator.onLine ? 'OFFLINE' : this.missed ? 'STILL BUSY' : 'QUICK MAP'; }
+  get label() { return this.state === 'ready' ? 'SWITCH TO FULL MAP' : 'GET FULL MAP'; }
+  get value() { return this.state === 'ready' ? 'READY' : this.state === 'trying' ? 'TRYING…' : !navigator.onLine ? 'OFFLINE' : this.missed ? 'SERVERS BUSY' : 'QUICK MAP'; }
   act() { if (this.state === 'ready') this.onSwitch(); else void this.look(true); }
 
   private back = () => { void this.look(false); };
@@ -122,7 +122,7 @@ export class FullMapWatch {
     o.className = 'mapnote offer';
     o.innerHTML = `<b>FULL MAP READY</b><div><button class="chip yes">${t ? '' : '<kbd>1</kbd> '}SWITCH NOW</button><button class="chip no">${t ? '' : '<kbd>2</kbd> '}LATER</button></div>`;
     // (every button on a pad does something already: pausing goes straight to it)
-    if (by === 'gamepad') o.innerHTML = '<b>FULL MAP READY</b><span>Pause to switch to it.</span>';
+    if (by === 'gamepad') o.innerHTML = '<b>FULL MAP READY</b><span>Pause to switch.</span>';
     // (not through to the game underneath, where a click or a tap skates)
     for (const ev of ['pointerdown', 'mousedown', 'touchstart']) o.addEventListener(ev, (e) => e.stopPropagation());
     o.querySelector('.yes')?.addEventListener('click', () => this.onSwitch());
@@ -133,7 +133,7 @@ export class FullMapWatch {
   private later() {
     if (!this.offer) return;
     this.offer.remove(); this.offer = null;
-    this.say('FULL MAP SAVED', "Switch any time from the pause menu, or it'll be there next time you load this square.", 5);
+    this.say('FULL MAP SAVED', 'Switch any time in the pause menu.', 5);
   }
 
   private key = (e: KeyboardEvent) => {

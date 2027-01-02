@@ -26,9 +26,9 @@ export class MenuDeck {
         <div class="gb-meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
         <div class="gb-now"><small><b>BGM</b> <span class="gb-pos"></span></small><div class="gb-title"><span></span></div></div>
         <div class="gb-btns">
-          <button data-a="prev" aria-label="Previous tune" title="Previous tune">⏮</button>
+          <button data-a="prev" aria-label="Previous track" title="Previous track">⏮</button>
           <button data-a="play" aria-label="Play or pause the music" title="Play / pause">▶</button>
-          <button data-a="next" aria-label="Next tune" title="Next tune (T)">⏭</button>
+          <button data-a="next" aria-label="Next track" title="Next track (T)">⏭</button>
           <button data-a="list" aria-label="Track list" title="Track list">☰</button>
         </div>
       </div>`;
@@ -53,7 +53,7 @@ export class MenuDeck {
   }
 
   private buildList() {
-    this.list.innerHTML = `<div class="gb-lhead">THE TAPE <button class="gb-shuf" title="Shuffle the tape">⤨ SHUFFLE</button></div>` + SIDES.map((s) => `
+    this.list.innerHTML = `<div class="gb-lhead">TRACKS <button class="gb-shuf" title="Shuffle">⤨ SHUFFLE</button></div>` + SIDES.map((s) => `
       <div class="gb-side"><b>SIDE ${s.side}</b> <i>${s.blurb}</i></div>
       ${s.tracks.map((t) => `<button class="gb-track" data-id="${t.id}"><span class="t">${t.title}</span><span class="a">${t.artist}</span><span class="b">${t.bpm}</span></button>`).join('')}`).join('');
     this.list.querySelectorAll<HTMLButtonElement>('.gb-track').forEach((b) => b.addEventListener('click', (e) => {

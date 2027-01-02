@@ -570,7 +570,7 @@ export class HUD {
       this.helpKey = a.key; this.helpSince = now;
     }
     const arrow = Math.abs(a.dir) < 0.5 ? '▲' : Math.abs(a.dir) > 2.4 ? '▼' : a.dir > 0 ? '◀' : '▶';
-    this.tipHtml = `<i>${arrow}</i>${a.what === 'tag' ? 'TAG SPOT' : a.what === 'roof' ? 'PIECE SPOT, ON THE ROOF' : 'PIECE SPOT'}<em>${a.crew ? `${a.crew} more skater${a.crew > 1 ? 's' : ''} with you first` : a.need > 0 ? `${a.need} more can${a.need > 1 ? 's' : ''} first` : `${Math.round(a.dist)} m`}</em>`;
+    this.tipHtml = `<i>${arrow}</i>${a.what === 'tag' ? 'TAG SPOT' : a.what === 'roof' ? 'ROOFTOP PIECE' : 'PIECE SPOT'}<em>${a.crew ? `need ${a.crew} more skater${a.crew > 1 ? 's' : ''}` : a.need > 0 ? `need ${a.need} more can${a.need > 1 ? 's' : ''}` : `${Math.round(a.dist)} m`}</em>`;
   }
 
   private updatePaint() {
@@ -596,9 +596,9 @@ export class HUD {
     else if (n && !gr.rhythm) {
       const cost = n.kind === 'tag' ? 1 : 3, cans = `${cost} can${cost > 1 ? 's' : ''}`, what = n.crown ? 'CROWN PIECE' : n.kind === 'tag' ? 'TAG' : 'PIECE';
       const short = gr.short(n), crew = n.crew ?? 0;
-      this.voice.stand('prompt', short ? `${what}<em class="short">needs ${crew} skater${crew > 1 ? 's' : ''} with you${crew > short ? ` · ${crew - short} here` : ''}</em>` : gr.held >= cost
-        ? `<kbd>${this.sprayKey}</kbd>${what}<em>${cans}</em>${n.mult > 1 ? `<em class="pays">pays ×${n.mult}</em>` : ''}${crew ? `<em class="pays">+${crew * 2} with the crew</em>` : ''}`
-        : `${what}<em class="short">needs ${cans}</em>`);
+      this.voice.stand('prompt', short ? `${what}<em class="short">crew ${crew - short}/${crew}</em>` : gr.held >= cost
+        ? `<kbd>${this.sprayKey}</kbd>${what}<em>${cans}</em>${n.mult > 1 ? `<em class="pays">pays ×${n.mult}</em>` : ''}${crew ? `<em class="pays">crew +${crew * 2}</em>` : ''}`
+        : `${what}<em class="short">need ${cans}</em>`);
     } else this.voice.stand('prompt', '');
     // the beat bar while spraying a piece: notes slide in from the right to the line
     const r = gr.rhythm;
@@ -622,7 +622,7 @@ export class HUD {
       g.font = font(54); const w = Math.min(W * 0.9, g.measureText(r.end.text).width), q = w / g.measureText(r.end.text).width; g.scale(q, q); inked(r.end.text, 5, 6, 54, INK, 18); inked(r.end.text, 0, 0, 54, r.end.good ? '#ffd400' : '#ff6a5a', 14); g.restore(); return;
     }
     // the stages, the one it's at lit; and what to do in it
-    const NAME: Record<string, string> = { shake: 'SHAKE IT', sketch: 'SKETCH', fill: 'FILL', outline: 'OUTLINE', sign: 'SIGN IT' }, HOW: Record<string, string> = { shake: `TAP ${key} FAST`, sketch: 'PUSH THE WAY IT POINTS', fill: `HOLD ${key}, LET GO AT THE END`, outline: `TAP ${key} ON THE BEAT`, sign: `ONE BIG ${key}` };
+    const NAME: Record<string, string> = { shake: 'SHAKE IT', sketch: 'SKETCH', fill: 'FILL', outline: 'OUTLINE', sign: 'SIGN IT' }, HOW: Record<string, string> = { shake: `MASH ${key}`, sketch: 'FOLLOW THE ARROWS', fill: `HOLD ${key} · RELEASE ON THE DOT`, outline: `TAP ${key} ON THE BEAT`, sign: `HIT ${key}!` };
     const n = r.stages.length, sw = Math.min(118, (W - 40) / n);
     r.stages.forEach((id, i) => { const x = W / 2 + (i - (n - 1) / 2) * sw, on = i === r.at; g.fillStyle = on ? '#ffd400' : i < r.at ? A2 : 'rgba(20,8,43,0.72)'; g.strokeStyle = INK; g.lineWidth = 4; g.beginPath(); g.roundRect(x - sw / 2 + 4, 8 - (on ? 3 : 0), sw - 8, on ? 30 : 24, 7); g.fill(); g.stroke(); g.font = font(on ? 14 : 11); g.fillStyle = on ? INK : i < r.at ? INK : CREAM; g.fillText(NAME[id], x, on ? 21 : 21); });
     inked(HOW[r.stage], W / 2, 62, 19, r.soon && r.ph < 0.5 ? '#ffd400' : CREAM);
@@ -661,7 +661,7 @@ export class HUD {
       if (L.j) { g.strokeStyle = L.j === 2 ? '#5cff6a' : '#1ee3ff'; g.globalAlpha = Math.max(0, 1 - L.t * 2.6); g.lineWidth = 8 - L.t * 10 > 1 ? 8 - L.t * 10 : 1; g.beginPath(); g.arc(X, Y, 34 + L.t * 110, 0, 7); g.stroke(); }
       g.globalAlpha = L.t > 0.4 ? 1 - (L.t - 0.4) / 0.2 : 1; g.textAlign = 'left'; inked(L.text, 16, T + B + 22 - Math.min(1, L.t * 9) * 4, 24, L.j === 2 ? '#5cff6a' : L.j ? '#1ee3ff' : '#ff6a5a', 8); g.globalAlpha = 1; g.textAlign = 'center';
     }
-    if (r.streak > 2) { g.textAlign = 'right'; inked(`${r.streak} IN A ROW`, W - 16, T + B + 20, 17, '#ffd400'); }
+    if (r.streak > 2) { g.textAlign = 'right'; inked(`${r.streak} STREAK`, W - 16, T + B + 20, 17, '#ffd400'); }
   }
 
   /** the trick just landed, on one line under the score: the next one takes its place */

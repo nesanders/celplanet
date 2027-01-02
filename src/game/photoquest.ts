@@ -71,11 +71,11 @@ export function readPhotos(): Kept {
 export function writePhotos(k: Kept) { try { localStorage.setItem(KEY, JSON.stringify({ ...k, done: k.done.slice(-400), now: k.now.slice(-60) })); } catch { /* private browsing */ } }
 
 const REACH = 3.6;
-const LINES = ['Took this round here somewhere. Bet you can’t find it.', 'I’ve forgotten where I was standing. You know these streets.', 'Same spot, same view. Can you get it again?', 'One of my favourites. No, I’m not telling you where.', 'Somebody asked me where this is. I said I’d find out.'];
+const LINES = ['Shot this around here. Bet you can’t find it!', 'You know these streets. Where was I standing?', 'Same spot, same angle. Show me what you’ve got.', 'My favorite view in town. Track it down!', 'This one stumps everybody. You up for it?'];
 const WORD: Record<string, string> = {
   statue: 'a statue', bust: 'a bust', sculpture: 'a sculpture', mural: 'a mural', obelisk: 'an obelisk', column: 'a column', cross: 'a cross', monument: 'a monument', carving: 'a carving', crane: 'a tower crane', water_tower: 'a water tower', chimney: 'a chimney',
   lighthouse: 'a lighthouse', cooling: 'a cooling tower', needle: 'the tower', tower: 'a lattice tower', mast: 'a mast', windmill: 'a windmill', falls: 'a waterfall', wheel: 'the big wheel', carousel: 'a carousel', drop: 'a drop tower', swings: 'the swings', ship: 'the pirate ship',
-  pendulum: 'the pendulum', cups: 'the teacups', planes: 'the little planes', bumper: 'the bumper cars', street: 'a street corner', building: 'a building',
+  pendulum: 'the pendulum', cups: 'the teacups', planes: 'the kiddie planes', bumper: 'the bumper cars', street: 'a street corner', building: 'a building',
 };
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3();
 
@@ -225,7 +225,7 @@ export class PhotoQuests implements Actor {
       if (shots++ > 3) break;
       const pic = this.hooks.take(v.eye, v.at, v.fov, PW, PH);
       if (far && !interesting(pic)) continue;
-      this.begin(this.asSubject(h, v), v, pic, false, h.who || h.id ? `A shot by ${nameOf(h.who)}.` : 'Somebody sent you this.', h, undefined, from);
+      this.begin(this.asSubject(h, v), v, pic, false, h.who || h.id ? `Shot by ${nameOf(h.who)}.` : 'A friend sent you this.', h, undefined, from);
       return true;
     }
     return false;
@@ -336,7 +336,7 @@ export class PhotoQuests implements Actor {
     const can = !!f && ses.canAct() && !ses.lock && P.grounded && P.state === 'skate';
     const hit = () => { P.ground.stop(); f!.pressed.trick = false; };
     if (this.framing) {
-      this.hooks.prompt(`<kbd>${this.hooks.key()}</kbd>TAKE A PHOTO FOR OTHERS TO FIND`);
+      this.hooks.prompt(`<kbd>${this.hooks.key()}</kbd>SNAP YOUR HUNT PHOTO`);
       if (can && f!.pressed.trick) { hit(); this.shoot(ses); }
       return;
     }
@@ -367,7 +367,7 @@ export class PhotoQuests implements Actor {
     if (this.full) this.end(this.quests.find((q) => !q.sit) ?? this.quests[0]);
     this.compose(false);
     const area = this.hooks.area(v.eye.x, v.eye.z), h = this.city.md.half / 3, ns = v.eye.z < -h ? 'north' : v.eye.z > h ? 'south' : '', ew = v.eye.x < -h ? 'west' : v.eye.x > h ? 'east' : '';
-    this.at = this.quests.push({ s, v, pic, asked, by, sit, line, from, hint: sit ? 'They’re on the map. Stand back till you’ve both in view.' : (by?.clue ? `${CLUES[by.clue]} ` : '') + (area ? `Somewhere in ${area}.` : ns || ew ? `Somewhere in the ${ns}${ns && ew ? '-' : ''}${ew} of the map.` : 'Somewhere near the middle of the map.') }) - 1;
+    this.at = this.quests.push({ s, v, pic, asked, by, sit, line, from, hint: sit ? 'Marked on your map. Get them and the view in frame.' : (by?.clue ? `${CLUES[by.clue]} ` : '') + (area ? `Search ${area}.` : ns || ew ? `Search the ${ns}${ew} side of the map.` : 'Search the middle of the map.') }) - 1;
     this.match = false;
     if (!sit) this.note(s.id, { id: s.id, asked, ...(by ? { by } : {}) });
     this.pinUp();
@@ -378,7 +378,7 @@ export class PhotoQuests implements Actor {
   private resume(r: Now) {
     if (this.full || this.quests.some((q) => q.s.id === r.id)) return;
     const v0 = r.by && huntView(this.city, r.by), s = v0 ? this.asSubject(r.by!, v0) : this.subjects.find((q) => q.id === r.id)!, v = v0 ?? this.viewOf(s);
-    if (v) this.begin(s, v, this.hooks.take(v.eye, v.at, v.fov, PW, PH), r.asked, r.by ? `A shot by ${nameOf(r.by.who)}.` : LINES[0], r.by);
+    if (v) this.begin(s, v, this.hooks.take(v.eye, v.at, v.fov, PW, PH), r.asked, r.by ? `Shot by ${nameOf(r.by.who)}.` : LINES[0], r.by);
   }
 
   /** is this the place? */
@@ -423,7 +423,7 @@ export class PhotoQuests implements Actor {
     const p = ses.player.pos, eye = new THREE.Vector3(p.x, p.y + 1.75, p.z), dir = ses.camera.cam.getWorldDirection(new THREE.Vector3()), q = huntFrom(this.city, eye, dir, 58), v = huntView(this.city, q);
     const pic = v && this.hooks.take(v.eye, v.at, v.fov, PW, PH);
     ses.audio?.fx('tick', 0.6, 0.8); ses.audio?.fx('clank', 0.2, 2.2);
-    if (!pic || !interesting(pic)) { this.hooks.say(v ? 'NOT MUCH IN THAT ONE' : 'NOT FROM HERE'); return; }
+    if (!pic || !interesting(pic)) { this.hooks.say(v ? 'TOO PLAIN · TRY ANOTHER ANGLE' : 'CAN’T SHOOT FROM HERE'); return; }
     this.compose(false);
     this.mine = { q: { ...q, n: Date.now() }, pic };
     this.show();
@@ -455,8 +455,8 @@ export class PhotoQuests implements Actor {
     if (this.mine) {
       const { q } = this.mine, then = (f: () => void) => () => { this.hide(); f(); };
       return [
-        ...(this.hooks.canPost ? [['POST FOR EVERYONE', then(() => this.hooks.post(q))] as [string, () => void]] : []), ['SEND TO A FRIEND', then(() => this.hooks.send(q))],
-        [`CLUE: ${CLUES[q.clue] ? esc(CLUES[q.clue]) : 'NONE'}`, () => { q.clue = (q.clue + 1) % CLUES.length; this.draw(); }], ['TAKE IT AGAIN', then(() => this.compose())], ['NEVER MIND', then(() => {})],
+        ...(this.hooks.canPost ? [['POST ONLINE', then(() => this.hooks.post(q))] as [string, () => void]] : []), ['SEND TO A FRIEND', then(() => this.hooks.send(q))],
+        [`CLUE: ${CLUES[q.clue] ? esc(CLUES[q.clue]) : 'NONE'}`, () => { q.clue = (q.clue + 1) % CLUES.length; this.draw(); }], ['RETAKE', then(() => this.compose())], ['DISCARD', then(() => {})],
       ];
     }
     const q = this.quest!;
@@ -483,7 +483,7 @@ export class PhotoQuests implements Actor {
   private choose() { if (this.quest || this.mine) this.picks[this.sel]?.[1](); }
   private draw() {
     const m = this.mine, q = m ? { pic: m.pic, asked: false, hint: '', line: '' } : this.quest!, n = this.quests.length;
-    this.card.innerHTML = `<div class="pqpol"></div><div class="pqside"><b>${m ? 'YOUR PHOTO' : n > 1 ? `PHOTO ${this.at + 1} OF ${n}` : 'PHOTO HUNT'}</b><p>${m ? 'Can they find where you stood?' : esc(q.line || LINES[0])}</p><small>${m ? `Anyone who gets it can see where it was taken. Your name on it is made up: ${nameOf(m.q.who)}.` : 'Find the place, stand where it was taken, and take it again.'}</small>${q.asked ? `<em>${esc(q.hint)}</em>` : ''}
+    this.card.innerHTML = `<div class="pqpol"></div><div class="pqside"><b>${m ? 'YOUR PHOTO' : n > 1 ? `PHOTO ${this.at + 1} OF ${n}` : 'PHOTO HUNT'}</b><p>${m ? 'Think anyone can find it?' : esc(q.line || LINES[0])}</p><small>${m ? `Shares the exact location. Posted as ${nameOf(m.q.who)}.` : 'Find the spot. Match the shot.'}</small>${q.asked ? `<em>${esc(q.hint)}</em>` : ''}
       <div class="pqbtns">${this.picks.map(([t], i) => `<button data-i="${i}" class="${i === this.sel ? 'sel' : ''}">${t}${t === 'HINT' ? '<i>-2 pts</i>' : ''}</button>`).join('')}</div></div>`;
     const c = document.createElement('canvas'); c.width = PW; c.height = PH; c.getContext('2d')!.drawImage(q.pic, 0, 0);
     this.card.firstElementChild!.append(c, Object.assign(document.createElement('span'), { textContent: 'where?' }));

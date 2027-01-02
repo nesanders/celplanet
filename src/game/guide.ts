@@ -25,79 +25,79 @@ import type { Crowd } from '../sim/crowd';
 
 export type Cat = 'animal' | 'folk' | 'crew' | 'radio' | 'scene' | 'boat' | 'train' | 'plane' | 'room' | 'art' | 'big' | 'place';
 export const CATS: [Cat, string][] = [['animal', 'ANIMALS'], ['folk', 'CHARACTERS'], ['crew', 'SKATE CREWS'], ['radio', 'BOOM BOXES'], ['scene', 'STREET LIFE'], ['boat', 'BOATS'], ['train', 'TRAINS'], ['plane', 'PLANES'],
-  ['room', 'ROOMS'], ['art', 'ART & MONUMENTS'], ['big', 'BIG THINGS'], ['place', 'PLACES']];
+  ['room', 'ROOMS'], ['art', 'ART & MONUMENTS'], ['big', 'BIG SIGHTS'], ['place', 'PLACES']];
 export interface Entry { id: string; cat: Cat; key: string; name: string; clue: string }
 /** the ones whose picture is a photo of the real thing, taken as you find it; the rest pose for theirs */
 export const SNAPPED = new Set<Cat>(['scene', 'room', 'art', 'big', 'place']);
 
 const HOME: Partial<Record<string, string>> = {
-  park: 'in the parks', grass: 'on open grass', wood: 'among the trees', scrub: 'in the scrub', water: 'on the water', wetland: 'in the marshes', sand: 'on the sand', plaza: 'on the squares', farmland: 'out in the fields',
+  park: 'in parks', grass: 'on open grass', wood: 'in the woods', scrub: 'in scrubland', water: 'on the water', wetland: 'in wetlands', sand: 'on sand', plaza: 'in plazas', farmland: 'on farmland',
 };
 const LANDS: Record<string, string> = {
   na: 'North America', latam: 'Latin America', uk: 'Britain & Ireland', nordic: 'the Nordics', eu: 'Europe', med: 'the Mediterranean', mena: 'the Middle East', africa: 'Africa', south_asia: 'South Asia',
   se_asia: 'Southeast Asia', japan: 'Japan', east_asia: 'East Asia', oceania: 'Australia & New Zealand',
 };
 const SPOT: Record<SpotKind, string> = {
-  plaza: 'a square', park: 'a park', ped: 'a street without cars', street: 'an ordinary street', crossing: 'a crossing', food: 'somewhere to eat', water: 'the water', beach: 'the beach', tall: 'a tall building', wild: 'the wilds', station: 'a station', arena: 'a stadium',
+  plaza: 'plazas', park: 'parks', ped: 'car-free streets', street: 'regular streets', crossing: 'crosswalks', food: 'restaurants', water: 'the waterfront', beach: 'beaches', tall: 'tall buildings', wild: 'the wilderness', station: 'stations', arena: 'stadiums',
 };
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 const NAMES: Record<string, string> = { sika: 'Sika deer', lizard: 'Monitor lizard', heron: 'Heron', buffalo: 'Water buffalo', polarbear: 'Polar bear', piper: 'Sandpiper', shell: 'Seashells' };
 
 type Row = [key: string, name: string, clue: string];
 const BOAT: Record<BoatKind, [string, string]> = {
-  row: ['Rowing boat', 'Two oars, going backwards'], swan: ['Swan pedalo', 'A big white bird with seats in it'], canoe: ['Canoe', 'One paddle, two ends'], kayak: ['Kayak', 'Low in the water, and quick to turn'],
-  dinghy: ['Sailing dinghy', 'One small sail'], yacht: ['Yacht', 'A tall sail, where the water is deep'], speed: ['Speedboat', 'Listen for the engine'], jetski: ['Jet ski', 'A motorbike, more or less'],
-  fishing: ['Fishing boat', 'Gulls follow it home'], taxi: ['Water taxi', 'A ride with no wheels'], tour: ['Tour boat', 'Rows of seats, all facing the view'], barge: ['Barge', 'Long, slow and flat'], tug: ['Tug', 'Small and very strong'],
-  ferry: ['Ferry', 'Over and back, all day'], ship: ['Container ship', 'The biggest thing afloat'], steamer: ['Paddle steamer', 'Look for the wheel at the back'], motoryacht: ['Motor yacht', "Somebody's very large toy"],
-  gondola: ['Gondola', 'Black, slim, and in one city above all'], longtail: ['Longtail boat', 'Its engine is on a stick, in Southeast Asia'], junk: ['Junk', 'Red ribbed sails, in the South China Sea'], dhow: ['Dhow', 'A leaning sail, in Arabia and East Africa'],
+  row: ['Rowboat', 'Two oars, no engine'], swan: ['Swan boat', 'Pedal-powered bird on a park lake'], canoe: ['Canoe', 'Open top, single paddle'], kayak: ['Kayak', 'Low, fast, double paddle'],
+  dinghy: ['Sailing dinghy', 'One small sail'], yacht: ['Yacht', 'Tall sail, deep water'], speed: ['Speedboat', 'Listen for the engine'], jetski: ['Jet ski', 'Jumping its own wake'],
+  fishing: ['Fishing boat', 'Follow the gulls'], taxi: ['Water taxi', 'A city cab with no wheels'], tour: ['Tour boat', 'Packed with sightseers'], barge: ['Barge', 'Long, flat cargo hauler'], tug: ['Tugboat', 'Small boat, huge engine'],
+  ferry: ['Ferry', 'Crosses back and forth all day'], ship: ['Container ship', 'The biggest thing afloat'], steamer: ['Paddle steamer', 'Big wheel at the stern'], motoryacht: ['Motor yacht', 'Billionaire parking only'],
+  gondola: ['Gondola', 'Slim, black and Venetian'], longtail: ['Longtail boat', 'Engine on a pole. Southeast Asia'], junk: ['Junk', 'Ribbed red sails. South China Sea'], dhow: ['Dhow', 'Slanted sail. Arabia and East Africa'],
 };
 const PLANE: Record<PlaneKind, [string, string]> = {
-  light: ['Light aircraft', 'One propeller, buzzing over almost anywhere'], prop: ['Turboprop', 'Two propellers, on short hops'], biz: ['Business jet', 'Small, sharp, and parked by itself'], regional: ['Regional jet', 'The smaller one at the gate'],
-  jet: ['Airliner', 'At nearly every airport'], wide: ['Wide-body jet', 'Needs a very long runway'], jumbo: ['Jumbo', 'Two decks, at the biggest airports'],
+  light: ['Light aircraft', 'Single prop. Flies almost anywhere'], prop: ['Turboprop', 'Twin props for short hops'], biz: ['Business jet', 'Small, sleek, parked solo'], regional: ['Regional jet', 'The little one at the gate'],
+  jet: ['Airliner', 'Parked at most airports'], wide: ['Wide-body jet', 'Longest runways only'], jumbo: ['Jumbo', 'Double-decker. Major airports only'],
 };
 const TRAIN: Record<string, [string, string]> = {
-  tram: ['Tram', 'On rails, in the road'], light_rail: ['Light rail', 'Something between a tram and a train'], subway: ['Metro train', 'It comes up for air here and there'], rail: ['Passenger train', 'On the main line'],
-  narrow_gauge: ['Little train', 'On a narrow track, taking its time'], monorail: ['Monorail', 'One rail, well overhead'], goods: ['Goods train', 'A long one, that stops for nobody'],
+  tram: ['Tram', 'Runs right down the street'], light_rail: ['Light rail', 'Faster than a tram, lighter than a train'], subway: ['Subway train', 'Catch it above ground'], rail: ['Passenger train', 'On the main line'],
+  narrow_gauge: ['Narrow-gauge train', 'Small train, skinny track'], monorail: ['Monorail', 'One rail, high overhead'], goods: ['Freight train', 'Long, heavy and non-stop'],
 };
 const SCENE: Row[] = [
-  ['cypher', 'Dance cypher', 'A ring of people round somebody spinning'], ['capoeira', 'Capoeira', 'A fight that is really a dance'], ['speech', 'Speaker', 'Somebody has a lot to say'], ['protest', 'March', 'Follow the placards'],
-  ['taichi', 'Tai chi', 'Everybody moving very slowly at once'], ['drums', 'Drum circle', 'You will hear it first'], ['dance', 'Dance class', 'All in step, out in the open'], ['picnic', 'Picnic', 'A blanket on the grass'],
-  ['beach', 'Beach day', 'Towels and parasols'], ['yard', 'Playtime', 'Children, running'], ['pickup', 'Pickup game', 'Ten players and one ball'], ['cafe', 'Café tables', 'Coffee on the pavement'], ['yoga', 'Yoga', 'Mats in the park'],
-  ['busstop', 'Bus queue', 'A line, waiting'], ['chess', 'Chess', 'Two thinking, some watching'], ['market', 'Street market', 'Stalls, and people picking things over'], ['fishing', 'Fishing', 'Rods over the water'],
+  ['cypher', 'Dance cypher', 'A crowd circling a dancer'], ['capoeira', 'Capoeira', 'Half fight, half dance'], ['speech', 'Street speaker', 'One loud voice, one small crowd'], ['protest', 'March', 'Follow the signs'],
+  ['taichi', 'Tai chi', 'Slow moves, perfect sync'], ['drums', 'Drum circle', 'Follow the beat'], ['dance', 'Dance class', 'Everyone on the same step'], ['picnic', 'Picnic', 'Blankets on the grass'],
+  ['beach', 'Beach day', 'Towels and umbrellas'], ['yard', 'Recess', 'Kids running wild'], ['pickup', 'Pickup game', 'Ten players, one ball'], ['cafe', 'Sidewalk café', 'Tables out on the street'], ['yoga', 'Yoga', 'Mats in the park'],
+  ['busstop', 'Bus stop', 'Riders waiting at the curb'], ['chess', 'Chess', 'Two players, one board'], ['market', 'Street market', 'Rows of packed stalls'], ['fishing', 'Fishing', 'Rods over the water'],
 ];
 const ROOM: Row[] = [
-  ['station', 'Station hall', 'A great room with trains to catch'], ['gallery', 'Gallery', 'Pictures on white walls'], ['market', 'Arcade', 'A way through, with shops along it'], ['warehouse', 'Loading bay', 'Crates and ramps, behind a roller door'], ['depot', 'Warehouse', 'Racks to the roof, and a belt going up'],
-  ['garage', 'Parking garage', 'Round and round, up and up'], ['mall', 'Mall', 'Escalators and a fountain under glass'], ['lobby', 'Lobby', 'At the foot of a very tall building'],
-  ['skate', 'Skate hall', 'Ramps, with a roof on'], ['bowling', 'Bowling alley', 'Ten pins to a lane, and no rule about how'], ['games', 'Game centre', 'Dark, loud and flashing'], ['court', 'Sports hall', 'A hoop at each end and a game going'], ['baths', 'Empty baths', 'Somebody let the water out'],
-  ['food', 'Food hall', 'Long tables under lanterns'], ['theatre', 'Picture house', 'Red seats and one film'], ['garden', 'Winter garden', 'Palms under glass'], ['servers', 'Data centre', 'Rows of machines, winking'], ['library', 'Library', 'Shelves, lamps and quiet'], ['secret', 'Secret room', 'A lamp and an arrow, where there should be nothing'],
+  ['station', 'Station hall', 'Where the trains come in'], ['gallery', 'Gallery', 'Art on white walls'], ['market', 'Shopping arcade', 'Shops under one long roof'], ['warehouse', 'Loading bay', 'Crates and ramps behind a roller door'], ['depot', 'Warehouse', 'Racks all the way to the roof'],
+  ['garage', 'Parking garage', 'Ramps all the way up'], ['mall', 'Mall', 'Escalators and a fountain'], ['lobby', 'Lobby', 'Ground floor of a skyscraper'],
+  ['skate', 'Indoor skatepark', 'Ramps under a roof'], ['bowling', 'Bowling alley', 'Ten pins, polished lanes'], ['games', 'Game arcade', 'Dark, loud and glowing'], ['court', 'Gym', 'Indoor hoops'], ['baths', 'Empty baths', 'Drained and ready to skate'],
+  ['food', 'Food hall', 'Long tables under lanterns'], ['theatre', 'Movie theater', 'Red seats, big screen'], ['garden', 'Winter garden', 'Palm trees under glass'], ['servers', 'Data center', 'Aisles of blinking machines'], ['library', 'Library', 'Tall shelves, desk lamps'], ['secret', 'Secret room', 'Look for a lamp and an arrow'],
 ];
 const ART: Row[] = [
-  ['statue', 'Statue', 'Somebody important, holding still'], ['bust', 'Bust', 'Head and shoulders only'], ['sculpture', 'Sculpture', 'Nobody agrees what it is'], ['mural', 'Mural', 'A whole wall, painted by somebody else'], ['obelisk', 'Obelisk', 'Four sides and a point'],
-  ['column', 'Column', 'Very tall, with somebody on top'], ['cross', 'Cross', 'On a hill, or by a road'], ['monument', 'Monument', 'A stone with names on it'], ['carving', 'Cliff carving', 'A mountain with a face'],
+  ['statue', 'Statue', 'Big name, bigger pedestal'], ['bust', 'Bust', 'Head and shoulders in stone'], ['sculpture', 'Sculpture', 'Modern art out in the open'], ['mural', 'Mural', 'One wall, one giant painting'], ['obelisk', 'Obelisk', 'Four sides, one sharp point'],
+  ['column', 'Column', 'A giant pillar with a figure on top'], ['cross', 'Cross', 'On hilltops and roadsides'], ['monument', 'Monument', 'Names carved in stone'], ['carving', 'Cliff carving', 'Faces cut into a mountain'],
 ];
 const BIG: Row[] = [
-  ['crane', 'Tower crane', 'Over a building site'], ['water_tower', 'Water tower', 'A tank on legs'], ['chimney', 'Chimney', 'The tallest brick thing around'], ['lighthouse', 'Lighthouse', 'Where the land stops'], ['cooling', 'Cooling tower', 'It makes its own clouds'],
-  ['needle', 'Observation tower', 'The view from the top is the point of it'], ['tower', 'Lattice tower', 'All steel, and you can see through it'], ['mast', 'Mast', 'Thin, tall, and held up by wires'], ['windmill', 'Windmill', 'Sails, on land'],
-  ['falls', 'Waterfall', 'The river goes over the edge'], ['coaster', 'Roller coaster', 'Screaming, then a pause, then screaming'], ['wheel', 'Ferris wheel', 'Slow, round and high'], ['carousel', 'Carousel', 'Horses that go nowhere'], ['drop', 'Drop tower', 'Up slowly, down fast'],
-  ['swings', 'Swing ride', 'Chairs on chains'], ['ship', 'Pirate ship', 'It sails without water'], ['pendulum', 'Pendulum ride', 'A swing for people who dislike breakfast'], ['cups', 'Teacups', 'Spinning crockery'], ['planes', 'Little planes', 'Round and round, for small pilots'], ['bumper', 'Bumper cars', 'Bad driving, on purpose'],
+  ['crane', 'Tower crane', 'Towering over a building site'], ['water_tower', 'Water tower', 'A giant tank on legs'], ['chimney', 'Chimney', 'The tallest brick stack around'], ['lighthouse', 'Lighthouse', 'Right where the land ends'], ['cooling', 'Cooling tower', 'The cloud factory'],
+  ['needle', 'Observation tower', 'Viewing deck at the top'], ['tower', 'Lattice tower', 'Steel beams all the way up'], ['mast', 'Mast', 'Thin, tall, held up by wires'], ['windmill', 'Windmill', 'Big sails on dry land'],
+  ['falls', 'Waterfall', 'Where the river drops off'], ['coaster', 'Roller coaster', 'Follow the screams'], ['wheel', 'Ferris wheel', 'Slow, round and sky-high'], ['carousel', 'Carousel', 'Painted horses on poles'], ['drop', 'Drop tower', 'Up slow. Down fast'],
+  ['swings', 'Swing ride', 'Flying chairs on chains'], ['ship', 'Pirate ship', 'Swings bow to stern'], ['pendulum', 'Pendulum ride', 'One giant swinging arm'], ['cups', 'Teacups', 'Spinning cups and saucers'], ['planes', 'Kiddie planes', 'Tiny planes on a spinning arm'], ['bumper', 'Bumper cars', 'Crash into everyone'],
 ];
 const PLACE: Row[] = [
-  ['skatepark', 'Skatepark', 'Built for you'], ['court', 'Court', 'Lines on the ground and a net or a hoop'], ['track', 'Running track', 'Red, and round'], ['pool', 'Swimming pool', 'Blue, with lanes'], ['site', 'Building site', 'Fences, sand and cement'], ['gym', 'Outdoor gym', 'Bars to hang from'],
-  ['dogs', 'Dog park', 'A fence, and a lot of opinions'], ['graves', 'Graveyard', 'Quiet, in rows'], ['marina', 'Marina', 'Masts, close together'], ['farm', 'Farmland', 'Crops, in lines'], ['playground', 'Playground', 'Slides and swings'],
-  ['ruins', 'Ruins', 'What is left of somewhere old'], ['dig', 'Dig', 'String, trowels and a square hole'], ['slope', 'Ski slope', 'White, and all downhill'], ['lift', 'Ski lift', 'The easy way up a mountain'], ['port', 'Container port', 'Boxes on boxes, and tall cranes'], ['tank', 'Storage tank', 'Round, with a stair up the outside'],
-  ['castle', 'Castle walls', 'Battlements, and a walk along the top'], ['race', 'Race track', 'Red and white at the corners'], ['quarry', 'Quarry', 'A hill cut into steps'], ['wind', 'Wind turbine', 'Three blades, on a windy day'], ['pylon', 'Pylon', 'Wires, striding off over the fields'], ['solar', 'Solar farm', 'Rows and rows, facing the sun'],
-  ['zoo', 'Zoo', 'Follow the signs with a paw on'], ['golf', 'Golf course', 'A flag in a very neat lawn'], ['seaside', 'Beach', 'Where the sand meets the waves'], ['lock', 'Lock', 'Gates across a canal'], ['geyser', 'Geyser', 'Wait for it'], ['spring', 'Hot spring', 'A rainbow in the ground'],
+  ['skatepark', 'Skatepark', 'Home turf'], ['court', 'Court', 'Painted lines, hoops or nets'], ['track', 'Running track', 'A big red oval'], ['pool', 'Swimming pool', 'Blue water, marked lanes'], ['site', 'Construction site', 'Fences, sand and cement'], ['gym', 'Outdoor gym', 'Pull-up bars in the open'],
+  ['dogs', 'Dog park', 'Fenced in and full of barking'], ['graves', 'Cemetery', 'Headstones in rows'], ['marina', 'Marina', 'A forest of masts'], ['farm', 'Farmland', 'Crops in long rows'], ['playground', 'Playground', 'Slides and swings'],
+  ['ruins', 'Ruins', 'Old stones, older stories'], ['dig', 'Dig site', 'Trenches, string and trowels'], ['slope', 'Ski slope', 'Snow, straight downhill'], ['lift', 'Ski lift', 'The easy way up'], ['port', 'Container port', 'Stacked boxes, giant cranes'], ['tank', 'Storage tank', 'A huge drum with outside stairs'],
+  ['castle', 'Castle walls', 'Battlements you can walk'], ['race', 'Race track', 'Red and white curbs'], ['quarry', 'Quarry', 'A giant stepped pit'], ['wind', 'Wind turbine', 'Three giant blades'], ['pylon', 'Pylon', 'Power lines across the fields'], ['solar', 'Solar farm', 'Rows of panels facing the sun'],
+  ['zoo', 'Zoo', 'Wild animals, sturdy fences'], ['golf', 'Golf course', 'Flags on perfect grass'], ['seaside', 'Beach', 'Where the sand meets the surf'], ['lock', 'Canal lock', 'Water gates on a canal'], ['geyser', 'Geyser', 'Wait for the blast'], ['spring', 'Hot spring', 'A rainbow-colored pool'],
 ];
 /** which of those each kind of thing on the map is (geo/features.ts), and how near you have to be */
 const FEAT: Partial<Record<FeatKind, [id: string, near: number, up?: number]>> = { piste: ['slope', 26], lift: ['lift', 34, 6], yard: ['port', 60, 5], tank: ['tank', 32, 4], fort: ['castle', 45, 4], gate: ['castle', 32, 5], race: ['race', 26], quarry: ['quarry', 55, 3], turbine: ['wind', 95, 30], wires: ['pylon', 55, 16], solar: ['solar', 34], animal: ['zoo', 24], golf: ['golf', 28], lock: ['lock', 32], geyser: ['geyser', 26], spring: ['spring', 22] };
 
 const row = (cat: Cat, l: Row[]): Entry[] => l.map(([key, name, clue]) => ({ id: `${cat}:${key}`, cat, key, name, clue }));
-const range = (id: string) => { const r = rangeOf(id); return r.length > 6 ? 'many parts of the world' : r.map((x) => LANDS[x] ?? x).join(', ').replace(/, ([^,]*)$/, ' and $1'); };
+const range = (id: string) => { const r = rangeOf(id); return r.length > 6 ? 'most of the world' : r.map((x) => LANDS[x] ?? x).join(', ').replace(/, ([^,]*)$/, ' and $1'); };
 export const ENTRIES: Entry[] = [
-  ...row('animal', ANIMALS.map((id) => { if (!rangeOf(id).length) return [id, NAMES[id] ?? cap(id), byTheSea(id) ? 'On a beach, near the waves' : 'In a zoo'] as Row; const h = [...new Set(homeOf(id).map((k) => HOME[k]).filter(Boolean))].slice(0, 2); return [id, NAMES[id] ?? cap(id), `${cap(h.join(' or '))}, in ${range(id)}`] as Row; })),
-  ...row('folk', CHARACTERS.map((c) => [c.id, c.name.replace(/^The /, ''), `Try ${c.where.slice(0, 2).map((w) => SPOT[w]).join(' or ')}`] as Row)),
+  ...row('animal', ANIMALS.map((id) => { if (!rangeOf(id).length) return [id, NAMES[id] ?? cap(id), byTheSea(id) ? 'On beaches, close to the surf' : 'In zoos'] as Row; const h = [...new Set(homeOf(id).map((k) => HOME[k]).filter(Boolean))].slice(0, 2); return [id, NAMES[id] ?? cap(id), `${cap(h.join(' or '))}. Found in ${range(id)}`] as Row; })),
+  ...row('folk', CHARACTERS.map((c) => [c.id, c.name.replace(/^The /, ''), `Hangs out around ${c.where.slice(0, 2).map((w) => SPOT[w]).join(' or ')}`] as Row)),
   ...row('crew', CREWS.map((c) => [c.name, cap(c.name.toLowerCase()).replace(/ \w/g, (m) => m.toUpperCase()), `“${cap(c.motto)}”`] as Row)),
-  ...row('radio', KINDS.map((k) => [k.id, ({ strutter: 'Box on the shoulder', cruiser: 'Rolling tube', holder: 'Box in the air', backpack: 'Speaker stack', carrier: 'Box by the handle' } as Record<string, string>)[k.id] ?? cap(k.id), k.skates ? 'Music, coming past on skates' : 'Follow the music'] as Row)),
+  ...row('radio', KINDS.map((k) => [k.id, ({ strutter: 'Shoulder box', cruiser: 'Rolling tube', holder: 'Overhead box', backpack: 'Speaker stack', carrier: 'Handheld box' } as Record<string, string>)[k.id] ?? cap(k.id), k.skates ? 'Hear it roll past' : 'Follow the music'] as Row)),
   ...row('scene', SCENE), ...row('boat', BOAT_KINDS.map((k) => [k, ...BOAT[k]] as Row)), ...row('train', TRAIN_SORTS.map((k) => [k, ...(TRAIN[k] ?? [cap(k), 'On the rails'])] as Row)),
   ...row('plane', (Object.keys(PLANE) as PlaneKind[]).map((k) => [k, ...PLANE[k]] as Row)), ...row('room', ROOM), ...row('art', ART), ...row('big', BIG), ...row('place', PLACE),
 ];

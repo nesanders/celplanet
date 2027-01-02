@@ -273,7 +273,7 @@ app.appendChild(labels);
 const gscreen = h(`<div class="gscreen hidden">
   <div class="gtitle"><div class="l1">${GAME_TITLE}</div><div class="l2">pick your square mile</div></div>
   <div class="gside">
-    <form class="gsearch"><input type="search" placeholder="search…" aria-label="search places" /><button type="submit">GO</button><button type="button" class="gloc" title="skate where you are (asks for your location)" aria-label="use my location">⌖ ME</button><button type="button" class="gset" title="settings: graphics, controls, sound" aria-label="settings">⚙</button></form>
+    <form class="gsearch"><input type="search" placeholder="search a place…" aria-label="search places" /><button type="submit">GO</button><button type="button" class="gloc" title="Use my location" aria-label="use my location">⌖ ME</button><button type="button" class="gset" title="Settings" aria-label="settings">⚙</button></form>
     <div class="gresults hidden"></div>
     <div class="gpresets"></div>
     <div class="goffline hidden"></div>
@@ -289,7 +289,7 @@ const gscreen = h(`<div class="gscreen hidden">
     <div class="crewrow"><div class="cslot"></div><div class="crewblurb"></div></div>
     <div class="opts"><span>TIME</span></div>
     <div class="opts modes"><span>MODE</span></div>
-    <div class="opts"><span>MORE</span><div class="chip gset">⚙ SETTINGS · GRAPHICS</div></div>
+    <div class="opts"><span>MORE</span><div class="chip gset">⚙ SETTINGS</div></div>
     <button class="go">SKATE IT!</button>
   </div>
   <div class="gload hidden"><div class="bar"><div class="fill"></div></div><div class="bmsg"></div><div class="gbusyslot"></div><div class="gerr"></div><button class="chip cancel">✕ CANCEL</button></div>
@@ -356,28 +356,28 @@ function drawKeyHints() {
   const foot = !!session?.player.foot, n = (i: number) => input.pad.name(i);
   const rows: [string, string, string?][] = !on ? [] : pad ? [
     [n(PAD.down), 'jump'],
-    [n(PAD.dDown), foot ? 'blades on' : 'blades off: climb walls', foot ? 'lit' : ''],
-    ...(foot ? [] : [[`${n(PAD.l2)} / ${n(PAD.r2)}`, 'boost'], [n(PAD.left), 'trick, in the air or rolling']] as [string, string][]),
-    [n(PAD.right), 'spray paint', near ? 'lit' : ''],
+    [n(PAD.dDown), foot ? 'skates on' : 'on foot / climb', foot ? 'lit' : ''],
+    ...(foot ? [] : [[`${n(PAD.l2)} / ${n(PAD.r2)}`, 'boost'], [n(PAD.left), 'trick']] as [string, string][]),
+    [n(PAD.right), 'spray', near ? 'lit' : ''],
     ...(mag?.held ? [[n(PAD.up), 'MAG power-up', 'lit'] as [string, string, string]] : []),
     ...(powers?.on('rocket') ? [[n(PAD.dUp), 'rocket jump', powers.rocketCharge >= 1 ? 'lit' : ''] as [string, string, string]] : []),
-    ...(powers?.on('airdash') ? [[n(PAD.r2), 'in the air: air dash', powers.dashReady && session?.player.state === 'air' ? 'lit' : ''] as [string, string, string]] : []),
-    ...(powers?.on('hitch') ? [[n(PAD.left), powers.hitched ? `${n(PAD.down)}: let go of the car` : 'behind a car: hitch', powers.hitched || (session && powers.grabbable(session)) ? 'lit' : ''] as [string, string, string]] : []),
-    ...(ladder?.held ? [[n(PAD.l3), 'put the ladder up', 'lit'] as [string, string, string]] : []),
-    [n(PAD.r3), 'camera behind you'], [n(PAD.view), 'hold: map'], [n(PAD.r1), 'next tune'], [n(PAD.start), 'pause'],
+    ...(powers?.on('airdash') ? [[n(PAD.r2), 'air dash (mid-air)', powers.dashReady && session?.player.state === 'air' ? 'lit' : ''] as [string, string, string]] : []),
+    ...(powers?.on('hitch') ? [[n(PAD.left), powers.hitched ? `${n(PAD.down)}: let go` : 'hitch (behind a car)', powers.hitched || (session && powers.grabbable(session)) ? 'lit' : ''] as [string, string, string]] : []),
+    ...(ladder?.held ? [[n(PAD.l3), 'place ladder', 'lit'] as [string, string, string]] : []),
+    [n(PAD.r3), 'recenter camera'], [n(PAD.view), 'hold: map'], [n(PAD.r1), 'next track'], [n(PAD.start), 'pause'],
   ] : [
     [keysFor(L, 'move').join(''), 'skate'],
     [k('jump'), 'jump'],
-    [k('feet'), session?.player.foot ? 'blades on' : 'blades off: climb walls', session?.player.foot ? 'lit' : ''],
-    ...(session?.player.foot ? [] : [[k('boost'), 'boost'], [L.mouse ? `${k('trick')} / CLICK` : k('trick'), 'trick, in the air or rolling']] as [string, string][]),
-    [k('spray') + (L.mouse ? ' / MID' : ''), 'spray paint', near ? 'lit' : ''],
+    [k('feet'), session?.player.foot ? 'skates on' : 'on foot / climb', session?.player.foot ? 'lit' : ''],
+    ...(session?.player.foot ? [] : [[k('boost'), 'boost'], [L.mouse ? `${k('trick')} / CLICK` : k('trick'), 'trick']] as [string, string][]),
+    [k('spray') + (L.mouse ? ' / MID' : ''), 'spray', near ? 'lit' : ''],
     ...(mag?.held ? [[k('power'), 'MAG power-up', 'lit'] as [string, string, string]] : []),
     ...(powers?.on('rocket') ? [[k('rocket'), 'rocket jump', powers.rocketCharge >= 1 ? 'lit' : ''] as [string, string, string]] : []),
-    ...(powers?.on('airdash') ? [[k('boost'), 'in the air: air dash', powers.dashReady && session?.player.state === 'air' ? 'lit' : ''] as [string, string, string]] : []),
-    ...(powers?.on('hitch') ? [[L.mouse ? `${k('trick')} / CLICK` : k('trick'), powers.hitched ? `${k('jump')}: let go of the car` : 'behind a car: hitch', powers.hitched || (session && powers.grabbable(session)) ? 'lit' : ''] as [string, string, string]] : []),
-    ...(ladder?.held ? [[k('ladder'), 'put the ladder up', 'lit'] as [string, string, string]] : []),
+    ...(powers?.on('airdash') ? [[k('boost'), 'air dash (mid-air)', powers.dashReady && session?.player.state === 'air' ? 'lit' : ''] as [string, string, string]] : []),
+    ...(powers?.on('hitch') ? [[L.mouse ? `${k('trick')} / CLICK` : k('trick'), powers.hitched ? `${k('jump')}: let go` : 'hitch (behind a car)', powers.hitched || (session && powers.grabbable(session)) ? 'lit' : ''] as [string, string, string]] : []),
+    ...(ladder?.held ? [[k('ladder'), 'place ladder', 'lit'] as [string, string, string]] : []),
     [L.mouse ? `MOUSE · ${k('camReset')}` : `${k('camLeft')} ${k('camRight')} · ${k('camReset')}`, 'camera'],
-    ['M / TAB', 'map'], [k('track'), 'next tune'], ['ESC', 'pause'],
+    ['M / TAB', 'map'], [k('track'), 'next track'], ['ESC', 'pause'],
   ];
   const html = rows.map(([key, what, c]) => `<div${c ? ` class="${c}"` : ''}><kbd>${key}</kbd><span>${what}</span></div>`).join('');
   if (html === keyHintsWas) return;
@@ -421,36 +421,36 @@ const legendRow = (icon: string, t: string, note = '', layer = '') => {
 const swatch = (bg: string, cls = '') => `<i class="lg ${cls}" style="background:${bg}"></i>`;
 const bigMap = h(`<div class="bigmap hidden"><div class="bmwrap">
   <div class="bmframe"><canvas width="1400" height="1400"></canvas>
-    <div class="bmzoom"><button data-z="in">+</button><button data-z="out">−</button><button data-z="me" title="Centre on me">⌖</button><button data-z="what" title="What's here? Then tap the map">?</button><button data-z="clear" title="Remove the waypoint" hidden>⚑✕</button></div>
+    <div class="bmzoom"><button data-z="in">+</button><button data-z="out">−</button><button data-z="me" title="Center on me">⌖</button><button data-z="what" title="Look up a spot">?</button><button data-z="clear" title="Clear waypoint" hidden>⚑✕</button></div>
 </div>
   <div class="bmlegend">
     <div class="lgsec lgmarks"><div class="lguncov hidden"></div><div class="lgtitle">ON THE MAP<span class="lgset"><button data-set="all">ALL</button><button data-set="few">FEWER</button></span></div>
-      <div class="lghint">${mobile ? 'TAP ONE TO SHOW OR HIDE IT' : 'POINT AT ONE TO SEE IT ALONE, CLICK TO SHOW OR HIDE IT'}</div>
+      <div class="lghint">${mobile ? 'TAP TO SHOW / HIDE' : 'HOVER TO ISOLATE · CLICK TO SHOW / HIDE'}</div>
       ${legendRow(markIcon((g, s) => drawYou(g, 15 * s, 15 * s, s * 0.95, 0.5, false)), 'YOU')}
       ${legendRow(markIcon((g, s) => drawCan(g, 15 * s, 16 * s, s * 1.3)), 'PAINT CAN', '', 'cans')}
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'tag')), 'TAG SPOT', '', 'tag')}
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'piece')), 'PIECE', '', 'piece')}
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'roof')), 'ROOFTOP PIECE', '', 'roof')}
-      ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 29 * s, s * 0.8, 'tag', false, 3)), 'UP HIGH', '★ PAYS ×2, ★★ ×3', 'high')}
-      ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 29 * s, s * 0.78, 'roof', false, 5)), 'CROWN PIECE', 'TOP ROOF, PAYS ×5', 'crown')}
-      ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 23 * s, s * 0.78, 'piece', false, 1, 2, 1)), 'NEEDS A CREW', 'THAT MANY SKATERS WITH YOU')}
-      ${legendRow(markIcon((g, s) => drawFavour(g, 15 * s, 28 * s, s * 1.1, '#ffd400')), 'A FAVOUR', 'FOR SOMEBODY WHO’LL JOIN YOU')}
+      ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 29 * s, s * 0.8, 'tag', false, 3)), 'HIGH SPOT', '★ PAYS ×2 · ★★ ×3', 'high')}
+      ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 29 * s, s * 0.78, 'roof', false, 5)), 'CROWN PIECE', 'HIGHEST ROOF · PAYS ×5', 'crown')}
+      ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 23 * s, s * 0.78, 'piece', false, 1, 2, 1)), 'CREW PIECE', 'BRING THAT MANY SKATERS')}
+      ${legendRow(markIcon((g, s) => drawFavour(g, 15 * s, 28 * s, s * 1.1, '#ffd400')), 'FAVOR', 'DO IT TO RECRUIT THEM')}
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'tag', true)), 'PAINTED', '', 'done')}
       ${legendRow(markIcon((g, s) => drawSkater(g, 15 * s, 15 * s, s * 1.3, MARK.skater)), 'SKATERS', '', 'skaters')}
-      ${legendRow(markIcon((g, s) => drawPhoto(g, 15 * s, 15 * s, s * 1.3)), 'PHOTO HUNT', 'SOMEBODY WITH A CAMERA', 'photos')}
-      ${legendRow(markIcon((g, s) => drawRadio(g, 15 * s, 15 * s, s * 1.3, MARK.radio)), 'BOOM BOX', 'WITH ITS OWN TUNE', 'radios')}
-      ${legendRow(markIcon((g, s) => drawShop(g, 15 * s, 26 * s, s * 1.2, '#ff2e88', 'S')), 'POWER-UP SHOP', 'STOP AT ITS DOOR TO TRADE', 'shops')}
-      ${legendRow(markIcon((g, s) => drawDoor(g, 15 * s, 15 * s, s * 1.25)), 'WAY IN', 'A ROOM TO SKATE THROUGH', 'doors')}
-      ${legendRow(markIcon((g, s) => { g.font = `${22 * s}px Bungee, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 5 * s; g.lineJoin = 'round'; g.strokeStyle = '#14082b'; g.strokeText('?', 15 * s, 16 * s); g.fillStyle = '#ffd23a'; g.fillText('?', 15 * s, 16 * s); }), 'SECRET ROOM', 'A LAMP AND AN ARROW', 'secrets')}
-      ${legendRow(markIcon((g, s) => drawArrow(g, 14 * s, 15 * s, s * 2, 0, '#2fd0ff')), 'WAY OUT', 'INTO THE SQUARE NEXT DOOR', 'ways')}
-      ${legendRow(markIcon((g, s) => drawLift(g, 15 * s, 15 * s, s * 1.25)), 'LIFT', 'RIDE IT UP TO THE ROOF', 'lifts')}
-      ${legendRow(markIcon((g, s) => drawDraft(g, 15 * s, 15 * s, s * 1.25)), 'UPDRAFT', 'THE GLIDER CLIMBS IN IT', 'drafts')}
+      ${legendRow(markIcon((g, s) => drawPhoto(g, 15 * s, 15 * s, s * 1.3)), 'PHOTO HUNT', 'FIND THE PHOTOGRAPHER', 'photos')}
+      ${legendRow(markIcon((g, s) => drawRadio(g, 15 * s, 15 * s, s * 1.3, MARK.radio)), 'BOOM BOX', 'PLAYS ITS OWN TRACK', 'radios')}
+      ${legendRow(markIcon((g, s) => drawShop(g, 15 * s, 26 * s, s * 1.2, '#ff2e88', 'S')), 'POWER-UP SHOP', 'STOP AT THE DOOR TO SHOP', 'shops')}
+      ${legendRow(markIcon((g, s) => drawDoor(g, 15 * s, 15 * s, s * 1.25)), 'INTERIOR', 'SKATE INSIDE', 'doors')}
+      ${legendRow(markIcon((g, s) => { g.font = `${22 * s}px Bungee, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 5 * s; g.lineJoin = 'round'; g.strokeStyle = '#14082b'; g.strokeText('?', 15 * s, 16 * s); g.fillStyle = '#ffd23a'; g.fillText('?', 15 * s, 16 * s); }), 'SECRET ROOM', 'LOOK FOR THE LAMP', 'secrets')}
+      ${legendRow(markIcon((g, s) => drawArrow(g, 14 * s, 15 * s, s * 2, 0, '#2fd0ff')), 'EXIT', 'TO THE NEXT SQUARE', 'ways')}
+      ${legendRow(markIcon((g, s) => drawLift(g, 15 * s, 15 * s, s * 1.25)), 'ELEVATOR', 'RIDE TO THE ROOF', 'lifts')}
+      ${legendRow(markIcon((g, s) => drawDraft(g, 15 * s, 15 * s, s * 1.25)), 'UPDRAFT', 'GLIDERS RISE HERE', 'drafts')}
       ${legendRow(markIcon((g, s) => { g.lineCap = 'round'; for (const [w, c] of [[8, '#14082b'], [4, '#ffc21a']] as [number, string][]) { g.strokeStyle = c; g.lineWidth = w * s * 0.8; g.beginPath(); g.moveTo(5 * s, 23 * s); g.lineTo(25 * s, 7 * s); g.stroke(); } }), 'HIGH ROUTE', 'WIRES AND BRIDGES', 'highway')}
       ${legendRow(markIcon((g, s) => drawFlag(g, 11 * s, 26 * s, s * 1.05)), 'WAYPOINT', '', 'flag')}
-      ${legendRow(markIcon((g, s) => { g.lineCap = 'round'; for (const [w, c, d] of [[7, '#14082b', []], [3.6, '#22e4ff', [6, 5]]] as [number, string, number[]][]) { g.strokeStyle = c; g.lineWidth = w * s * 0.8; g.setLineDash(d.map((v) => v * s)); g.beginPath(); g.moveTo(7 * s, 22 * s); g.lineTo(16 * s, 12 * s); g.lineTo(27 * s, 9 * s); g.stroke(); } g.setLineDash([]); g.fillStyle = '#22e4ff'; g.strokeStyle = '#14082b'; g.lineWidth = 2 * s; g.beginPath(); g.arc(7 * s, 22 * s, 4.5 * s, 0, 7); g.fill(); g.stroke(); }), 'SKATE LINE', 'OVER THE ROOFTOPS', 'lines')}
-      ${legendRow(markIcon((g, s) => drawTrain(g, 15 * s, 15 * s, s * 1.2)), 'TRAIN', 'AND ITS TRACKS', 'trains')}
-      ${legendRow(markIcon((g, s) => drawBoat(g, 15 * s, 15 * s, s * 1.2)), 'BOAT', 'JUMP ABOARD', 'boats')}
-      ${legendRow(markIcon((g, s) => drawPlane(g, 15 * s, 15 * s, s * 1.15, 0.6)), 'PLANE', 'ITS WINGS ARE FAIR GAME', 'planes')}
+      ${legendRow(markIcon((g, s) => { g.lineCap = 'round'; for (const [w, c, d] of [[7, '#14082b', []], [3.6, '#22e4ff', [6, 5]]] as [number, string, number[]][]) { g.strokeStyle = c; g.lineWidth = w * s * 0.8; g.setLineDash(d.map((v) => v * s)); g.beginPath(); g.moveTo(7 * s, 22 * s); g.lineTo(16 * s, 12 * s); g.lineTo(27 * s, 9 * s); g.stroke(); } g.setLineDash([]); g.fillStyle = '#22e4ff'; g.strokeStyle = '#14082b'; g.lineWidth = 2 * s; g.beginPath(); g.arc(7 * s, 22 * s, 4.5 * s, 0, 7); g.fill(); g.stroke(); }), 'SKATE LINE', 'ROOFTOP ROUTE', 'lines')}
+      ${legendRow(markIcon((g, s) => drawTrain(g, 15 * s, 15 * s, s * 1.2)), 'TRAIN', 'PLUS THE TRACKS', 'trains')}
+      ${legendRow(markIcon((g, s) => drawBoat(g, 15 * s, 15 * s, s * 1.2)), 'BOAT', 'HOP ON', 'boats')}
+      ${legendRow(markIcon((g, s) => drawPlane(g, 15 * s, 15 * s, s * 1.15, 0.6)), 'PLANE', 'SURF THE WINGS', 'planes')}
       ${legendRow(markIcon((g, s) => strokeRoute(g, [[3 * s, 22 * s], [12 * s, 8 * s], [19 * s, 20 * s], [28 * s, 7 * s]], s * 0.7)), 'YOUR ROUTE', '', 'route')}
     </div>
     <div class="lgsec"><div class="lgtitle">STREETS</div><div class="lggrid">
@@ -462,7 +462,7 @@ const bigMap = h(`<div class="bigmap hidden"><div class="bmwrap">
     </div></div>
     <div class="lgsec lgtrack"><div class="lgtitle">GPS TRACK</div>
       <div class="trk"><button class="trec" title="Record your route">● REC</button><span class="tstat"></span></div>
-      <button class="tgpx" title="Download this route as a GPX file">⬇ GPX</button>
+      <button class="tgpx" title="Export route as GPX">⬇ GPX</button>
     </div>
   </div></div>
   <button class="bmclose" title="Close">✕</button>
@@ -502,7 +502,7 @@ function updateLegend() {
     const l = el.dataset.layer as MapLayer, on = hud.layers[l];
     el.classList.toggle('hid', !on); el.classList.toggle('solo', hud.solo === l); el.setAttribute('aria-pressed', `${on}`);
   }
-  // (each wall is counted once: under UP HIGH or CROWN PIECE if it's one of those)
+  // (each wall is counted once: under HIGH SPOT or CROWN PIECE if it's one of those)
   const open = (k: string) => gr ? gr.spots.filter((sp) => wallLayer(sp) === k).length : 0;
   set('cans', gr ? `${gr.cans.filter((c) => c.away <= 0).length}` : null);
   set('shops', stores?.shops.length ? `${stores.shops.length}` : null);
@@ -512,7 +512,7 @@ function updateLegend() {
   const up = gr?.spots.filter((sp) => sp.mult > 1 && !sp.crown && !sp.room) ?? [], hi = city?.high;
   set('high', up.length ? `${up.filter((sp) => !sp.tagged).length} LEFT` : null);
   set('crown', gr?.crown ? (gr.crown.tagged ? 'YOURS' : `${Math.round(gr.crown.c.y - (city?.world.terrainAt(gr.crown.c.x, gr.crown.c.z) ?? 0))} M UP`) : null);
-  { const e = bigMap.querySelector<HTMLElement>('.lguncov')!; e.classList.toggle('hidden', !uncover); if (uncover) { const pc = Math.floor(uncover.share * 100); e.innerHTML = `<div class="lgtitle">UNCOVERED<b>${pc}%</b></div><i style="--k:${pc}%"></i><small>${uncover.done}/${uncover.blocks} BLOCKS · SKATE THERE TO FILL IT IN, OR LOOK FROM UP HIGH</small>`; } }
+  { const e = bigMap.querySelector<HTMLElement>('.lguncov')!; e.classList.toggle('hidden', !uncover); if (uncover) { const pc = Math.floor(uncover.share * 100); e.innerHTML = `<div class="lgtitle">UNCOVERED<b>${pc}%</b></div><i style="--k:${pc}%"></i><small>${uncover.done}/${uncover.blocks} BLOCKS · SKATE THEM OR SCOUT FROM UP HIGH</small>`; } }
   const known = city?.world.rooms.filter((r) => !unseen(r)).length ?? 0;
   set('doors', known ? `${known}` : null);
   set('secrets', secrets?.rooms.length ? `${secrets.found}/${secrets.rooms.length}` : null);
@@ -597,7 +597,7 @@ function drawPeek(dt: number) {
   if (gr) bits.push(`<b>${gr.cans.filter((c) => c.away <= 0).length}</b> cans`);
   const sk = hud.extras.skaters?.().length ?? 0;
   if (sk) bits.push(`<b>${sk}</b> skaters`);
-  if (ladder?.pickups.length) bits.push(`<b>${ladder.pickups.length}</b> ladders lying about`);
+  if (ladder?.pickups.length) bits.push(`<b>${ladder.pickups.length}</b> ladders`);
   if (route && route.points > 1) bits.push(`${route.recording ? '● ' : ''}<b>${fmtDist(route.dist)}</b> skated`);
   peekInfo.innerHTML = bits.join(' · ');
 }
@@ -713,7 +713,7 @@ function snapFor(t: Thing) {
 let viewPick = false;
 /** come to by pressing on the view while skating: out of it, and you're skating again */
 let viewQuick = false;
-const pickHint = h('<div class="wtpick hidden"><span>TAP ANYTHING TO LOOK IT UP</span><button>◂ BACK</button></div>');
+const pickHint = h('<div class="wtpick hidden"><span>TAP ANYTHING TO INSPECT</span><button>◂ BACK</button></div>');
 app.appendChild(pickHint);
 const pickPin = h('<div class="wtpin hidden"></div>');
 app.appendChild(pickPin);
@@ -902,7 +902,7 @@ document.addEventListener('click', (e) => {
     e.preventDefault(); e.stopPropagation();
     const t = h('<div class="toast">OFFLINE · LINK NOT OPENED</div>');
     app.appendChild(t); setTimeout(() => t.remove(), 2200);
-  } else if (touchy() && !confirm(`Open ${a.hostname} in your browser? It leaves the game.`)) { e.preventDefault(); e.stopPropagation(); }
+  } else if (touchy() && !confirm(`Open ${a.hostname} ? This leaves the game.`)) { e.preventDefault(); e.stopPropagation(); }
 }, true);
 
 /** the pick card; on a phone it takes the place of the search panel, so show one or the other */
@@ -951,7 +951,7 @@ navigator.serviceWorker?.addEventListener('message', (e) => {
     if (!m.total) return;
     offlineLine.textContent = `SAVING FOR OFFLINE… ${Math.round(((m.done ?? 0) / m.total) * 100)}%`;
   } else if (m.type === 'offline-ready') offlineLine.textContent = `✓ PLAYS OFFLINE · ${PLACES.length} PRESETS · ${mb(m.bytes)}${m.stale ? ' (saved copy)' : ''}`;
-  else if (m.type === 'offline-error') offlineLine.textContent = m.failed ? `OFFLINE COPY INCOMPLETE (${m.failed} files): retries next launch` : '';
+  else if (m.type === 'offline-error') offlineLine.textContent = m.failed ? `OFFLINE SAVE INCOMPLETE (${m.failed} FILES) · RETRIES NEXT LAUNCH` : '';
   else return;
   offlineLine.classList.toggle('hidden', !offlineLine.textContent);
 });
@@ -1018,10 +1018,10 @@ async function renderHunts() {
   if (!cloud.available) return;
   const done = new Set(readPhotos().done), l = (await newHunts()).filter((x) => !done.has(huntId(x)) && !(cloud.uid && x.id.startsWith(`${cloud.uid}_`))).slice(0, 5);
   if (l.length) await loadCountries();
-  ghunts.innerHTML = l.length ? '<div class="gw-h"><span>PHOTOS TO FIND</span></div>' : '';
+  ghunts.innerHTML = l.length ? '<div class="gw-h"><span>PHOTO HUNTS</span></div>' : '';
   for (const x of l) {
     const row = h('<div class="gw"><span></span><b></b></div>');
-    row.querySelector('span')!.textContent = placeOf(x); row.querySelector('b')!.textContent = x.found ? `${x.found}×` : 'NEW'; row.title = `hidden by ${nameOf(x.who)}`;
+    row.querySelector('span')!.textContent = placeOf(x); row.querySelector('b')!.textContent = x.found ? `${x.found}×` : 'NEW'; row.title = `by ${nameOf(x.who)}`;
     row.addEventListener('click', () => {
       // (a preset, if it's in one: they load at once)
       const p = PLACES.find((q1) => Math.max(Math.abs(q1.lat - x.lat) * 110574, Math.abs(q1.lon - x.lon) * 111320 * Math.cos((x.lat * Math.PI) / 180)) < HALF - 60), at = p ?? squareFor(x);
@@ -1058,11 +1058,11 @@ function renderRoutes() {
   if (!list.length) return;
   for (const r of list) {
     const d = new Date(r.t0);
-    const row = h(`<div class="gw groute"><span class="rtxt"><span class="rname"></span><small></small></span><button class="rdl" title="Download GPX">⬇</button><button class="rdel" title="Forget this route">✕</button></div>`);
+    const row = h(`<div class="gw groute"><span class="rtxt"><span class="rname"></span><small></small></span><button class="rdl" title="Download GPX">⬇</button><button class="rdel" title="Delete route">✕</button></div>`);
     row.prepend(routeThumb(r));
     row.querySelector('.rname')!.textContent = favorites.title(r.lat, r.lon) ?? r.name.split(',')[0];
     row.querySelector('small')!.textContent = `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} ${d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })} · ${fmtDist(r.dist)} · ${fmtTime((r.t1 - r.t0) / 1000)}`;
-    row.title = `${r.name}: skate it again`;
+    row.title = `Skate ${r.name} again`;
     row.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest('button');
       if (b?.classList.contains('rdl')) { RouteRecorder.download(r); return; }
@@ -1096,7 +1096,7 @@ const savedText = async (lat: number, lon: number) => (await favSimple(round5(la
 function badgeFavs() {
   for (const c of presets.querySelectorAll<HTMLElement>('.chip.fav')) void favSimple(+c.dataset.lat!, +c.dataset.lon!).then((is) => {
     c.querySelector('i')?.remove();
-    if (is) { c.appendChild(h('<i>QUICK</i>')); c.title = 'Saved from the quick map: skate it online to get the full one'; } else c.removeAttribute('title');
+    if (is) { c.appendChild(h('<i>QUICK</i>')); c.title = 'Quick map. Skate it online to get the full one.'; } else c.removeAttribute('title');
   });
 }
 /** on the globe with nothing going on: complete the favourites that were saved without the buildings the map lacks */
@@ -1109,7 +1109,7 @@ function starred() {
   const p = globe.pick, on = !!p && favorites.has(p.lat, p.lon);
   favBtn.textContent = on ? '★' : '☆';
   favBtn.classList.toggle('on', on);
-  favBtn.title = on ? 'Remove from favourites' : `Save to favourites (${favorites.list().length}/${MAX_FAVS})`;
+  favBtn.title = on ? 'Remove favorite' : `Add favorite (${favorites.list().length}/${MAX_FAVS})`;
   renBtn.hidden = !on;
   pname.classList.toggle('mine', on);
 }
@@ -1145,7 +1145,7 @@ function openCloud(fromGlobe: boolean) { cloudFromGlobe = fromGlobe; sure = fals
 function drawSync() {
   syncLink.classList.toggle('hidden', !cloud.available);
   const on = cloud.signedIn || (cloud.wanted && cloud.state === 'busy');
-  syncLink.textContent = !on ? 'sign in to sync' : cloud.state === 'busy' ? 'syncing…' : cloud.state === 'error' ? 'sync waiting' : '✓ synced';
+  syncLink.textContent = !on ? 'sign in to sync' : cloud.state === 'busy' ? 'syncing…' : cloud.state === 'error' ? 'sync paused' : '✓ synced';
 }
 drawSync();
 function syncFav() {
@@ -1164,7 +1164,7 @@ function nowCalled(lat: number, lon: number, name: string) {
 async function renameFavorite(lat: number, lon: number) {
   const f = favorites.find(lat, lon);
   if (!f) return;
-  const v = await askName(app, 'NAME THIS PLACE', f.name, f.place ?? f.name);
+  const v = await askName(app, 'RENAME FAVORITE', f.name, f.place ?? f.name);
   if (v === null) return;
   const name = favorites.rename(lat, lon, v);
   if (name) nowCalled(lat, lon, name);
@@ -1173,12 +1173,12 @@ async function renameFavorite(lat: number, lon: number) {
 async function toggleFavorite(lat: number, lon: number, name: string, msg: (t: string) => void): Promise<boolean> {
   const was = favorites.find(lat, lon);
   if (was) { favorites.remove(lat, lon); if (was.place !== undefined) nowCalled(lat, lon, was.place); renderPresets(); return false; }
-  if (!favorites.add({ lat, lon, name })) { msg(`${MAX_FAVS} FAVORITES SAVED: UNSTAR ONE FIRST`); return false; }
+  if (!favorites.add({ lat, lon, name })) { msg(`FAVORITES FULL (${MAX_FAVS}) · REMOVE ONE FIRST`); return false; }
   renderPresets();
   msg('SAVING FOR OFFLINE…');
   const ok = await saveFavorite(lat, lon);
   if (ok) badgeFavs();
-  msg(ok ? await savedText(lat, lon) : 'NOT SAVED FOR OFFLINE YET: it will be when you skate it');
+  msg(ok ? await savedText(lat, lon) : 'SAVES FOR OFFLINE WHEN YOU SKATE IT');
   return true;
 }
 favBtn.addEventListener('click', async () => {
@@ -1258,7 +1258,7 @@ form.addEventListener('submit', async (e) => {
     const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=12&q=${encodeURIComponent(v)}`);
     const list = (await r.json()) as { lat: string; lon: string; display_name: string; name?: string }[];
     results.innerHTML = '';
-    resultsHead(list.length ? `${list.length} place${list.length > 1 ? 's' : ''}` : 'nothing found');
+    resultsHead(list.length ? `${list.length} place${list.length > 1 ? 's' : ''}` : 'no results');
     for (const it of list) {
       const parts = it.display_name.split(',').map((s) => s.trim());
       const d = h(`<div class="gres"><b></b><small></small></div>`);
@@ -1270,7 +1270,7 @@ form.addEventListener('submit', async (e) => {
       });
       results.appendChild(d);
     }
-  } catch { results.innerHTML = ''; resultsHead('search is offline — click the globe instead'); }
+  } catch { results.innerHTML = ''; resultsHead('search is offline. pick a spot on the globe.'); }
 });
 form.addEventListener('keydown', (e) => e.stopPropagation());
 // where you are: the browser asks for permission; the position only goes where any picked spot
@@ -1278,7 +1278,7 @@ form.addEventListener('keydown', (e) => e.stopPropagation());
 const locBtn = form.querySelector<HTMLButtonElement>('.gloc')!;
 const locSay = (text: string) => { showResults(true); results.innerHTML = ''; resultsHead(text); };
 locBtn.addEventListener('click', () => {
-  if (!('geolocation' in navigator) || !window.isSecureContext) { locSay('this browser can\'t share its location here'); return; }
+  if (!('geolocation' in navigator) || !window.isSecureContext) { locSay('location not available in this browser'); return; }
   locBtn.classList.add('busy');
   locBtn.textContent = '…';
   navigator.geolocation.getCurrentPosition((pos) => {
@@ -1288,8 +1288,8 @@ locBtn.addEventListener('click', () => {
     audio?.fx('blipHi', 0.4);
   }, (err) => {
     locBtn.classList.remove('busy'); locBtn.textContent = '⌖ ME';
-    locSay(err.code === err.PERMISSION_DENIED ? 'location is blocked: allow it for this site in the browser, then try again'
-      : err.code === err.TIMEOUT ? 'no fix on your location yet: try again, or search instead' : 'your location isn\'t available right now');
+    locSay(err.code === err.PERMISSION_DENIED ? 'location blocked. allow it in your browser and try again.'
+      : err.code === err.TIMEOUT ? 'couldn’t find you. try again or search.' : 'location not available right now');
   }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 10 * 60 * 1000 });
 });
 // crew + time pickers
@@ -1322,7 +1322,7 @@ drawTimes();
 const modesEl = pickBox.querySelector<HTMLElement>('.opts.modes')!;
 function drawModes() {
   modesEl.querySelectorAll('.chip').forEach((c) => c.remove());
-  for (const [free, name, tip] of [[false, 'GAME', 'tag walls for points, trade them for power-ups at the shops'], [true, 'FREE SKATE', 'every power-up, from the start']] as const) {
+  for (const [free, name, tip] of [[false, 'GAME', 'Tag walls. Earn points. Buy power-ups.'], [true, 'FREE SKATE', 'Every power-up unlocked.']] as const) {
     const c = h(`<div class="chip${settings.free === free ? ' sel' : ''}" title="${tip}">${name}</div>`);
     c.addEventListener('click', () => { settings.free = free; save(); drawModes(); });
     modesEl.appendChild(c);
@@ -1549,7 +1549,7 @@ onGpuLost(renderer.domElement, (away) => {
   if (!away) { if (settings.safe < 1) settings.safe = 1; else settings.windows = false; settings.quality = 0; settings.view = Math.min(settings.view, 0); settings.detailDist = 0; settings.lean = true; save(); }
   const box = document.createElement('div');
   box.className = 'gpulost';
-  box.innerHTML = `<b>THE GRAPHICS STOPPED</b><p>${away ? 'Your browser took the graphics back while you were away.' : 'Your browser ran out of graphics memory, or gave up waiting for it.'}${lighter ? ' Reload to carry on with lighter graphics.' : ' Reload to carry on.'}</p><button>RELOAD</button>${lighter ? `<small>To go back: SETTINGS, GRAPHICS, ${settings.windows ? 'PERFORMANCE MODE' : 'WINDOW INTERIORS'}</small>` : ''}`;
+  box.innerHTML = `<b>GRAPHICS CRASHED</b><p>${away ? 'Your browser shut the graphics down while you were away.' : 'Your browser ran out of graphics memory or timed out.'}${lighter ? ' Reload to continue with lighter graphics.' : ' Reload to continue.'}</p><button>RELOAD</button>${lighter ? `<small>Undo it in SETTINGS › GRAPHICS › ${settings.windows ? 'PERFORMANCE MODE' : 'WINDOW INTERIORS'}</small>` : ''}`;
   box.querySelector('button')!.addEventListener('click', () => { if (at) setLink(at.lat, at.lon, at.name); location.reload(); });
   document.body.appendChild(box);
   // (the game's stopped: nothing else is looking at the pad)
@@ -1583,7 +1583,7 @@ function openPage(page: 'share' | 'hunts' | 'crew') {
 /** put a photo up for everyone: in a place that's free, or where your oldest is */
 async function postHunt(h: Hunt) {
   draft = h;
-  if (!cloud.signedIn) { setPaused(true); openPage('hunts'); huntMsg = 'SIGN IN, AND IT CAN GO UP FOR EVERYONE'; redraw('hunts'); return; }
+  if (!cloud.signedIn) { setPaused(true); openPage('hunts'); huntMsg = 'SIGN IN TO POST YOUR PHOTO'; redraw('hunts'); return; }
   const uid = cloud.uid!;
   forgetHunts();
   const mine = await huntsBy(uid), used = new Map(mine.map((m) => [Number(m.id.slice(uid.length + 1)), m]));
@@ -1591,8 +1591,8 @@ async function postHunt(h: Hunt) {
   slot ??= [...used].sort((a, b) => a[1].n - b[1].n)[0][0];
   const bad = await cloud.act((f) => f.post(h, slot));
   if (!bad) { draft = null; forgetHunts(); myHunts = null; }
-  if (paused) { huntMsg = bad ? `NOT POSTED: ${bad}` : 'IT’S UP: ANYONE CAN FIND IT NOW'; redraw('hunts'); if (!bad) void huntsBy(uid).then((l) => { myHunts = l; redraw('hunts'); }); }
-  else say(bad ? 'NOT POSTED' : 'PHOTO POSTED', bad ? '#ff9ac8' : '#5cff6a', bad ? bad.toLowerCase() : 'anyone can find it now', 'win');
+  if (paused) { huntMsg = bad ? `POST FAILED: ${bad}` : 'PHOTO POSTED!'; redraw('hunts'); if (!bad) void huntsBy(uid).then((l) => { myHunts = l; redraw('hunts'); }); }
+  else say(bad ? 'POST FAILED' : 'PHOTO POSTED!', bad ? '#ff9ac8' : '#5cff6a', bad ? bad.toLowerCase() : 'live for every player', 'win');
 }
 /** near which of the presets, or in what country */
 function placeOf(h: Hunt): string {
@@ -1651,8 +1651,8 @@ function lookAhead(g: Gate): Ahead {
   if (!ahead || ahead.lat !== to.lat || ahead.lon !== to.lon) {
     forgetAhead();
     const stop = new AbortController(), wait = new MapWait(), a = ahead = { lat: to.lat, lon: to.lon, stop, wait, state: 'wait' as Ahead, osm: fetchOsm(to.lat, to.lon, () => {}, stop.signal, quickFirst() ? 'quick' : 'auto', wait) };
-    a.osm.then((osm) => { a.state = osm.elements.some((e) => { const t = (e as { tags?: Record<string, string> }).tags; return !!t && (!!t.highway || !!t.building); }) ? 'ready' : { no: 'there’s nothing that way but open country, or sea' }; },
-      () => { a.state = { no: navigator.onLine ? 'the map of it can’t be had just now' : 'you’re offline, and the map of it isn’t on this device' }; });
+    a.osm.then((osm) => { a.state = osm.elements.some((e) => { const t = (e as { tags?: Record<string, string> }).tags; return !!t && (!!t.highway || !!t.building); }) ? 'ready' : { no: 'no streets out that way' }; },
+      () => { a.state = { no: navigator.onLine ? 'map servers busy. try again soon' : 'you’re offline and that map isn’t saved' }; });
   }
   return ahead!.state;
 }
@@ -1755,7 +1755,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     paintAhead(p.lat, p.lon, signal);
     // (and the runways round about, for whose planes come over)
     const strips = runwaysNear(p.lat, p.lon);
-    status('fetching the streets from OpenStreetMap…', 0.05);
+    status('loading the streets…', 0.05);
     await swReady;
     let osm: OsmData;
     // test fixtures only: a shared link can't point the game at someone else's map file
@@ -1776,7 +1776,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     if (!fixture && favorites.has(p.lat, p.lon) && (filled || osmSource.get(osm) !== 'fav')) void storeFav('osm', p.lat, p.lon, JSON.stringify(osm));
     else if (!fixture && osmSource.get(osm) === 'tiles') void keepQuick(p.lat, p.lon, osm);
     prof.mark('fetch map');
-    status('reading the map…', 0.25);
+    status('mapping the city…', 0.25);
     await new Promise((r) => setTimeout(r, 0));
     if (q.has('shuffle')) for (let i = osm.elements.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [osm.elements[i], osm.elements[j]] = [osm.elements[j], osm.elements[i]]; }
     // servers return elements in their own order: sort them so generation sees the same input everywhere
@@ -1794,7 +1794,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     const empty = md.buildings.length + md.roads.length < 3 && !md.aero.runways.some((r) => r.here);
     if (!here.name) here.name = md.label || (empty ? 'The Wilds' : 'Somewhere');
     if (landing) { const a = arrive?.shot ? null : arrive?.pos; landing.name(here.name); landing.sketch(md, a ? md.proj.x(a.lon) : 0, a ? md.proj.z(a.lat) : 0); }
-    status('reading the topography…', 0.3);
+    status('sculpting the hills…', 0.3);
     // (rooftops taken back out of the topography, where the tiles carry them)
     const relief = await terrainP;
     hud.voice.clear();
@@ -1804,8 +1804,8 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     await breathe(); if (signal.aborted) return;
     // nothing mapped: no go, unless there are hills, and then only if the skater wants bare hills
     if (empty && !bare) {
-      if (skateableRelief(terrain)) throw new BareLand('Nothing much is mapped here, but the land has some shape to it. Skate the bare hills?');
-      throw new Error('Nothing much is mapped here — open water or flat wilderness. Try somewhere with streets!');
+      if (skateableRelief(terrain)) throw new BareLand('No streets out here, but the hills look good. Skate them anyway?');
+      throw new Error('Nothing but open water or wilderness. Pick a spot with streets!');
     }
     // which country (and so which regional character): the grid is a chunk of its own, fetched once
     await loadCountries();
@@ -1985,7 +1985,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       if (!carry && !free && powers.points) back = `welcome back · ${powers.points} pts`;
       if (free) powers.unlockAll();
       powers.onChange = saveProgress;
-      kept.onFail = () => hud.announce('CAN’T SAVE', '#ff4d2e', 'this browser is not keeping progress', 'reply', 4);
+      kept.onFail = () => hud.announce('CAN’T SAVE', '#ff4d2e', 'your browser is blocking saves', 'reply', 4);
     }
     stores = powers && !free ? new Stores(c, powers, seedFor(p.lat, p.lon), hud.root, say,
       [...graffiti.cans.map((o) => ({ x: o.pos.x, z: o.pos.z })), ...graffiti.spots.map((o) => ({ x: o.stand.x, z: o.stand.z })), ...clutter.items.map((o) => ({ x: o.x, z: o.z }))]) : null;
@@ -2036,7 +2036,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       }, (of) => {
         if (pw && !pw.free) pw.earn(GUIDE_POINTS);
         ss.styleTotal += 5000; ss.sfx('secret');
-        say('FIELD GUIDE COMPLETE', '#ffd400', `all ${of} things to see${here.name ? ` in ${here.name}` : ''}${pw && !pw.free ? ` · +${GUIDE_POINTS} pts` : ''}`, 'win');
+        say('FIELD GUIDE COMPLETE', '#ffd400', `all ${of} found${here.name ? ` in ${here.name}` : ''}${pw && !pw.free ? ` · +${GUIDE_POINTS} pts` : ''}`, 'win');
       });
       session.actors.push(guide);
     }
@@ -2092,7 +2092,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
         const all = n >= of, near = districts.nearest(at.x, at.z);
         pw.earn(BLOCK_POINTS + (all ? ALL_POINTS : 0)); ss.styleTotal += all ? 5000 : 500;
         ss.sfx(all ? 'secret' : 'coins');
-        say(all ? 'WHOLE MAP UNCOVERED' : 'BLOCK UNCOVERED', '#7ee0c8', all ? `+${BLOCK_POINTS + ALL_POINTS} pts` : `${near ? `${near} · ` : ''}${n}/${of} · +${BLOCK_POINTS} pts`, all ? 'win' : 'news');
+        say(all ? 'MAP 100% UNCOVERED' : 'BLOCK UNCOVERED', '#7ee0c8', all ? `+${BLOCK_POINTS + ALL_POINTS} pts` : `${near ? `${near} · ` : ''}${n}/${of} · +${BLOCK_POINTS} pts`, all ? 'win' : 'news');
       });
       // (a square played before the map had to be uncovered: at least what's round the walls you've painted)
       if (kept.had && !kept.had.map) for (const sp of graffiti.spots) if (sp.tagged) uncover.see(sp.c.x, sp.c.z, 70);
@@ -2100,7 +2100,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     }
     session.actors.push(secrets, traffic, trains, boats, flights, c.venues.fleet, c.high.hoists, c.lifts, crowd, fauna, flocks, steam, flies, weather, graffiti, clutter, locals, districts, new GlassRoofs(c.world), ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, boomboxes, sights, gapScorer);
     // how high your arms will take you on foot
-    { const line = new ReachLine(), ss = session; scene.add(line.mesh); session.actors.push(line); ss.player.onSpent = () => { input.rumble(0.4, 160); hud.hint('<b>AS HIGH AS YOUR ARMS GO</b> along, down or jump off', 3); }; }
+    { const line = new ReachLine(), ss = session; scene.add(line.mesh); session.actors.push(line); ss.player.onSpent = () => { input.rumble(0.4, 160); hud.hint('<b>HEIGHT LIMIT</b> go sideways, down or jump off', 3); }; }
     // the ways out, into the squares round about
     gateways = new Gateways(c.world.gates, hud.root, seedFor(p.lat, p.lon), {
       ahead: lookAhead, stay: () => { if (ahead?.state !== 'ready') forgetAhead(); }, go: (g) => setTimeout(() => crossOver(g), 0),
@@ -2231,7 +2231,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       huntsHere = [];
       // (what other players have hidden here; and the one that was picked, or came in the link)
       if (a?.shot && photos?.play([a.shot])) setTimeout(() => photos?.show(), 900);
-      else if (a?.shot) say('THAT PHOTO ISN’T FROM HERE', '#ff9ac8', '', 'chat');
+      else if (a?.shot) say('PHOTO ISN’T FROM THIS SQUARE', '#ff9ac8', '', 'chat');
       if (cloud.available) void huntsIn(p.lat, p.lon, HALF).then((l) => { if (here.lat === p.lat && here.lon === p.lon) huntsHere = l.filter((h) => !cloud.uid || !h.id.startsWith(`${cloud.uid}_`)); });
     }
     if (landing) holdForLanding(landing, c, shotSent);
@@ -2253,18 +2253,18 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     busy.stop();
     mode = 'globe';
     loadCancel.classList.add('hidden');
-    loadMsg.textContent = e instanceof MapError ? e.title : 'COULD NOT BUILD THIS SQUARE';
-    landing?.failed(e instanceof MapError ? e.title.toLowerCase() : 'it couldn’t be drawn');
+    loadMsg.textContent = e instanceof MapError ? e.title : 'LOAD FAILED';
+    landing?.failed(e instanceof MapError ? e.title.toLowerCase() : 'load failed');
     loadFill.style.transform = 'scaleX(0)';
-    loadErr.innerHTML = `${(e as Error).message || 'Something went wrong loading this square.'}<br/><button class="chip retry">TRY AGAIN</button><button class="chip back">BACK TO THE GLOBE</button>`;
+    loadErr.innerHTML = `${(e as Error).message || 'This square failed to load.'}<br/><button class="chip retry">RETRY</button><button class="chip back">BACK TO GLOBE</button>`;
     loadErr.querySelector('.back')!.addEventListener('click', backToGlobe);
     // (half way between two squares: there's the one you came from, too)
-    if (crossing) { const b = document.createElement('button'); b.className = 'chip'; b.textContent = 'GO BACK WHERE I WAS'; b.addEventListener('click', quitLoad); loadErr.querySelector('.back')!.before(b); }
+    if (crossing) { const b = document.createElement('button'); b.className = 'chip'; b.textContent = 'GO BACK'; b.addEventListener('click', quitLoad); loadErr.querySelector('.back')!.before(b); }
     loadErr.querySelector('.retry')!.addEventListener('click', () => void startSkate(p, bare, carry));
     if (e instanceof BareLand) {
       loadMsg.textContent = 'NO STREETS HERE';
       const go = document.createElement('button');
-      go.className = 'chip'; go.textContent = 'SKATE THE BARE HILLS';
+      go.className = 'chip'; go.textContent = 'SKATE THE HILLS';
       go.addEventListener('click', () => void startSkate(p, true));
       loadErr.querySelector('.retry')!.replaceWith(go);
     }
@@ -2448,7 +2448,7 @@ function buildMenu(page: typeof menuPage) {
       { label: 'STREET MAP', act: () => showMap(true) },
       ...(guide ? [{ label: 'FIELD GUIDE', value: () => (guide ? `${guide.found}/${guide.total}` : ''), act: () => openGuide() }] : []),
       ...(photos ? [{ label: 'PHOTO HUNTS ▸', value: () => (photos?.quests.length ? `${photos.quests.length}/${HUNTS} ACTIVE` : ''), act: () => openPage('hunts') }] : []),
-      ...(recruits && (recruits.crew.length || recruits.favour || gangs?.count) ? [{ label: 'CREW ▸', value: () => (recruits?.favour ? 'FAVOUR ACTIVE' : `${recruits?.mates.count ?? 0} RIDING`), act: () => { crewMsg = ''; openPage('crew'); } }] : []),
+      ...(recruits && (recruits.crew.length || recruits.favour || gangs?.count) ? [{ label: 'CREW ▸', value: () => (recruits?.favour ? 'FAVOR ACTIVE' : `${recruits?.mates.count ?? 0} RIDING`), act: () => { crewMsg = ''; openPage('crew'); } }] : []),
       { label: "WHAT'S THIS?", act: () => startViewPick() },
       ...(powers ? [{ label: 'POWER-UPS ▸', value: () => powers?.free ? 'FREE SKATE' : `${powers?.points ?? 0} PTS`, act: () => { powerMsg = ''; buildMenu('powers'); sel = 0; drawMenu(); } }] : []),
       { label: 'YOU', head: true },
@@ -2489,11 +2489,11 @@ function buildMenu(page: typeof menuPage) {
     const R = recruits, go = R && session ? R.goal(session.player.pos) : null;
     items = [
       ...(R?.favour ? [
-        { label: 'ACTIVE FAVOUR', head: true },
+        { label: 'ACTIVE FAVOR', head: true },
         { label: esc(R.task), note: go ? 'Set waypoint.' : '', act: () => { if (go) { setWaypoint({ x: go.x, z: go.z }); setPaused(false); } } },
         { label: 'ABANDON', small: true, act: () => { R.drop(); buildMenu('crew'); } },
       ] : []),
-      { label: esc(crewMsg) || (R?.crew.length ? 'UP TO 3 RIDE WITH YOU' : R?.free ? 'SKATE UP TO A CREW TO RECRUIT' : 'DO A CREW A FAVOUR TO RECRUIT'), head: true },
+      { label: esc(crewMsg) || (R?.crew.length ? 'UP TO 3 RIDE WITH YOU' : R?.free ? 'SKATE UP TO A CREW TO RECRUIT' : 'DO A CREW A FAVOR TO RECRUIT'), head: true },
       ...(R?.crew ?? []).map((m) => ({ label: esc(m.name), note: `${m.crew}${CREWS.find((c) => c.name === m.crew) ? ` · ${CREWS.find((c) => c.name === m.crew)!.motto}` : ''}`, value: () => (m.on ? 'RIDING' : 'RESTING'), change: () => { crewMsg = R!.toggle(m.id); buildMenu('crew'); } })),
       { label: '◂ BACK', act: () => menuBack() },
     ];
@@ -2794,7 +2794,7 @@ const nav = new PadNav(app, {
   link: (a) => {
     if (!navigator.onLine) { padToast('OFFLINE · LINK NOT OPENED'); return; }
     const w = window.open(a.href, '_blank');
-    if (w) w.opener = null; else padToast('YOUR BROWSER STOPPED THE LINK: CLICK IT INSTEAD');
+    if (w) w.opener = null; else padToast('LINK BLOCKED · CLICK IT INSTEAD');
   },
   drag: (x, y) => dmap.slide(x, y),
   tick: () => audio?.fx('tick', 0.12),
@@ -2824,7 +2824,7 @@ function padUi(dt: number): boolean {
   if (P.pressed.some(Boolean)) {
     wakeSound();
     // (some browsers won't let a pad be the first thing to make a sound)
-    if (!soundSaid && audio && settings.sound && mode === 'globe') { soundSaid = true; setTimeout(() => { if (audio?.ctx.state === 'suspended' && mode === 'globe') padToast('CLICK OR PRESS ANY KEY ONCE FOR SOUND'); }, 900); }
+    if (!soundSaid && audio && settings.sound && mode === 'globe') { soundSaid = true; setTimeout(() => { if (audio?.ctx.state === 'suspended' && mode === 'globe') padToast('PRESS ANY KEY FOR SOUND'); }, 900); }
   }
   const go = (sc: NavScope, bar: [string, string][]) => { const r = nav.update(sc, P, dt); padBar.show(nav.held ? [['STICK', 'MOVE IT'], [ok, 'DONE']] : bar, sc.id === 'globe'); return r; };
   const edge = P.pressed[P.no] || P.pressed[PAD.start];
@@ -2834,13 +2834,13 @@ function padUi(dt: number): boolean {
   if (!asking()) askedFor = null;
   if (padKeys.isOpen) {
     nav.hide(); padKeys.update(P, dt);
-    padBar.show([[ok, 'TYPE'], [n(PAD.left), 'RUB OUT'], [n(PAD.up), 'SPACE'], [n(PAD.l1), 'CAPITALS'], [n(PAD.start), 'DONE'], [no, 'CANCEL']]);
+    padBar.show([[ok, 'TYPE'], [n(PAD.left), 'DELETE'], [n(PAD.up), 'SPACE'], [n(PAD.l1), 'SHIFT'], [n(PAD.start), 'DONE'], [no, 'CANCEL']]);
     return true;
   }
   if (asking()) {
     const box = app.querySelector<HTMLInputElement>('.askname input');
     if (box && askedFor !== box) { askedFor = box; typeInto(box); return true; }
-    if (edge) cancelAsk(); else go({ id: 'ask', roots: [app.querySelector('.askname')], start: '.yes' }, [[ok, 'CHOOSE'], [no, 'NEVER MIND']]);
+    if (edge) cancelAsk(); else go({ id: 'ask', roots: [app.querySelector('.askname')], start: '.yes' }, [[ok, 'CHOOSE'], [no, 'CANCEL']]);
     return true;
   }
   if (landing) { go({ id: 'landing', roots: [landing.root], start: '.ldgo' }, [[ok, 'SKATE IT']]); return true; }
@@ -2851,7 +2851,7 @@ function padUi(dt: number): boolean {
   if (maker.isOpen) {
     if (P.pressed[P.no] || P.pressed[PAD.start]) { nav.held ? nav.update({ id: 'maker', roots: [maker.root] }, P, dt) : maker.close(true); return true; }
     if (P.pressed[PAD.up]) maker.root.querySelector<HTMLElement>('.tm-rand')!.click();
-    go({ id: 'maker', roots: [maker.root], start: '.tm-pre' }, [[ok, 'CHOOSE'], ['LEFT RIGHT', 'SLIDE'], [n(PAD.up), 'SURPRISE ME'], [no, 'SPRAY IT']]);
+    go({ id: 'maker', roots: [maker.root], start: '.tm-pre' }, [[ok, 'CHOOSE'], ['LEFT RIGHT', 'SLIDE'], [n(PAD.up), 'RANDOM'], [no, 'SPRAY IT']]);
     return true;
   }
   if (guideView.isOpen) { nav.hide(); padBar.show([[`${n(PAD.l1)} ${n(PAD.r1)}`, 'PAGES'], ['STICK', 'SCROLL'], [no, 'CLOSE']]); return false; }
@@ -2860,7 +2860,7 @@ function padUi(dt: number): boolean {
     const bad = !!loadErr.textContent, sc: NavScope = { id: bad ? 'loaderr' : 'load', roots: [loadBox], start: bad ? '.chip:not(.cancel)' : '.cancel' };
     nav.enter(sc);
     if (P.pressed[P.no]) { if (bad) { backToGlobe(); return true; } nav.to('.cancel'); }
-    go(sc, bad ? [[ok, 'CHOOSE'], [no, 'BACK TO THE GLOBE']] : []);
+    go(sc, bad ? [[ok, 'CHOOSE'], [no, 'BACK TO GLOBE']] : []);
     return true;
   }
   if (mode === 'globe' && !setup) { padGlobe(dt, go); return true; }
@@ -2872,7 +2872,7 @@ function padUi(dt: number): boolean {
     const [x, y] = padStick(), k = Math.min(innerWidth, innerHeight) * 0.9 * dt;
     viewAt.x = Math.min(innerWidth - 4, Math.max(4, viewAt.x + x * k)); viewAt.y = Math.min(innerHeight - 4, Math.max(4, viewAt.y + y * k));
     viewCur.style.left = `${viewAt.x}px`; viewCur.style.top = `${viewAt.y}px`;
-    padBar.show([['STICK', 'POINT'], [ok, 'LOOK IT UP'], [no, 'BACK']]);
+    padBar.show([['STICK', 'POINT'], [ok, 'INSPECT'], [no, 'BACK']]);
     if (P.pressed[P.ok]) pickAt(viewAt.x, viewAt.y);
     return true;
   }
@@ -2923,7 +2923,7 @@ function padMap(dt: number, go: PadGo) {
   if (P.pressed[P.no]) { mapAt.legend = false; soloRow(null); }
   if (mapAt.legend) {
     const was = nav.cur;
-    go({ id: 'legend', roots: [bigMap.querySelector('.bmlegend')], start: '[data-layer]' }, [[n(P.ok), 'SHOW / HIDE'], [n(P.no), 'BACK TO THE MAP']]);
+    go({ id: 'legend', roots: [bigMap.querySelector('.bmlegend')], start: '[data-layer]' }, [[n(P.ok), 'SHOW / HIDE'], [n(P.no), 'BACK TO MAP']]);
     if (nav.cur !== was) soloRow(nav.cur?.matches('[data-layer]') ? nav.cur : null);
     return;
   }
@@ -2943,7 +2943,7 @@ function padMap(dt: number, go: PadGo) {
   if (P.pressed[P.ok] || P.pressed[PAD.left]) tapMap(mapAt.x, mapAt.y, w, P.pressed[PAD.left]);
   mapCur.style.left = `${bmCanvas.offsetLeft + mapAt.x * bmCanvas.offsetWidth}px`; mapCur.style.top = `${bmCanvas.offsetTop + mapAt.y * bmCanvas.offsetHeight}px`;
   if (mapDirty) redrawMap();
-  padBar.show([[n(P.ok), 'WAYPOINT'], [n(PAD.left), 'WHAT’S HERE?'], [`${n(PAD.l2)} ${n(PAD.r2)}`, 'ZOOM'], [n(PAD.up), 'FIND ME'], [n(PAD.l1), 'LEGEND'], [n(P.no), 'CLOSE']]);
+  padBar.show([[n(P.ok), 'WAYPOINT'], [n(PAD.left), 'WHAT’S HERE?'], [`${n(PAD.l2)} ${n(PAD.r2)}`, 'ZOOM'], [n(PAD.up), 'CENTER ON ME'], [n(PAD.l1), 'LEGEND'], [n(P.no), 'CLOSE']]);
 }
 // unplugged, or its battery's gone: wait for you
 addEventListener('gamepaddisconnected', () => { if (mode === 'play' && !paused && input.lastDevice === 'gamepad' && ![...(navigator.getGamepads?.() ?? [])].some((p) => p?.connected)) setPaused(true); });
@@ -3109,7 +3109,7 @@ function frame(now: number) {
   if (session?.player.grounded) glideTipped = false;
   if (session && !glideTipped && hud.helpers < 2 && glideTips < 3 && session.player.canGlide && session.player.state === 'air' && !session.player.gliding && session.player.vel.y < 0 && session.player.heightAbove(session) > 5) {
     glideTips++; glideTipped = true; localStorage.setItem('cel.glideTips', String(glideTips));
-    hud.hint(`<kbd>${hud.jumpKey}</kbd> in the air: hang glider`, 3);
+    hud.hint(`<kbd>${hud.jumpKey}</kbd> open your glider`, 3);
   }
   if (session?.player.gliding && glideTips < 99) { glideTips = 99; localStorage.setItem('cel.glideTips', '99'); }
   hud.jumpKey = input.lastDevice === 'touch' ? 'JUMP' : input.lastDevice === 'gamepad' ? input.pad.name(PAD.down) : (keysFor(input.layout, 'jump')[0] ?? 'SPACE');
@@ -3119,11 +3119,11 @@ function frame(now: number) {
     document.body.classList.toggle('has-mag', mag.held);
     document.body.classList.toggle('on-foot', !!session?.player.foot); touch.setFeet(!!session?.player.foot);
   }
-  if (stores) stores.keys = input.lastDevice === 'touch' ? 'TAP TO TRADE · ✕ TO LEAVE' : input.lastDevice === 'gamepad' ? `${input.pad.name(input.pad.ok)}: TRADE · ${input.pad.name(input.pad.no)}: LEAVE` : 'ENTER / SPACE: TRADE · ESC: LEAVE';
+  if (stores) stores.keys = input.lastDevice === 'touch' ? 'TAP TO BUY · ✕ TO LEAVE' : input.lastDevice === 'gamepad' ? `${input.pad.name(input.pad.ok)}: TRADE · ${input.pad.name(input.pad.no)}: LEAVE` : 'ENTER / SPACE: TRADE · ESC: LEAVE';
   // HITCH: say so when there's a car to grab
   if (powers && session && !powers.hitched && hud.helpers > 0 && powers.grabbable(session) && performance.now() > hitchTipAt) {
     hitchTipAt = performance.now() + 4000;
-    hud.hint(`<kbd>${input.lastDevice === 'touch' ? 'TRICK' : input.lastDevice === 'gamepad' ? input.pad.name(PAD.left) : (keysFor(input.layout, 'trick')[0] ?? 'Q')}</kbd> grab the car`, 1.5);
+    hud.hint(`<kbd>${input.lastDevice === 'touch' ? 'TRICK' : input.lastDevice === 'gamepad' ? input.pad.name(PAD.left) : (keysFor(input.layout, 'trick')[0] ?? 'Q')}</kbd> grab on`, 1.5);
   }
   if (powers) document.body.classList.toggle('has-rocket', powers.on('rocket'));
   if (ladder) {

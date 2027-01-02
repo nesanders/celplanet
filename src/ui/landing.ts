@@ -17,15 +17,15 @@ export class Landing {
     this.el.innerHTML = `<div class="ldin">
       <div class="logo"><div class="l1">${title}</div></div>
       <div class="ldcard"><canvas width="${W}" height="${p ? W * 0.75 : H}"></canvas><div class="ldwait"><i></i><span></span></div><div class="ldplace"></div></div>
-      <div class="ldtext"><h1>${p ? 'CAN YOU FIND THIS SPOT?' : 'YOU’VE BEEN SENT A PLACE TO SKATE'}</h1>
+      <div class="ldtext"><h1>${p ? 'CAN YOU FIND THIS SPOT?' : 'SOMEBODY SENT YOU A CITY TO SKATE'}</h1>
         ${p ? '<p class="ldby"></p>' : ''}
-        <p>Any square mile on Earth, turned into a cartoon skate city from its real streets, buildings and hills. Grind the rails, ride the walls, spray the town, climb to the rooftops.</p>
-        <button class="ldgo">SKATE IT</button><small>Free, right here in the browser. Nothing to install, nobody to sign up with.</small></div></div>`;
+        <p>Real streets, real buildings, one cel-shaded skate city. Grind the rails. Ride the walls. Tag the town. Own the rooftops. Any square mile on Earth.</p>
+        <button class="ldgo">SKATE IT</button><small>Free in your browser. No download. No sign-up.</small></div></div>`;
     const $ = <T extends HTMLElement>(q: string) => this.el.querySelector<T>(q)!;
     this.pic = $('canvas'); this.note = $('.ldwait span'); this.bar = $('.ldwait i'); this.place = $('.ldplace'); this.btn = $('.ldgo');
     // (what came in the link is only ever text)
-    if (p) $('.ldby').textContent = `${p.by} took this photo somewhere in the square. ${p.clue ? `“${p.clue}” ` : ''}Find where they stood, and take it again.`;
-    this.name(sent.name); this.status('fetching the streets…', 0.03);
+    if (p) $('.ldby').textContent = `${p.by} shot this somewhere in the square. ${p.clue ? `“${p.clue}” ` : ''}Find the spot. Match the shot.`;
+    this.name(sent.name); this.status('loading the streets…', 0.03);
     this.btn.addEventListener('click', () => this.leave());
     // nothing here is for the game underneath
     for (const ev of ['pointerdown', 'pointerup', 'click', 'wheel', 'touchstart', 'touchmove', 'keydown', 'keyup']) this.el.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });
@@ -55,6 +55,6 @@ export class Landing {
   }
   get size(): [number, number] { return this.sent.photo ? [W, W * 0.75] : [W, H]; }
   /** it can't be built just now: the loading screen underneath says why, and what can be done */
-  failed(why: string) { this.status(`${why}: press the button to try again`, 0); }
+  failed(why: string) { this.status(`${why}. hit SKATE IT to retry`, 0); }
   private leave() { this.el.classList.add('gone'); setTimeout(() => this.el.remove(), 350); this.go(); }
 }

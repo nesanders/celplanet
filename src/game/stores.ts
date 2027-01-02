@@ -111,7 +111,7 @@ export class Stores implements Actor {
   /** how long it's been up: the press that brought you here doesn't buy anything */
   private openT = 0;
   /** the controls, for the counter's footer (set for the device in use) */
-  keys = 'ENTER / SPACE: TRADE · ESC: LEAVE';
+  keys = 'ENTER / SPACE: BUY · ESC: LEAVE';
 
   dispose() {
     this.el.remove();
@@ -369,7 +369,7 @@ export class Stores implements Actor {
     for (const s of this.shops) {
       if (s === this.away) continue;
       if (Math.hypot(P.pos.x - s.x, P.pos.z - s.z) > DOOR_R || Math.abs(P.pos.y - s.y) > 1.4) continue;
-      if (hs > STOP_SPEED) { if (Math.random() < dt * 0.6) this.say(s.name, SHOP_KINDS[s.kind].col, 'slow down to trade'); continue; }
+      if (hs > STOP_SPEED) { if (Math.random() < dt * 0.6) this.say(s.name, SHOP_KINDS[s.kind].col, 'slow down to shop'); continue; }
       this.openAt(s, ses);
       break;
     }
@@ -429,9 +429,9 @@ export class Stores implements Actor {
     const s = this.open;
     if (!s) return;
     const id = s.sells[this.sel], p = POWER_BY_ID.get(id)!;
-    if (this.powers.owned.has(id)) { ses?.audio?.fx('blipLo', 0.25, 0.9); this.flash = 'YOU HAVE IT · PAUSE MENU TO SWITCH OFF'; this.onSpeak?.(s, 'hmm'); }
-    else if (this.powers.buy(id)) { ses?.audio?.fx('ding', 0.5, 1.5); ses?.audio?.fx('rattle', 0.4, 1.2); this.flash = `${p.name} · TRADED IN`; this.onSpeak?.(s, 'thanks'); }
-    else { ses?.audio?.fx('blipLo', 0.3, 0.8); this.flash = `${p.cost - this.powers.points} MORE PTS: GO TAG SOME WALLS`; this.onSpeak?.(s, 'grumble'); }
+    if (this.powers.owned.has(id)) { ses?.audio?.fx('blipLo', 0.25, 0.9); this.flash = 'OWNED · TOGGLE IN THE PAUSE MENU'; this.onSpeak?.(s, 'hmm'); }
+    else if (this.powers.buy(id)) { ses?.audio?.fx('ding', 0.5, 1.5); ses?.audio?.fx('rattle', 0.4, 1.2); this.flash = `${p.name} UNLOCKED!`; this.onSpeak?.(s, 'thanks'); }
+    else { ses?.audio?.fx('blipLo', 0.3, 0.8); this.flash = `${p.cost - this.powers.points} PTS SHORT · HIT SOME WALLS`; this.onSpeak?.(s, 'grumble'); }
     this.flashT = 2.2;
     this.draw();
   }

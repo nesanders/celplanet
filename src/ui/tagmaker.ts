@@ -28,7 +28,7 @@ export class TagMaker {
           <div class="tm-left">
             <div class="tm-wall"><canvas class="tm-piece" width="1024" height="512"></canvas>
               <div class="tm-quick"><canvas class="tm-tag" width="512" height="256"></canvas><span>QUICK TAG</span></div></div>
-            <div class="tm-label">READY-MADE</div>
+            <div class="tm-label">PRESETS</div>
             <div class="tm-presets"></div>
           </div>
           <div class="tm-right">
@@ -36,7 +36,7 @@ export class TagMaker {
             <input class="tm-text" maxlength="10" spellcheck="false" autocomplete="off" aria-label="tag word" />
             <div class="tm-label">LETTERING</div><div class="tm-chips tm-fonts"></div>
             <div class="tm-label">STYLE</div><div class="tm-chips tm-styles"></div>
-            <div class="tm-label">COLOURS</div><div class="tm-colours"></div>
+            <div class="tm-label">COLORS</div><div class="tm-colours"></div>
             <div class="tm-label">SHAPE</div>
             <div class="tm-sliders">
               <label>3D DEPTH <input type="range" min="0" max="1" step="0.05" data-k="depth" /></label>
@@ -47,7 +47,7 @@ export class TagMaker {
             <div class="tm-label">ICON</div><div class="tm-chips tm-icons"></div>
           </div>
         </div>
-        <div class="tm-foot"><button class="tm-rand">🎲 SURPRISE ME</button><button class="tm-done">SPRAY IT</button></div>
+        <div class="tm-foot"><button class="tm-rand">🎲 RANDOM</button><button class="tm-done">SPRAY IT</button></div>
       </div>`;
     parent.appendChild(this.root);
     const $ = <T extends HTMLElement>(s: string) => this.root.querySelector<T>(s)!;
@@ -77,7 +77,7 @@ export class TagMaker {
     for (const [k, label] of COLOURS) {
       const row = document.createElement('div');
       row.className = 'tm-crow';
-      row.innerHTML = `<span>${label}</span><div class="tm-sw"></div><input type="color" data-k="${k}" aria-label="${label} colour" />`;
+      row.innerHTML = `<span>${label}</span><div class="tm-sw"></div><input type="color" data-k="${k}" aria-label="${label} color" />`;
       const sw = row.querySelector<HTMLElement>('.tm-sw')!;
       for (const c of SWATCHES) {
         const b = document.createElement('button');

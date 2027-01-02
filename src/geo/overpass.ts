@@ -209,14 +209,14 @@ export async function fetchOsm(lat: number, lon: number, status: (msg: string) =
   const fav = await readFav('osm', lat, lon);
   let favData: OsmData | null = null;
   if (fav) { try { const d = (await fav.json()) as OsmData; if (Array.isArray(d.elements)) favData = d; } catch { /* damaged: fetch it again */ } }
-  if (favData && !favData.fromTiles) { status('map data saved on this device'); return from(favData, 'fav'); }
+  if (favData && !favData.fromTiles) { status('loading your saved map…'); return from(favData, 'fav'); }
   const cached = await fromCache(lat, lon);
-  if (cached && !cached.fromTiles) { status('map data from cache'); return from(cached, 'cache'); }
+  if (cached && !cached.fromTiles) { status('loading the map…'); return from(cached, 'cache'); }
   const its = favData ? 'fav' : 'cache';
   favData ??= cached; // (from here on: whichever copy of the quick map is on the device)
-  if (favData && !navigator.onLine) { status('map data saved on this device'); return from(favData, its); }
+  if (favData && !navigator.onLine) { status('loading your saved map…'); return from(favData, its); }
   const bundled = await fromPreset(lat, lon, signal);
-  if (bundled) { status('map data bundled with the game'); return from(bundled, 'preset'); }
+  if (bundled) { status('loading the map…'); return from(bundled, 'preset'); }
 
   // (the buildings the map lacks come from elsewhere: no need to wait for one to ask for the other)
   void seekHouses(lat, lon, signal);
@@ -240,7 +240,7 @@ export async function fetchOsm(lat: number, lon: number, status: (msg: string) =
   };
   let asking = false;
   const ask = () => { if (!asking) { asking = true; void askServers(lat, lon, status, live.signal, errors, w).then((d) => { full = d; }); } };
-  if (source === 'quick') { status('getting the quick map…'); if (favData) w.saved = true; } else ask();
+  if (source === 'quick') { status('loading the quick map…'); if (favData) w.saved = true; } else ask();
   try {
     for (;;) {
       if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
@@ -251,7 +251,7 @@ export async function fetchOsm(lat: number, lon: number, status: (msg: string) =
       if (w.exhausted && !wait) w.deadline = 0;
       if (w.settle()) {
         tiles();
-        if (simple) { status(favData ? 'map data saved on this device' : 'using the quick map…'); return from(simple, favData ? its : 'tiles'); }
+        if (simple) { status(favData ? 'loading your saved map…' : 'loading the quick map…'); return from(simple, favData ? its : 'tiles'); }
       }
       if (w.exhausted && w.simple === 'failed' && (w.left <= 0 || !navigator.onLine)) break;
       await sleep(100);
@@ -262,8 +262,8 @@ export async function fetchOsm(lat: number, lon: number, status: (msg: string) =
     live.abort(); // stop whichever source lost
   }
   console.warn('map sources failed:', errors);
-  if (!navigator.onLine) throw new MapError("YOU'RE OFFLINE", "This square isn't saved on this device. Your ★ favorites and the squares you skated last still play offline.");
-  throw new MapError('THE MAP SERVERS ARE BUSY', 'None of the free OpenStreetMap servers could send this square just now, and neither could the backup. Try again in a minute, or pick another spot: the presets come with the game.');
+  if (!navigator.onLine) throw new MapError('YOU’RE OFFLINE', 'This square isn’t saved on your device. ★ Favorites and recent squares still play offline.');
+  throw new MapError('MAP SERVERS BUSY', 'The OpenStreetMap servers can’t send this square right now. Try again in a minute, or pick a preset. Those always load.');
 }
 
 /** one server's answer to a query, as text, checked as far as it can be without parsing it */
@@ -306,7 +306,7 @@ async function askServers(lat: number, lon: number, status: (msg: string) => voi
       if (signal.aborted) return null;
       const host = new URL(url).host;
       if (round === 1 && errors.some((e) => e.startsWith(host) && /CORS|Failed to fetch|NetworkError|service ?worker/i.test(e))) continue;
-      status(`asking ${host} for the map…`);
+      status(`contacting ${host}…`);
       w.server = i + 1;
       try {
         const text = await ask(url, q, signal, () => status(`downloading from ${host}…`));

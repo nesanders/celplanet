@@ -126,7 +126,7 @@ export class WhatsThis {
       ${sub ? `<div class="wtsub">${esc(sub)}</div>` : ''}
       ${addr ? `<div class="wtaddr">${esc(addr)}</div>` : ''}
       ${imgs.length ? `<div class="wtphotos">${imgs.map((i) => `<a href="${esc(i.href)}" target="_blank" rel="noopener" title="${esc(i.title)}"><img src="${esc(i.src)}" alt="${esc(i.title)}" loading="lazy"></a>`).join('')}</div>` : ''}
-      ${art ? `<div class="wtext">${esc(art.extract)}</div>` : '<div class="wtext dim">No Wikipedia article for this exact spot.</div>'}
+      ${art ? `<div class="wtext">${esc(art.extract)}</div>` : '<div class="wtext dim">No Wikipedia entry for this spot.</div>'}
       ${links(art?.url)}
       ${others.length ? `<div class="wtnear"><div class="wtnh">NEARBY ON WIKIPEDIA</div>${others.map((o) => `<button data-t="${esc(o.title)}">${esc(o.title)} <span>${Math.round(o.dist)} m</span></button>`).join('')}</div>` : ''}
       <div class="wtcred">OpenStreetMap Nominatim · Wikipedia · Wikimedia Commons</div>`;

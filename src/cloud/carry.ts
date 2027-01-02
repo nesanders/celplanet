@@ -31,7 +31,7 @@ async function arrive() {
   const v = (await unpack(un64(text))) as { id?: unknown; save?: unknown; settings?: unknown };
   if (typeof v.id !== 'string' || !v.save || typeof v.save !== 'object') return;
   // (anyone can make a link: only the http page's own hand-over goes in without asking)
-  if (!document.referrer.startsWith(`http://${location.host}/`) && !confirm('This link carries Cel Planet progress. Add it to yours?')) return;
+  if (!document.referrer.startsWith(`http://${location.host}/`) && !confirm('This link contains Cel Planet progress. Add it to yours?')) return;
   if (!takeIn(v.id, v.save as Record<string, unknown>)) return;
   if (typeof v.settings === 'string' && !localStorage.getItem('celplanet-settings')) localStorage.setItem('celplanet-settings', v.settings);
   // (the game was already reading its store)

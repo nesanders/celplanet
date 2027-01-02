@@ -42,8 +42,8 @@ export const STYLES: Record<NewLook, Style> = {
 };
 /** what it says over the door, on what colour */
 export const SIGNS: Record<NewLook, [string, string]> = {
-  depot: ['WAREHOUSE', '#d8601c'], skate: ['SKATE HALL', '#1f8a8a'], bowling: ['BOWLING', '#b8247a'], games: ['GAME CENTRE', '#4a2ad0'], court: ['SPORTS HALL', '#d8541c'], baths: ['BATHS', '#1a7ab8'],
-  food: ['FOOD HALL', '#b8401f'], theatre: ['PICTURE HOUSE', '#8a1a34'], garden: ['WINTER GARDEN', '#1f7a4a'], servers: ['DATA CENTRE', '#143a78'], library: ['LIBRARY', '#5a3420'],
+  depot: ['WAREHOUSE', '#d8601c'], skate: ['INDOOR SKATE', '#1f8a8a'], bowling: ['BOWLING', '#b8247a'], games: ['GAME ARCADE', '#4a2ad0'], court: ['GYM', '#d8541c'], baths: ['BATHS', '#1a7ab8'],
+  food: ['FOOD HALL', '#b8401f'], theatre: ['MOVIES', '#8a1a34'], garden: ['WINTER GARDEN', '#1f7a4a'], servers: ['DATA CENTER', '#143a78'], library: ['LIBRARY', '#5a3420'],
 };
 
 /** which of them a building is on the map, if it says */

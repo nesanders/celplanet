@@ -288,7 +288,7 @@ const apron = (c: number): P[] => [[B(0.3, 0.55, 0.02, 0, 0.12, 0.15), c], [B(0.
 
 export const CHARACTERS: CharDef[] = [
   {
-    id: 'balloons', name: 'The Balloon Seller', blurb: 'a whole sky on strings', where: ['plaza', 'park', 'beach', 'ped'], chance: 0.8,
+    id: 'balloons', name: 'The Balloon Seller', blurb: 'balloons! get your balloons!', where: ['plaza', 'park', 'beach', 'ped'], chance: 0.8,
     look: { skin: 0xe0a878, shirt: 0xff5a8a, pants: 0x3b4a7a, shoe: 0xffd24a, hair: 2, hairC: 0x2fb0a0 }, faces: true,
     build(c) {
       const cols = [0xff3b4e, 0xffd24a, 0x2f8bff, 0x3cd38a, 0xff8ac0, 0xa75cff, 0xff8a3c, 0x22e4ff];
@@ -315,7 +315,7 @@ export const CHARACTERS: CharDef[] = [
     },
   },
   {
-    id: 'statue', name: 'The Living Statue', blurb: 'gold from head to toe, and not a twitch… mostly', where: ['plaza', 'ped'], chance: 0.6,
+    id: 'statue', name: 'The Living Statue', blurb: 'has not blinked since noon', where: ['plaza', 'ped'], chance: 0.6,
     region: { eu: 1.5, med: 1.8, uk: 1.3 },
     look: { skin: GOLD, shirt: GOLD, pants: GOLD, shoe: GOLD, hair: -1, hands: GOLD, hat: [[S(0.15, 0, 0.21, -0.01, 1, 0.75, 1), 0xd8a030], [TOR(0.15, 0.03, 0, 0.27, 0), 0x6a9a2a]], wear: [[C(0.24, 0.32, 0.5, 0, 0.0, 0, 12).scale(1, 1, 0.75), 0xe0b040]] },
     build(c) {
@@ -342,7 +342,7 @@ export const CHARACTERS: CharDef[] = [
     },
   },
   {
-    id: 'juggler', name: 'The Juggler', blurb: 'three balls, never two', where: ['plaza', 'ped', 'park'], chance: 0.8,
+    id: 'juggler', name: 'The Juggler', blurb: 'never drops a ball. never.', where: ['plaza', 'ped', 'park'], chance: 0.8,
     look: { skin: 0xf2c49b, shirt: 0x7a2cff, sleeve: 0xffd24a, pants: 0xd8323c, shoe: 0x2a2838, hair: -1, hat: [[CONE(0.12, 0.3).rotateZ(0.7).translate(-0.2, 0.4, 0), 0xd8323c], [CONE(0.12, 0.3).rotateZ(-0.7).translate(0.2, 0.4, 0), 0xffd24a], [S(0.15, 0, 0.245, 0, 1, 0.56, 1), 0x7a2cff], [S(0.04, -0.31, 0.5, 0), 0xffd24a], [S(0.04, 0.31, 0.5, 0), 0xd8323c]] },
     faces: true,
     build(c) {
@@ -364,7 +364,7 @@ export const CHARACTERS: CharDef[] = [
     },
   },
   {
-    id: 'unicycle', name: 'The Unicyclist', blurb: 'one wheel, no brakes, total confidence', where: ['ped', 'plaza', 'park'], chance: 0.6, walks: 1.6,
+    id: 'unicycle', name: 'The Unicyclist', blurb: 'one wheel. zero brakes.', where: ['ped', 'plaza', 'park'], chance: 0.6, walks: 1.6,
     look: { skin: 0xc68a5e, shirt: 0x3cd38a, pants: 0x2a2838, shoe: 0xff3b4e, hair: 0, hairC: 0xff5a8a, hat: hardhat(0xff8a3c) },
     build(c) {
       const wheel = mesh([[TOR(0.28, 0.035, 0, 0, 0, 18).rotateZ(Math.PI / 2), COAL], ...[0, 1, 2, 3].map((k): P => [ROD(0.008, 0, Math.cos(k * 0.785) * 0.27, Math.sin(k * 0.785) * 0.27, 0, -Math.cos(k * 0.785) * 0.27, -Math.sin(k * 0.785) * 0.27), 0xc9ccd6]), [C(0.04, 0.04, 0.12, 0, 0, 0).rotateZ(Math.PI / 2), 0xc9ccd6]]);
@@ -389,7 +389,7 @@ export const CHARACTERS: CharDef[] = [
     },
   },
   {
-    id: 'guard', name: 'The Crossing Guard', blurb: 'traffic stops when the lollipop goes up', where: ['crossing'], chance: 0.9,
+    id: 'guard', name: 'The Crossing Guard', blurb: 'runs this crosswalk like a boss', where: ['crossing'], chance: 0.9,
     region: { uk: 2.5, oceania: 2, na: 1.5 },
     look: { skin: 0xf6d6b8, shirt: HIVIS, pants: 0x2a2838, shoe: BLACK, hair: 1, hairC: 0xe8e4dc, hat: [[S(0.155, 0, 0.26, 0, 1, 0.55, 1), WHITE], [C(0.12, 0.12, 0.02, 0, 0.24, 0.1, 12).scale(1, 1, 1.3), BLACK]], wear: [[C(0.24, 0.33, 0.62, 0, 0.0, 0, 12).scale(1, 1, 0.76), HIVIS], [C(0.335, 0.335, 0.05, 0, -0.2, 0, 12).scale(1, 1, 0.77), 0xe8e8e8], [C(0.31, 0.31, 0.05, 0, -0.04, 0, 12).scale(1, 1, 0.77), 0xe8e8e8]] },
     faces: true,
@@ -417,7 +417,7 @@ export const CHARACTERS: CharDef[] = [
     },
   },
   {
-    id: 'chef', name: 'The Pizza Chef', blurb: 'spins the dough higher every time', where: ['food', 'ped', 'plaza'], chance: 0.7,
+    id: 'chef', name: 'The Pizza Chef', blurb: 'king of the dough toss', where: ['food', 'ped', 'plaza'], chance: 0.7,
     region: { med: 2.5, eu: 1.3, na: 1.2 },
     look: { skin: 0xe0a878, shirt: WHITE, pants: 0x2a2838, shoe: BLACK, hair: -1, hat: [[C(0.15, 0.13, 0.12, 0, 0.3, 0), WHITE], [S(0.17, 0, 0.45, 0, 1, 0.7, 1), WHITE]], wear: [...apron(0xf6f6f2), [TOR(0.08, 0.03, 0, 0.56, 0.02), 0xd8323c], [S(0.04, 0.0, 0.34, 0.2, 1.3, 0.6, 0.6), 0x3a2418]] },
     faces: true,
@@ -438,7 +438,7 @@ export const CHARACTERS: CharDef[] = [
     },
   },
   {
-    id: 'painter', name: 'The Painter', blurb: 'is painting you, right now, badly', where: ['park', 'water', 'plaza'], chance: 0.7,
+    id: 'painter', name: 'The Painter', blurb: 'painting you right now. hold still!', where: ['park', 'water', 'plaza'], chance: 0.7,
     region: { eu: 1.6, med: 1.3 },
     look: { skin: 0xf6d6b8, shirt: 0xe8e0f8, pants: 0x6a7a9a, shoe: 0x6a4a2a, hair: 4, hairC: 0xb08040, hat: beret(0xd8323c), wear: [[B(0.38, 0.5, 0.02, 0, 0.25, 0.15), 0xeae6dc], [S(0.03, 0.08, 0.3, 0.165), 0x2f8bff], [S(0.025, -0.05, 0.18, 0.165), 0xff3b4e], [S(0.02, 0.1, 0.12, 0.165), 0xffd24a]] },
     build(c) {
@@ -469,7 +469,7 @@ export const CHARACTERS: CharDef[] = [
     },
   },
   {
-    id: 'sax', name: 'The Saxophonist', blurb: 'plays the same eight bars until you tip', where: ['ped', 'station', 'plaza', 'water'], chance: 0.8,
+    id: 'sax', name: 'The Saxophonist', blurb: 'smoothest horn in town', where: ['ped', 'station', 'plaza', 'water'], chance: 0.8,
     region: { na: 1.4, eu: 1.2 },
     look: { skin: 0x6e4630, shirt: 0x6a4a8a, pants: BLACK, shoe: 0xc8643c, hair: -1, hat: [[C(0.16, 0.16, 0.02, 0, 0.27, 0, 14), 0x2a2838], [C(0.11, 0.12, 0.12, 0, 0.33, 0, 14), 0x2a2838], [C(0.122, 0.122, 0.03, 0, 0.3, 0, 14), 0xffd24a]] },
     faces: false,
@@ -496,7 +496,7 @@ export const CHARACTERS: CharDef[] = [
     },
   },
   {
-    id: 'mime', name: 'The Mime', blurb: 'stuck in an invisible box since 1987', where: ['plaza', 'ped'], chance: 0.6,
+    id: 'mime', name: 'The Mime', blurb: 'trapped in a box. send help.', where: ['plaza', 'ped'], chance: 0.6,
     region: { eu: 2, med: 1.2 },
     look: { skin: 0xfaf8ff, shirt: WHITE, sleeve: WHITE, pants: BLACK, shoe: BLACK, hair: -1, hands: WHITE, hat: beret(BLACK), wear: [0.05, 0.15, 0.25, 0.35, 0.45].map((y): P => [new THREE.CylinderGeometry(0.212, 0.205, 0.045, 12).scale(1.02, 1, 0.71).translate(0, y, 0), 0x1b2a52]) },
     faces: true,
@@ -521,7 +521,7 @@ export const CHARACTERS: CharDef[] = [
     },
   },
   {
-    id: 'dogs', name: 'The Dog Walker', blurb: 'five dogs, five opinions about where to go', where: ['park', 'ped', 'street'], chance: 0.9, walks: 1.25,
+    id: 'dogs', name: 'The Dog Walker', blurb: 'walks the whole pack', where: ['park', 'ped', 'street'], chance: 0.9, walks: 1.25,
     look: { skin: 0xf2c49b, shirt: 0x2fb0a0, pants: 0xc8b89a, shoe: 0x3a2418, hair: 5, hairC: 0xff8a3c },
     build(c) {
       const furs = [[0xc8843c, 1], [0xf6f0e0, 0.7], [0x2a2420, 1.25], [0xd8b070, 0.85], [0x8a8a96, 0.6]] as const;
@@ -557,7 +557,7 @@ export const CHARACTERS: CharDef[] = [
     },
   },
   {
-    id: 'angler', name: 'The Angler', blurb: 'has been here since dawn. caught: one boot', where: ['water'], chance: 1,
+    id: 'angler', name: 'The Angler', blurb: 'one boot so far today', where: ['water'], chance: 1,
     look: { skin: 0xc68a5e, shirt: 0x6a7a5a, pants: 0x4a4458, shoe: 0x3a3a2a, hair: -1, hat: [[S(0.155, 0, 0.22, 0, 1, 0.6, 1), 0xb8a070], [C(0.22, 0.24, 0.03, 0, 0.21, 0, 14), 0xb8a070]], wear: vest(0x8a9a6a, 0x6a7a4a) },
     build(c) {
       c.d.rod = mesh([[ROD(0.015, 0, 0, 0, 0, 2.6, 1.6), 0x3a2a1a], [C(0.04, 0.04, 0.06, 0.05, 0.4, 0.25, 8).rotateX(0.55), 0xc9ccd6]]);
@@ -583,7 +583,7 @@ export const CHARACTERS: CharDef[] = [
     },
   },
   {
-    id: 'astronomer', name: 'The Astronomer', blurb: 'found a new star. it was a plane', where: ['wild', 'park'], chance: 0.7, night: 4,
+    id: 'astronomer', name: 'The Astronomer', blurb: 'eyes on the stars', where: ['wild', 'park'], chance: 0.7, night: 4,
     region: { latam: 1.5 },
     look: { skin: 0xf6d6b8, shirt: 0x3b4a7a, pants: 0x2a2838, shoe: 0x3a2418, hair: 3, hairC: 0x8a8a96, wear: [[C(0.24, 0.34, 0.7, 0, -0.02, 0, 12).scale(1, 1, 0.75), 0x3b4a7a]], hat: [[TOR(0.035, 0.008, 0, 0, 0, 10).rotateX(Math.PI / 2).translate(0.05, 0.19, 0.125), COAL]] },
     build(c) {
@@ -603,7 +603,7 @@ export const CHARACTERS: CharDef[] = [
     },
   },
   {
-    id: 'mountaineer', name: 'The Mountaineer', blurb: 'made it. now for the selfie', where: ['wild'], chance: 1,
+    id: 'mountaineer', name: 'The Mountaineer', blurb: 'summit selfie incoming', where: ['wild'], chance: 1,
     look: { skin: 0xc68a5e, shirt: 0xff3b4e, sleeve: 0xff3b4e, pants: 0x2a2838, shoe: 0xffd24a, hair: -1, hands: BLACK, hat: [[S(0.16, 0, 0.22, -0.01, 1, 0.85, 1.02), 0x2f8bff], [B(0.24, 0.06, 0.06, 0, 0.2, 0.12), 0xff8a3c], [S(0.05, 0, 0.37, 0), WHITE]], wear: [[S(0.25, 0, 0.32, 0, 1.05, 1.1, 0.85), 0xff3b4e], [B(0.34, 0.6, 0.26, 0, 0.35, -0.27), 0xffd24a], [C(0.1, 0.1, 0.4, 0, 0.0, 0, 10).rotateZ(Math.PI / 2).translate(0, 0.72, -0.27), 0x3cd38a]] },
     faces: true,
     build(c) {
@@ -626,7 +626,7 @@ export const CHARACTERS: CharDef[] = [
     },
   },
   {
-    id: 'bubbles', name: 'The Bubble Maker', blurb: 'bubbles the size of a car. pop one', where: ['park', 'plaza', 'beach'], chance: 0.8,
+    id: 'bubbles', name: 'The Bubble Maker', blurb: 'go on, pop one!', where: ['park', 'plaza', 'beach'], chance: 0.8,
     look: { skin: 0xe0a878, shirt: 0xb4ff3a, pants: 0x7a2cff, shoe: WHITE, hair: 4, hairC: 0x5ad8ff },
     faces: false,
     build(c) {
@@ -674,7 +674,7 @@ export const CHARACTERS: CharDef[] = [
     },
   },
   {
-    id: 'window', name: 'The Window Cleaner', blurb: 'best view in the city, worst commute', where: ['tall'], chance: 1,
+    id: 'window', name: 'The Window Cleaner', blurb: 'best view in the city', where: ['tall'], chance: 1,
     look: { skin: 0xf2c49b, shirt: 0x2f8bff, pants: 0x2f8bff, shoe: BLACK, hair: -1, hat: hardhat(WHITE), wear: [[B(0.4, 0.06, 0.3, 0, 0.1, 0), 0xffd24a], [B(0.05, 0.5, 0.29, 0.12, 0.35, 0), 0xffd24a], [B(0.05, 0.5, 0.29, -0.12, 0.35, 0), 0xffd24a]] },
     build(c) {
       const top = c.spot.top!;
@@ -737,7 +737,7 @@ export const CHARACTERS: CharDef[] = [
     },
   },
   {
-    id: 'conductor', name: 'The Conductor', blurb: 'conducting the traffic. it isn\'t listening', where: ['plaza', 'park'], chance: 0.6,
+    id: 'conductor', name: 'The Conductor', blurb: 'conducting rush hour', where: ['plaza', 'park'], chance: 0.6,
     region: { eu: 1.6, nordic: 1.5 },
     look: { skin: 0xf6d6b8, shirt: BLACK, pants: BLACK, shoe: BLACK, hair: 3, hairC: 0xf0f0f0, wear: [[B(0.16, 0.34, 0.02, 0, 0.38, 0.135), WHITE], [B(0.1, 0.04, 0.02, 0, 0.55, 0.15), BLACK], [B(0.3, 0.4, 0.03, 0, -0.08, -0.14).rotateX(0.1), BLACK]] },
     build(c) {
@@ -800,7 +800,7 @@ export const CHARACTERS: CharDef[] = [
     },
   },
   {
-    id: 'stilts', name: 'The Stilt Walker', blurb: 'three metres tall and still asks you to look up', where: ['ped', 'plaza', 'park'], chance: 0.6, walks: 0.7,
+    id: 'stilts', name: 'The Stilt Walker', blurb: 'ten feet tall and loving it', where: ['ped', 'plaza', 'park'], chance: 0.6, walks: 0.7,
     region: { latam: 1.5, eu: 1.3 },
     look: { skin: 0xe0a878, shirt: 0xffd24a, sleeve: 0xff3b4e, pants: WHITE, shoe: BLACK, hair: 0, hairC: 0xff3b4e, hat: tophat(0x7a2cff, 0xffd24a) },
     build(c) {
@@ -822,7 +822,7 @@ export const CHARACTERS: CharDef[] = [
     },
   },
   {
-    id: 'astronaut', name: 'The Astronaut', blurb: 'still adjusting to the gravity here', where: ['plaza', 'park', 'wild', 'beach'], chance: 0.25,
+    id: 'astronaut', name: 'The Astronaut', blurb: 'fresh back from orbit', where: ['plaza', 'park', 'wild', 'beach'], chance: 0.25,
     look: { skin: 0xf6d6b8, shirt: WHITE, pants: WHITE, shoe: 0xd8d8e0, hair: -1, hands: 0xd8d8e0, noHead: true, scale: 1.08,
       hat: [[S(0.22, 0, 0.18, 0.0, 1, 1, 1, 14), WHITE], [S(0.17, 0, 0.18, 0.08, 1, 0.8, 0.75, 14), 0xffb21e], [TOR(0.16, 0.035, 0, -0.01, 0), 0xc9ccd6]],
       wear: [[B(0.4, 0.5, 0.22, 0, 0.3, -0.24), 0xe8e8ee], [B(0.18, 0.12, 0.03, 0, 0.38, 0.15), 0x2f8bff], [S(0.02, -0.05, 0.4, 0.17), 0xff3b4e], [S(0.02, 0.05, 0.4, 0.17), 0x3cd38a], [S(0.26, 0, 0.3, 0, 1.05, 1.1, 0.85), WHITE]] },
@@ -842,7 +842,7 @@ export const CHARACTERS: CharDef[] = [
     },
   },
   {
-    id: 'piper', name: 'The Piper', blurb: 'you heard them two streets ago', where: ['ped', 'plaza', 'park'], chance: 0.6, walks: 0.8,
+    id: 'piper', name: 'The Piper', blurb: 'loudest pipes in town', where: ['ped', 'plaza', 'park'], chance: 0.6, walks: 0.8,
     region: { uk: 6, nordic: 1.5, oceania: 1.5, na: 1.2, _: 0.3 } as Partial<Record<RegionId, number>>,
     look: { skin: 0xf6d6b8, shirt: 0x1b2a52, pants: 0xf6d6b8, shoe: BLACK, hair: -1, hat: [[S(0.15, 0, 0.27, 0, 0.7, 0.55, 1.1), 0x1b2a52], [TOR(0.12, 0.02, 0, 0.23, 0, 12), 0xd8323c], [B(0.03, 0.15, 0.02, 0.0, 0.2, -0.17), 0x1b2a52]],
       wear: [...skirt(0xb02a2a, 0.42, 0.06), ...[0, 1, 2].map((k): P => [C(0.27 + k * 0.012, 0.27 + k * 0.012, 0.025, 0, -0.06 - k * 0.12, 0, 12).scale(1, 1, 0.8), 0x1b4a2a]), [B(0.12, 0.14, 0.04, 0, -0.1, 0.24), 0xf6f0e0]] },
@@ -862,7 +862,7 @@ export const CHARACTERS: CharDef[] = [
     },
   },
   {
-    id: 'waiter', name: 'The Roller Waiter', blurb: 'three drinks, eight wheels, zero spills', where: ['plaza', 'ped'], chance: 0.6,
+    id: 'waiter', name: 'The Roller Waiter', blurb: 'full tray. zero spills.', where: ['plaza', 'ped'], chance: 0.6,
     region: { na: 1.5, eu: 1.2 },
     look: { skin: 0x9a6440, shirt: WHITE, pants: BLACK, shoe: WHITE, hair: 6, hairC: 0xffd24a, wear: vest(BLACK, BLACK).concat([[B(0.12, 0.05, 0.03, 0, 0.56, 0.15), 0xd8323c]]) },
     build(c) {
@@ -889,7 +889,7 @@ export const CHARACTERS: CharDef[] = [
     },
   },
   {
-    id: 'surveyor', name: 'The Surveyor', blurb: 'measured this square mile. it\'s a mile', where: ['street', 'park', 'plaza'], chance: 0.6,
+    id: 'surveyor', name: 'The Surveyor', blurb: 'measuring your square mile', where: ['street', 'park', 'plaza'], chance: 0.6,
     look: { skin: 0x9a6440, shirt: 0x3b4a7a, pants: 0x4a4458, shoe: 0x3a2418, hair: -1, hat: hardhat(ORANGE), wear: vest(ORANGE) },
     build(c) {
       c.base.add(mesh([
@@ -912,7 +912,7 @@ export const CHARACTERS: CharDef[] = [
     },
   },
   {
-    id: 'kite', name: 'The Kite Flyer', blurb: 'the wind is up there somewhere', where: ['park', 'beach', 'wild', 'water'], chance: 0.6,
+    id: 'kite', name: 'The Kite Flyer', blurb: 'chasing the big wind', where: ['park', 'beach', 'wild', 'water'], chance: 0.6,
     region: { south_asia: 2, east_asia: 1.5 },
     look: { skin: 0xc68a5e, shirt: 0xff8a3c, pants: 0x3b4a7a, shoe: 0x3cd38a, hair: 3, hairC: 0x1c1420 },
     build(c) {
@@ -947,7 +947,7 @@ export const CHARACTERS: CharDef[] = [
     },
   },  {
     // added on its own wherever there's a stadium (see Locals), never picked at random
-    id: 'team', name: 'The Home Team', blurb: 'training for Saturday', where: ['arena'], chance: 0,
+    id: 'team', name: 'The Home Team', blurb: 'game day is coming', where: ['arena'], chance: 0,
     look: { skin: 0xc68a5e, shirt: 0x302a5c, pants: 0x302a5c, shoe: WHITE, hair: 0 },
     build(c) { buildTeam(c); },
     anim(c, t, dt, ses) { animTeam(c, t, dt, ses); },
@@ -986,16 +986,16 @@ export function homeSport(region: RegionId, indoor: boolean): Sport {
 
 type Flight = 'ground' | 'arc' | 'bounce' | 'none';
 const SPORTS: Record<Sport, { label: string; blurb: string; flight: Flight; up: number; speed: number; style: 'kick' | 'throw' | 'pass' | 'stick' | 'run'; r: number; n: number }> = {
-  soccer: { label: 'football', blurb: 'passing drills before the big match', flight: 'ground', up: 0, speed: 9, style: 'kick', r: 5.5, n: 6 },
-  american_football: { label: 'football', blurb: 'running routes, the QB is on fire', flight: 'arc', up: 2.4, speed: 13, style: 'throw', r: 7, n: 6 },
-  baseball: { label: 'baseball', blurb: 'playing catch before first pitch', flight: 'arc', up: 1.3, speed: 15, style: 'throw', r: 7, n: 6 },
-  basketball: { label: 'basketball', blurb: 'out for some air between practice drills', flight: 'bounce', up: 0, speed: 8, style: 'pass', r: 4, n: 5 },
-  ice_hockey: { label: 'hockey', blurb: 'dry-land training, sticks out', flight: 'ground', up: 0, speed: 8, style: 'stick', r: 4.5, n: 6 },
-  cricket: { label: 'cricket', blurb: 'fielding practice: nothing gets past', flight: 'arc', up: 1.6, speed: 15, style: 'throw', r: 7.5, n: 7 },
-  rugby: { label: 'rugby', blurb: 'passing drills, hands like glue', flight: 'arc', up: 0.5, speed: 9, style: 'pass', r: 5, n: 6 },
-  aussie_rules: { label: 'footy', blurb: 'marking practice: up and over', flight: 'arc', up: 6, speed: 13, style: 'kick', r: 9, n: 6 },
-  field_hockey: { label: 'hockey', blurb: 'passing drills, quick sticks', flight: 'ground', up: 0, speed: 9, style: 'stick', r: 5, n: 6 },
-  athletics: { label: 'athletics', blurb: 'laps, laps and more laps', flight: 'none', up: 0, speed: 0, style: 'run', r: 6, n: 6 },
+  soccer: { label: 'football', blurb: 'warming up for the big match', flight: 'ground', up: 0, speed: 9, style: 'kick', r: 5.5, n: 6 },
+  american_football: { label: 'football', blurb: 'running routes. the QB is on fire!', flight: 'arc', up: 2.4, speed: 13, style: 'throw', r: 7, n: 6 },
+  baseball: { label: 'baseball', blurb: 'loosening up before first pitch', flight: 'arc', up: 1.3, speed: 15, style: 'throw', r: 7, n: 6 },
+  basketball: { label: 'basketball', blurb: 'running plays out in the open', flight: 'bounce', up: 0, speed: 8, style: 'pass', r: 4, n: 5 },
+  ice_hockey: { label: 'hockey', blurb: 'no ice, no problem', flight: 'ground', up: 0, speed: 8, style: 'stick', r: 4.5, n: 6 },
+  cricket: { label: 'cricket', blurb: 'nothing gets past this team', flight: 'arc', up: 1.6, speed: 15, style: 'throw', r: 7.5, n: 7 },
+  rugby: { label: 'rugby', blurb: 'hands like glue', flight: 'arc', up: 0.5, speed: 9, style: 'pass', r: 5, n: 6 },
+  aussie_rules: { label: 'footy', blurb: 'up for the big grab', flight: 'arc', up: 6, speed: 13, style: 'kick', r: 9, n: 6 },
+  field_hockey: { label: 'hockey', blurb: 'quick sticks, quicker feet', flight: 'ground', up: 0, speed: 9, style: 'stick', r: 5, n: 6 },
+  athletics: { label: 'athletics', blurb: 'one more lap. then another.', flight: 'none', up: 0, speed: 0, style: 'run', r: 6, n: 6 },
 };
 /** made-up club colours: a main colour and a second */
 const KITS: [number, number][] = [

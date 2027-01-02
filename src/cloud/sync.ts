@@ -32,9 +32,9 @@ class Gone extends Error {}
 class Told extends Error {}
 
 const SAY: Record<string, string> = {
-  'auth/popup-blocked': 'YOUR BROWSER BLOCKED THE SIGN-IN WINDOW: ALLOW POP-UPS HERE, THEN TRY AGAIN', 'auth/popup-closed-by-user': 'NOT SIGNED IN', 'auth/cancelled-popup-request': 'NOT SIGNED IN', 'auth/user-cancelled': 'NOT SIGNED IN',
-  'auth/network-request-failed': 'NO CONNECTION', 'auth/unauthorized-domain': 'SIGN-IN ISN’T SET UP FOR THIS ADDRESS', 'auth/user-token-expired': 'SIGN IN AGAIN', 'auth/user-not-found': 'SIGN IN AGAIN', 'auth/signed-out': 'SIGN IN AGAIN',
-  unavailable: 'NO CONNECTION', 'resource-exhausted': 'BUSY TODAY: IT’LL TRY AGAIN LATER', 'permission-denied': 'THE CLOUD SAID NO', unauthenticated: 'SIGN IN AGAIN',
+  'auth/popup-blocked': 'POP-UP BLOCKED · ALLOW POP-UPS AND TRY AGAIN', 'auth/popup-closed-by-user': 'SIGN-IN CANCELED', 'auth/cancelled-popup-request': 'SIGN-IN CANCELED', 'auth/user-cancelled': 'SIGN-IN CANCELED',
+  'auth/network-request-failed': 'NO CONNECTION', 'auth/unauthorized-domain': 'SIGN-IN NOT AVAILABLE ON THIS SITE', 'auth/user-token-expired': 'SIGN IN AGAIN', 'auth/user-not-found': 'SIGN IN AGAIN', 'auth/signed-out': 'SIGN IN AGAIN',
+  unavailable: 'NO CONNECTION', 'resource-exhausted': 'SERVERS BUSY · WILL RETRY', 'permission-denied': 'ACCESS DENIED', unauthenticated: 'SIGN IN AGAIN',
 };
 
 export class Cloud {
@@ -86,8 +86,8 @@ export class Cloud {
   }
 
   async signIn(test?: string) {
-    if (!this.fire) { this.set(this.state, 'ONE MOMENT…'); await this.load().then(() => this.set(this.state), () => this.set('error', 'NO CONNECTION')); return; }
-    try { const p = this.fire.signIn(test); this.set('busy', 'IN THE OTHER WINDOW…'); await p; } catch (e) { this.set('off', this.words(e)); return; }
+    if (!this.fire) { this.set(this.state, 'CONNECTING…'); await this.load().then(() => this.set(this.state), () => this.set('error', 'NO CONNECTION')); return; }
+    try { const p = this.fire.signIn(test); this.set('busy', 'WAITING FOR GOOGLE…'); await p; } catch (e) { this.set('off', this.words(e)); return; }
     void navigator.storage?.persist?.();
     await this.sync();
   }
@@ -96,16 +96,16 @@ export class Cloud {
     try { await this.fire?.signOut(); } catch { /* it's only this browser's */ }
     // (the note stays, so signing in again carries on from here)
     leaveNote(false);
-    this.set('off', 'SIGNED OUT · YOUR PROGRESS IS STILL ON THIS DEVICE');
+    this.set('off', 'SIGNED OUT · PROGRESS STAYS ON THIS DEVICE');
   }
   async remove() {
     if (!this.fire) return;
     await this.run;
     const p = this.fire.remove();
     this.set('busy');
-    try { await p; } catch (e) { this.set('error', `NOT DELETED: ${this.words(e)}`); return; }
+    try { await p; } catch (e) { this.set('error', `DELETE FAILED: ${this.words(e)}`); return; }
     leaveNote(true);
-    this.set('off', 'CLOUD SAVE DELETED · YOUR PROGRESS IS STILL ON THIS DEVICE');
+    this.set('off', 'CLOUD SAVE DELETED · PROGRESS STAYS ON THIS DEVICE');
   }
 
   get uid() { return this.fire?.uid ?? null; }
@@ -143,7 +143,7 @@ export class Cloud {
       if (e instanceof Gone) {
         leaveNote(true);
         await f.signOut().catch(() => {});
-        this.set('off', 'THE CLOUD SAVE WAS DELETED ON ANOTHER DEVICE · THIS ONE STILL HAS YOUR PROGRESS');
+        this.set('off', 'CLOUD SAVE DELETED ON ANOTHER DEVICE · PROGRESS STAYS ON THIS ONE');
       } else { this.set(f.uid ? 'error' : 'off', this.words(e)); }
     }
     this.last = Date.now();
@@ -154,7 +154,7 @@ export class Cloud {
     let whole: Save = mine.save, n = 0, line = '';
     await f.exchange(async (had: Kept | null) => {
       if (!had && note) throw new Gone();
-      if (had && had.v > V) throw new Told('THIS TAB IS AN OLD VERSION OF THE GAME: RELOAD IT');
+      if (had && had.v > V) throw new Told('NEW VERSION AVAILABLE · RELOAD TO SYNC');
       const d: Doc = had ? ((await unpack(had.z)) as Doc) : { line: old?.line ?? name(), save: {}, dev: {} }, me = d.dev[id];
       line = d.line;
       // (if the cloud heard from here once more than there's a note of, the page went before it was made)
@@ -165,7 +165,7 @@ export class Cloud {
       n++;
       const dev = Object.fromEntries(Object.entries({ ...d.dev, [id]: { n, t: Date.now(), base: held } }).sort((a, b) => b[1].t - a[1].t).slice(0, DEVICES));
       const z = await pack({ line, save: whole, dev } satisfies Doc);
-      if (z.length > BIGGEST) throw new Told('TOO MUCH TO KEEP IN THE CLOUD');
+      if (z.length > BIGGEST) throw new Told('SAVE TOO BIG FOR THE CLOUD');
       return { v: V, z };
     });
     this.sent = mine.text;
@@ -191,7 +191,7 @@ export class Cloud {
   private words(e: unknown) {
     console.warn('sync', e);
     if (e instanceof Told) return e.message;
-    return SAY[(e as { code?: string })?.code ?? ''] ?? (navigator.onLine ? 'IT DIDN’T WORK: TRY AGAIN IN A WHILE' : 'NO CONNECTION');
+    return SAY[(e as { code?: string })?.code ?? ''] ?? (navigator.onLine ? 'SYNC FAILED · TRY AGAIN LATER' : 'NO CONNECTION');
   }
 }
 

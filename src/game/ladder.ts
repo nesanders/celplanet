@@ -174,7 +174,7 @@ export class LadderPower implements Actor {
       this.placed.splice(i, 1);
       ses.puffs.ring(tmp.set(l.seg.ax, l.seg.base, l.seg.az), 6, 2, 0.5, 0.5);
       // a traded-for ladder comes back to the pocket; one found lying about turns up somewhere else
-      if (this.stock !== null) { this.stock++; this.announce('LADDER BACK', '#f2b632', `${this.stock} in the pack`, 'chat'); continue; }
+      if (this.stock !== null) { this.stock++; this.announce('LADDER RECOVERED', '#f2b632', `${this.stock} in stock`, 'chat'); continue; }
       const s = this.freeSpot();
       if (s) this.addPickup(s);
     }
