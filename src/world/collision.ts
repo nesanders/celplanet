@@ -64,22 +64,45 @@ export class PolySurface implements Surface {
 }
 
 /**
+ * Room for the numbers of the thousands of boxes and walls there are to bump into, all in a row. Kept in
+ * the things themselves each number's a little thing of its own to the browser, which goes through all of
+ * them every time it clears up: 1.6 million, in Athens, and a phone stumbled over it for half a second.
+ */
+class Row { a = new Float64Array(4096); n = 0; }
+let row = new Row();
+const roomFor = (n: number) => { if (row.n + n > row.a.length) row = new Row(); const at = row.n; row.n += n; return at; };
+
+/**
  * A surface defined in its own frame: u along `angle` (the climb direction for ramps), v across.
  * `prof(u, v)` returns the height above `base`, or -Infinity off the surface.
  */
 export class Oriented implements Surface {
-  minX = Infinity; maxX = -Infinity; minZ = Infinity; maxZ = -Infinity;
-  readonly c: number; readonly s: number;
+  private readonly o = roomFor(14); private readonly d = row.a;
+  get minX() { return this.d[this.o]; } set minX(x: number) { this.d[this.o] = x; }
+  get maxX() { return this.d[this.o + 1]; } set maxX(x: number) { this.d[this.o + 1] = x; }
+  get minZ() { return this.d[this.o + 2]; } set minZ(x: number) { this.d[this.o + 2] = x; }
+  get maxZ() { return this.d[this.o + 3]; } set maxZ(x: number) { this.d[this.o + 3] = x; }
+  get cx() { return this.d[this.o + 4]; } set cx(x: number) { this.d[this.o + 4] = x; }
+  get cz() { return this.d[this.o + 5]; } set cz(x: number) { this.d[this.o + 5] = x; }
+  get c() { return this.d[this.o + 6]; } set c(x: number) { this.d[this.o + 6] = x; }
+  get s() { return this.d[this.o + 7]; } set s(x: number) { this.d[this.o + 7] = x; }
+  get base() { return this.d[this.o + 8]; } set base(x: number) { this.d[this.o + 8] = x; }
+  get u0() { return this.d[this.o + 9]; } set u0(x: number) { this.d[this.o + 9] = x; }
+  get u1() { return this.d[this.o + 10]; } set u1(x: number) { this.d[this.o + 10] = x; }
+  get v0() { return this.d[this.o + 11]; } set v0(x: number) { this.d[this.o + 11] = x; }
+  get v1() { return this.d[this.o + 12]; } set v1(x: number) { this.d[this.o + 12] = x; }
+  get angle() { return this.d[this.o + 13]; } set angle(x: number) { this.d[this.o + 13] = x; }
   climb?: THREE.Vector2;
   under?: number;
   gone?: () => void;
   pose?: Pose;
   from?: number;
   constructor(
-    public cx: number, public cz: number, public angle: number, public base: number,
-    public u0: number, public u1: number, public v0: number, public v1: number,
+    cx: number, cz: number, angle: number, base: number, u0: number, u1: number, v0: number, v1: number,
     public prof: (u: number, v: number) => number, public name = 'ramp', public vert = false, public deck = false,
   ) {
+    this.cx = cx; this.cz = cz; this.angle = angle; this.base = base; this.u0 = u0; this.u1 = u1; this.v0 = v0; this.v1 = v1;
+    this.minX = this.minZ = Infinity; this.maxX = this.maxZ = -Infinity;
     this.c = Math.cos(angle); this.s = Math.sin(angle);
     for (const [u, v] of [[u0, v0], [u1, v0], [u0, v1], [u1, v1]]) {
       const [x, z] = this.toWorld(u, v);
@@ -94,12 +117,14 @@ export class Oriented implements Surface {
     return [dx * this.c + dz * this.s, -dx * this.s + dz * this.c];
   }
   height(x: number, z: number) {
-    if (x < this.minX || x > this.maxX || z < this.minZ || z > this.maxZ) return -Infinity;
-    const dx = x - this.cx, dz = z - this.cz;
-    const u = dx * this.c + dz * this.s, v = -dx * this.s + dz * this.c;
-    if (u < this.u0 || u > this.u1 || v < this.v0 || v > this.v1) return -Infinity;
+    // (asked thousands of times a frame: straight from the row. minX, maxX, minZ, maxZ, cx, cz, c, s, base, u0, u1, v0, v1)
+    const d = this.d, o = this.o;
+    if (x < d[o] || x > d[o + 1] || z < d[o + 2] || z > d[o + 3]) return -Infinity;
+    const dx = x - d[o + 4], dz = z - d[o + 5], c = d[o + 6], s = d[o + 7];
+    const u = dx * c + dz * s, v = -dx * s + dz * c;
+    if (u < d[o + 9] || u > d[o + 10] || v < d[o + 11] || v > d[o + 12]) return -Infinity;
     const h = this.prof(u, v);
-    return h === -Infinity ? h : this.base + h;
+    return h === -Infinity ? h : d[o + 8] + h;
   }
 }
 
@@ -110,24 +135,43 @@ export function qpProfile(R: number, H: number, deck: number) {
 }
 
 export class Rail {
-  readonly dir = new THREE.Vector3();
-  readonly len: number;
+  private readonly o = roomFor(10); private readonly d = row.a;
   /** a lift rail: grinding uphill on it holds at least this speed (a line's way up to the roofs) */
   lift?: number;
-  constructor(public a: THREE.Vector3, public b: THREE.Vector3, public name = 'rail', public kind: 'rail' | 'coping' | 'wire' = 'rail') {
-    this.dir.subVectors(b, a);
-    this.len = this.dir.length();
-    this.dir.normalize();
+  constructor(a: THREE.Vector3, b: THREE.Vector3, public name = 'rail', public kind: 'rail' | 'coping' | 'wire' = 'rail') {
+    const { d, o } = this, x = b.x - a.x, y = b.y - a.y, z = b.z - a.z, l = Math.sqrt(x * x + y * y + z * z), k = 1 / (l || 1);
+    d[o] = a.x; d[o + 1] = a.y; d[o + 2] = a.z; d[o + 3] = b.x; d[o + 4] = b.y; d[o + 5] = b.z; d[o + 6] = x * k; d[o + 7] = y * k; d[o + 8] = z * k; d[o + 9] = l;
   }
-  pointAt(t: number, out: THREE.Vector3) {
-    return out.copy(this.a).addScaledVector(this.dir, t * this.len);
+  get ax() { return this.d[this.o]; } get ay() { return this.d[this.o + 1]; } get az() { return this.d[this.o + 2]; }
+  get bx() { return this.d[this.o + 3]; } get by() { return this.d[this.o + 4]; } get bz() { return this.d[this.o + 5]; }
+  get dx() { return this.d[this.o + 6]; } get dy() { return this.d[this.o + 7]; } get dz() { return this.d[this.o + 8]; }
+  get len() { return this.d[this.o + 9]; }
+  /** its ends, and which way it runs, each made afresh: a rail stays where it's laid, and what's asked every frame asks for the numbers */
+  get a() { return new THREE.Vector3(this.ax, this.ay, this.az); } get b() { return new THREE.Vector3(this.bx, this.by, this.bz); } get dir() { return new THREE.Vector3(this.dx, this.dy, this.dz); }
+  /** how far along it (0 to 1) it comes nearest to p */
+  closest(p: THREE.Vector3) {
+    const ux = this.bx - this.ax, uy = this.by - this.ay, uz = this.bz - this.az, l = ux * ux + uy * uy + uz * uz;
+    return l ? clamp(((p.x - this.ax) * ux + (p.y - this.ay) * uy + (p.z - this.az) * uz) / l, 0, 1) : 0;
   }
+  pointAt(t: number, out: THREE.Vector3) { const k = t * this.len; return out.set(this.ax + this.dx * k, this.ay + this.dy * k, this.az + this.dz * k); }
 }
 
 /** A vertical face you can wall-ride: segment a->b, outward normal n, from `base` up to `top`. */
 export class WallSeg {
-  readonly dx: number; readonly dz: number; readonly nx: number; readonly nz: number; readonly len: number;
-  constructor(public ax: number, public az: number, public bx: number, public bz: number, public base: number, public top: number, outward: 1 | -1, public name = 'wall') {
+  private readonly o = roomFor(11); private readonly d = row.a;
+  get ax() { return this.d[this.o]; } set ax(x: number) { this.d[this.o] = x; }
+  get az() { return this.d[this.o + 1]; } set az(x: number) { this.d[this.o + 1] = x; }
+  get dx() { return this.d[this.o + 2]; } set dx(x: number) { this.d[this.o + 2] = x; }
+  get dz() { return this.d[this.o + 3]; } set dz(x: number) { this.d[this.o + 3] = x; }
+  get nx() { return this.d[this.o + 4]; } set nx(x: number) { this.d[this.o + 4] = x; }
+  get nz() { return this.d[this.o + 5]; } set nz(x: number) { this.d[this.o + 5] = x; }
+  get len() { return this.d[this.o + 6]; } set len(x: number) { this.d[this.o + 6] = x; }
+  get base() { return this.d[this.o + 7]; } set base(x: number) { this.d[this.o + 7] = x; }
+  get top() { return this.d[this.o + 8]; } set top(x: number) { this.d[this.o + 8] = x; }
+  get bx() { return this.d[this.o + 9]; } set bx(x: number) { this.d[this.o + 9] = x; }
+  get bz() { return this.d[this.o + 10]; } set bz(x: number) { this.d[this.o + 10] = x; }
+  constructor(ax: number, az: number, bx: number, bz: number, base: number, top: number, outward: 1 | -1, public name = 'wall') {
+    this.ax = ax; this.az = az; this.bx = bx; this.bz = bz; this.base = base; this.top = top;
     this.len = Math.hypot(bx - ax, bz - az);
     this.dx = (bx - ax) / this.len; this.dz = (bz - az) / this.len;
     // right-hand normal (-dz, dx) times the outward sign
@@ -137,18 +181,20 @@ export class WallSeg {
   across(p: THREE.Vector3) { return (p.x - this.ax) * this.nx + (p.z - this.az) * this.nz; }
 }
 
+const NOTHING: never[] = [];
 /** Uniform bucket grid over the square. */
 export class Grid<T> {
   readonly n: number;
+  /** (most are empty, and those all share the one list: never put anything in a cell but with `add`) */
   readonly cells: T[][];
   constructor(public x0: number, public size: number, public cell: number) {
     this.n = Math.ceil(size / cell);
-    this.cells = Array.from({ length: this.n * this.n }, () => []);
+    this.cells = new Array<T[]>(this.n * this.n).fill(NOTHING);
   }
   private ci(v: number) { return clamp(Math.floor((v - this.x0) / this.cell), 0, this.n - 1); }
   add(item: T, minX: number, minZ: number, maxX: number, maxZ: number) {
     const i0 = this.ci(minX), i1 = this.ci(maxX), j0 = this.ci(minZ), j1 = this.ci(maxZ);
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) this.cells[j * this.n + i].push(item);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * this.n + i, c = this.cells[k]; if (c === NOTHING) this.cells[k] = [item]; else c.push(item); }
   }
   remove(item: T, minX: number, minZ: number, maxX: number, maxZ: number) {
     const i0 = this.ci(minX), i1 = this.ci(maxX), j0 = this.ci(minZ), j1 = this.ci(maxZ);
@@ -303,12 +349,12 @@ export class World {
 
   add<T extends Surface>(s: T): T { this.surfaces.add(s, s.minX, s.minZ, s.maxX, s.maxZ); return s; }
   addRail(r: Rail) {
-    this.railGrid.add(r, Math.min(r.a.x, r.b.x), Math.min(r.a.z, r.b.z), Math.max(r.a.x, r.b.x), Math.max(r.a.z, r.b.z));
+    this.railGrid.add(r, Math.min(r.ax, r.bx), Math.min(r.az, r.bz), Math.max(r.ax, r.bx), Math.max(r.az, r.bz));
     this.allRails.push(r);
     return r;
   }
   removeRail(r: Rail) {
-    this.railGrid.remove(r, Math.min(r.a.x, r.b.x), Math.min(r.a.z, r.b.z), Math.max(r.a.x, r.b.x), Math.max(r.a.z, r.b.z));
+    this.railGrid.remove(r, Math.min(r.ax, r.bx), Math.min(r.az, r.bz), Math.max(r.ax, r.bx), Math.max(r.az, r.bz));
     const k = this.allRails.indexOf(r);
     if (k >= 0) this.allRails.splice(k, 1);
   }
@@ -316,8 +362,8 @@ export class World {
   /** open a way through a roof's edge: its grind rail stops short of the point (x, y, z) by r either side */
   openEdge(x: number, y: number, z: number, r: number) {
     for (const e of this.railGrid.query(x - r, z - r, x + r, z + r)) {
-      if ((e.name !== 'roof edge' && e.name !== 'gutter') || Math.abs(e.a.y - y) > 1.5) continue;
-      const t = (x - e.a.x) * e.dir.x + (z - e.a.z) * e.dir.z, off = Math.abs((x - e.a.x) * e.dir.z - (z - e.a.z) * e.dir.x);
+      if ((e.name !== 'roof edge' && e.name !== 'gutter') || Math.abs(e.ay - y) > 1.5) continue;
+      const t = (x - e.ax) * e.dx + (z - e.az) * e.dz, off = Math.abs((x - e.ax) * e.dz - (z - e.az) * e.dx);
       if (off >= r || t < -r || t > e.len + r) continue;
       const h = Math.sqrt(r * r - off * off);
       if (t + h <= 0 || t - h >= e.len) continue;

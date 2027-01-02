@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { PHYS, STYLE, TUNE } from '../config';
-import { clamp, closestT, damp, dampAngle, hLen, wrapAngle } from '../core/math';
+import { clamp, damp, dampAngle, hLen, wrapAngle } from '../core/math';
 import { GrindTricks } from './grindtricks';
 import { GroundTricks } from './groundtricks';
 import { Climber, type Hold } from './climber';
@@ -855,7 +855,7 @@ export class Skater {
     const R = PHYS.skaterRadius * 0.85;
     for (const r of ctx.world.rails) {
       if (r.kind !== 'rail') continue;
-      const ax = r.a.x, az = r.a.z, bx = r.b.x - ax, bz = r.b.z - az;
+      const ax = r.ax, az = r.az, bx = r.bx - ax, bz = r.bz - az;
       const l2 = bx * bx + bz * bz;
       if (l2 < 1e-6) continue;
       const t = clamp(((p.x - ax) * bx + (p.z - az) * bz) / l2, 0, 1);
@@ -868,7 +868,7 @@ export class Skater {
       const sPrev = (this.prevX - ax) * lx + (this.prevZ - az) * lz, sNow = (p.x - ax) * lx + (p.z - az) * lz;
       const crossed = sPrev * sNow < 0 && t > 0 && t < 1;
       if (d >= R && !crossed) continue;
-      const ry = r.a.y + (r.b.y - r.a.y) * t;
+      const ry = r.ay + (r.by - r.ay) * t;
       const above = ry - p.y;
       if (above < 0.1 || above > 1.7) continue;
       if (this.foot) {
@@ -886,9 +886,9 @@ export class Skater {
       else if (d > 1e-4) { nx /= d; nz /= d; } else { nx = lx; nz = lz; }
       const vn = v.x * nx + v.z * nz;
       const hs = hLen(v);
-      const along = Math.abs(v.x * r.dir.x + v.z * r.dir.z);
+      const along = Math.abs(v.x * r.dx + v.z * r.dz);
       // onto the rail from the side, or rolling onto one end of it heading in
-      const into = v.x * r.dir.x + v.z * r.dir.z;
+      const into = v.x * r.dx + v.z * r.dz;
       if (this.grounded && above < 1.05 && hs > 6 && along > hs * 0.82 && (t > 0.03 || into > 0) && (t < 0.97 || into < 0) && this.railCd <= 0) {
         this.grounded = false;
         this.startGrind(r, t * r.len, ctx);
@@ -1024,7 +1024,7 @@ export class Skater {
   private railAssist(dt: number, w: SkateCtx['world'], ctx: SkateCtx) {
     for (const r of w.rails) {
       if (r === this.lastRail && this.railCd > 0) continue;
-      const t = closestT(r.a, r.b, this.pos);
+      const t = r.closest(this.pos);
       if (t <= 0.001 || t >= 0.999) continue;
       r.pointAt(t, tmp);
       const hd = Math.hypot(this.pos.x - tmp.x, this.pos.z - tmp.z);
@@ -1087,7 +1087,7 @@ export class Skater {
         if (q.pts) this.addTrick(ctx, q.name, q.pts); else ctx.styleEvent(q.name, 0);
       }
     }
-    const slope = r.dir.y * this.railSign;
+    const slope = r.dy * this.railSign;
     // a lift rail carries you up at its own speed; any other rail slows you going uphill
     if (r.lift && slope > 0) this.railSpeed = Math.max(this.railSpeed - PHYS.grindFriction * dt, r.lift);
     else this.railSpeed += -PHYS.grindAccelSlope * slope * dt - PHYS.grindFriction * dt;

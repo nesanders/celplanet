@@ -190,7 +190,7 @@ export function* buildLines(T: LineTools): Generator<void, Lines> {
         if (!T.freeOf(p.x, p.z, 1)) { whyClear = 'busy'; return false; }
         // map stair and bridge rails don't claim space: look for them directly
         world.focus(p.x, p.z, 1.5);
-        for (const r of world.rails) if (segDist(p.x, p.z, r.a.x, r.a.z, r.b.x, r.b.z) < 1.3 && Math.abs(r.a.y - p.y) < 3) { whyClear = 'rails'; return false; }
+        for (const r of world.rails) if (segDist(p.x, p.z, r.ax, r.az, r.bx, r.bz) < 1.3 && Math.abs(r.ay - p.y) < 3) { whyClear = 'rails'; return false; }
       }
     }
     return true;

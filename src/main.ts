@@ -2207,7 +2207,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       // test fingerprint: the generated city and the street life it starts with
       let h = 0;
       const mix = (v: number) => { h = Math.imul(h ^ Math.round(v * 100), 2654435761) >>> 0; };
-      for (const r of c.world.allRails) { mix(r.a.x); mix(r.a.y); mix(r.b.z); }
+      for (const r of c.world.allRails) { mix(r.ax); mix(r.ay); mix(r.bz); }
       for (const pad of c.kit.pads) { mix(pad.x); mix(pad.z); mix(pad.vy); }
       for (const car of (traffic as unknown as { cars: { active: boolean; x: number; z: number; colour: THREE.Color }[] }).cars) if (car.active) { mix(car.x); mix(car.z); mix(car.colour.r); }
       hud.mapEvery = touchy() ? 1 / 30 : 1 / 70; // (once a frame at 60 Hz, every other at 120)

@@ -40,9 +40,9 @@ export function buildUpdrafts(md: MapData, world: World, infos: BuildingInfo[], 
     if (Math.abs(x) > half - r - 6 || Math.abs(z) > half - r - 6 || !isNaN(world.waterAt(x, z)) || world.groundAt(x, z) - g > 0.06) return false;
     for (const q of [0.35, 0.7, 1]) for (let k = 0; k < 12; k++) { const a = (k / 12) * Math.PI * 2; if (world.groundAt(x + Math.cos(a) * r * q, z + Math.sin(a) * r * q) - g > (q < 0.5 ? 0.6 : 4.5)) return false; }
     for (const w of world.railGrid.query(x - r, z - r, x + r, z + r)) {
-      if (Math.max(w.a.y, w.b.y) < g + 3.5) continue;
-      const ex = w.b.x - w.a.x, ez = w.b.z - w.a.z, l2 = ex * ex + ez * ez, t = l2 ? clamp(((x - w.a.x) * ex + (z - w.a.z) * ez) / l2, 0, 1) : 0;
-      if (Math.hypot(x - w.a.x - ex * t, z - w.a.z - ez * t) < r) return false;
+      if (Math.max(w.ay, w.by) < g + 3.5) continue;
+      const ex = w.bx - w.ax, ez = w.bz - w.az, l2 = ex * ex + ez * ez, t = l2 ? clamp(((x - w.ax) * ex + (z - w.az) * ez) / l2, 0, 1) : 0;
+      if (Math.hypot(x - w.ax - ex * t, z - w.az - ez * t) < r) return false;
     }
     return !pads.some((p) => Math.hypot(p.x - x, p.z - z) < 4);
   };

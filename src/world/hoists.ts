@@ -146,8 +146,8 @@ export class Hoists implements Actor {
   private wired(x: number, z: number, g: number) {
     for (const r of this.world.railGrid.query(x - 4, z - 4, x + 4, z + 4)) {
       if (/roof edge|gutter|ridge/.test(r.name)) continue;
-      const ex = r.b.x - r.a.x, ez = r.b.z - r.a.z, l2 = ex * ex + ez * ez, t = l2 ? clamp(((x - r.a.x) * ex + (z - r.a.z) * ez) / l2, 0, 1) : 0;
-      if (Math.hypot(x - r.a.x - ex * t, z - r.a.z - ez * t) < 3.2 && Math.max(r.a.y, r.b.y) > g - 0.5) return true;
+      const ex = r.bx - r.ax, ez = r.bz - r.az, l2 = ex * ex + ez * ez, t = l2 ? clamp(((x - r.ax) * ex + (z - r.az) * ez) / l2, 0, 1) : 0;
+      if (Math.hypot(x - r.ax - ex * t, z - r.az - ez * t) < 3.2 && Math.max(r.ay, r.by) > g - 0.5) return true;
     }
     return false;
   }

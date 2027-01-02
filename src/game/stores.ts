@@ -240,8 +240,8 @@ export class Stores implements Actor {
     if (hi - lo > 0.7) return false;
     if (this.avoid.some((o) => Math.hypot(o.x - x, o.z - z) < 4.5) || kit.pads.some((p) => Math.hypot(p.x - x, p.z - z) < 6)) return false;
     for (const l of world.railGrid.query(x - 4, z - 4, x + 4, z + 4)) {
-      const k = Math.max(0, Math.min(l.len, (x - l.a.x) * l.dir.x + (z - l.a.z) * l.dir.z));
-      if (Math.hypot(l.a.x + l.dir.x * k - x, l.a.z + l.dir.z * k - z) < 3.6 && l.a.y + l.dir.y * k < hi + 4) return false;
+      const k = Math.max(0, Math.min(l.len, (x - l.ax) * l.dx + (z - l.az) * l.dz));
+      if (Math.hypot(l.ax + l.dx * k - x, l.az + l.dz * k - z) < 3.6 && l.ay + l.dy * k < hi + 4) return false;
     }
     return true;
   }
