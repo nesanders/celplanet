@@ -4,7 +4,7 @@ import { clamp, damp, dampAngle, hLen, wrapAngle } from '../core/math';
 import { GrindTricks } from './grindtricks';
 import { GroundTricks } from './groundtricks';
 import { Climber, type Hold } from './climber';
-import { Blades, bladesAt, CLIMB, CLIMB_MAX, HOP, ledge, letGo, SWAP, WALK } from './onfoot';
+import { Blades, bladesAt, CLIMB, CLIMB_MAX, EDGE, HOP, ledge, letGo, SWAP, WALK } from './onfoot';
 import { Rail, WallSeg, type Updraft, type World } from '../world/collision';
 import { Booster } from './booster';
 import { clearance } from './contact';
@@ -32,6 +32,8 @@ const n2 = new THREE.Vector2();
 const tmp3 = new THREE.Vector3();
 /** this far under the top of something is inside it, not a step below it */
 const BURIED = 1.6;
+/** a wall round the edge of a roof is no higher than this */
+const PARAPET = 1.3;
 const buried = (w: World, x: number, y: number, z: number) => w.groundAt(x, z, y + 0.3) - y > BURIED;
 /** at least this level to do a trick on the ground */
 const LEVEL = 0.75;
@@ -149,10 +151,20 @@ export class Skater {
   /** how long you've been pushing on up with nothing left in your arms, seconds; and told each time it starts */
   armsSpent = 0; onSpent: (() => void) | null = null;
   /** on foot, on a wall that goes up further than your arms do: how high your soles can get on it */
-  get limit(): { wall: WallSeg; y: number } | null { const y = this.climbFrom + CLIMB_MAX, w = this.wall; return this.foot && this.state === 'climb' && w && w.name !== 'ladder' && w.top > y + 0.3 ? { wall: w, y } : null; }
+  get limit(): { wall: WallSeg; y: number } | null { const y = this.climbFrom + CLIMB_MAX, w = this.wall; return this.foot && this.state === 'climb' && !this.lip && w && w.name !== 'ladder' && w.top > y + 0.3 ? { wall: w, y } : null; }
   private pressed = 0; private pressAt = -1; private stride = 0;
   /** what's left in your arms, 0..1 */
-  get reach() { return this.state === 'climb' && this.wall?.name !== 'ladder' ? clamp(1 - (this.pos.y - this.climbFrom) / CLIMB_MAX, 0, 1) : 1; }
+  get reach() { const w = this.wall; return this.state === 'climb' && w && w.name !== 'ladder' ? clamp(1 - (this.pos.y - this.climbFrom) / (this.lip ? w.top - this.climbFrom : CLIMB_MAX), 0, 1) : 1; }
+  /** the top of what you're on is a little further than your arms take you, and it's a roof: you'll make it */
+  private lip = false;
+  private overEdge(world: World, w: WallSeg) {
+    const more = w.top - this.climbFrom - CLIMB_MAX, low = w.name === 'ledge';
+    // (a low wall round a roof is one more pull, from the top of the last)
+    if (!this.foot || w.name === 'ladder' || more <= 0 || more > EDGE + (low ? PARAPET : 0)) return false;
+    // (and not the foot of something taller, set back a hand's width or not at all)
+    const a = clamp(w.along(this.pos), 0, w.len), x = w.ax + w.dx * a - w.nx * 0.5, z = w.az + w.dz * a - w.nz * 0.5;
+    return world.groundAt(x, z, w.top + 0.3) - w.top < PARAPET;
+  }
   /** anything there is to hold on to can be climbed: MAG's on, there's a ladder about, or you're on foot */
   private grips(ctx: SkateCtx) { return this.foot || this.mag > 0 || ctx.world.ladders > 0; }
 
@@ -1260,10 +1272,11 @@ export class Skater {
         this.pressAt = ctx.time;
         if (ctx.time - this.pressed < 0.14) return false;
       } else this.climbFrom = Math.min(this.climbFrom, p.y);
-      if (best.name !== 'ladder' && p.y >= this.climbFrom + CLIMB_MAX) return false;
+      if (best.name !== 'ladder' && p.y >= this.climbFrom + CLIMB_MAX && !this.overEdge(ctx.world, best)) return false;
     }
     if (!best) return false;
     const w = best;
+    this.lip = this.overEdge(ctx.world, w);
     const into = Math.max(0, -(v.x * w.nx + v.z * w.nz));
     this.climbAlong = v.x * w.dx + v.z * w.dz;
     this.climbUp = this.foot ? CLIMB * 0.6 : Math.max(v.y, into * 0.9, 4);
@@ -1299,8 +1312,9 @@ export class Skater {
     const grip = this.foot ? 14 : 3;
     this.climbUp = damp(this.climbUp, clamp(up, -1, 1) * top, Math.abs(up) > 0.1 ? grip : Math.max(6, grip), dt);
     this.climbAlong = damp(this.climbAlong, clamp(side, -1, 1) * top * 0.8, Math.abs(side) > 0.1 ? grip : Math.max(6, grip), dt);
-    // five storeys, and your arms have had enough: along, or down, or off
-    if (this.foot && !ladder && this.climbUp > 0 && p.y + this.climbUp * dt > this.climbFrom + CLIMB_MAX) {
+    // five storeys, and your arms have had enough: along, or down, or off. (With a roof just there, they hold out)
+    this.lip = this.overEdge(world, w);
+    if (this.foot && !ladder && !this.lip && this.climbUp > 0 && p.y + this.climbUp * dt > this.climbFrom + CLIMB_MAX) {
       this.climbUp = 0;
       if (up > 0.3) { if (!this.armsSpent) { this.onSpent?.(); ctx.sfx('skid', p, 0.35); } this.armsSpent += dt; }
     } else if (up < 0.1 || p.y < this.climbFrom + CLIMB_MAX - 0.3) this.armsSpent = 0;

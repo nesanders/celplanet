@@ -85,7 +85,7 @@ put them back). You're a third as fast, jump knee high, and there are no tricks,
 you can climb anything with a side to it by walking into it, as much as five storeys at a time, counted
 from wherever you last stood. The boost bar shows what's left in your arms, and on a wall that goes up
 further than they do there's a line across it, marked MAX, that turns red as you near it: push on past that
-and your hands slip off. Each hand and foot keeps its hold while you go up past it (two-bone reaches to
+and your hands slip off. A roof that's just past the limit (3 m, `EDGE` in `onfoot.ts`) you still get onto. Each hand and foot keeps its hold while you go up past it (two-bone reaches to
 places on the wall, `src/game/climber.ts`), and at the top they take the edge. Stick along the wall to go
 sideways, away to come down, jump to let go. Fences and rails you go over. You can still paint, take
 photos and talk to people. (`src/game/onfoot.ts`; the poses are in `anim.ts`.)

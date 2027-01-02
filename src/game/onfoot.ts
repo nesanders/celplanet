@@ -16,6 +16,8 @@ export const WALK = (PHYS.maxSpeed * PHYS.cruise) / 3;
 export const HOP = 4.7;
 /** as far as your arms take you at a time: five storeys */
 export const CLIMB_MAX = 16;
+/** and this much more, when there's the edge of a roof there to get over: your hands are two metres up already */
+export const EDGE = 3;
 /** hand over hand, m/s */
 export const CLIMB = 2.9;
 /** how long it takes to change, seconds; and how far through it the boots change, and the blades leave (or reach) your hands */
