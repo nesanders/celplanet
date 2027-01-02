@@ -114,7 +114,7 @@ export class GlobeView {
   /** a phone's off to build a city: the globe's picture goes down to a quarter of the size on the GPU, and what it was painted on isn't kept */
   pack(by: { squeeze(t: THREE.Texture): boolean; on: boolean }, renderer: THREE.WebGLRenderer) {
     const t = this.paint.map, c = t?.image as HTMLCanvasElement | undefined; if (this.packed || !t || !c) return;
-    this.packed = true; renderer.initTexture(still(t)); by.squeeze(t); c.width = c.height = 1;
+    renderer.initTexture(still(t)); if (by.squeeze(t)) { this.packed = true; c.width = c.height = 1; }
   }
   private pin: THREE.Group;
   private camLat = 25;
@@ -305,8 +305,8 @@ export class GlobeView {
 
   show(on: boolean) {
     this.active = on;
-    // out of sight, its big texture comes off the GPU (it goes back up when the globe is next drawn)
-    if (!on) (this.earth.material as THREE.MeshToonMaterial).map?.dispose();
+    // out of sight, its big texture comes off the GPU (it goes back up when the globe is next drawn). Packed, it's small, and there's nothing left to make it again from
+    if (!on && !this.packed) (this.earth.material as THREE.MeshToonMaterial).map?.dispose();
     this.labelLayer.style.display = on ? '' : 'none';
   }
 }
