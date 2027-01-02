@@ -17,7 +17,7 @@ export function gather(): { save: Save; text: string } {
       const v = JSON.parse(s);
       if (v === null) continue;
       // (the album's pictures aren't in here, so nor is the list of them)
-      save[k] = k === 'celplanet.photos' ? { done: Array.isArray(v.done) ? v.done : [] } : v;
+      save[k] = k === 'celplanet.photos' ? { done: Array.isArray(v.done) ? v.done : [], now: Array.isArray(v.now) ? v.now : [] } : v;
       text.push(k, s);
     } catch { /* not ours, or broken: leave it be */ }
   }

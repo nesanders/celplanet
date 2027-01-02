@@ -160,7 +160,11 @@ function one(key: string, b: unknown, m: unknown, t: unknown): unknown {
     const have = union(arr<string>(obj(t).have), arr<string>(obj(m).have));
     return { have, wear: arr<string>(pick(b === undefined ? undefined : obj(b).wear, obj(m).wear, obj(t).wear)) };
   }
-  if (key === 'celplanet.photos') return { done: union(arr<string>(obj(t).done), arr<string>(obj(m).done)).slice(-400) };
+  if (key === 'celplanet.photos') {
+    // (the ones you're still looking for: till they're found, or given up, on either)
+    const done = union(arr<string>(obj(t).done), arr<string>(obj(m).done)).slice(-400), had = new Set(done), now = (v: unknown) => arr<{ id: string }>(obj(v).now).filter((n) => n && typeof n.id === 'string');
+    return { done, now: byKey(now(b), now(m), now(t), (n) => n.id, (_, x) => x, () => false).filter((n) => !had.has(n.id)).slice(-60) };
+  }
   if (key === 'celplanet.locals' || key === 'cel.secrets') return union(arr<string>(t), arr<string>(m)).slice(-400);
   return pick(b, m, t);
 }
@@ -189,6 +193,7 @@ export function digest(s: Save): Save {
   for (const [k, v] of Object.entries(s)) {
     if (k === 'celplanet.progress') out[k] = recs(v).map((r) => ({ at: r.at, style: r.style, power: { points: r.power.points, earned: r.power.earned, ladders: r.power.ladders, owned: [] } }));
     else if (k === 'celplanet-favs' || k === 'celplanet.tag') out[k] = v;
+    else if (k === 'celplanet.photos') out[k] = { now: arr<{ id: string }>(obj(v).now).map((n) => ({ id: n?.id })) };
     // (a route is known by its number)
     else if (k === 'celplanet.routes') out[k] = arr<Route>(v).map((r) => ({ id: r.id }));
     else if (k.startsWith('celplanet.flair.')) out[k] = { wear: obj(v).wear };

@@ -144,7 +144,7 @@ export class Recruits implements Actor {
     if (m.on) { m.on = false; this.mates.remove(id); } else if (this.mates.count >= WITH_YOU) return `${WITH_YOU} AT A TIME: SEND SOMEBODY HOME FIRST`; else { m.on = true; this.mates.add(this.rides(m)); }
     this.gangs.maxVisible = 8 - this.mates.count; this.hooks.changed(); return '';
   }
-  drop() { const f = this.favour; if (!f) return; if (f.kind === 'photo') this.photos?.end(); else this.clear(); this.hooks.changed(); }
+  drop() { const f = this.favour; if (!f) return; if (f.kind === 'photo') this.photos?.endSitting(); else this.clear(); this.hooks.changed(); }
 
   // ---- joining -------------------------------------------------------------------------------------
 

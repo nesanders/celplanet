@@ -64,7 +64,7 @@ import { LadderPower } from './game/ladder';
 import { PowerTrade, POWERS, POWER_BY_ID, TAG_POINTS } from './game/powers';
 import { Progress } from './game/progress';
 import { Guide, readGuide, ENTRIES, SNAPPED, type Thing } from './game/guide';
-import { PhotoQuests, readPhotos, writePhotos } from './game/photoquest';
+import { HUNTS, PhotoQuests, readPhotos, writePhotos } from './game/photoquest';
 import { GuideView, Stamps } from './ui/guidebook';
 import { putPic, dropPic, toJpeg } from './core/pics';
 import { Uncover, BLOCK_POINTS, ALL_POINTS } from './game/uncover';
@@ -2297,7 +2297,7 @@ function buildMenu(page: typeof menuPage) {
       { label: 'RESUME', act: () => { autoFull(); setPaused(false); } },
       { label: 'STREET MAP', act: () => showMap(true) },
       ...(guide ? [{ label: 'FIELD GUIDE', value: () => (guide ? `${guide.found}/${guide.total}` : ''), act: () => openGuide() }] : []),
-      ...(photos ? [{ label: 'PHOTO HUNTS ▸', value: () => (photos?.quest ? 'ON ONE' : ''), act: () => openPage('hunts') }] : []),
+      ...(photos ? [{ label: 'PHOTO HUNTS ▸', value: () => (photos?.quests.length ? `ON ${photos.quests.length} OF ${HUNTS}` : ''), act: () => openPage('hunts') }] : []),
       ...(recruits && (recruits.crew.length || recruits.favour || gangs?.count) ? [{ label: 'CREW ▸', value: () => (recruits?.favour ? 'A FAVOUR TO DO' : `${recruits?.mates.count ?? 0} WITH YOU`), act: () => { crewMsg = ''; openPage('crew'); } }] : []),
       { label: "WHAT'S THIS?", act: () => startViewPick() },
       ...(powers ? [{ label: 'POWER-UPS ▸', value: () => powers?.free ? 'FREE SKATE' : `${powers?.points ?? 0} PTS`, act: () => { powerMsg = ''; buildMenu('powers'); sel = 0; drawMenu(); } }] : []),
@@ -2382,15 +2382,15 @@ function buildMenu(page: typeof menuPage) {
     const n = photos?.waiting().length ?? 0, last = draft;
     items = [
       { label: esc(huntMsg) || (n ? `${n} HIDDEN HERE BY OTHER PLAYERS` : 'NOBODY’S HIDDEN ONE HERE THAT YOU HAVEN’T FOUND'), head: true },
-      ...(photos?.quest ? [{ label: 'SEE THE PHOTO', note: 'the one you’re looking for', act: () => { setPaused(false); photos?.show(); } }] : []),
-      ...(n && !photos?.quest ? [{ label: 'FIND ONE', note: 'or ask anybody with a camera: some of theirs are players’ too', act: () => { const l = photos?.waiting().sort(() => Math.random() - 0.5) ?? []; setPaused(false); if (photos?.play(l)) photos.show(); } }] : []),
+      ...(photos?.quest ? [{ label: photos.quests.length > 1 ? 'SEE YOUR PHOTOS' : 'SEE THE PHOTO', note: photos.full ? 'three’s as many as you can look for at once' : 'what you’re looking for: you can be after three at once', value: () => `${photos?.quests.length} OF ${HUNTS}`, act: () => { setPaused(false); photos?.show(); } }] : []),
+      ...(n && !photos?.full ? [{ label: photos?.quest ? 'FIND ANOTHER' : 'FIND ONE', note: 'or ask anybody with a camera: some of theirs are players’ too', act: () => { const l = photos?.waiting().sort(() => Math.random() - 0.5) ?? []; setPaused(false); if (photos?.play(l)) photos.show(); } }] : []),
       ...(photos?.composing ? [{ label: 'PUT THE CAMERA AWAY', act: () => { photos?.compose(false); setPaused(false); } }] : []),
-      ...(!photos?.quest && !photos?.composing ? [{ label: 'HIDE ONE', note: 'take a photo from anywhere you can stand, for others to find the spot', act: () => { draft = null; setPaused(false); photos?.compose(); } }] : []),
+      ...(!photos?.composing ? [{ label: 'HIDE ONE', note: 'take a photo from anywhere you can stand, for others to find the spot', act: () => { draft = null; setPaused(false); photos?.compose(); } }] : []),
       ...(last ? [
         ...(cloud.available ? [{ label: cloud.signedIn ? 'POST YOUR LAST PHOTO' : 'SIGN IN TO POST YOUR PHOTO', act: () => { if (cloud.signedIn) void postHunt(last); else openCloud(false); } }] : []),
         { label: 'SEND YOUR LAST PHOTO ▸', act: () => openPage('share') },
       ] : []),
-      { label: 'YOUR NAME ON THEM', value: () => nameOf(myName()), change: () => { newName(); if (draft) draft.who = myName(); } },
+      { label: 'YOUR NAME APPEARS AS', note: 'a made-up one: it’s all other players ever see of you. Change it for another', value: () => nameOf(myName()), change: () => { newName(); if (draft) draft.who = myName(); } },
       ...(cloud.signedIn ? [{ label: `YOURS, ANYWHERE · ${myHunts?.length ?? '…'}/10`, head: true }, ...(myHunts ?? []).map((h) => ({
         label: esc(placeOf(h)), small: true, note: huntSure === h.id ? 'PRESS AGAIN TO TAKE IT DOWN' : 'choose it to take it down', value: () => `FOUND ${h.found}×`,
         act: () => {

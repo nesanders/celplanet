@@ -792,14 +792,18 @@ body.on-foot :is(.b-boost, .b-mag, .b-ladder, .b-rocket) { display: none; }
 .app-paused .gdstamp { opacity: 0; }
 
 /* ---------------------------------------------------------------- photo hunts */
-.pqpin { position: absolute; right: 18px; top: calc(12px + clamp(24px, 3.6vw, 40px) * 1.2 + 62px); width: clamp(118px, 13vw, 168px); pointer-events: auto; cursor: pointer; transform: rotate(3deg); }
+.pqpins { position: absolute; right: 18px; top: calc(12px + clamp(24px, 3.6vw, 40px) * 1.2 + 62px); width: clamp(118px, 13vw, 168px); }
+.pqpin { position: absolute; right: 0; top: 0; width: 100%; pointer-events: auto; cursor: pointer; transform: rotate(3deg); z-index: 3; transition: transform .2s; }
+/* the others stick out from behind it, or (where there's the height) hang underneath */
+.pqpin[data-k="1"] { transform: translate(-15%, 5%) rotate(-7deg); z-index: 2; } .pqpin[data-k="2"] { transform: translate(-27%, 13%) rotate(-16deg); z-index: 1; }
+@media (min-height: 800px) { #app:not(.touch-on) .pqpin[data-k="1"] { transform: translateY(108%) rotate(-2deg); } #app:not(.touch-on) .pqpin[data-k="2"] { transform: translateY(216%) rotate(4deg); } }
 .pqpin, .pqpol { background: #fffbe0; border: 3px solid var(--ink); box-shadow: 4px 5px 0 rgba(20,8,43,.5); padding: 6px 6px 0; box-sizing: border-box; }
 .pqpin canvas, .pqpol canvas { display: block; width: 100%; height: auto; border: 2px solid var(--ink); box-sizing: border-box; filter: saturate(.85) sepia(.14) brightness(1.04); }
 .pqpin span, .pqpol span { display: block; text-align: center; font-family: var(--tag); color: var(--ink); font-size: 14px; line-height: 1.5; }
 .pqpin.warm { border-color: var(--yel); }
-.touch-on .pqpin { right: 10px; top: calc(clamp(76px, 10vw, 104px) + 18px); width: 92px; padding: 4px 4px 0; }
-@media (max-height: 480px) { .touch-on .pqpin { width: 72px; top: 84px; } .touch-on .pqpin span { line-height: 1.2; } .touch-on .pqframe { inset: 14% 24% 14% 20%; } }
-@media (max-width: 520px) { .touch-on .pqpin { top: 172px; } .pqframe { inset: 26% 12% 32%; } }
+.touch-on .pqpins { right: 10px; top: calc(clamp(76px, 10vw, 104px) + 18px); width: 92px; } .touch-on .pqpin { padding: 4px 4px 0; }
+@media (max-height: 480px) { .touch-on .pqpins { width: 72px; top: 102px; right: 106px; } .touch-on .pqpin span { line-height: 1.2; } .touch-on .pqframe { inset: 14% 24% 14% 20%; } }
+@media (max-width: 520px) { .touch-on .pqpins { top: 172px; } .pqframe { inset: 26% 12% 32%; } }
 .touch-on .pqpin span { font-size: 11px; }
 .app-paused .pqpin, .at-counter .pqpin { visibility: hidden; }
 .at-counter .walkman { display: none; }

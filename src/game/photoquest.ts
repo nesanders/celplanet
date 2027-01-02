@@ -19,7 +19,7 @@ import { CLUES, huntFrom, huntId, huntView, nameOf, type Hunt } from './hunts';
 
 // Photo hunts. Here and there somebody with a camera stands about: skate up to them, hit TRICK, and
 // they hand you a photo of a real spot in this square, with no name and no marker. It stays pinned
-// to the screen while you look. Stand about where it was taken, facing the same way, and the
+// to the screen while you look, and so can two more be. Stand about where one was taken, facing the same way, and the
 // corners turn green: TRICK takes your own shot, which says what it was, pays, and goes in the album.
 // Some of the photos are other players' (hunts.ts): `play` starts one, and `compose` is taking your own.
 
@@ -27,7 +27,7 @@ import { CLUES, huntFrom, huntId, huntView, nameOf, type Hunt } from './hunts';
 interface Subject { id: string; what: string; name: string; x: number; y: number; z: number; h: number; r: number; w: number; ring?: number[]; yaw?: number; /** the only way to look at it (a street) */ from?: [number, number] }
 /** where a photo's taken from */
 interface View { eye: THREE.Vector3; at: THREE.Vector3; fov: number; d: number }
-interface Quest { s: Subject; v: View; pic: HTMLCanvasElement; hint: string; asked: boolean; /** another player's */ by?: Hunt; /** somebody who wants to be in it */ sit?: Sitting }
+interface Quest { s: Subject; v: View; pic: HTMLCanvasElement; hint: string; asked: boolean; /** another player's */ by?: Hunt; /** somebody who wants to be in it */ sit?: Sitting; /** what was said as it was handed over, and by whom */ line: string; from: Giver | null }
 /** somebody standing for their picture: where, and who's to hear how it went (null: never taken) */
 export interface Sitting { name: string; at: THREE.Vector3; done: (shot: HTMLCanvasElement | null, place: string) => void }
 interface Giver { model: CharacterModel; shadow: THREE.Mesh; icon: THREE.Sprite; x: number; y: number; z: number; yaw: number; on: boolean; rest: number; near: boolean; anim: AnimInput; voice: VoiceName; who: number }
@@ -57,14 +57,18 @@ export interface PhotoHooks {
 }
 
 const KEY = 'celplanet.photos', PW = 480, PH = 360;
-interface Kept { done: string[]; album: PhotoDone[]; now?: { id: string; asked: boolean; by?: Hunt } | null }
+/** one you're on, wherever it is: it's waiting in its own square */
+interface Now { id: string; asked: boolean; by?: Hunt }
+interface Kept { done: string[]; album: PhotoDone[]; now: Now[] }
+/** photos to look for at once, in one square */
+export const HUNTS = 3;
 export function readPhotos(): Kept {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-    return { done: Array.isArray(s.done) ? s.done : [], album: Array.isArray(s.album) ? s.album.filter((a: PhotoDone) => a && a.key && a.name) : [], now: s.now && typeof s.now.id === 'string' ? s.now : null };
-  } catch { return { done: [], album: [] }; }
+    return { done: Array.isArray(s.done) ? s.done : [], album: Array.isArray(s.album) ? s.album.filter((a: PhotoDone) => a && a.key && a.name) : [], now: (Array.isArray(s.now) ? s.now : [s.now]).filter((n: Now | null) => n && typeof n.id === 'string') };
+  } catch { return { done: [], album: [], now: [] }; }
 }
-export function writePhotos(k: Kept) { try { localStorage.setItem(KEY, JSON.stringify({ ...k, done: k.done.slice(-400) })); } catch { /* private browsing */ } }
+export function writePhotos(k: Kept) { try { localStorage.setItem(KEY, JSON.stringify({ ...k, done: k.done.slice(-400), now: k.now.slice(-60) })); } catch { /* private browsing */ } }
 
 const REACH = 3.6;
 const LINES = ['Took this round here somewhere. Bet you can’t find it.', 'I’ve forgotten where I was standing. You know these streets.', 'Same spot, same view. Can you get it again?', 'One of my favourites. No, I’m not telling you where.', 'Somebody asked me where this is. I said I’d find out.'];
@@ -79,16 +83,18 @@ export class PhotoQuests implements Actor {
   readonly group = new THREE.Group();
   readonly givers: Giver[] = [];
   readonly subjects: Subject[] = [];
-  quest: Quest | null = null;
-  /** lined up with it */
+  /** the ones you're looking for, and which of them's on top */
+  readonly quests: Quest[] = []; private at = 0;
+  get quest(): Quest | null { return this.quests[this.at] ?? null; }
+  get full() { return this.quests.length >= HUNTS; }
+  /** lined up with one of them (that one's on top) */
   match = false;
   private rnd: () => number;
   private kept = readPhotos();
   private card: HTMLElement; private pin: HTMLElement; private frame: HTMLElement;
-  private open = false; private sel = 0; private openT = 0; private prev = 0; private line = '';
+  private open = false; private sel = 0; private openT = 0; private prev = 0;
   private ses: Session | null = null;
-  private from: Giver | null = null;
-  private resumeId: { id: string; asked: boolean; by?: Hunt } | null = null;
+  private resumes: Now[] = []; private resumeIn = 0;
   /** framing one for others to find; then the shot itself, in your hand */
   private framing = false;
   private mine: { q: Hunt; pic: HTMLCanvasElement } | null = null;
@@ -101,18 +107,20 @@ export class PhotoQuests implements Actor {
     this.collect();
     const div = (cls: string) => { const e = document.createElement('div'); e.className = cls; hud.appendChild(e); return e; };
     this.frame = div('pqframe'); this.frame.innerHTML = '<i></i><i></i><i></i><i></i>';
-    this.pin = div('pqpin hidden');
+    this.pin = div('pqpins');
     this.card = div('pqcard hidden');
-    this.pin.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.show(); });
+    this.pin.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); const b = (e.target as HTMLElement).closest<HTMLElement>('[data-q]'); if (b) this.at = Number(b.dataset.q); this.show(); });
     this.card.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.card.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-i]'); if (b) { this.sel = Number(b.dataset.i); this.choose(); } });
-    if (this.kept.now && (this.kept.now.by ? huntView(city, this.kept.now.by) : this.subjects.some((s) => s.id === this.kept.now!.id))) this.resumeId = this.kept.now;
+    this.resumes = this.kept.now.filter((n) => (n.by ? huntView(city, n.by) : this.subjects.some((s) => s.id === n.id))).slice(-HUNTS);
   }
 
   dispose() { this.pin.remove(); this.card.remove(); this.frame.remove(); this.hooks.prompt(''); disposeTree(this.group); }
 
+  /** you've already one of theirs */
+  private busy(g: Giver) { return this.quests.some((q) => q.from === g); }
   /** the photographers there are to be asked */
-  dots() { return this.quest ? [] : this.givers.filter((g) => g.on).map((g) => ({ x: g.x, z: g.z })); }
+  dots() { return this.full ? [] : this.givers.filter((g) => g.on && !this.busy(g)).map((g) => ({ x: g.x, z: g.z })); }
 
   // ---- what there is to photograph -----------------------------------------------------------
 
@@ -184,10 +192,10 @@ export class PhotoQuests implements Actor {
   }
 
   private pick(x: number, z: number): [Subject, View, HTMLCanvasElement] | null {
-    const done = new Set(this.kept.done);
+    const done = new Set([...this.kept.done, ...this.quests.map((q) => q.s.id)]);
     let pool = this.subjects.filter((s) => !done.has(s.id) && Math.hypot(s.x - x, s.z - z) > 90);
     // (all of them found: round again)
-    if (!pool.length) pool = this.subjects.filter((s) => Math.hypot(s.x - x, s.z - z) > 90);
+    if (!pool.length) pool = this.subjects.filter((s) => Math.hypot(s.x - x, s.z - z) > 90 && !this.quests.some((q) => q.s.id === s.id));
     pool = pool.slice();
     for (let k = 0, shots = 0; k < 40 && shots < 5 && pool.length; k++) {
       // (first what sort of thing, then which one: a city of offices isn't all offices)
@@ -203,34 +211,34 @@ export class PhotoQuests implements Actor {
 
   /** other players' that can be found here and haven't been, nearest last */
   waiting(): Hunt[] {
-    const done = new Set(readPhotos().done);
+    const done = new Set([...readPhotos().done, ...this.quests.map((q) => q.s.id)]);
     return this.hooks.others().filter((h) => !done.has(huntId(h)) && huntView(this.city, h));
   }
   /** set off after one of them (the first that makes a picture); false if there's none that does */
-  play(list: Hunt[], far?: { x: number; z: number }): boolean {
+  play(list: Hunt[], far?: { x: number; z: number }, from: Giver | null = null): boolean {
     let shots = 0;
     for (const h of list) {
+      // (already on it: that one, then)
+      const had = this.quests.findIndex((q) => q.s.id === huntId(h)); if (had >= 0) { this.at = had; return true; }
       const v = huntView(this.city, h);
       if (!v || (far && Math.hypot(v.eye.x - far.x, v.eye.z - far.z) < 60)) continue;
       if (shots++ > 3) break;
       const pic = this.hooks.take(v.eye, v.at, v.fov, PW, PH);
       if (far && !interesting(pic)) continue;
-      this.line = h.who || h.id ? `A shot by ${nameOf(h.who)}.` : 'Somebody sent you this.';
-      this.begin(this.asSubject(h, v), v, pic, false, h);
+      this.begin(this.asSubject(h, v), v, pic, false, h.who || h.id ? `A shot by ${nameOf(h.who)}.` : 'Somebody sent you this.', h, undefined, from);
       return true;
     }
     return false;
   }
   /** is there a hand free for one? */
-  get idle() { return !this.quest && !this.open && !this.framing; }
+  get idle() { return !this.full && !this.quests.some((q) => q.sit) && !this.open && !this.framing; }
   /** somebody wants their picture taken with something behind them: `pose` stands them there, if it can */
   portrait(x: number, z: number, name: string, line: string, pose: (v: View) => THREE.Vector3 | null, done: Sitting['done']): boolean {
     if (!this.idle) return false;
     for (let k = 0; k < 4; k++) {
       const got = this.pick(x, z); if (!got) return false;
       const [s, v] = got, at = pose(v); if (!at) continue;
-      this.line = line; this.from = null;
-      this.begin(s, v, this.hooks.take(v.eye, this.aim(at, v), 54, PW, PH), true, undefined, { name, at, done });
+      this.begin(s, v, this.hooks.take(v.eye, this.aim(at, v), 54, PW, PH), true, line, undefined, { name, at, done });
       return true;
     }
     return false;
@@ -241,7 +249,7 @@ export class PhotoQuests implements Actor {
 
   /** frame a view for others to find */
   compose(on = true) {
-    this.framing = on && !this.quest; this.mine = null;
+    this.framing = on; this.mine = null; this.match = false;
     this.frame.classList.toggle('show', this.framing); this.frame.classList.toggle('mine', this.framing);
     if (!this.framing) this.hooks.prompt('');
   }
@@ -307,22 +315,22 @@ export class PhotoQuests implements Actor {
     this.ses = ses;
     const P = ses.player, p = P.pos, f = ses.frame;
     if (this.flash > 0) { this.flash -= dt; if (this.flash <= 0) this.frame.classList.remove('flash'); }
-    if (this.resumeId && ses.time > 1.5) this.resume();
+    if (this.resumes.length && ses.time > 1.5 + this.resumeIn) { this.resumeIn += 0.5; this.resume(this.resumes.pop()!); }
     let by: Giver | null = null;
     for (const g of this.givers) {
       // they move on after they've had their photo back
-      if (!g.on) { g.rest -= dt; if (g.rest <= 0 && !this.quest) { g.rest = 20; this.put(g, p.x, p.z, 150, 600); } continue; }
-      const d = Math.hypot(g.x - p.x, g.z - p.z), vis = d < 110;
+      if (!g.on) { g.rest -= dt; if (g.rest <= 0 && !this.full) { g.rest = 20; this.put(g, p.x, p.z, 150, 600); } continue; }
+      const d = Math.hypot(g.x - p.x, g.z - p.z), vis = d < 110, spare = !this.full && !this.busy(g);
       g.model.root.visible = g.shadow.visible = vis;
-      g.icon.visible = !this.quest && d < 160;
+      g.icon.visible = spare && d < 160;
       if (g.icon.visible) g.icon.position.y = g.y + 2.75 + Math.sin(ses.time * 2.4 + g.x) * 0.08;
       if (!vis) { g.near = false; continue; }
       // turn to whoever's coming, and wave them over
       const want = d < 14 ? Math.atan2(p.x - g.x, p.z - g.z) : g.yaw, cur = g.model.root.rotation.y;
       g.model.root.rotation.y = cur + Math.atan2(Math.sin(want - cur), Math.cos(want - cur)) * Math.min(1, dt * 4);
-      if (d < 12 && !g.near) { g.near = true; if (!this.quest) { g.model.animator.trigger('wave', 1); this.hooks.speak?.(g, 'hey'); } } else if (d > 25) g.near = false;
+      if (d < 12 && !g.near) { g.near = true; if (spare) { g.model.animator.trigger('wave', 1); this.hooks.speak?.(g, 'hey'); } } else if (d > 25) g.near = false;
       g.model.update(dt, g.anim);
-      if (!this.quest && d < REACH && Math.abs(p.y - g.y) < 1.6) by = g;
+      if (spare && d < REACH && Math.abs(p.y - g.y) < 1.6) by = g;
     }
     if (this.open) { this.counter(dt, ses); return; }
     const can = !!f && ses.canAct() && !ses.lock && P.grounded && P.state === 'skate';
@@ -332,7 +340,7 @@ export class PhotoQuests implements Actor {
       if (can && f!.pressed.trick) { hit(); this.shoot(ses); }
       return;
     }
-    if (this.quest) { this.look(dt, ses); if (this.match && can && f!.pressed.trick) { hit(); this.snap(ses); } return; }
+    if (this.quest) { this.look(dt, ses); if (this.match) { if (can && f!.pressed.trick) { hit(); this.snap(ses); } return; } }
     if (by && can) {
       this.hooks.prompt(`<kbd>${this.hooks.key()}</kbd>PHOTO HUNT`);
       if (f!.pressed.trick) { hit(); this.give(by, ses); }
@@ -344,31 +352,33 @@ export class PhotoQuests implements Actor {
     // (what other players have left here, more often than not)
     if (this.rnd() < 0.65) {
       const l = this.waiting().sort(() => this.rnd() - 0.5);
-      if (l.length && this.play(l, g)) { this.from = g; ses.audio?.fx('sfxPop', 0.3, 1.4); this.hooks.speak?.(g, 'tell'); this.show(); return; }
+      if (l.length && this.play(l, g, g)) { ses.audio?.fx('sfxPop', 0.3, 1.4); this.hooks.speak?.(g, 'tell'); this.show(); return; }
     }
     const got = this.pick(g.x, g.z);
     if (!got) { g.on = false; g.rest = 60; g.model.root.visible = g.shadow.visible = g.icon.visible = false; return; }
-    this.from = g; this.line = LINES[Math.floor(this.rnd() * LINES.length)];
+    const line = LINES[Math.floor(this.rnd() * LINES.length)];
     ses.audio?.fx('sfxPop', 0.3, 1.4);
     this.hooks.speak?.(g, 'tell');
-    this.begin(got[0], got[1], got[2], false);
+    this.begin(got[0], got[1], got[2], false, line, undefined, undefined, g);
     this.show();
   }
-  private begin(s: Subject, v: View, pic: HTMLCanvasElement, asked: boolean, by?: Hunt, sit?: Sitting) {
-    if (this.quest?.sit) this.end(); // (whoever was waiting for theirs hears it's off)
+  private begin(s: Subject, v: View, pic: HTMLCanvasElement, asked: boolean, line: string, by?: Hunt, sit?: Sitting, from: Giver | null = null) {
+    // (no hand free, and it came in a link: the oldest goes back in your pocket till you're next here)
+    if (this.full) this.end(this.quests.find((q) => !q.sit) ?? this.quests[0]);
     this.compose(false);
     const area = this.hooks.area(v.eye.x, v.eye.z), h = this.city.md.half / 3, ns = v.eye.z < -h ? 'north' : v.eye.z > h ? 'south' : '', ew = v.eye.x < -h ? 'west' : v.eye.x > h ? 'east' : '';
-    this.quest = { s, v, pic, asked, by, sit, hint: sit ? 'They’re on the map. Stand back till you’ve both in view.' : (by?.clue ? `${CLUES[by.clue]} ` : '') + (area ? `Somewhere in ${area}.` : ns || ew ? `Somewhere in the ${ns}${ns && ew ? '-' : ''}${ew} of the map.` : 'Somewhere near the middle of the map.') };
+    this.at = this.quests.push({ s, v, pic, asked, by, sit, line, from, hint: sit ? 'They’re on the map. Stand back till you’ve both in view.' : (by?.clue ? `${CLUES[by.clue]} ` : '') + (area ? `Somewhere in ${area}.` : ns || ew ? `Somewhere in the ${ns}${ns && ew ? '-' : ''}${ew} of the map.` : 'Somewhere near the middle of the map.') }) - 1;
     this.match = false;
-    if (!sit) { this.kept = readPhotos(); this.kept.now = { id: s.id, asked, ...(by ? { by } : {}) }; writePhotos(this.kept); }
+    if (!sit) this.note(s.id, { id: s.id, asked, ...(by ? { by } : {}) });
     this.pinUp();
   }
-  /** the one you were on when you left */
-  private resume() {
-    const r = this.resumeId!, v0 = r.by && huntView(this.city, r.by), s = v0 ? this.asSubject(r.by!, v0) : this.subjects.find((q) => q.id === r.id)!, v = v0 ?? this.viewOf(s);
-    this.resumeId = null;
-    if (r.by) this.line = `A shot by ${nameOf(r.by.who)}.`;
-    if (v) this.begin(s, v, this.hooks.take(v.eye, v.at, v.fov, PW, PH), r.asked, r.by);
+  /** what's kept of one: as it is now, or (null) no more */
+  private note(id: string, n: Now | null) { this.kept = readPhotos(); this.kept.now = [...this.kept.now.filter((o) => o.id !== id), ...(n ? [n] : [])]; writePhotos(this.kept); }
+  /** one you were on when you left */
+  private resume(r: Now) {
+    if (this.full || this.quests.some((q) => q.s.id === r.id)) return;
+    const v0 = r.by && huntView(this.city, r.by), s = v0 ? this.asSubject(r.by!, v0) : this.subjects.find((q) => q.id === r.id)!, v = v0 ?? this.viewOf(s);
+    if (v) this.begin(s, v, this.hooks.take(v.eye, v.at, v.fov, PW, PH), r.asked, r.by ? `A shot by ${nameOf(r.by.who)}.` : LINES[0], r.by);
   }
 
   /** is this the place? */
@@ -376,17 +386,25 @@ export class PhotoQuests implements Actor {
     this.tick -= dt;
     if (this.tick > 0) return;
     this.tick = 0.12;
-    const { v } = this.quest!, p = ses.player.pos, dir = ses.camera.cam.getWorldDirection(_d), off = Math.hypot(p.x - v.eye.x, p.z - v.eye.z), room = Math.max(9, v.d * 0.4);
-    // (facing it from where you are, not only along the line it was taken on)
-    const turn = Math.abs(Math.atan2(Math.sin(Math.atan2(dir.x, dir.z) - Math.atan2(v.at.x - p.x, v.at.z - p.z)), Math.cos(Math.atan2(dir.x, dir.z) - Math.atan2(v.at.x - p.x, v.at.z - p.z))));
-    const was = this.match, sit = this.quest!.sit;
-    if (sit) {
-      // (them in front of you, and what they chose behind them)
-      const dx = sit.at.x - p.x, dz = sit.at.z - p.z, d = Math.hypot(dx, dz), to = (x: number, z: number, a: number) => Math.abs(Math.atan2(Math.sin(Math.atan2(x, z) - a), Math.cos(Math.atan2(x, z) - a))), look = Math.atan2(dir.x, dir.z);
-      this.match = ses.canAct() && d > 2.2 && d < (was ? 15 : 13) && Math.abs(p.y - sit.at.y) < 4 && to(dx, dz, look) < (was ? 0.6 : 0.5) && to(v.at.x - p.x, v.at.z - p.z, Math.atan2(dx, dz)) < (was ? 0.62 : 0.52);
-      this.pin.classList.toggle('warm', d < 30);
-    } else this.match = ses.canAct() && off < room * (was ? 1.15 : 1) && turn < (was ? 0.55 : 0.45) && Math.abs(p.y - v.eye.y) < 12;
-    if (!sit) this.pin.classList.toggle('warm', Math.hypot(p.x - v.at.x, p.z - v.at.z) < v.d * 1.4 + 12);
+    const p = ses.player.pos, dir = ses.camera.cam.getWorldDirection(_d), look = Math.atan2(dir.x, dir.z), was = this.match, had = this.quest;
+    const to = (x: number, z: number, a: number) => Math.abs(Math.atan2(Math.sin(Math.atan2(x, z) - a), Math.cos(Math.atan2(x, z) - a)));
+    let hit = -1, best = Infinity;
+    this.quests.forEach((q, i) => {
+      const { v, sit } = q, held = was && q === had; let warm: boolean, on: boolean, off: number;
+      if (sit) {
+        // (them in front of you, and what they chose behind them)
+        const dx = sit.at.x - p.x, dz = sit.at.z - p.z, d = off = Math.hypot(dx, dz);
+        on = d > 2.2 && d < (held ? 15 : 13) && Math.abs(p.y - sit.at.y) < 4 && to(dx, dz, look) < (held ? 0.6 : 0.5) && to(v.at.x - p.x, v.at.z - p.z, Math.atan2(dx, dz)) < (held ? 0.62 : 0.52); warm = d < 30;
+      } else {
+        off = Math.hypot(p.x - v.eye.x, p.z - v.eye.z);
+        // (facing it from where you are, not only along the line it was taken on)
+        on = off < Math.max(9, v.d * 0.4) * (held ? 1.15 : 1) && to(v.at.x - p.x, v.at.z - p.z, look) < (held ? 0.55 : 0.45) && Math.abs(p.y - v.eye.y) < 12; warm = Math.hypot(p.x - v.at.x, p.z - v.at.z) < v.d * 1.4 + 12;
+      }
+      this.pin.children[i]?.classList.toggle('warm', warm);
+      if (on && (held ? 0 : off) < best) { best = held ? 0 : off; hit = i; }
+    });
+    this.match = hit >= 0 && ses.canAct();
+    if (this.match && this.at !== hit) { this.at = hit; this.top(); }
     if (this.match !== was) { this.frame.classList.toggle('show', this.match); if (this.match) ses.audio?.fx('blipHi', 0.3, 1.2); }
     this.hooks.prompt(this.match ? `<kbd>${this.hooks.key()}</kbd>TAKE THE SHOT` : '');
   }
@@ -395,9 +413,9 @@ export class PhotoQuests implements Actor {
     const q = this.quest!, p = ses.player.pos, eye = new THREE.Vector3(p.x, p.y + 1.75, p.z), shot = q.sit ? this.hooks.take(eye, this.aim(q.sit.at, q.v), 54, PW, PH) : this.hooks.take(eye, q.v.at, q.v.fov, PW, PH);
     this.frame.classList.remove('show'); void this.frame.offsetWidth; this.frame.classList.add('flash'); this.flash = 0.6;
     ses.audio?.fx('tick', 0.6, 0.8); ses.audio?.fx('clank', 0.2, 2.2);
-    if (q.sit) { const s = q.sit; q.sit = undefined; this.end(); s.done(shot, q.s.name || (WORD[q.s.what] ?? '')); return; }
-    this.kept = readPhotos(); this.kept.done.push(q.s.id); this.kept.now = null; writePhotos(this.kept);
-    this.end();
+    if (q.sit) { const s = q.sit; q.sit = undefined; this.end(q); s.done(shot, q.s.name || (WORD[q.s.what] ?? '')); return; }
+    this.note(q.s.id, null); this.kept.done.push(q.s.id); writePhotos(this.kept);
+    this.end(q);
     this.hooks.found(q.by ? `${nameOf(q.by.who)}’s photo` : q.s.name || (WORD[q.s.what] ?? 'the place'), shot, q.asked, q.by);
   }
   /** a photo from your own eyes, the way you're looking */
@@ -410,23 +428,29 @@ export class PhotoQuests implements Actor {
     this.mine = { q: { ...q, n: Date.now() }, pic };
     this.show();
   }
-  /** no longer on one: whoever gave it to you is off somewhere else */
-  end() {
-    const sit = this.quest?.sit;
-    this.quest = null; this.match = false; this.hooks.prompt('');
-    this.frame.classList.remove('show'); this.pin.classList.add('hidden'); this.pin.textContent = '';
-    const g = this.from; this.from = null;
+  /** no longer on it: whoever gave it to you is off somewhere else */
+  private end(q: Quest) {
+    const i = this.quests.indexOf(q); if (i < 0) return;
+    this.quests.splice(i, 1); if (this.at > i || this.at >= this.quests.length) this.at = Math.max(0, this.at - 1);
+    this.match = false; this.hooks.prompt(''); this.frame.classList.remove('show'); this.pinUp();
+    const g = q.from, sit = q.sit;
     if (g) { g.on = false; g.rest = 45; g.model.root.visible = g.shadow.visible = g.icon.visible = false; }
     sit?.done(null, '');
   }
+  /** nobody's standing for theirs any more */
+  endSitting() { const q = this.quests.find((o) => o.sit); if (q) this.end(q); }
 
-  // ---- the photo, in your hand and pinned up ----------------------------------------------------
+  // ---- the photos, in your hand and pinned up ----------------------------------------------------
 
   private pinUp() {
-    const c = document.createElement('canvas'); c.width = 240; c.height = 180; c.getContext('2d')!.drawImage(this.quest!.pic, 0, 0, 240, 180);
-    this.pin.replaceChildren(c, Object.assign(document.createElement('span'), { textContent: 'where?' }));
-    this.pin.classList.remove('hidden', 'warm');
+    this.pin.replaceChildren(...this.quests.map((q, i) => {
+      const e = document.createElement('div'), c = document.createElement('canvas'); e.className = 'pqpin'; e.dataset.q = String(i); c.width = 240; c.height = 180; c.getContext('2d')!.drawImage(q.pic, 0, 0, 240, 180);
+      e.append(c, Object.assign(document.createElement('span'), { textContent: 'where?' })); return e;
+    }));
+    this.top();
   }
+  /** whichever's on top of the others */
+  private top() { const n = this.quests.length; [...this.pin.children].forEach((e, i) => { (e as HTMLElement).dataset.k = String((i - this.at + n) % n); }); }
   private get picks(): [string, () => void][] {
     if (this.mine) {
       const { q } = this.mine, then = (f: () => void) => () => { this.hide(); f(); };
@@ -436,7 +460,9 @@ export class PhotoQuests implements Actor {
       ];
     }
     const q = this.quest!;
-    return [['GOT IT', () => this.hide()], ...(q.asked ? [] : [['HINT', () => { q.asked = true; this.sel = 0; this.kept.now = { ...this.kept.now, id: q.s.id, asked: true }; writePhotos(this.kept); this.draw(); }] as [string, () => void]]), ['GIVE UP', () => { this.hide(); this.kept = readPhotos(); this.kept.now = null; writePhotos(this.kept); this.end(); }]];
+    return [['GOT IT', () => this.hide()], ...(q.asked ? [] : [['HINT', () => { q.asked = true; this.sel = 0; if (!q.sit) this.note(q.s.id, { id: q.s.id, asked: true, ...(q.by ? { by: q.by } : {}) }); this.draw(); }] as [string, () => void]]),
+      ...(this.quests.length > 1 ? [['NEXT PHOTO', () => { this.at = (this.at + 1) % this.quests.length; this.sel = this.picks.findIndex(([t]) => t === 'NEXT PHOTO'); this.top(); this.draw(); }] as [string, () => void]] : []),
+      ['GIVE UP', () => { this.hide(); this.note(q.s.id, null); this.end(q); }]];
   }
   /** hold it up for a proper look */
   show() {
@@ -456,8 +482,8 @@ export class PhotoQuests implements Actor {
   get isOpen() { return this.open; }
   private choose() { if (this.quest || this.mine) this.picks[this.sel]?.[1](); }
   private draw() {
-    const m = this.mine, q = m ? { pic: m.pic, asked: false, hint: '' } : this.quest!;
-    this.card.innerHTML = `<div class="pqpol"></div><div class="pqside"><b>${m ? 'YOUR PHOTO' : 'PHOTO HUNT'}</b><p>${m ? 'Can they find where you stood?' : esc(this.line || LINES[0])}</p><small>${m ? `Anyone who gets it can see where it was taken. It goes up under a made-up name: ${nameOf(m.q.who)}.` : 'Find the place, stand where it was taken, and take it again.'}</small>${q.asked ? `<em>${esc(q.hint)}</em>` : ''}
+    const m = this.mine, q = m ? { pic: m.pic, asked: false, hint: '', line: '' } : this.quest!, n = this.quests.length;
+    this.card.innerHTML = `<div class="pqpol"></div><div class="pqside"><b>${m ? 'YOUR PHOTO' : n > 1 ? `PHOTO ${this.at + 1} OF ${n}` : 'PHOTO HUNT'}</b><p>${m ? 'Can they find where you stood?' : esc(q.line || LINES[0])}</p><small>${m ? `Anyone who gets it can see where it was taken. Your name on it is made up: ${nameOf(m.q.who)}.` : 'Find the place, stand where it was taken, and take it again.'}</small>${q.asked ? `<em>${esc(q.hint)}</em>` : ''}
       <div class="pqbtns">${this.picks.map(([t], i) => `<button data-i="${i}" class="${i === this.sel ? 'sel' : ''}">${t}${t === 'HINT' ? '<i>-2 pts</i>' : ''}</button>`).join('')}</div></div>`;
     const c = document.createElement('canvas'); c.width = PW; c.height = PH; c.getContext('2d')!.drawImage(q.pic, 0, 0);
     this.card.firstElementChild!.append(c, Object.assign(document.createElement('span'), { textContent: 'where?' }));
