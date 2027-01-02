@@ -72,6 +72,8 @@ import { Stores } from './game/stores';
 import { Sights } from './game/sights';
 import { FpsMeter } from './ui/fpsmeter';
 import { cullNear, clearNear } from './render/nearinst';
+import { DRAWN } from './render/gather';
+import { PerfLog, handOver } from './core/perflog';
 import { picture } from './render/nearorder';
 import { nearestFirst, ORDER, tellPrograms } from './render/view';
 import { Squeezer } from './render/squeeze';
@@ -124,9 +126,9 @@ prof.onMark = pumpMusic;
 // settings
 // ---------------------------------------------------------------------------
 type TimeOfDay = 'live' | 'day' | 'sunset' | 'night';
-interface Settings { /** rooms behind the windows */ windows: boolean; /** these were kept since textures went to phones packed (see squeezer) */ packed: boolean; who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; /** showers and puddles */ rain: boolean; view: number; detailDist: number; lean: boolean; safe: number; keyHints: boolean; fps: boolean; trade: boolean; free: boolean; rooms: boolean; /** the townsfolk talk (audio/babble.ts) */ voices: boolean; /** always take the quick map (overture.ts) over waiting for the full one */ quick: boolean; /** the gamepad: how fast its stick turns the camera (0..2), and whether it shakes */ stick: number; shake: boolean; /** street map: what's been switched on or off in its legend */ map: Record<string, boolean> }
+interface Settings { /** rooms behind the windows */ windows: boolean; /** the performance log's being kept */ log: boolean; /** these were kept since textures went to phones packed (see squeezer) */ packed: boolean; who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; /** showers and puddles */ rain: boolean; view: number; detailDist: number; lean: boolean; safe: number; keyHints: boolean; fps: boolean; trade: boolean; free: boolean; rooms: boolean; /** the townsfolk talk (audio/babble.ts) */ voices: boolean; /** always take the quick map (overture.ts) over waiting for the full one */ quick: boolean; /** the gamepad: how fast its stick turns the camera (0..2), and whether it shakes */ stick: number; shake: boolean; /** street map: what's been switched on or off in its legend */ map: Record<string, boolean> }
 const mobile = handheld();
-const defaults: Settings = { windows: true, packed: true, who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, rain: !mobile, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile, safe: 0, keyHints: !mobile, fps: false, trade: true, free: false, rooms: true, voices: true, quick: false, stick: 1, shake: true, map: {} };
+const defaults: Settings = { windows: true, packed: true, who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, rain: !mobile, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile, safe: 0, keyHints: !mobile, fps: false, log: false, trade: true, free: false, rooms: true, voices: true, quick: false, stick: 1, shake: true, map: {} };
 /** never been here before: nothing of ours is kept in this browser yet (or only since the landing page came up, which they've not got past) */
 const newHere = (() => { try { return !!localStorage.getItem('celplanet.new') || !Object.keys(localStorage).some((k) => /^cel(planet)?[.-]/.test(k)); } catch { return false; } })();
 const settings: Settings = (() => {
@@ -294,6 +296,32 @@ const say: Say = (text, color, sub, rank) => hud.announce(text, color, sub, rank
 
 const fps = new FpsMeter(hud.root.querySelector('.loc')!);
 fps.on = settings.fps;
+declare const __BUILD__: string;
+/** Settings > PERFORMANCE LOG, and how many seconds there are of it */
+const plog = new PerfLog(); let logged = 0;
+function logOn(on: boolean) {
+  plog.on = DRAWN.on = on; renderer.info.autoReset = !on;
+  if (session) session.clock = on ? (i, ms) => plog.moved(i, ms) : null;
+  if (on && session && mode === 'play') logSquare();
+}
+const countLog = () => plog.length().then((n) => { if (n !== logged) { logged = n; if (menuPage === 'settings') { const at = sel; buildMenu('settings'); sel = at; drawMenu(); } } });
+/** what the log says of a square before the rows start: where it is, what it's on, and how it's set */
+function logSquare() {
+  const c = city, s = session; if (!c || !s) return;
+  const gl = renderer.getContext() as WebGL2RenderingContext, info = gl.getExtension('WEBGL_debug_renderer_info'), nav = navigator as Navigator & { deviceMemory?: number };
+  const known = new Map<unknown, string>(Object.entries({ guide, photos, recruits, uncover, traffic, crowd, fauna, weather, graffiti, clutter, locals, powers, stores, mag, ladder, route, gangs, boomboxes, sights, painters, chatter, flights, lifts: c.lifts, hoists: c.high.hoists, fleet: c.venues.fleet, ...logNames }).map(([k, v]) => [v, k]));
+  plog.square({
+    place: here.name, lat: here.lat, lon: here.lon,
+    device: { browser: nav.userAgent, gpu: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '', memoryGB: nav.deviceMemory ?? 0, cores: nav.hardwareConcurrency, screen: `${innerWidth}x${innerHeight}`, density: devicePixelRatio, multiDraw: !!gl.getExtension('WEBGL_multi_draw'), installed: matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches, maxTexture: renderer.capabilities.maxTextureSize },
+    settings: { quality: settings.quality, view: VIEW_NAMES[settings.view], detail: DETAIL_NAMES[settings.detailDist], rain: settings.rain, memorySaver: settings.lean, windows: settings.windows, light: settings.safe, time: settings.time, free: settings.free, mapOnly: settings.quick, sharpest: +dynLimits()[1].toFixed(2), packed: !!squeezer?.on, buildings: c.md.buildings.length },
+    load: prof.list, names: [...s.actors.map((a) => known.get(a) ?? 'other'), 'city'],
+  }, gl);
+}
+function logLook() {
+  const s = session!, p = s.player, r = renderer.info, cam = s.camera;
+  return { ratio: renderer.getPixelRatio(), every: dyn.every, calls: r.render.calls, tris: r.render.triangles, city: DRAWN.tris, pieces: DRAWN.pieces, x: p.pos.x, y: p.pos.y, z: p.pos.z, yaw: cam.yaw, pitch: cam.pitch, speed: Math.hypot(p.vel.x, p.vel.z), state: p.foot ? 'foot' : p.state,
+    flags: (weather && weather.rain > 0 ? 'r' : '') + (city!.world.roomAt(p.pos.x, p.pos.y + 0.3, p.pos.z) ? 'i' : '') + (p.boosting ? 'b' : '') + (graffiti?.painting ? 'p' : '') + (city!.near.busy ? 'g' : '') + (sunFull < 1 ? 'n' : ''), peds: crowd?.activeCount ?? 0, cars: traffic?.activeCount ?? 0, textures: r.memory.textures, geometries: r.memory.geometries, programs: r.programs?.length ?? 0 };
+}
 
 // ---- key hints: the keyboard's controls in a corner (Settings > KEY HINTS), lit up when they apply
 const keyHints = document.createElement('div');
@@ -1334,6 +1362,8 @@ const SUN_UP: Record<string, number> = { day: 46, sunset: 27, night: 44 };
 let hemi: THREE.HemisphereLight | null = null, sun: THREE.DirectionalLight | null = null;
 let abort: AbortController | null = null;
 let lostGpu = false;
+/** what moves that nothing else here keeps hold of, by name */
+let logNames: Record<string, unknown> = {};
 let here = { lat: 0, lon: 0, name: '' };
 
 const loadBox = gscreen.querySelector<HTMLElement>('.gload')!;
@@ -1467,7 +1497,7 @@ onGpuLost(renderer.domElement, (away) => {
   abort?.abort();
   if (session) session.paused = true;
   audio?.suspend();
-  lostGpu = true;
+  lostGpu = true; plog.note('the graphics stopped');
   const lighter = !away && (settings.safe < 1 || settings.windows);
   // (the rooms behind the windows are the last to go)
   if (!away) { if (settings.safe < 1) settings.safe = 1; else settings.windows = false; settings.quality = 0; settings.view = Math.min(settings.view, 0); settings.detailDist = 0; settings.lean = true; save(); }
@@ -1923,6 +1953,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       session.actors.push(uncover);
     }
     session.actors.push(secrets, traffic, trains, boats, flights, c.venues.fleet, c.high.hoists, c.lifts, crowd, fauna, flocks, steam, flies, weather, graffiti, clutter, locals, districts, new GlassRoofs(c.world), ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, boomboxes, sights, gapScorer);
+    logNames = { secrets, trains, boats, flocks, steam, flies, gapScorer, districts };
     if (painters) { session.actors.push(painters); scene.add(painters.group); }
     if (babble) {
       const ch = chatter = new Chatter(babble, crowd);
@@ -2047,7 +2078,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     prof.mark('minimap');
     if (q.has('prof')) console.log(prof.report());
     hud.setPlace(here.name, p.lat, p.lon);
-    mode = 'play';
+    mode = 'play'; if (settings.log) logOn(true);
     let shotSent: Hunt | null = null;
     setLink(p.lat, p.lon, here.name);
     if (!carry) {
@@ -2254,6 +2285,7 @@ let powerMsg = '';
 function buildMenu(page: typeof menuPage) {
   // (a new page from its top, wherever the last one had got to)
   if (page !== menuPage) { const p = menu.querySelector('.mpanel'); if (p) p.scrollTop = 0; }
+  if (page === 'settings' && menuPage !== page) setTimeout(() => void countLog(), 50);
   menuPage = page;
   const vol = (k: 'music' | 'sfx') => (d: number) => { settings[k] = Math.max(0, Math.min(10, settings[k] + d)); save(); applyVolumes(); };
   const bar = (v: number) => '█'.repeat(v) + '░'.repeat(10 - v);
@@ -2412,6 +2444,11 @@ function buildMenu(page: typeof menuPage) {
       { label: 'ROOMS IN WINDOWS', note: 'somebody’s home behind every pane, to look in on as you pass (from the next square)', value: () => (settings.windows ? 'ON' : 'OFF'), change: () => { settings.windows = !settings.windows; save(); } },
       { label: 'LIGHT GRAPHICS', note: 'for phones short of memory: smaller textures, no cast shadows (from the next square)', value: () => (settings.safe ? 'ON' : 'OFF'), change: () => { settings.safe = settings.safe ? 0 : 1; save(); } },
       { label: 'FPS MONITOR', value: () => (settings.fps ? 'ON' : 'OFF'), change: () => { fps.on = settings.fps = !settings.fps; save(); } },
+      { label: 'PERFORMANCE LOG', note: 'writes down the frame rate and what’s being drawn, once a second, on this device only. Switch it on, skate about, then save it', value: () => (settings.log ? 'ON' : 'OFF'), change: () => { settings.log = !settings.log; save(); logOn(settings.log); void countLog(); } },
+      ...(logged ? [
+        { label: 'SAVE THE LOG', small: true, note: 'a text file, to send to whoever’s asked for it. It says what sort of device this is and where in the game you skated, and nothing about you', value: () => (logged < 90 ? `${logged} SECONDS` : `${Math.round(logged / 60)} MINUTES`), act: () => { void plog.file(__BUILD__).then(handOver); } },
+        { label: 'EMPTY THE LOG', small: true, act: () => { void plog.clear().then(countLog); } },
+      ] : []),
       { label: 'TIME OF DAY', value: () => (settings.time === 'live' ? 'LOCAL' : settings.time.toUpperCase()), change: (d) => { settings.time = TIMES[cycle(TIMES.length, TIMES.indexOf(settings.time), d)]; save(); applyTime(); drawTimes(); if (session) setLink(here.lat, here.lon, here.name); } },
       { label: 'AUDIO', head: true },
       { label: 'SOUND', value: () => (settings.sound ? 'ON' : 'OFF'), change: () => { settings.sound = !settings.sound; save(); applyVolumes(); } },
@@ -2793,6 +2830,8 @@ function frame(now: number) {
   last = now;
   ROOMS.uRoomTime.value = (now / 1000) % 3600;
   if (lostGpu) return;
+  const logging = plog.on && mode === 'play' && !paused && !!session;
+  if (logging) { plog.begin(began); renderer.info.reset(); DRAWN.tris = DRAWN.pieces = 0; } else if (plog.on) { plog.gap(); renderer.info.reset(); }
   if (mode === 'boot') { requestAnimationFrame(frame); input.poll(); if (input.pad.pressed.some(Boolean)) void startBoot(); input.consumeEdges(); return; }
   if (mode === 'globe' || mode === 'loading' || !scene || !session) {
     requestAnimationFrame(frame);
@@ -2906,6 +2945,7 @@ function frame(now: number) {
       if (i === 0) input.consumeEdges();
     }
   }
+  if (logging) plog.lap('step');
   input.consumeEdges();
   showPeek(!!f.down.map && !paused);
   drawPeek(dt);
@@ -2952,15 +2992,20 @@ function frame(now: number) {
     speedFx.speed += (Math.max(0, want) - speedFx.speed) * Math.min(1, dt * 6);
     speedFx.update(dt);
   }
+  if (logging) plog.lap('hud');
   if (sky) sky.position.copy(session.camera.cam.position);
   if (dynOn && dyn.update(raw, worked)) { renderer.setPixelRatio(dyn.pr); if (ORDER.walls) picture(innerHeight * dyn.pr); }
+  const painting = !!city?.near.busy;
   city?.near.update(renderer, session.player.pos.x, session.player.pos.z);
+  if (logging) plog.lap('ground');
   cullNear(session.player.pos.x, session.player.pos.z, session.time, false, session.camera.cam);
   city?.cull.update(session.camera.cam.position);
+  if (logging) { plog.lap('cull'); plog.drawing(true); }
   lightUp();
   post.keepColour(session.player.pos);
   if (shots.length) takeShots();
   post.render(scene, session.camera.cam, session.time);
+  if (logging) { plog.drawing(false); plog.lap('draw'); const r = renderer.info; plog.end(raw * 1000, painting, { programs: r.programs?.length ?? 0, textures: r.memory.textures, geometries: r.memory.geometries }, logLook); }
   worked = performance.now() - began;
   if (q.has('bot')) {
     const w = window as unknown as Record<string, unknown>;

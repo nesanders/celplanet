@@ -9,6 +9,8 @@ import { uploadUsed } from './instdirty';
 // picture into the buffer that's drawn.
 
 const ALL = new Set<NearInstances>();
+/** how many there are at each distance (rings of the same area) */
+const RINGS = new Int32Array(48);
 
 /** the wedge of ground the camera looks over, with room to spare (so turning a little needs no repacking) */
 interface Wedge { x: number; z: number; fx: number; fz: number; cos: number }
@@ -37,10 +39,15 @@ export class NearInstances {
   readonly slot: Int32Array;
   readonly total: number;
 
-  constructor(readonly mesh: THREE.InstancedMesh, public radius: number, readonly from = 0) {
-    this.total = mesh.count;
-    this.m = (mesh.instanceMatrix.array as Float32Array).slice(0, this.total * 16);
-    this.c = mesh.instanceColor ? (mesh.instanceColor.array as Float32Array).slice(0, this.total * 3) : null;
+  /** no more than about this many, all round: where they're thick, it's drawn less far, and `next` (the plainer one of the same things) from nearer */
+  most = Infinity;
+  next: NearInstances | null = null;
+
+  /** `like`: one of the same things in the same places */
+  constructor(readonly mesh: THREE.InstancedMesh, public radius: number, public from = 0, like?: NearInstances) {
+    this.total = mesh.count; this.full = radius;
+    this.m = like?.m ?? (mesh.instanceMatrix.array as Float32Array).slice(0, this.total * 16);
+    this.c = like?.c ?? (mesh.instanceColor ? (mesh.instanceColor.array as Float32Array).slice(0, this.total * 3) : null);
     this.slot = new Int32Array(this.total).fill(-1);
     mesh.count = 0;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -61,9 +68,22 @@ export class NearInstances {
   }
   private cx = Infinity;
   private cz = Infinity;
+  /** as far as it's drawn where there aren't too many */
+  private full: number;
+  /** how far to go for `most` of them */
+  private fit(x: number, z: number) {
+    const { m } = this, r2 = this.full * this.full, k = RINGS.length / r2;
+    RINGS.fill(0); let n = 0;
+    for (let i = 0, o = 12; i < this.total; i++, o += 16) { const dx = m[o] - x, dz = m[o + 2] - z, d = dx * dx + dz * dz; if (d < r2) { RINGS[Math.floor(d * k)]++; n++; } }
+    let r = this.full;
+    if (n > this.most) { let i = 0; for (let s = 0; i < RINGS.length && s + RINGS[i] <= this.most; i++) s += RINGS[i]; r = Math.sqrt(Math.max(1, i) / k); }
+    this.radius = r;
+    if (this.next) this.next.from = r;
+  }
 
   cull(x: number, z: number, w: Wedge | null) {
     this.cx = x; this.cz = z;
+    if (this.most < this.total) this.fit(x, z);
     const { m, c, slot, mesh } = this, r2 = this.radius * this.radius, r0 = this.from * this.from;
     const dm = mesh.instanceMatrix.array as Float32Array, dc = mesh.instanceColor?.array as Float32Array | undefined;
     let n = 0;
@@ -88,8 +108,8 @@ export class NearInstances {
 export const nearSets = () => [...ALL];
 
 /** draw only the instances within `radius` of the player (call once the mesh is filled in), and not those nearer than `from` */
-export function nearOnly(mesh: THREE.InstancedMesh, radius: number, from = 0) {
-  return new NearInstances(mesh, radius, from);
+export function nearOnly(mesh: THREE.InstancedMesh, radius: number, from = 0, like?: NearInstances) {
+  return new NearInstances(mesh, radius, from, like);
 }
 
 let lx = Infinity, lz = Infinity, lt = -Infinity, ex = 0, ez = 0, lf: { yaw: number; half: number } | null = null;

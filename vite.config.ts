@@ -37,6 +37,8 @@ function precacheManifest(): Plugin {
 // critics.html is the Walkman review page (src/review): it isn't part of the game or its offline copy
 export default defineConfig({
   base: './',
+  // (which version a performance log is from)
+  define: { __BUILD__: JSON.stringify((process.env.GITHUB_SHA ?? 'dev').slice(0, 7)) },
   build: { target: 'es2022', chunkSizeWarningLimit: 2000, rollupOptions: { input: { main: 'index.html', critics: 'critics.html' } } },
   plugins: [precacheManifest()],
 });

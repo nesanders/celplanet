@@ -53,6 +53,8 @@ export class Session implements SkateCtx {
   readonly group = new THREE.Group();
   time = 0;
   timeScale = 1;
+  /** told how long each of `actors` took, ms, and then the city itself (for the performance log) */
+  clock: ((i: number, ms: number) => void) | null = null;
   paused = false;
   /** hold the skater still (spraying a piece): movement and jumps are ignored */
   lock = false;
@@ -426,8 +428,14 @@ export class Session implements SkateCtx {
     }
 
     this.carry.begin(this, this.world);
-    for (const a of this.actors) a.update(dt, this);
-    this.city.update(dt, this.time, p.pos);
+    if (this.clock) {
+      let t = performance.now(); const done = (i: number) => { const n = performance.now(); this.clock!(i, n - t); t = n; };
+      this.actors.forEach((a, i) => { a.update(dt, this); done(i); });
+      this.city.update(dt, this.time, p.pos); done(this.actors.length);
+    } else {
+      for (const a of this.actors) a.update(dt, this);
+      this.city.update(dt, this.time, p.pos);
+    }
     this.carry.end(dt, this, this.world);
 
     if (this.respawnT > 0) {

@@ -816,6 +816,8 @@ export class NearGround {
   private dot = document.createElement('canvas');
   private job: { si: number; sj: number; ti: number; tj: number; it: Generator<void>; P: GroundPainter } | null = null;
   private ready = false;
+  /** part way through painting a tile */
+  get busy() { return !!this.job; }
   constructor(private art: GroundArt, quality: boolean) {
     this.T = 120;
     // (a whole number of dots to a paving slab, or its joints beat against them)

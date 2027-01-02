@@ -151,11 +151,12 @@ export interface Props { group: THREE.Group; update(dt: number, t: number): void
   /** how many leafy trees, and tufts of long grass, there are within twenty-odd metres (as good as) */
   leafy(x: number, z: number): number; grassy(x: number, z: number): number }
 
+/** the clumps a tree's head is made of: where, and how big */
+const LOBES = [[0, 3.75, 0, 1.45], [0.95, 3.2, 0.3, 1.02], [-0.8, 3.3, -0.55, 1.08], [-0.25, 3.05, 0.95, 0.98], [0.35, 3.1, -0.95, 0.9], [0.15, 4.65, 0.1, 0.98]];
 /** a round head of leaves, `n` fine: clumps piled on one another, dark underneath, that shade as one mass */
 function canopy(n: number): THREE.BufferGeometry {
   const pos: number[] = [], nor: number[] = [], col: number[] = [];
-  const mid = new THREE.Vector3(0, 3.45, 0), p = new THREE.Vector3(), v = new THREE.Vector3(), o = new THREE.Vector3();
-  const lobes = [[0, 3.75, 0, 1.45], [0.95, 3.2, 0.3, 1.02], [-0.8, 3.3, -0.55, 1.08], [-0.25, 3.05, 0.95, 0.98], [0.35, 3.1, -0.95, 0.9], [0.15, 4.65, 0.1, 0.98]];
+  const mid = new THREE.Vector3(0, 3.45, 0), p = new THREE.Vector3(), v = new THREE.Vector3(), o = new THREE.Vector3(), lobes = LOBES;
   for (const [x, y, z, s] of lobes) {
     // (three.js counts detail in splits of each edge: 0 is the plain icosahedron)
     const g = new THREE.IcosahedronGeometry(1, n - 1), P = g.getAttribute('position');
@@ -175,8 +176,21 @@ function canopy(n: number): THREE.BufferGeometry {
   }
   return leafy(pos, nor, col);
 }
+/** the same from so far off that it's a dozen dots across: one skin drawn over all the clumps. (A wooded hill is thousands of trees) */
+function canopyFar(): THREE.BufferGeometry {
+  const pos: number[] = [], nor: number[] = [], col: number[] = [], v = new THREE.Vector3(), P = new THREE.IcosahedronGeometry(1, 0).getAttribute('position');
+  for (let i = 0; i < P.count; i++) {
+    v.fromBufferAttribute(P, i).normalize();
+    // as far out that way as any of them goes
+    let far = 0; for (const [x, y, z, s] of LOBES) far = Math.max(far, x * v.x + (y - 3.6) * v.y + z * v.z + s * Math.hypot(v.x, v.y * 0.9, v.z));
+    const y = 3.6 + v.y * far, t = Math.max(0, Math.min(1, (y - 2.3) / 2.7)), k = 0.62 + 0.45 * t;
+    pos.push(v.x * far, y, v.z * far); nor.push(v.x, v.y, v.z);
+    col.push(k * (0.94 + 0.08 * t), k, k * (1.06 - 0.16 * t));
+  }
+  return leafy(pos, nor, col);
+}
 /** a conifer: skirts of boughs, each dark where it tucks in under the next */
-function conifer(sides: number, ragged: boolean): THREE.BufferGeometry {
+function conifer(sides: number, ragged: boolean, under = true): THREE.BufferGeometry {
   const pos: number[] = [], nor: number[] = [], col: number[] = [];
   const tiers = ragged ? [[1.72, 1.2, 2.75], [1.45, 2.15, 3.55], [1.15, 3.1, 4.35], [0.84, 4.0, 5.15], [0.52, 4.85, 6.0]] : [[1.7, 1.3, 3.3], [1.25, 2.8, 4.6], [0.8, 4.2, 6.0]];
   tiers.forEach(([r, y0, y1], t) => {
@@ -187,6 +201,7 @@ function conifer(sides: number, ragged: boolean): THREE.BufferGeometry {
       nor.push(b[3] / l, e / l, b[4] / l, a[3] / l, e / l, a[4] / l, (a[3] + b[3]) / 2 / l, e / l, (a[4] + b[4]) / 2 / l);
       for (const k of [1.08, 1.08, 0.6]) col.push(k * 0.98, k, k);
       // and the underneath
+      if (!under) continue;
       pos.push(a[0], a[1], a[2], b[0], b[1], b[2], 0, y0 + 0.35, 0);
       for (let k = 0; k < 3; k++) { nor.push(0, -1, 0); col.push(0.5, 0.52, 0.6); }
     }
@@ -389,8 +404,9 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
       }
     }
   }
-  const trunkGeo = new THREE.CylinderGeometry(0.16, 0.24, 2.6, 6);
-  trunkGeo.translate(0, 1.3, 0);
+  // (open at the ends: one's in the ground, the other in the leaves)
+  const trunkGeo = new THREE.CylinderGeometry(0.16, 0.24, 2.6, 6, 1, true), trunkFar = new THREE.CylinderGeometry(0.17, 0.25, 2.6, 3, 1, true);
+  for (const g of [trunkGeo, trunkFar]) g.translate(0, 1.3, 0);
   yield;
   const crownNear = canopy(2), crownGeo = canopy(1);
   yield;
@@ -435,19 +451,23 @@ export function* buildProps(md: MapData, world: World, roads: RoadIndex, groundR
     }
     if (i < solid) plant(new Oriented(x, z, 0, y, -0.28 * s, 0.28 * s, -0.28 * s, 0.28 * s, () => 2.4 * s, 'tree'), i, needle);
   });
-  // the shapely ones close by, plainer ones from there on
-  const LEAFY = detail >= 1 ? 75 : 40;
-  for (const [im, fine] of [[trunks, null], [crowns, crownNear], [pines, pineNear]] as [THREE.InstancedMesh, THREE.BufferGeometry | null][]) {
+  // the shapely ones close by, plainer ones from there on, and the least there can be of each of those on the next hill
+  const LEAFY = detail >= 1 ? 75 : 40, HILL = detail >= 1 ? 240 : 120;
+  for (const [im, fine, plain] of [[trunks, null, trunkFar], [crowns, crownNear, canopyFar()], [pines, pineNear, conifer(4, false, false)]] as [THREE.InstancedMesh, THREE.BufferGeometry | null, THREE.BufferGeometry][]) {
     if (!im.count) continue;
     im.computeBoundingSphere(); group.add(im);
-    if (fine) {
-      const near = new THREE.InstancedMesh(fine, im.material, im.count);
-      near.instanceMatrix.copy(im.instanceMatrix); near.instanceColor = im.instanceColor!.clone() as THREE.InstancedBufferAttribute; near.boundingSphere = im.boundingSphere!.clone();
-      // (the plain ones throw the shadows for both)
-      near.userData.noSun = true;
-      group.add(near); put[im === crowns ? 1 : 2].push(nearOnly(near, LEAFY));
-    }
-    put[im === trunks ? 0 : im === crowns ? 1 : 2].push(nearOnly(im, 450, fine ? LEAFY : 0));
+    const copy = (g: THREE.BufferGeometry) => {
+      const c = new THREE.InstancedMesh(g, im.material, im.count);
+      c.instanceMatrix.copy(im.instanceMatrix); if (im.instanceColor) c.instanceColor = im.instanceColor.clone() as THREE.InstancedBufferAttribute;
+      // (the plain ones throw the shadows for them all)
+      c.boundingSphere = im.boundingSphere!.clone(); c.userData.noSun = true; group.add(c);
+      return c;
+    };
+    // (deep in a wood the nearest few hundred hide all the rest)
+    const near = fine && nearOnly(copy(fine), LEAFY), mid = nearOnly(im, HILL, fine ? LEAFY : 0, near ?? undefined), far = nearOnly(copy(plain), 450, HILL, mid);
+    if (near) { near.most = detail >= 1 ? 1000 : 200; near.next = mid; }
+    mid.most = detail >= 1 ? 5000 : 900; mid.next = far;
+    put[im === trunks ? 0 : im === crowns ? 1 : 2].push(...(near ? [near] : []), mid, far);
   }
   // long grass: three crossed blades; reeds: a bunch of tall stalks with dark heads
   if (tufts.length) {

@@ -178,6 +178,8 @@ export function untree(root: THREE.Object3D) {
 
 /** teach this context to draw a list of pieces when one's pending (once) */
 const taught = new WeakSet<object>();
+/** how much of the gathered city's been drawn, counted while `on` (for the performance log) */
+export const DRAWN = { on: false, tris: 0, pieces: 0 };
 function teach(gl: WebGL2RenderingContext) {
   if (taught.has(gl)) return; taught.add(gl);
   const ext = gl.getExtension('WEBGL_multi_draw') as { multiDrawElementsWEBGL(mode: number, c: Int32Array, co: number, type: number, s: Int32Array, so: number, n: number): void } | null;
@@ -186,6 +188,7 @@ function teach(gl: WebGL2RenderingContext) {
     const p = pending;
     if (!p) { one(mode, count, type, offset); return; }
     pending = null;
+    if (DRAWN.on) { DRAWN.pieces += p.n; let n = 0; for (let i = 0; i < p.n; i++) n += p.counts[i]; DRAWN.tris += n / 3; }
     if (ext) ext.multiDrawElementsWEBGL(mode, p.counts, 0, type, p.starts, 0, p.n);
     else for (let i = 0; i < p.n; i++) one(mode, p.counts[i], type, p.starts[i]);
   };
