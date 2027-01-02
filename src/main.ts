@@ -1941,7 +1941,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     applyTime();
     applyCull();
     settle(scene);
-    if ((q.get('gather') ?? (settings.lean ? '1' : '0')) === '1') c.stats.gathered = gather(c.group, renderer, settings.lean).join(' into ') as unknown as number;
+    if ((q.get('gather') ?? (settings.lean ? '1' : '0')) === '1') { const go = gather(c.group, renderer, settings.lean); let r = go.next(); while (!r.done) { await pause(); if (signal.aborted) return; r = go.next(); } prof.mark('gather'); }
     if (!settings.quality) { lightFiltering(renderer, c.group); c.venues.crops.most = 900; }
     // the textures go up a few to a frame, so that doesn't freeze the first frame of play; before the
     // city itself, where there's a squeezer: plain and packed, all at once, is more than some phones have

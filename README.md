@@ -1728,6 +1728,12 @@ Square, software GL):
   return whole numbers, and `src/render/settle.ts` gives instanced and skinned meshes their own copy
   of a shared material, so three.js needn't look its shader up again at every draw. About half as
   much is allocated per frame.
+- **Counted in a phone chip's cycles.** ARM's Mali Offline Compiler says what a shader costs on the chips
+  phones have; multiplied by the pixels each one shades, a frame of Times Square went from 52 to 30
+  cycles a pixel, rooms and all, for the same picture. The walls' shader was so big it kept registers
+  in memory: now there's one for each kind of wall (`RoomKind` in `src/render/rooms.ts`), at half precision
+  inside the rooms. The gathered walls draw their depth first, so nothing hidden is painted. The last
+  pass (`src/render/post.ts`) is compiled with only what's in use: 21.6 cycles to 2.7.
 - **A function a person, a function a car.** With the whole of a walker's or a driver's moment written
   out inside one loop, the browser kept starting over on compiling it and never got to the end.
   `Crowd.live` and `figure` and `Traffic.drive` are called once each instead. Numbers that would be
@@ -1778,11 +1784,24 @@ triangles a frame) and memory (a 462 MB heap after garbage collection).
 - **When the browser takes the graphics away** (`src/core/gpu.ts`): a phone short of graphics memory
   drops the page's WebGL context, and everything but the HUD goes white. The game stops and offers
   to reload the same square; if the graphics went while they were in use (not while the page was in
-  the background), LIGHT GRAPHICS goes up a step in the settings: smaller textures and nearer view
-  and detail distances, then no rooms behind the windows. The globe's texture is 4096 px wide on
-  phones and tablets, 8192 px elsewhere, and is off the GPU while you skate. Times Square on a phone
-  takes about 320 MB of graphics memory (it was about 500), 240 MB on LIGHT GRAPHICS and 220 MB on
-  the lightest. `?safe=0..2` picks one for a test.
+  the background), LIGHT GRAPHICS comes on in the settings (smaller textures, nearer view and detail
+  distances, no cast shadows), and if that wasn't enough ROOMS IN WINDOWS goes off. The globe's texture
+  is 4096 px wide on phones and tablets, 8192 px elsewhere, and is off the GPU while you skate.
+  `?safe=0|1` and `?windows=0|1` pick for a test.
+- **Textures packed by the phone itself** (`src/render/squeeze.ts`): everything here is painted as the
+  square loads, so there are no packed textures to download. A shader works out the 16 bytes of each
+  4 x 4 ASTC block (two colours and sixteen steps between them, which suits flat paint with ink round
+  it); they go from the picture it draws to a buffer to the packed texture without passing through
+  the page, and a sample is checked against the original before that's let go of. Mark a texture
+  `still()` if it's painted once and never again. Phones and tablets only (`?squeeze=1` elsewhere).
+  Normals and colours are packed too (`slim` in `src/render/cull.ts`). Times Square on a phone: 431 to
+  274 MB of graphics memory, 475 to 318 at the peak of loading, and the rooms behind the windows are
+  11 of those.
+- **The city in a few draws** (`src/render/gather.ts`, with MEMORY SAVER; `?gather=0|1`): issuing 400
+  draws was most of a phone's main thread. Chunks in the same material share one set of buffers, and
+  those in the picture go out nearest first in one multi-draw. A piece's own mesh stays, on no layer,
+  to say if it's shown, which triangles it has, and to throw its shadow. Draws went from 401 to 210
+  and the time to issue them from 13 to 9 ms (Times Square, this machine slowed four times).
 - **MEMORY SAVER** (phones default ON): once the city is built it's drawn once, whole, into a 1×1
   target, so every mesh is on the GPU and three.js lets go of its JS copy of the vertex arrays
   (135 MB down to 12 MB); this also compiles every shader before the curtain goes up, rather than

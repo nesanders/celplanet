@@ -99,9 +99,9 @@ const stays = THREE.Object3D.prototype.onBeforeRender;
 
 /**
  * Put together what can be under `root`, whose matrices and layers are final. `release`: the arrays go
- * once they're on the GPU. Gives back how many meshes went into how many.
+ * once they're on the GPU. A material at a time; gives back how many meshes went into how many.
  */
-export function gather(root: THREE.Object3D, renderer: THREE.WebGLRenderer, release: boolean): [number, number] {
+export function* gather(root: THREE.Object3D, renderer: THREE.WebGLRenderer, release: boolean): Generator<void, [number, number]> {
   teach(renderer.getContext() as WebGL2RenderingContext);
   const lots = new Map<string, { mat: THREE.Material; parts: Part[]; names: Map<string, THREE.BufferAttribute> }>(), ids = new Map<THREE.Material, number>(), one = new THREE.Matrix4();
   const walk = (o: THREE.Object3D, up: THREE.Object3D[]) => {
@@ -124,8 +124,12 @@ export function gather(root: THREE.Object3D, renderer: THREE.WebGLRenderer, rele
   walk(root, []);
   const into = new THREE.Group(); into.name = 'gathered'; into.matrixAutoUpdate = into.matrixWorldAutoUpdate = false;
   let from = 0;
+  // (vertices that more than one piece has a part of)
+  const users = new Map<unknown, number>();
+  for (const l of lots.values()) for (const p of l.parts) for (const g of [p.o.geometry, ...((p.o.userData.spare as THREE.BufferGeometry[] | undefined) ?? [])]) users.set(g.attributes.position, (users.get(g.attributes.position) ?? 0) + 1);
   for (const l of lots.values()) {
     if (l.parts.length < 2) continue;
+    yield;
     const geos = l.parts.flatMap((p) => [p.o.geometry, ...((p.o.userData.spare as THREE.BufferGeometry[] | undefined) ?? [])]);
     let most = 0, tris = 0;
     const whole = new Set<unknown>();
@@ -135,24 +139,16 @@ export function gather(root: THREE.Object3D, renderer: THREE.WebGLRenderer, rele
     let nv = 0, ni = 0;
     for (const g of geos) {
       const src = names.map(({ k }) => (g.attributes[k] as THREE.BufferAttribute | undefined)?.array as Arr | undefined), ix = g.index?.array, n = g.index?.count ?? g.attributes.position.count, start = ni;
-      const add = (v: number) => {
-        for (let a = 0; a < names.length; a++) { const s = src[a]; if (!s) continue; const { size, to } = names[a]; for (let c = 0; c < size; c++) to[nv * size + c] = s[v * size + c]; }
-        return nv++;
-      };
-      if (ix) {
-        // (only the vertices it uses, and once each: some pieces share theirs)
+      if (ix && users.get(g.attributes.position)! > 1) {
+        // (only the vertices it uses, and once each)
         let at = moved.get(g.attributes.position); if (!at) moved.set(g.attributes.position, (at = new Int32Array(g.attributes.position.count).fill(-1)));
-        for (let i = 0; i < n; i++) { const v = ix[i]; index[ni++] = at[v] < 0 ? (at[v] = add(v)) : at[v]; }
-      } else for (let i = 0; i < n; i++) {
-        // (loose triangles: a corner the last one had is the same vertex)
-        let had = -1;
-        const t0 = i - (i % 3) - 3;
-        if (t0 >= 0) for (let t = 0; t < 3 && had < 0; t++) {
-          const q = index[start + t0 + t]; let same = true;
-          for (let a = 0; a < names.length && same; a++) { const s = src[a]; if (!s) continue; const { size, to } = names[a]; for (let c = 0; c < size; c++) if (to[q * size + c] !== s[i * size + c]) { same = false; break; } }
-          if (same) had = q;
-        }
-        index[ni++] = had < 0 ? add(i) : had;
+        const first = nv, old: number[] = [];
+        for (let i = 0; i < n; i++) { const v = ix[i]; let q = at[v]; if (q < 0) { q = at[v] = nv++; old.push(v); } index[ni++] = q; }
+        names.forEach(({ size, to }, a) => { const s = src[a]; if (!s) return; for (let v = 0, o = first * size; v < old.length; v++) for (let c = 0, w = old[v] * size; c < size; c++) to[o++] = s[w + c]; });
+      } else {
+        names.forEach(({ size, to }, a) => { const s = src[a]; if (s) to.set(s, nv * size); });
+        if (ix) for (let i = 0; i < n; i++) index[ni++] = ix[i] + nv; else for (let i = 0; i < n; i++) index[ni++] = nv + i;
+        nv += g.attributes.position.count;
       }
       ranges.push([start, n]);
     }
