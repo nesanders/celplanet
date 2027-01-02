@@ -1104,7 +1104,7 @@ export function* terrainMeshes(world: World, tex: THREE.Texture, near?: NearGrou
  * The square mile is cut out of the planet like a diorama: earthy strata down the sides and a
  * sea of cloud far below.
  */
-export function dioramaEdge(world: World, fence = true): THREE.Group {
+export function dioramaEdge(world: World): THREE.Group {
   const grp = new THREE.Group();
   grp.name = 'edge';
   const hf = world.terrain, half = world.half;
@@ -1146,24 +1146,6 @@ export function dioramaEdge(world: World, fence = true): THREE.Group {
   base.rotation.x = Math.PI / 2;
   base.position.y = bottom;
   grp.add(base);
-  if (!fence) return grp;
-  // the edge of the world: a faint glowing fence line so the boundary reads before you hit it
-  const lineMat = new THREE.MeshBasicMaterial({ color: 0x9ef3ff, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false, fog: true });
-  for (const [ax, az, bx, bz] of sides) {
-    const seg = 80, pos: number[] = [], idx: number[] = [];
-    for (let i = 0; i <= seg; i++) {
-      const t = i / seg, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
-      const top = Math.max(hf.at(x, z), world.waterAt(x, z) || -Infinity);
-      pos.push(x, top, z, x, top + 3, z);
-      if (i < seg) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.setIndex(idx);
-    const m = new THREE.Mesh(geo, lineMat);
-    m.renderOrder = 2;
-    grp.add(m);
-  }
   return grp;
 }
 

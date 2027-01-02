@@ -377,8 +377,19 @@ export class Skater {
    * The edge of the square is a wall of ground 80 m high: a shove off a wall or a rail near it could
    * leave the skater just past it, and the way back up onto solid ground was on top of that wall.
    */
-  private keepInside(half: number) {
-    const m = half - 0.3, p = this.pos, v = this.vel;
+  private keepInside(w: World) {
+    const m = w.half - 0.3, p = this.pos, v = this.vel;
+    if (Math.abs(p.x) <= m && Math.abs(p.z) <= m) return;
+    // (down one of the ways out there are sides, and an end)
+    const g = w.gates.length ? w.gateAt(p.x, p.z, 3) : null;
+    if (g) {
+      const ux = -g.nz, uz = g.nx, d = (p.x - g.x) * g.nx + (p.z - g.z) * g.nz, u = (p.x - g.x) * ux + (p.z - g.z) * uz, lim = g.hw - 0.4;
+      if (d > 1.2 || Math.abs(u) < g.hw) {
+        if (Math.abs(u) > lim) { const k = Math.sign(u) * lim - u, vu = v.x * ux + v.z * uz; p.x += ux * k; p.z += uz * k; if (vu * u > 0) { v.x -= ux * vu; v.z -= uz * vu; } }
+        if (d > g.len - 0.6) { const vd = v.x * g.nx + v.z * g.nz; p.x -= g.nx * (d - g.len + 0.6); p.z -= g.nz * (d - g.len + 0.6); if (vd > 0) { v.x -= g.nx * vd; v.z -= g.nz * vd; } }
+        return;
+      }
+    }
     if (Math.abs(p.x) > m) { if (p.x * v.x > 0) v.x = 0; p.x = Math.sign(p.x) * m; }
     if (Math.abs(p.z) > m) { if (p.z * v.z > 0) v.z = 0; p.z = Math.sign(p.z) * m; }
   }
@@ -386,7 +397,7 @@ export class Skater {
   private unstick(ctx: SkateCtx) {
     if (this.state === 'grind' || this.state === 'wall' || this.state === 'climb') return;
     const w = ctx.world, p = this.pos;
-    const inside = Math.abs(p.x) <= w.half && Math.abs(p.z) <= w.half;
+    const inside = w.within(p.x, p.z);
     if (inside && w.groundAt(p.x, p.z, p.y) - p.y <= PHYS.stepHeight + 0.05) {
       if (!this.tight(w, p.x, p.z, p.y)) return;
       // wedged in a gap: out to the nearest spot with room, keeping the speed along the way out
@@ -439,7 +450,7 @@ export class Skater {
     const it = this.intent;
     if (this.swapT > 0) this.changing(dt, ctx);
     if (this.grounded) this.climbFrom = this.pos.y;
-    this.keepInside(ctx.world.half);
+    this.keepInside(ctx.world);
     this.unstick(ctx);
     this.railCd -= dt; this.wallBonk -= dt; this.wallCd -= dt; this.padCd -= dt; this.climbCd -= dt;
     if (this.mag > 0) this.mag = Math.max(0, this.mag - dt);

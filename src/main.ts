@@ -75,6 +75,9 @@ import { cullNear, clearNear } from './render/nearinst';
 import { DRAWN } from './render/gather';
 import { PerfLog, handOver } from './core/perflog';
 import { ReachLine } from './game/climber';
+import { Gateways, type Ahead } from './world/gateways';
+import type { Gate } from './world/collision';
+import { apart } from './game/progress';
 import { picture } from './render/nearorder';
 import { nearestFirst, ORDER, tellPrograms } from './render/view';
 import { Squeezer } from './render/squeeze';
@@ -107,7 +110,7 @@ import { Overlay } from './render/fx';
 import { CrewPreview } from './ui/crewpreview';
 import { HUD, MAP_COLS, MAP_LAYERS, MAP_GROUND, HELP_NAMES, wallLayer, type MapLayer } from './ui/hud';
 import { BuildViz } from './ui/buildviz';
-import { MARK, markIcon, drawYou, drawCan, drawPin, drawSkater, strokeRoute, drawFlag, drawShop, drawLift, drawDraft, drawRadio, drawDoor, drawPlane, drawBoat, drawTrain, drawPhoto, drawFavour } from './ui/mapmarks';
+import { drawArrow, MARK, markIcon, drawYou, drawCan, drawPin, drawSkater, strokeRoute, drawFlag, drawShop, drawLift, drawDraft, drawRadio, drawDoor, drawPlane, drawBoat, drawTrain, drawPhoto, drawFavour } from './ui/mapmarks';
 import { Gangs, CREW_DICE } from './sim/gangs';
 import { GlassRoofs } from './game/glassroof';
 import { Secrets, NAMES, unseen } from './game/secrets';
@@ -371,6 +374,7 @@ hud.extras.route = () => route?.path ?? [];
 hud.extras.skaters = () => gangs?.dots() ?? [];
 hud.extras.radios = () => boomboxes?.dots() ?? [];
 hud.extras.photos = () => photos?.dots() ?? [];
+hud.extras.ways = () => city?.world.gates ?? [];
 hud.extras.favour = () => recruits?.marks() ?? [];
 hud.extras.goal = (p) => recruits?.goal(p) ?? null;
 hud.extras.shops = () => stores?.dots() ?? [];
@@ -421,6 +425,7 @@ const bigMap = h(`<div class="bigmap hidden"><div class="bmwrap">
       ${legendRow(markIcon((g, s) => drawShop(g, 15 * s, 26 * s, s * 1.2, '#ff2e88', 'S')), 'POWER-UP SHOP', 'STOP AT ITS DOOR TO TRADE', 'shops')}
       ${legendRow(markIcon((g, s) => drawDoor(g, 15 * s, 15 * s, s * 1.25)), 'WAY IN', 'A ROOM TO SKATE THROUGH', 'doors')}
       ${legendRow(markIcon((g, s) => { g.font = `${22 * s}px Bungee, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 5 * s; g.lineJoin = 'round'; g.strokeStyle = '#14082b'; g.strokeText('?', 15 * s, 16 * s); g.fillStyle = '#ffd23a'; g.fillText('?', 15 * s, 16 * s); }), 'SECRET ROOM', 'A LAMP AND AN ARROW', 'secrets')}
+      ${legendRow(markIcon((g, s) => drawArrow(g, 14 * s, 15 * s, s * 2, 0, '#2fd0ff')), 'WAY OUT', 'INTO THE SQUARE NEXT DOOR', 'ways')}
       ${legendRow(markIcon((g, s) => drawLift(g, 15 * s, 15 * s, s * 1.25)), 'LIFT', 'RIDE IT UP TO THE ROOF', 'lifts')}
       ${legendRow(markIcon((g, s) => drawDraft(g, 15 * s, 15 * s, s * 1.25)), 'UPDRAFT', 'THE GLIDER CLIMBS IN IT', 'drafts')}
       ${legendRow(markIcon((g, s) => { g.lineCap = 'round'; for (const [w, c] of [[8, '#14082b'], [4, '#ffc21a']] as [number, string][]) { g.strokeStyle = c; g.lineWidth = w * s * 0.8; g.beginPath(); g.moveTo(5 * s, 23 * s); g.lineTo(25 * s, 7 * s); g.stroke(); } }), 'HIGH ROUTE', 'WIRES AND BRIDGES', 'highway')}
@@ -495,6 +500,7 @@ function updateLegend() {
   set('doors', known ? `${known}` : null);
   set('secrets', secrets?.rooms.length ? `${secrets.found}/${secrets.rooms.length}` : null);
   { const n = (hi?.hoists.list.length ?? 0) + (city?.lifts.list.length ?? 0); set('lifts', n ? `${n}` : null); }
+  set('ways', city?.world.gates.length ? `${city.world.gates.length}` : null);
   set('drafts', hi?.drafts.list.length ? `${hi.drafts.list.length}` : null);
   set('highway', hi?.route.links.length ? `${hi.route.links.length}` : null);
   set('done', gr?.spots.length ? `${gr.done}/${gr.spots.length}` : null);
@@ -1365,6 +1371,7 @@ let abort: AbortController | null = null;
 let lostGpu = false;
 /** what moves that nothing else here keeps hold of, by name */
 let logNames: Record<string, unknown> = {};
+let gateways: Gateways | null = null;
 let here = { lat: 0, lon: 0, name: '' };
 
 const loadBox = gscreen.querySelector<HTMLElement>('.gload')!;
@@ -1440,7 +1447,7 @@ function applyTime() {
   sunlight?.sun(from);
   cast.sun(from, th.name === 'night' ? 0.32 : 0.46, th.name === 'night' ? 0x060420 : 0x160c40);
   city.setNight(th.night);
-  trains?.setNight(th.night); steam?.setNight(th.night); street?.setNight(th.night); flies?.setNight(th.night); weather?.setNight(th.night);
+  trains?.setNight(th.night); steam?.setNight(th.night); street?.setNight(th.night); flies?.setNight(th.night); weather?.setNight(th.night); gateways?.setNight(th.night);
   boats?.setNight(th.night);
   flights?.setNight(th.night);
   post.paperNight = th.night;
@@ -1460,6 +1467,7 @@ function teardown() {
   stores?.dispose(); stores = null;
   sights?.dispose(); sights = null;
   photos?.dispose(); photos = null; hud.ask = '';
+  gateways?.dispose(); gateways = null;
   showPeek(false);
   route?.save(); route = null; gangs = null; recruits?.dispose(); recruits = null;
   boomboxes?.dispose(); boomboxes = null; secrets = null;
@@ -1577,6 +1585,59 @@ interface Carry {
   power: ReturnType<PowerTrade['pack']> | null; cans: number;
   crew?: Mate[]; favour?: Owed | null;
   style: number; best: number; route: RouteRecorder | null; waypoint: { x: number; z: number } | null;
+  /** in from the square next door: where on the edge, and the way you were going */
+  cross?: { lat: number; lon: number; nx: number; nz: number };
+  /** back in the one you were leaving, after all */
+  back?: boolean;
+}
+/** what you'd have with you wherever you went next */
+function packUp(): Omit<Carry, 'pos' | 'facing'> {
+  return { foot: session!.player.foot, free: !!powers?.free, power: powers && !powers.free ? powers.pack() : null, cans: graffiti?.held ?? 3, ...recruits?.pack(), style: session!.styleTotal, best: session!.bestCombo, route: null, waypoint: null };
+}
+
+// ---- on into the next square (world/gateways.ts) ------------------------------------------------
+/** on the way from one to another: where from, and how things stood there, should you think better of it */
+let crossing: { from: Pick; back: Carry } | null = null;
+/** the squares you've skated through since you picked one: go back the way you came and it's the same one */
+const trail: Pick[] = [];
+/** the map of the one beyond a way out, fetched while you're still on your way to it */
+let ahead: { lat: number; lon: number; osm: Promise<OsmData>; stop: AbortController; wait: MapWait; state: Ahead } | null = null;
+function forgetAhead() { ahead?.stop.abort(); ahead = null; }
+/** the square beyond this way out: a mile on, or somewhere known if that's as good as the same place */
+function nextDoor(g: Gate): Pick {
+  const pr = city!.md.proj, lat = round5(pr.lat(g.nz * HALF * 2)), lon = round5(((pr.lon(g.nx * HALF * 2) + 540) % 360) - 180);
+  const known = [...trail, ...favorites.list(), ...PLACES].find((q) => apart(q.lat, q.lon, lat, lon) < 60);
+  return known ? { lat: round5(known.lat), lon: round5(known.lon), name: known.name } : { lat, lon, name: '' };
+}
+function lookAhead(g: Gate): Ahead {
+  const to = nextDoor(g);
+  if (!ahead || ahead.lat !== to.lat || ahead.lon !== to.lon) {
+    forgetAhead();
+    const stop = new AbortController(), wait = new MapWait(), a = ahead = { lat: to.lat, lon: to.lon, stop, wait, state: 'wait' as Ahead, osm: fetchOsm(to.lat, to.lon, () => {}, stop.signal, quickFirst() ? 'quick' : 'auto', wait) };
+    a.osm.then((osm) => { a.state = osm.elements.some((e) => { const t = (e as { tags?: Record<string, string> }).tags; return !!t && (!!t.highway || !!t.building); }) ? 'ready' : { no: 'there’s nothing that way but open country, or sea' }; },
+      () => { a.state = { no: navigator.onLine ? 'the map of it can’t be had just now' : 'you’re offline, and the map of it isn’t on this device' }; });
+  }
+  return ahead!.state;
+}
+/** over the line */
+function crossOver(g: Gate) {
+  if (mode !== 'play' || !session || !city) return;
+  const P = session.player, pr = city.md.proj, to = nextDoor(g), from: Pick = { lat: here.lat, lon: here.lon, name: here.name };
+  P.bankCombo(session);
+  const kit = packUp(), way = new THREE.Vector3(g.x - g.nx * 9, g.y, g.z - g.nz * 9);
+  const back: Carry = { ...kit, pos: way, facing: Math.atan2(-g.nx, -g.nz), waypoint: hud.waypoint ? { ...hud.waypoint } : null, back: true };
+  const carry: Carry = { ...kit, pos: way, facing: Math.atan2(g.nx, g.nz), cross: { lat: pr.lat(g.z), lon: pr.lon(g.x), nx: g.nx, nz: g.nz } };
+  if (!trail.some((q) => q.lat === from.lat && q.lon === from.lon)) { trail.push(from); if (trail.length > 40) trail.shift(); }
+  const kept = ahead; ahead = null;
+  backToGlobe();
+  ahead = kept; crossing = { from, back };
+  pickName = to.name;
+  void startSkate(to, false, carry);
+}
+/** a load called off: to the globe, or (between two squares) back where you were */
+function quitLoad() {
+  const c = crossing; backToGlobe(); if (!c) return;
+  pickName = c.from.name; void startSkate(c.from, false, c.back);
 }
 /** swap the quick map for the full one, just downloaded: the same square again, with you where you were */
 function switchToFullMap() {
@@ -1629,6 +1690,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
   bare ||= !!presetAt(p.lat, p.lon)?.bare;
   audio?.resume();
   mode = 'loading';
+  loadCancel.textContent = crossing ? 'TURN BACK' : 'CANCEL';
   if (huntPick && (huntPick.lat !== p.lat || huntPick.lon !== p.lon)) arrive = null;
   huntPick = null;
   // the build blocks the main thread for seconds at a time: queue the music well ahead meanwhile
@@ -1663,10 +1725,12 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     const fixture = /^dev\/[\w-]+\.json$/.test(q.get('osm') ?? '') ? q.get('osm') : null;
     if (fixture) osm = await (await fetch(fixture, { signal })).json();
     else {
-      const wait = new MapWait();
+      // (it may be on its way already: you've just come through from next door)
+      const a = ahead && ahead.lat === p.lat && ahead.lon === p.lon ? ahead : null, wait = a?.wait ?? new MapWait();
+      if (a) signal.addEventListener('abort', () => a.stop.abort()); else forgetAhead();
       busy.watch(wait);
-      osm = await fetchOsm(p.lat, p.lon, (m) => status(m), signal, carry ? 'auto' : q.get('src') === 'tiles' ? 'tiles' : quickFirst() ? 'quick' : 'auto', wait);
-      busy.stop();
+      osm = a ? await a.osm : await fetchOsm(p.lat, p.lon, (m) => status(m), signal, carry && !carry.cross ? 'auto' : q.get('src') === 'tiles' ? 'tiles' : quickFirst() ? 'quick' : 'auto', wait);
+      busy.stop(); ahead = null;
     }
     // the buildings the map hasn't got, traced from the air (on their way since the map was asked for)
     const filled = !fixture && await fillHouses(osm, p.lat, p.lon, signal);
@@ -1708,7 +1772,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     }
     // which country (and so which regional character): the grid is a chunk of its own, fetched once
     await loadCountries();
-    const c = await buildCity(md, terrain, { carried: (['leaves', 'autumn', 'petals', 'snow', 'seeds'] as const).find((k) => k === q.get('drift')), detail: settings.quality ? 1 : 0.6, texSize: settings.quality ? 4096 : GPU.safe ? 1024 : 2048, sunDir: DAYSKY.sunDir, sunlit: !GPU.safe, split: detailDist() < Infinity, lean: settings.lean, ring, interiors: settings.rooms }, (pp, m) => { status(m, 0.35 + pp * 0.55); viz.activate(pp < 0.1 ? 'water' : pp < 0.4 ? 'buildings' : pp < 0.65 ? 'streets' : pp < 0.75 ? 'trees' : 'skate'); });
+    const c = await buildCity(md, terrain, { enter: carry?.cross ? { x: md.proj.x(carry.cross.lon), z: md.proj.z(carry.cross.lat) } : null, carried: (['leaves', 'autumn', 'petals', 'snow', 'seeds'] as const).find((k) => k === q.get('drift')), detail: settings.quality ? 1 : 0.6, texSize: settings.quality ? 4096 : GPU.safe ? 1024 : 2048, sunDir: DAYSKY.sunDir, sunlit: !GPU.safe, split: detailDist() < Infinity, lean: settings.lean, ring, interiors: settings.rooms }, (pp, m) => { status(m, 0.35 + pp * 0.55); viz.activate(pp < 0.1 ? 'water' : pp < 0.4 ? 'buildings' : pp < 0.65 ? 'streets' : pp < 0.75 ? 'trees' : 'skate'); });
     viz.setSkate(c.world.allRails.filter((r) => r.name !== 'roof edge' && r.name !== 'train track'), c.kit.spots);
     if (!q.has('bot') && !landing) await viz.finish();
     if (signal.aborted) return;
@@ -1831,12 +1895,16 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     let back = '';
     if (powers && kept) {
       if (kept.had) powers.unpack(kept.had.power);
-      else if (!carry) {
+      else if (!carry || carry.cross) {
         // walls already yours, from before points were kept or from a square that overlaps this one: they still count
         const pts = graffiti.spots.reduce((n, s) => n + (s.tagged ? TAG_POINTS[s.kind] * s.mult : 0), 0);
         powers.points = powers.earned = pts;
       }
-      if (carry?.power) powers.unpack(carry.power);
+      // (next door: what you've with you, and whatever you'd earned there before)
+      if (carry?.power && carry.cross) {
+        const a = carry.power, b = powers.pack(), owned = [...new Set([...a.owned, ...b.owned])];
+        powers.unpack({ ...a, points: Math.max(a.points, b.points), earned: Math.max(a.earned, b.earned), owned, equipped: owned.filter((id) => (a.owned.includes(id) ? a.equipped : b.equipped).includes(id)), ladders: Math.max(a.ladders, b.ladders) });
+      } else if (carry?.power) powers.unpack(carry.power);
       if (!carry && !free && powers.points) back = `welcome back · ${powers.points} pts`;
       if (free) powers.unlockAll();
       powers.onChange = saveProgress;
@@ -1926,7 +1994,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     // getting the crews to ride with you
     {
       const ss = session, gr = graffiti, had = { lock: false }; asks.crew = asks.photo = '';
-      recruits = new Recruits(c, gangs, gr, photos, hud.root, { lat: p.lat, lon: p.lon, seed: seedFor(p.lat, p.lon) }, free, carry ? { crew: carry.crew, favour: carry.favour } : kept?.had ?? null, kept?.had ?? null, {
+      recruits = new Recruits(c, gangs, gr, photos, hud.root, { lat: p.lat, lon: p.lon, seed: seedFor(p.lat, p.lon) }, free, carry?.cross ? { crew: [...carry.crew ?? [], ...(kept?.had?.crew ?? []).filter((m) => !carry.crew?.some((o) => o.id === m.id)).map((m) => ({ ...m, on: false }))], favour: kept?.had?.favour } : carry ? { crew: carry.crew, favour: carry.favour } : kept?.had ?? null, kept?.had ?? null, {
         met: (m, before) => { if (guide?.befriend(m, before)) stamps.add(m.name, `${guide.friends.length}`, true); },
         take: shotFrom,
         prompt: (html) => { asks.crew = html; hud.ask = html || asks.photo; },
@@ -1956,7 +2024,13 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     session.actors.push(secrets, traffic, trains, boats, flights, c.venues.fleet, c.high.hoists, c.lifts, crowd, fauna, flocks, steam, flies, weather, graffiti, clutter, locals, districts, new GlassRoofs(c.world), ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, boomboxes, sights, gapScorer);
     // how high your arms will take you on foot
     { const line = new ReachLine(), ss = session; scene.add(line.mesh); session.actors.push(line); ss.player.onSpent = () => { input.rumble(0.4, 160); hud.hint('<b>AS HIGH AS YOUR ARMS GO</b> along, down or jump off', 3); }; }
-    logNames = { secrets, trains, boats, flocks, steam, flies, gapScorer, districts };
+    // the ways out, into the squares round about
+    gateways = new Gateways(c.world.gates, hud.root, seedFor(p.lat, p.lon), {
+      ahead: lookAhead, stay: () => { if (ahead?.state !== 'ready') forgetAhead(); }, go: (g) => setTimeout(() => crossOver(g), 0),
+      hint: (h) => hud.hint(h, 5), sfx: (n, v, r) => audio?.fx(n as Parameters<AudioEngine['fx']>[0], v, r),
+    });
+    scene.add(gateways.group); session.actors.push(gateways);
+    logNames = { gateways, secrets, trains, boats, flocks, steam, flies, gapScorer, districts };
     if (painters) { session.actors.push(painters); scene.add(painters.group); }
     if (babble) {
       const ch = chatter = new Chatter(babble, crowd);
@@ -2013,10 +2087,16 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     }
     // (rebuilt on the full map: back to where you were, with what you had)
     if (carry) {
-      session.player.spawn(session.standNear(carry.pos), carry.facing);
+      // (in from next door: out of the tunnel, if there's one there, or just inside the edge)
+      const X = carry.cross, way = X && gateways?.gates.find((g) => g.entry), rx = X ? md.proj.x(X.lon) - X.nx * -9 : 0, rz = X ? md.proj.z(X.lat) - X.nz * -9 : 0, lim = HALF - 9;
+      if (way) { gateways!.came = way; carry.pos.set(way.x + way.nx * 20, way.y, way.z + way.nz * 20); session.player.spawn(carry.pos.clone(), carry.facing); }
+      else {
+        if (X) { const x = Math.max(-lim, Math.min(lim, rx)), z = Math.max(-lim, Math.min(lim, rz)); carry.pos.set(x, c.world.groundAt(x, z), z); }
+        session.player.spawn(session.standNear(carry.pos), carry.facing);
+      }
       session.camera.snapBehind(session.player);
       if (carry.foot) session.player.startOnFoot();
-      session.styleTotal = carry.style; session.bestCombo = carry.best;
+      session.styleTotal = X ? Math.max(carry.style, kept?.had?.style ?? 0) : carry.style; session.bestCombo = X ? Math.max(carry.best, kept?.had?.best ?? 0) : carry.best;
       graffiti.held = carry.cans;
     } else if (kept?.had) {
       session.styleTotal = kept.had.style; session.bestCombo = kept.had.best;
@@ -2081,10 +2161,11 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     prof.mark('minimap');
     if (q.has('prof')) console.log(prof.report());
     hud.setPlace(here.name, p.lat, p.lon);
-    mode = 'play'; if (settings.log) logOn(true);
+    mode = 'play'; crossing = null; if (settings.log) logOn(true);
     let shotSent: Hunt | null = null;
     setLink(p.lat, p.lon, here.name);
-    if (!carry) {
+    if (carry?.cross && !carry.foot) { const v = session.player.vel; v.x = Math.sin(carry.facing) * 8; v.z = Math.cos(carry.facing) * 8; }
+    if (!carry || carry.cross) {
       const a = arrive, md1 = c.md; arrive = null; shotSent = a?.shot ?? null;
       if (a?.way) setWaypoint({ x: md1.proj.x(a.way.lon), z: md1.proj.z(a.way.lat) });
       huntsHere = [];
@@ -2101,7 +2182,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     touchSide();
     walkman?.show(true);
     if (walkman) { const was = walkman.playing; if (!carry) walkman.shuffleFor(region.id); if (!was) walkman.play(); }
-    if (carry && !osm.fromTiles) say('FULL MAP', '#b4ff3a', '', 'chat');
+    if (carry && !carry.cross && !carry.back && !osm.fromTiles) say('FULL MAP', '#b4ff3a', '', 'chat');
     else say(here.name.split(',')[0].toUpperCase(), '#ffd400', back, 'win');
     // on the quick map: say so, and keep trying for the full one (?src=tiles asked for it: don't)
     if (osm.fromTiles) fullMap = new FullMapWatch(p.lat, p.lon, hud.voice.el, q.get('src') !== 'tiles' && !quickFirst(), !settings.quick, () => input.lastDevice, switchToFullMap, () => { if (paused && menuPage === 'main') { buildMenu('main'); drawMenu(); } });
@@ -2117,6 +2198,8 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     loadFill.style.transform = 'scaleX(0)';
     loadErr.innerHTML = `${(e as Error).message || 'Something went wrong loading this square.'}<br/><button class="chip retry">TRY AGAIN</button><button class="chip back">BACK TO THE GLOBE</button>`;
     loadErr.querySelector('.back')!.addEventListener('click', backToGlobe);
+    // (half way between two squares: there's the one you came from, too)
+    if (crossing) { const b = document.createElement('button'); b.className = 'chip'; b.textContent = 'GO BACK WHERE I WAS'; b.addEventListener('click', quitLoad); loadErr.querySelector('.back')!.before(b); }
     loadErr.querySelector('.retry')!.addEventListener('click', () => void startSkate(p, bare, carry));
     if (e instanceof BareLand) {
       loadMsg.textContent = 'NO STREETS HERE';
@@ -2137,9 +2220,9 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
  */
 let globeArmed = true;
 // stop a load half way and go back to the select screen (the half-built square is dropped)
-loadCancel.addEventListener('click', () => { if (mode === 'loading') backToGlobe(); });
+loadCancel.addEventListener('click', () => { if (mode === 'loading') quitLoad(); });
 function backToGlobe() {
-  globeArmed = false;
+  globeArmed = false; crossing = null; forgetAhead();
   input.consumeEdges();
   globe.locked = false;
   speedFx.speed = 0; speedFx.update(0);

@@ -884,3 +884,11 @@ body.on-foot :is(.b-boost, .b-mag, .b-ladder, .b-rocket) { display: none; }
 /* (a word with one of the crews: their picture stands up) */
 .rccard .pqpol { width: min(290px, 34vw, 62vh); }
 .rccard .pqside small { margin-top: 2px; }
+
+/* on your way out of the square (world/gateways.ts) */
+.gwbox { position: absolute; left: 50%; top: 15%; transform: translateX(-50%) skewX(-6deg); width: min(430px, 62vw); padding: 10px 18px 11px; text-align: center; background: var(--ink); border: 3px solid var(--gw, var(--cya)); box-shadow: 5px 5px 0 rgba(20,8,43,.5); pointer-events: none; }
+.gwbox b { display: block; font-weight: normal; font-family: var(--block); font-size: clamp(15px, 2.1vw, 22px); line-height: 1.15; color: var(--cream); }
+.gwbox small { display: block; margin-top: 7px; font-family: var(--mono); font-size: clamp(8px, 1vw, 10.5px); line-height: 1.5; text-transform: uppercase; color: var(--gw, var(--cya)); }
+.gwbar { height: 12px; margin-top: 9px; border: 2px solid var(--cream); } .gwbar i { display: block; height: 100%; background: var(--gw, var(--cya)); transform-origin: left; transform: scaleX(0); }
+.gwbox.no { border-color: #ff4d2e; } .gwbox.no small { color: #ff9a80; } .gwbox.no .gwbar { display: none; }
+.app-paused .gwbox { visibility: hidden; }

@@ -67,6 +67,8 @@ export function ledge(w: World, p: THREE.Vector3, mx: number, mz: number): WallS
   let d = 0.05; while (d < 0.85 && up(d) - p.y <= PHYS.stepHeight) d += 0.05;
   if (d >= 0.85) return null;
   let x = p.x + mx * d, z = p.z + mz * d;
+  // (the edge of the square isn't a wall)
+  if (!w.within(x, z)) return null;
   if (!w.wallNormal(x - mx * 0.1, z - mz * 0.1, p.y, n2, 0.4, PHYS.stepHeight)) n2.set(-mx, -mz);
   if (n2.x * mx + n2.y * mz > -0.35) return null;
   const into = (k: number, along = 0) => w.groundAt(x - n2.x * k - n2.y * along, z - n2.y * k + n2.x * along, p.y);

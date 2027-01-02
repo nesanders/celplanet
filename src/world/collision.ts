@@ -176,6 +176,9 @@ export interface FacadePiece { x: number; z: number; ux: number; uz: number; hu:
 /** a column of rising air: the glider climbs in it, up to y1 */
 export interface Updraft { x: number; z: number; r: number; y0: number; y1: number; climb: number }
 
+/** a way out of the square: where it meets the edge and which way that faces, half how wide it is, its floor, how long it is and how high */
+export interface Gate { x: number; z: number; nx: number; nz: number; hw: number; y: number; len: number; high: number; side: 'NORTH' | 'EAST' | 'SOUTH' | 'WEST'; name: string; /** the one you came in by */ entry: boolean }
+
 export class World {
   updrafts: Updraft[] = [];
   /** strips of floor that carry you along (escalators): the part of `on` between v0 and v1, which way, and how fast */
@@ -241,6 +244,18 @@ export class World {
   readonly surfaces: Grid<Surface>;
   readonly railGrid: Grid<Rail>;
   readonly wallGrid: Grid<WallSeg>;
+  /** ways out through the edge: each a stretch of level road past it (gateways.ts) */
+  gates: Gate[] = [];
+  /** the one a place outside the square is in, if it is; `pad`: or as near as that to its sides */
+  gateAt(x: number, z: number, pad = 0): Gate | null {
+    for (let i = 0; i < this.gates.length; i++) {
+      const g = this.gates[i], dx = x - g.x, dz = z - g.z, d = dx * g.nx + dz * g.nz;
+      if (d >= -pad && d <= g.len + pad && Math.abs(dx * g.nz - dz * g.nx) <= g.hw + pad) return g;
+    }
+    return null;
+  }
+  /** is there any ground there at all? */
+  within(x: number, z: number) { return (Math.abs(x) <= this.half && Math.abs(z) <= this.half) || !!this.gateAt(x, z); }
   /** rails and walls near the focus point (what the skater checks each step) */
   rails: Rail[] = [];
   walls: WallSeg[] = [];
@@ -475,7 +490,7 @@ export class World {
    */
   groundAt(x: number, z: number, y = Infinity): number {
     const hw = this.half;
-    if (x < -hw || x > hw || z < -hw || z > hw) return this.terrain.at(x, z) + 80;
+    if (x < -hw || x > hw || z < -hw || z > hw) { const g = this.gates.length ? this.gateAt(x, z) : null; return g ? g.y : this.terrain.at(x, z) + 80; }
     let h = this.terrainAt(x, z);
     const cell = this.surfaces.at(x, z);
     for (let i = 0; i < cell.length; i++) {
@@ -498,7 +513,7 @@ export class World {
    */
   ceilingAt(x: number, z: number, y: number): number {
     let c = Infinity;
-    if (x < -this.half || x > this.half || z < -this.half || z > this.half) return c;
+    if (x < -this.half || x > this.half || z < -this.half || z > this.half) { const g = this.gates.length ? this.gateAt(x, z) : null; return g ? g.y + g.high : c; }
     const cell = this.surfaces.at(x, z);
     for (let i = 0; i < cell.length; i++) {
       const s = cell[i];

@@ -34,6 +34,7 @@ import { buildBillboards } from './billboards';
 import { buildScaffolds } from './scaffold';
 import { buildStreetWorks } from './streetworks';
 import { buildBanners } from './banners';
+import { edgeFence, gatesOf } from './gateways';
 import { buildSkateKit, SkateKit } from './skatekit';
 import { buildRoughness, ROUGH_CELL } from './surfaces';
 import { toon } from '../render/toon';
@@ -92,6 +93,8 @@ function stripeTex(draw: (g: CanvasRenderingContext2D) => void, w = 64, h = 64) 
 
 export async function buildCity(md: MapData, terrain: Terrain, opts: {
   detail: number; texSize: number; sunDir: THREE.Vector3;
+  /** you're coming in from the square next door, here */
+  enter?: { x: number; z: number } | null;
   /** keep small things apart, in squares, so they can be hidden past a detail distance (more draw calls up close, far fewer in all) */
   split?: boolean;
   /** there's real sunlight (render/sunlight.ts): no shadows painted on the ground */
@@ -178,7 +181,7 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
   const ground = await steps(terrainMeshes(world, tex, nearGround, 8, quays.caps));
   group.add(ground.group);
   prof.mark('terrain mesh');
-  group.add(dioramaEdge(world, !opts.ring));
+  group.add(dioramaEdge(world));
   prof.mark('edge');
   const ring = opts.ring ? sketchRing(world, opts.ring, buildings.infos, opts.sunDir) : null;
   if (ring) group.add(ring.mesh);
@@ -267,6 +270,9 @@ export async function buildCity(md: MapData, terrain: Terrain, opts: {
     }
   }
   spawn.y = world.groundAt(spawn.x, spawn.z);
+  // the ways out of it, and a fence round the rest
+  world.gates = gatesOf(md, world, opts.enter);
+  if (!opts.ring) group.add(edgeFence(world, world.gates));
   prof.mark('spawn');
   const stats: Record<string, number> = {
     buildings: md.buildings.length, roads: md.roads.length, trees: props.trees, rails: world.allRails.length, ...kit.counts, ...features.counts, ...parks.counts, playgrounds: md.playgrounds.length, ...play.counts, ...venues.counts, ...field.counts, ...high.counts, interiors: interiors?.rooms.length ?? 0, signs: signs.count, blades: signs.blades, billboards: boards.count, screens: boards.screens, scaffolds: scaffolds.count, works: street.works, foodTrucks: street.foodTrucks, movers: street.movers, docks: street.docks, banners: banners.count, quays: quays.count, mendPromoted: mended.promoted + mended.railPromoted, mendJoined: mended.joined + mended.railJoined, crossings, overRoads,

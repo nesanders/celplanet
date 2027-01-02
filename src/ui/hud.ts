@@ -21,8 +21,10 @@ export const SPOT_COLS = { tag: MARK.tag, piece: MARK.piece, roof: MARK.roof };
 /** the kinds of thing on the street map that can be shown or hidden, and whether they are to begin with */
 export const MAP_LAYERS = {
   tag: true, piece: true, roof: true, crown: true, shops: true, flag: true, route: true,
-  cans: false, high: false, done: false, skaters: false, radios: false, doors: false, secrets: false, lifts: false, drafts: false, highway: false, lines: false, trains: false, boats: false, planes: false, photos: false,
+  cans: false, high: false, done: false, skaters: false, radios: false, doors: false, secrets: false, lifts: false, drafts: false, highway: false, lines: false, trains: false, boats: false, planes: false, photos: false, ways: false,
 };
+/** the ways out, each side of the square in its own paint */
+const WAYS: Record<string, string> = { NORTH: '#2fd0ff', EAST: '#ffc400', SOUTH: '#ff3d9a', WEST: '#7be04a' };
 /** and the kinds of ground under them */
 export const MAP_GROUND = { major: true, street: true, path: true, building: true, park: true, water: true, plaza: true, coaster: true };
 export type MapLayer = keyof typeof MAP_LAYERS | keyof typeof MAP_GROUND;
@@ -52,6 +54,8 @@ export interface MapExtras {
   radios?: () => { x: number; z: number }[];
   /** people with a photo hunt to give */
   photos?: () => { x: number; z: number }[];
+  /** ways out into the squares round about */
+  ways?: () => { x: number; z: number; nx: number; nz: number; side: string }[];
   /** where a favour's to be done, and the nearest of those */
   favour?: () => { x: number; z: number; col: string }[];
   goal?: (p: { x: number; z: number }) => { x: number; z: number; col: string } | null;
@@ -513,6 +517,7 @@ export class HUD {
     // other skaters
     if (show('skaters')) for (const o of this.extras.skaters?.() ?? []) { if (!inKnown(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawSkater(g, x, y, ms, o.col); }
     if (show('photos')) for (const o of this.extras.photos?.() ?? []) if (inKnown(o.x, o.z)) { const [x, y] = P(o.x, o.z); drawPhoto(g, x, y, ms * 1.1); }
+    if (show('ways')) for (const o of this.extras.ways?.() ?? []) { const [x, y] = P(o.x - o.nx * 14, o.z - o.nz * 14); drawArrow(g, x, y, ms * 2.2, Math.atan2(o.nz, o.nx), WAYS[o.side]); }
     for (const o of this.extras.favour?.() ?? []) { const [x, y] = P(o.x, o.z); drawFavour(g, x, y, ms * 1.25, o.col); }
     if (show('radios')) for (const o of this.extras.radios?.() ?? []) { if (!inKnown(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawRadio(g, x, y, ms * 1.1, MARK.radio); }
     if (show('shops')) for (const o of this.shopsKnown(s)) { if (!inView(o.x, o.z)) continue; const [x, y] = P(o.x, o.z); drawShop(g, x, y, ms * 1.15, o.col, o.glyph); }
@@ -765,6 +770,8 @@ export class HUD {
         if (Math.abs(o.x - p.pos.x) > span * 0.6 || Math.abs(o.z - p.pos.z) > span * 0.6 || !this.known(o.x, o.z)) continue;
         this.upright(g, (o.x - p.pos.x) * k, (o.z - p.pos.z) * k, s.camera.yaw, 1 / scale, 'photo', (g) => drawPhoto(g, 0, 0, 1.35));
       }
+      // (at the very rim of the square: an arrow out)
+      for (const o of this.extras.ways?.() ?? []) { if (Math.abs(o.x - p.pos.x) > span * 0.6 || Math.abs(o.z - p.pos.z) > span * 0.6) continue; g.save(); g.translate((o.x - p.pos.x - o.nx * 8) * k, (o.z - p.pos.z - o.nz * 8) * k); g.scale(1 / scale, 1 / scale); drawArrow(g, 0, 0, 2.4, Math.atan2(o.nz, o.nx), WAYS[o.side]); g.restore(); }
       for (const o of this.shopsKnown(s)) {
         if (Math.abs(o.x - p.pos.x) > span * 0.6 || Math.abs(o.z - p.pos.z) > span * 0.6) continue;
         this.upright(g, (o.x - p.pos.x) * k, (o.z - p.pos.z) * k, s.camera.yaw, 1 / scale, `shop ${o.col} ${o.glyph}`, (g) => drawShop(g, 0, 0, 1.5, o.col, o.glyph));
