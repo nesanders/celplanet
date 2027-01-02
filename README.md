@@ -921,7 +921,9 @@ an icon. Every wall you've hit shows your current tag.
   viaduct (`bridge=viaduct`, Tokyo's Ginza line) are no longer mistaken for tunnels.
 - **Sharp ground** (`NearGround` in `src/world/ground.ts`): the whole square is painted once into
   one texture, and a 3×3 ring of 120 m tiles around the skater is repainted at about 10 px/m a
-  slice at a time as you move, so kerbs, markings and paving stay crisp underfoot.
+  slice at a time as you move, so kerbs, markings and paving stay crisp underfoot. A worker does the
+  painting (`src/world/groundworker.ts`, out of `groundart.ts`) and sends back the dots, smaller copies and
+  all; where there can't be one (`?inkworker=0`), it's done here.
 - **Street clutter** (`src/sim/clutter.ts`): 31 kinds of object, placed from OSM points (benches,
   bins, hydrants, bollards, post boxes, vending machines, phones, bike parking, café terraces,
   shops, markets, recycling, bus stops) and scattered along pavements, footways and parks with a
@@ -1622,7 +1624,8 @@ each part of a frame took here and (where the browser lets it be read) on the GP
 were and what was going on; and a line for every frame that stuck, with what took longest. It's kept in a store
 of its own on the device, an hour and a half of it, and goes nowhere by itself: SAVE THE LOG hands over a text
 file (`src/core/perflog.ts`). `node tools/readlog.mjs log.txt` says what's in one: what goes with the slow
-seconds, the slowest places, and the frames that stuck.
+seconds, the slowest places, and the frames that stuck. Each row also times the same small sum, so a phone
+that's slow for reasons of its own can be told from a game that's asking too much.
 
 Profiled with a dense square (République, Paris) in software GL, where the cost of each part is easy
 to see; the frame went from about 426 ms to 234 ms there, and the simulation from 1.5 to 0.8 ms:
@@ -1731,7 +1734,9 @@ Square, software GL):
   enough to show it. If a drop doesn't speed things up (the CPU is the limit) the pixels go back and
   it waits, twice as long each time, before trying again. A size that turned out too much is
   remembered (30 s, then twice as long each time), so it doesn't climb into the same wall over and
-  over. Off in headless test runs unless `?dynres=1`.
+  over. Off in headless test runs unless `?dynres=1`. Frames that are long because this thread was
+  busy don't count against the pixels, nor do a few that stuck: the middle half of each second's
+  are what it goes by.
 - **Even pacing** (also `dynres.ts`, on any screen): a device that's well short of the screen's rate
   and can't get there with fewer pixels draws on every second (third...) refresh instead, because 42
   frames a second on a 60 Hz screen come out uneven and look worse than a steady 30. It tries the
@@ -1751,7 +1756,8 @@ Square, software GL):
   they're on the GPU (16 MB each at 2048 px); mobile Safari caps what all canvases may hold.
 
 - **No sudden work.** The sharp ground tiles are painted, and sent with their mip levels, a strip a
-  frame (a tile used to be one 5.6 MB upload on HIGH and a rebuild of the whole atlas's mips). What
+  frame (a tile used to be one 5.6 MB upload on HIGH and a rebuild of the whole atlas's mips). With the worker
+  painting them, skating over tile after tile takes this thread 36 ms in all, where it took 679. What
   hasn't been seen yet goes to the GPU while loading (`sendRest` in `src/render/cull.ts`), not in the
   frame it comes into view. When a frame is long only the skater is stepped twice, not the world.
 - **Less garbage** (a collection is a hitch): the minimap keeps a short list of what's near, sorts
@@ -1816,7 +1822,8 @@ triangles a frame) and memory (a 462 MB heap after garbage collection).
   to reload the same square; if the graphics went while they were in use (not while the page was in
   the background), LIGHT GRAPHICS comes on in the settings (smaller textures, nearer view and detail
   distances, no cast shadows), and if that wasn't enough ROOMS IN WINDOWS goes off. The globe's texture
-  is 4096 px wide on phones and tablets, 8192 px elsewhere, and is off the GPU while you skate.
+  is 4096 px wide on phones and tablets, 8192 px elsewhere, and is off the GPU while you skate
+  (or packed, a quarter of the size, where there's packing).
   `?safe=0|1` and `?windows=0|1` pick for a test.
 - **Textures packed by the phone itself** (`src/render/squeeze.ts`): everything here is painted as the
   square loads, so there are no packed textures to download. A shader works out the 16 bytes of each
@@ -1845,6 +1852,18 @@ triangles a frame) and memory (a 462 MB heap after garbage collection).
   index, so what's too small to see is left out by stopping short. Nothing's put in order as you go any more,
   which had meant sending the GPU the roofs' index again each time. The ground has five levels of detail, not
   two. Athens at MEDIUM: 510k triangles in the middling place and 1,087k in the worst, now 369k and 599k.
+- **Behind the houses, over the hill** (`src/render/horizon.ts`, where the city's gathered; `?horizon=0|1`): each
+  time the camera's gone a metre or so, a skyline's worked out round it: for each of 180 ways and 37 distances,
+  how steeply up what's nearer goes, from the ground's shape and the plain solid buildings (`opaque` in
+  `src/world/buildings.ts`: no rooms inside, nothing on legs). Pieces and squares of the city that don't come up
+  over it aren't drawn. All of it errs towards drawing. The nine views in Athens with most in them, at FAR: 507k
+  triangles to 257k on average. `tools/perf/horizon.cjs` draws the same frames of play with and without it and
+  compares them.
+- **Loading in less room**: a phone that runs short of memory as a square loads is slow for a minute after, with
+  everything taking several times as long. Big arrays are handed back the moment they're done with rather than
+  when the collector gets round to it (`freeNow` in `src/core/free.ts`), and with MEMORY SAVER the city's shapes
+  and textures go to the GPU as soon as it's built, before the crowd, the traffic and the graffiti are made.
+  Athens: 1,112 MB for the page at most, now 892, and from 982 to 600 in the last stretch before play.
 - **Room for who's there**: the crowd's buffers start with room for 48 of each part and grow
   (`fits` in `src/sim/crowd.ts`); room for everybody in town under every kind of hat was 13 MB, twice.
   The canvases things were painted on are let go of with MEMORY SAVER.
