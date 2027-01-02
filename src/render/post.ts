@@ -121,33 +121,40 @@ export class Post {
         tDiffuse: { value: null }, tDepth: { value: null }, tBloom: { value: null },
         uTexel: { value: new THREE.Vector2() }, uInk: { value: 1 }, uNear: { value: 0.1 }, uFar: { value: 1500 },
         uBloom: { value: 0.4 }, uEdges: { value: 1 }, uFilter: { value: 0 }, uUseBloom: { value: 1 }, uHype: { value: 0 }, uTime: { value: 0 }, uDebug: { value: 0 },
-        uPaper: { value: 0 }, uPaperNight: { value: 0 }, uKeep: { value: new THREE.Vector3() }, uUnproject: { value: new THREE.Matrix4() }, uThin: { value: 0 },
+        uPaper: { value: 0 }, uPaperNight: { value: 0 }, uKeep: { value: new THREE.Vector3() }, uUnproject: { value: new THREE.Matrix4() },
         ...WET, uProject: { value: new THREE.Matrix4() }, uEye: { value: new THREE.Vector3() }, uSkyIn: { value: this.skyIn },
       },
       vertexShader: FS_VERT,
       fragmentShader: /* glsl */ `
-        uniform sampler2D tDiffuse, tDepth, tBloom;
+        uniform mediump sampler2D tDiffuse, tBloom; uniform highp sampler2D tDepth;
         uniform vec2 uTexel; uniform float uInk; uniform float uNear, uFar, uBloom, uEdges, uUseBloom, uHype, uTime, uDebug, uFilter;
-        uniform float uPaper, uPaperNight, uThin; uniform vec3 uKeep; uniform mat4 uUnproject;
+        uniform float uPaper, uPaperNight; uniform vec3 uKeep; uniform mat4 uUnproject;
         varying vec2 vUv;
         float lin(float d) { float z = d * 2.0 - 1.0; return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear)); }
         float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
-        vec3 sat(vec3 c, float s) { float l = dot(c, vec3(0.299, 0.587, 0.114)); return mix(vec3(l), c, s); }
+        mediump vec3 sat(mediump vec3 c, mediump float s) { mediump float l = dot(c, vec3(0.299, 0.587, 0.114)); return mix(vec3(l), c, s); }
+        #ifdef PUDDLES
         ${MIRROR_GLSL}
+        #endif
         void main() {
-          vec4 px = texture2D(tDiffuse, vUv); vec3 col = px.rgb;
+          mediump vec4 px = texture2D(tDiffuse, vUv); mediump vec3 col = px.rgb;
           if (any(isnan(col)) || any(isinf(col))) col = vec3(0.0);
           // --- what's in the puddles (wet.ts)
+          #ifdef PUDDLES
           if (uWet.y > 0.0 && abs(px.a - ${PUDDLE_ALPHA.toFixed(2)}) < 0.02) col = mirror(col, vUv, texture2D(tDepth, vUv).r);
+          #endif
           // --- the last metres of the square turn to paper, meeting the sketch past the edge
-          if (uPaper > 0.5) {
+          #ifdef EDGE
+          {
             float dz = texture2D(tDepth, vUv).r;
             if (dz < 1.0) {
               vec4 w = uUnproject * vec4(vec3(vUv, dz) * 2.0 - 1.0, 1.0);
               vec2 p = abs(w.xz / w.w);
               float d = max(p.x, p.y) - uPaper;
-              float k = d > 0.02 ? 0.0 : smoothstep(-7.5, -0.4, d);
+              // (which is next to none of the picture)
+              if (d > -7.5 && d <= 0.02) {
+              float k = smoothstep(-7.5, -0.4, d);
               // the paper comes through in slanted dabs of the brush that grow until they meet
               vec3 q = w.xyz / w.w;
               vec2 g = vec2((q.x + q.z + q.y) * 2.6, (q.x - q.z + q.y) * 0.45);
@@ -160,8 +167,10 @@ export class Post {
               // (water meets the pale wash it has past the edge)
               paper = mix(paper, mix(vec3(0.62, 0.74, 0.74), vec3(0.08, 0.115, 0.29), uPaperNight), smoothstep(0.25, 0.5, (col.b - col.r) / max(col.b, 0.02) - 0.35) * smoothstep(0.1, 0.25, (col.g - col.r) / max(col.b, 0.02)));
               col = mix(col, paper * mix(0.45 + 0.55 * smoothstep(0.0, 0.3, lm), 1.0, k * k * 0.9), k);
+              }
             }
           }
+          #endif
           // --- ink edges from depth discontinuities (relative, so far objects still get lines)
           if (uEdges > 0.5) {
             // the ink is sampled a little wider on big screens, so lines keep a brush weight
@@ -177,31 +186,34 @@ export class Post {
             float e = smoothstep(0.035, 0.07, lap) * 0.85 + smoothstep(0.05, 0.12, sil);
             e *= 1.0 - smoothstep(70.0, 420.0, d0); // lines lighten with distance, and are gone in the haze
             // thin track and trusses would be all line from afar: theirs fade much sooner
-            if (uThin > 0.5 && e > 0.0) {
+            #ifdef THIN
+            if (e > 0.0) {
               float a = min(texture2D(tDiffuse, vUv).a, min(min(texture2D(tDiffuse, vUv - vec2(tx.x, 0.0)).a, texture2D(tDiffuse, vUv + vec2(tx.x, 0.0)).a), min(texture2D(tDiffuse, vUv + vec2(0.0, tx.y)).a, texture2D(tDiffuse, vUv - vec2(0.0, tx.y)).a)));
               // (standing crops, marked lower still, sooner again: a field is nothing but edges)
               float crop = step(a, 0.35);
               e *= mix(1.0, 1.0 - mix(0.85, 0.94, crop) * smoothstep(mix(22.0, 6.0, crop), mix(110.0, 24.0, crop), min(d0, min(min(dl, dr), min(du, dd)))), 1.0 - smoothstep(0.75, 0.95, a));
             }
+            #endif
             e *= smoothstep(1.9, 3.0, d0); // no lines on geometry dissolving right in front of the lens
             col = mix(col, ${INK_GLSL}, clamp(e, 0.0, 1.0));
             if (uDebug > 0.5) { gl_FragColor = vec4(vec3(e, fract(d0 * 0.05), lap * 10.0), 1.0); return; }
           }
           // --- bloom
           if (uUseBloom > 0.5) {
-            vec3 b = texture2D(tBloom, vUv).rgb;
+            mediump vec3 b = texture2D(tBloom, vUv).rgb;
             col += b * (uBloom + uHype * 0.8);
           }
           // --- grade: punchy saturation, gentle S-curve, magenta-tinted shadows, warm highlights
           // (most to what has a little colour already: greys stay grey, and nothing goes past pure paint)
-          { float mx = max(col.r, max(col.g, col.b)), ch = (mx - min(col.r, min(col.g, col.b))) / max(mx, 0.02);
+          { mediump float mx = max(col.r, max(col.g, col.b)), ch = (mx - min(col.r, min(col.g, col.b))) / max(mx, 0.02);
             col = max(sat(col, 1.12 + 0.3 * smoothstep(0.1, 0.34, ch) * (1.0 - smoothstep(0.4, 0.85, ch)) + uHype * 0.25), 0.0); }
-          vec3 cu = min(col, 1.0);
+          mediump vec3 cu = min(col, 1.0);
           col = mix(col, cu * cu * (3.0 - 2.0 * cu), 0.35); // gentle S-curve contrast (which turns over past 1)
-          float l = dot(col, vec3(0.299, 0.587, 0.114));
+          mediump float l = dot(col, vec3(0.299, 0.587, 0.114));
           col += vec3(0.008, -0.002, 0.018) * (1.0 - smoothstep(0.0, 0.3, l));
           col += vec3(0.02, 0.01, -0.015) * smoothstep(0.6, 1.0, l);
           // --- photo-mode filters
+          #ifdef FILTERS
           if (uFilter > 0.5) {
             float lf = dot(col, vec3(0.299, 0.587, 0.114));
             vec2 fc = gl_FragCoord.xy;
@@ -222,12 +234,27 @@ export class Post {
               col += vec3(0.1, 0.9, 1.0) * smoothstep(0.75, 1.0, lf) * 0.25;
             }
           }
+          #endif
           gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
           #include <colorspace_fragment>
         }`,
       depthTest: false, depthWrite: false,
     });
   }
+
+  /**
+   * The last pass, with only what's wanted in it: with puddles, photo filters and the rest all in one
+   * shader, a phone had registers for half as many pixels at a time, and every frame paid for them.
+   */
+  private composite(wet: boolean): THREE.ShaderMaterial {
+    const d = { ...(this.paperEdge > 0.5 ? { EDGE: 1 } : {}), ...(this.thin ? { THIN: 1 } : {}), ...(wet ? { PUDDLES: 1 } : {}), ...(this.filter > 0 ? { FILTERS: 1 } : {}) }, key = Object.keys(d).join();
+    let m = this.comps.get(key);
+    if (!m) { const c = this.compMat; this.comps.set(key, (m = new THREE.ShaderMaterial({ uniforms: c.uniforms, vertexShader: c.vertexShader, fragmentShader: c.fragmentShader, defines: d, depthTest: false, depthWrite: false }))); }
+    return m;
+  }
+  private comps = new Map<string, THREE.ShaderMaterial>();
+  /** it may rain here: have that one ready too */
+  rain = false;
 
   /** the finished picture before FXAA: sRGB bytes, exactly what the screen will hold, at half the memory traffic of half floats */
   private makeLdr() {
@@ -298,7 +325,7 @@ export class Post {
     // the picture effects' own shaders, each for the target it draws into
     if (this.enabled) {
       const prev = r.getRenderTarget(), was = this.quad.material, fxaa = this.settings.fxaa ?? true;
-      const own: [THREE.Material, THREE.WebGLRenderTarget | null][] = [[this.compMat, fxaa ? this.ldr : null]];
+      const own: [THREE.Material, THREE.WebGLRenderTarget | null][] = [[this.composite(false), fxaa ? this.ldr : null], ...(this.rain ? [[this.composite(true), fxaa ? this.ldr : null] as [THREE.Material, THREE.WebGLRenderTarget | null]] : [])];
       if (this.settings.bloom) own.push([this.brightMat, this.bloomA], [this.blurMat, this.bloomB]);
       if (fxaa) own.push([this.fxaaMat, null]);
       for (const [m, to] of own) { this.quad.material = m; r.setRenderTarget(to); r.compile(this.scene, this.camera); }
@@ -352,11 +379,11 @@ export class Post {
     u.uHype.value = this.hype;
     u.uFilter.value = this.filter;
     u.uTime.value = t;
-    u.uPaper.value = this.paperEdge; u.uThin.value = this.thin ? 1 : 0;
+    u.uPaper.value = this.paperEdge;
     const wet = WET.uWet.value.y > 0;
     if (wet) { (u.uProject.value as THREE.Matrix4).multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); (u.uEye.value as THREE.Vector3).setFromMatrixPosition(camera.matrixWorld); }
     if (this.paperEdge || wet) (u.uUnproject.value as THREE.Matrix4).copy(camera.matrixWorld).multiply(camera.projectionMatrixInverse);
-    this.quad.material = this.compMat;
+    this.quad.material = this.composite(wet);
     const fxaa = this.settings.fxaa ?? true;
     r.setRenderTarget(fxaa ? this.ldr : null);
     r.render(this.scene, this.camera);

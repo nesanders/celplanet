@@ -7,11 +7,14 @@ import { sizes } from './size';
  * the camera has moved far enough to matter (further for a mesh further off), a little each frame.
  * With `thin`, whatever has got too small to see goes to the end of the order and isn't drawn.
  */
-class NearOrder {
+export class NearOrder {
   /** where each triangle's middle is, in the order the index has them */
   private cx: Float32Array;
   private cz: Float32Array;
   readonly tris: number;
+  /** its own stretch of the index, and where that starts (the index may be many meshes': see gather.ts) */
+  ix: Uint16Array | Uint32Array;
+  from = 0;
   private box: THREE.Box3;
   /** where the camera was when it was last put in order */
   sx = Infinity;
@@ -23,7 +26,7 @@ class NearOrder {
   scale = 0;
 
   constructor(readonly mesh: THREE.Mesh, thin: boolean, small?: { from: number; size: number }[]) {
-    const g = mesh.geometry, p = g.attributes.position.array, ix = g.index!.array, n = (this.tris = ix.length / 3);
+    const g = mesh.geometry, p = g.attributes.position.array, ix = (this.ix = g.index!.array as Uint16Array | Uint32Array), n = (this.tris = ix.length / 3);
     this.cx = new Float32Array(n); this.cz = new Float32Array(n);
     for (let t = 0; t < n; t++) {
       const a = ix[t * 3] * 3, b = ix[t * 3 + 1] * 3, c = ix[t * 3 + 2] * 3;
@@ -38,6 +41,7 @@ class NearOrder {
     g.index!.setUsage(THREE.DynamicDrawUsage);
     // (re-sorting needs the index: it isn't let go of after upload, see releaseAfterUpload)
     mesh.userData.keepIndex = true;
+    mesh.userData.order = this;
   }
 
   /** how far the camera is from the mesh, on the map; and what that is as a depth, for the draw order */
@@ -51,7 +55,7 @@ class NearOrder {
   /** a counting sort into 256 rings round the camera */
   sort(x: number, z: number) {
     this.sx = x; this.sz = z; this.scale = SCALE;
-    const { cx, cz, size, tris: n } = this, at = this.mesh.geometry.index!, ix = at.array as Uint16Array | Uint32Array;
+    const { cx, cz, size, tris: n, ix } = this, at = this.mesh.geometry.index!;
     room(n);
     let lo = Infinity, hi = 0, seen = n;
     // (a bit over, for how far the camera can go before the next time)
@@ -74,8 +78,9 @@ class NearOrder {
       cx[to] = TX[t]; cz[to] = TZ[t]; if (size) size[to] = TS[t];
       ix[to * 3] = TI[t * 3]; ix[to * 3 + 1] = TI[t * 3 + 1]; ix[to * 3 + 2] = TI[t * 3 + 2];
     }
+    if (ix.length < at.count) at.addUpdateRange(this.from, ix.length);
     at.needsUpdate = true;
-    if (size) { this.mesh.geometry.setDrawRange(0, seen * 3); this.mesh.visible = seen > 0; }
+    if (size) { this.mesh.geometry.setDrawRange(this.from, seen * 3); this.mesh.visible = seen > 0; }
   }
 }
 
@@ -101,6 +106,15 @@ const ZOOM = 54;
  * leave out what's under a pixel. `small`: the triangles from each of these on are known to be that size.
  */
 export function nearOrder(mesh: THREE.Mesh, thin = false, small?: { from: number; size: number }[]) { ALL.add(new NearOrder(mesh, thin, small)); }
+
+/** leave this mesh's triangles as they are from now on */
+export function unorder(mesh: THREE.Mesh) { const o = mesh.userData.order as NearOrder | undefined; if (o) { ALL.delete(o); delete mesh.userData.order; delete mesh.userData.nearZ; } }
+
+/** this mesh's index is now a stretch of a longer one, which starts `from` along it; false if it isn't kept in order */
+export function rebase(mesh: THREE.Mesh, ix: Uint32Array, from: number): boolean {
+  const o = mesh.userData.order as NearOrder | undefined; if (!o) return false;
+  o.ix = ix; o.from = from; return true;
+}
 
 /** once a frame, with the camera where it will be drawn from; force: all of them now */
 export function sortNear(cam: THREE.PerspectiveCamera, force: boolean) {

@@ -6,7 +6,7 @@ import polygonClipping from 'polygon-clipping';
 import { toon, GRADIENT_3 } from '../render/toon';
 import { mulberry32, clamp } from '../core/math';
 import { localeAt } from '../geo/locale';
-import { addRooms, ROOMS } from '../render/rooms';
+import { addRooms, ROOM_KINDS, ROOMS } from '../render/rooms';
 import { pour, soup, weld, type Soup } from '../render/soup';
 import { nearOrder } from '../render/nearorder';
 import type { Design } from '../render/layers';
@@ -414,6 +414,25 @@ export function paintAhead(lat: number, lon: number, stop: AbortSignal) {
   })().catch((e) => console.warn('painting ahead', e));
 }
 
+/**
+ * The walls with a corner room or a big one behind them (see RoomKind in rooms.ts), out of a welded
+ * lot: a second geometry with the same vertices, and the rest left in the first. Null if there are none.
+ */
+function special(g: THREE.BufferGeometry): THREE.BufferGeometry | null {
+  const ix = g.index!.array, uv = g.getAttribute('uv').array, box = g.getAttribute('aCornerBox')?.array, n = ix.length;
+  const is = (t: number) => { const v = ix[t]; return uv[v * 2] >= 512 || (!!box && box[v * 4] > 0); };
+  let k = 0;
+  for (let t = 0; t < n; t += 3) if (is(t)) k++;
+  if (!k) return null;
+  const A = ix instanceof Uint16Array ? Uint16Array : Uint32Array, a = new A(n - k * 3), b = new A(k * 3);
+  for (let t = 0, p = 0, q = 0; t < n; t += 3) { if (is(t)) { b[q++] = ix[t]; b[q++] = ix[t + 1]; b[q++] = ix[t + 2]; } else { a[p++] = ix[t]; a[p++] = ix[t + 1]; a[p++] = ix[t + 2]; } }
+  const o = new THREE.BufferGeometry();
+  for (const name in g.attributes) o.setAttribute(name, g.attributes[name]);
+  o.setIndex(new THREE.BufferAttribute(b, 1)); g.setIndex(new THREE.BufferAttribute(a, 1));
+  o.boundingSphere = g.boundingSphere;
+  return o;
+}
+
 export async function buildBuildings(md: MapData, world: World, chunks = 8, region: Region = localRegion(md), split = false, interiors: Interiors | null = null): Promise<BuildingSet> {
   const half = md.half, rnd = mulberry32(99);
   // gates through courtyard blocks and bowls in stadiums: cut into the footprints before anything is built
@@ -452,10 +471,12 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
     wallSet.map.set(layer0[i] + d, px.map); wallSet.lit.set(layer0[i] + d, px.lit); wallSet.glass.set(layer0[i] + d, px.glass);
     await pause();
   }
-  const wallMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRADIENT_3, vertexColors: true, emissive: 0xffffff, emissiveIntensity: 0 });
+  // (walls with a corner room or a big one behind them have a shader of their own: see RoomKind)
+  const [wallMat, wallMatX] = [0, 1].map(() => new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRADIENT_3, vertexColors: true, emissive: 0xffffff, emissiveIntensity: 0 }));
   // rooms behind the windows (towers get deeper office floors)
   const gl = kinds.indexOf('glass');
-  addRooms(wallMat, wallSet, 3.6, [layer0[gl], layer0[gl] + counts[gl]]);
+  addRooms(wallMat, wallSet, 3.6, [layer0[gl], layer0[gl] + counts[gl]], undefined, ROOM_KINDS.plain);
+  addRooms(wallMatX, wallSet, 3.6, [layer0[gl], layer0[gl] + counts[gl]], undefined, ROOM_KINDS.any);
   // roofs are seen from below too (eaves, canopies, parts raised over an arch or a passage): both sides drawn
   const roofMat = toon(0xffffff, { vertexColors: true, bands: 3, detail: true, map: roofTexture(77), side: THREE.DoubleSide });
   // street level: shop fronts, shutters and tags under anything that isn't a house
@@ -465,8 +486,9 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
   let store = ahead?.store?.key === strip.key ? ahead.store.set : null;
   if (store) ahead!.store = null; else store = (await slowly(strip.paint()))!;
   dropAhead();
-  const storeMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRADIENT_3, vertexColors: true, emissive: 0xffffff, emissiveIntensity: 0 });
-  addRooms(storeMat, store, 4, [0, 0], store);
+  const [storeMat, storeMatX] = [0, 1].map(() => new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: GRADIENT_3, vertexColors: true, emissive: 0xffffff, emissiveIntensity: 0 }));
+  addRooms(storeMat, store, 4, [0, 0], store, ROOM_KINDS.store);
+  addRooms(storeMatX, store, 4, [0, 0], store, ROOM_KINDS['store corner']);
   await pause();
   /** the shop fronts along an arcade */
   let innerMat: THREE.MeshToonMaterial | null = null;
@@ -866,7 +888,7 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
     const kIdx = kind ? bigIndex(kind) : 0;
     // a shop or café with shop fronts shows through those; the storeys above keep their own rooms
     const onStore = kIdx > 0 && hasShops && STREET_LEVEL.has(kind);
-    const enc = (c: number, k: number) => (Math.round(c * 255) + 0.25 + k / 128) / 255;
+    const enc = (c: number, k: number) => (Math.min(254, Math.round(c * 255)) + 0.25 + k / 128) / 255; // (no more than 1 in all)
     const kVar = bIdx & 63;
     const wc = kIdx > 0 && !onStore ? [enc(wr, kIdx), enc(wg, kVar), wb] : [wr, wg, wb];
     const sc = onStore ? [enc(1, kIdx), enc(1, kVar), 1] : [1, 1, 1];
@@ -1178,10 +1200,14 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
     const small = sized?.map((size, i) => ({ from: (from += (a as Acc[])[i].pos.length / 9), size }));
     const g = weld(Array.isArray(a) ? a : [a], layers);
     if (!g) return;
-    const m = new THREE.Mesh(g, mat);
-    if (detail) { m.userData.detail = true; m.name = 'detail'; }
-    nearOrder(m, mat !== wallMat && mat !== storeMat, small);
-    group.add(m);
+    const more = mat === wallMat ? wallMatX : mat === storeMat ? storeMatX : null, rest = more && special(g);
+    for (const [q, mm] of [[g, mat], [rest, more]] as const) {
+      if (!q?.index?.count) continue;
+      const m = new THREE.Mesh(q, mm!);
+      if (detail) { m.userData.detail = true; m.name = 'detail'; }
+      nearOrder(m, !more, small);
+      group.add(m);
+    }
   };
   for (const c of CLOTH.values()) mk(c.acc, c.mat);
   CLOTH.clear();
@@ -1195,8 +1221,8 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
     await pause();
   }
   return {
-    infos, group, materials: innerMat ? [wallMat, storeMat, innerMat] : [wallMat, storeMat],
-    setNight(k: number) { ROOMS.uRoomNight.value = k; wallMat.emissiveIntensity = k * 0.6; storeMat.emissiveIntensity = k * 0.9; },
+    infos, group, materials: [wallMat, wallMatX, storeMat, storeMatX, ...(innerMat ? [innerMat] : [])],
+    setNight(k: number) { ROOMS.uRoomNight.value = k; wallMat.emissiveIntensity = wallMatX.emissiveIntensity = k * 0.6; storeMat.emissiveIntensity = storeMatX.emissiveIntensity = k * 0.9; },
   };
 }
 

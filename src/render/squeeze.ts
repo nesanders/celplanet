@@ -100,7 +100,7 @@ export class Squeezer {
   was = 0;
   is = 0;
   private gl: WebGL2RenderingContext;
-  private on: boolean;
+  on: boolean;
   private progs = new Map<string, Prog>();
   private done = new WeakSet<THREE.Texture>();
 

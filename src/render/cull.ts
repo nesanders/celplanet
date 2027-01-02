@@ -56,7 +56,7 @@ export class DistanceCull {
     for (const it of this.items) {
       const lim = Math.min(it.detail ? D : V, it.reach);
       const out = lim !== Infinity && Math.hypot(it.x - eye.x, it.y - eye.y, it.z - eye.z) - it.r > lim;
-      if (out !== it.out) { it.out = out; if (out) it.o.layers.set(CULLED_LAYER); else it.o.layers.set(0); }
+      if (out !== it.out) { it.out = out; const part = it.o.userData.part as { out: boolean } | undefined; if (part) part.out = out; else if (out) it.o.layers.set(CULLED_LAYER); else it.o.layers.set(0); }
       if (out) n++;
     }
     this.hidden = n;
@@ -87,13 +87,16 @@ export function lightFiltering(renderer: THREE.WebGLRenderer, root: THREE.Object
  * behind them in a colour's last bits: see rooms.ts, which two bytes still have room for). A third off
  * the city's vertices, in memory and every time they're read.
  */
+const SLIM = new WeakMap<THREE.BufferAttribute, THREE.BufferAttribute>();
 function slim(g: THREE.BufferGeometry) {
+  // (some share their vertices: those go on sharing them)
+  for (const k of ['normal', 'color']) { const had = SLIM.get(g.attributes[k] as THREE.BufferAttribute); if (had) g.setAttribute(k, had); }
   const n = g.getAttribute('normal') as THREE.BufferAttribute | undefined, c = g.getAttribute('color') as THREE.BufferAttribute | undefined;
   const plain = (a?: THREE.BufferAttribute) => a?.isBufferAttribute && a.itemSize === 3 && a.array instanceof Float32Array && a.usage === THREE.StaticDrawUsage;
   if (plain(n)) {
     const a = n!.array, out = new Int8Array(n!.count * 4);
     for (let i = 0, o = 0; i < a.length; i += 3, o += 4) { out[o] = Math.round(a[i] * 127); out[o + 1] = Math.round(a[i + 1] * 127); out[o + 2] = Math.round(a[i + 2] * 127); }
-    g.setAttribute('normal', new THREE.BufferAttribute(out, 4, true));
+    const o = new THREE.BufferAttribute(out, 4, true); SLIM.set(n!, o); g.setAttribute('normal', o);
   }
   if (plain(c)) {
     const a = c!.array, out = new Uint16Array(c!.count * 4);
@@ -102,7 +105,7 @@ function slim(g: THREE.BufferGeometry) {
       if (!(a[i] >= 0 && a[i] <= 1 && a[i + 1] >= 0 && a[i + 1] <= 1 && a[i + 2] >= 0 && a[i + 2] <= 1)) return;
       out[o] = Math.round(a[i] * 65535); out[o + 1] = Math.round(a[i + 1] * 65535); out[o + 2] = Math.round(a[i + 2] * 65535); out[o + 3] = 65535;
     }
-    g.setAttribute('color', new THREE.BufferAttribute(out, 4, true));
+    const o = new THREE.BufferAttribute(out, 4, true); SLIM.set(c!, o); g.setAttribute('color', o);
   }
 }
 
@@ -151,7 +154,8 @@ export async function uploadAll(renderer: THREE.WebGLRenderer, scene: THREE.Scen
   let size = Infinity;
   root.traverseVisible((o) => {
     const g = (o as THREE.Mesh).geometry;
-    if (!g?.isBufferGeometry) return;
+    // (a piece of something bigger goes with that)
+    if (!g?.isBufferGeometry || o.userData.part) return;
     if (size > 6e6) { lots.push([]); size = 0; }
     lots[lots.length - 1].push(o as THREE.Mesh);
     for (const a of [...Object.values(g.attributes), g.index]) size += (a as THREE.BufferAttribute | null)?.array?.byteLength ?? 0;
@@ -204,8 +208,9 @@ export async function sendRest(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     for (const l of lights) l.layers.enable(SENDING);
     renderer.setRenderTarget(rt);
     // (everything but the drawing: even of no triangles, that has the driver get ready for a target like this one)
+    const own = DRAWS.map((k) => (Object.hasOwn(gl, k) ? gl[k] : null));
     for (const k of DRAWS) gl[k] = () => {};
-    try { renderer.render(scene, eye); } finally { for (const k of DRAWS) delete gl[k]; }
+    try { renderer.render(scene, eye); } finally { DRAWS.forEach((k, i) => { if (own[i]) gl[k] = own[i]; else delete gl[k]; }); }
     renderer.setRenderTarget(was);
     for (const l of lights) l.layers.disable(SENDING);
     for (const b of back) { b.o.geometry = b.geo; b.o.frustumCulled = b.culled; b.o.layers.mask = b.mask; b.o.onBeforeRender = b.before; b.o.onAfterRender = b.after; }

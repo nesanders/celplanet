@@ -242,7 +242,7 @@ export function* buildSigns(md: MapData, world: World, infos: BuildingInfo[], se
           // board colour from the vertex; the mask picks board, outline or letters
           float sm = texture2D(map, vMapUv).r;
           if (sm < 0.17) discard;
-          vec3 bg = vColor;
+          vec3 bg = vColor.rgb;
           float lum = dot(bg, vec3(0.3, 0.59, 0.11));
           vec3 ink = lum > 0.45 ? bg * 0.35 : vec3(0.01, 0.005, 0.03);
           vec3 txt = lum > 0.45 ? vec3(0.01, 0.005, 0.03) : vec3(1.0);

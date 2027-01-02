@@ -3,8 +3,8 @@
 // drawn any more, though the page carries on. The city's arrays are let go of once they're on the
 // GPU, so it can't be put back: the page is reloaded into the same square, lighter than before.
 
-/** how light the graphics are: 0 as painted, 1 smaller textures, 2 also no rooms behind the windows */
-export const GPU = { safe: 0 };
+/** how light the graphics are: 0 as painted, 1 smaller textures and no cast shadows; and whether there are rooms behind the windows */
+export const GPU = { safe: 0, rooms: true };
 
 /** the longest side of the globe's texture. (Safari doesn't say how much memory there is: a phone
  * or tablet never gets the big one, 180 MB of graphics memory and nearly as much again to paint it) */

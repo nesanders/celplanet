@@ -75,6 +75,7 @@ import { cullNear, clearNear } from './render/nearinst';
 import { picture } from './render/nearorder';
 import { nearestFirst } from './render/view';
 import { Squeezer } from './render/squeeze';
+import { gather } from './render/gather';
 import { lightFiltering, uploadAll, sendRest } from './render/cull';
 import { Sunlight, sunFor } from './render/sunlight';
 import { CastShadows, cast } from './render/castshadow';
@@ -123,9 +124,9 @@ prof.onMark = pumpMusic;
 // settings
 // ---------------------------------------------------------------------------
 type TimeOfDay = 'live' | 'day' | 'sunset' | 'night';
-interface Settings { who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; /** showers and puddles */ rain: boolean; view: number; detailDist: number; lean: boolean; safe: number; keyHints: boolean; fps: boolean; trade: boolean; free: boolean; rooms: boolean; /** the townsfolk talk (audio/babble.ts) */ voices: boolean; /** always take the quick map (overture.ts) over waiting for the full one */ quick: boolean; /** the gamepad: how fast its stick turns the camera (0..2), and whether it shakes */ stick: number; shake: boolean; /** street map: what's been switched on or off in its legend */ map: Record<string, boolean> }
+interface Settings { /** rooms behind the windows */ windows: boolean; /** these were kept since textures went to phones packed (see squeezer) */ packed: boolean; who: number; time: TimeOfDay; keys: number; music: number; sfx: number; cam: number; quality: number; invertY: boolean; boost: number; helpers: number; full: boolean; sights: boolean; sound: boolean; menuMusic: boolean; /** showers and puddles */ rain: boolean; view: number; detailDist: number; lean: boolean; safe: number; keyHints: boolean; fps: boolean; trade: boolean; free: boolean; rooms: boolean; /** the townsfolk talk (audio/babble.ts) */ voices: boolean; /** always take the quick map (overture.ts) over waiting for the full one */ quick: boolean; /** the gamepad: how fast its stick turns the camera (0..2), and whether it shakes */ stick: number; shake: boolean; /** street map: what's been switched on or off in its legend */ map: Record<string, boolean> }
 const mobile = handheld();
-const defaults: Settings = { who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, rain: !mobile, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile, safe: 0, keyHints: !mobile, fps: false, trade: true, free: false, rooms: true, voices: true, quick: false, stick: 1, shake: true, map: {} };
+const defaults: Settings = { windows: true, packed: true, who: 0, time: 'live', keys: 0, music: 7, sfx: 9, cam: 1, quality: mobile ? 0 : 1, invertY: false, boost: 2, helpers: 2, full: true, sights: true, sound: true, menuMusic: true, rain: !mobile, view: mobile ? 1 : 2, detailDist: mobile ? 1 : 3, lean: mobile, safe: 0, keyHints: !mobile, fps: false, trade: true, free: false, rooms: true, voices: true, quick: false, stick: 1, shake: true, map: {} };
 /** never been here before: nothing of ours is kept in this browser yet (or only since the landing page came up, which they've not got past) */
 const newHere = (() => { try { return !!localStorage.getItem('celplanet.new') || !Object.keys(localStorage).some((k) => /^cel(planet)?[.-]/.test(k)); } catch { return false; } })();
 const settings: Settings = (() => {
@@ -175,12 +176,13 @@ if (q.get('rooms') === '0') ROOMS.uRoomsOn.value = 0;
   const sc = q.get('scenes');
   if (sc) { ROOMS.uSceneRate.value = 1; ROOMS.uSceneForce.value = SCENES.findIndex((s) => s.id === sc); }
 }
-// (for tests: ?view=0..2 &ddist=0..3 &lean=0|1 &safe=0..2, not saved)
+// (for tests: ?view=0..2 &ddist=0..3 &lean=0|1 &safe=0|1 &windows=0|1, not saved)
 if (q.has('view')) settings.view = Number(q.get('view'));
 if (q.has('ddist')) settings.detailDist = Number(q.get('ddist'));
 if (q.has('lean')) settings.lean = q.get('lean') === '1';
-if (q.has('safe')) settings.safe = Number(q.get('safe'));
-GPU.safe = settings.safe;
+if (q.has('safe')) settings.safe = Math.min(1, Number(q.get('safe')));
+if (q.has('windows')) settings.windows = q.get('windows') !== '0';
+GPU.safe = settings.safe; GPU.rooms = settings.windows;
 if (q.get('wind') === '0') WIND.uWind.value.z = 0;
 if (q.has('mode')) { const own = settings.free; settings.free = q.get('mode') === 'free'; lent.set('free', [settings.free, own]); }
 // ?interiors=1 cuts rooms to skate into, whatever the setting; ?interiors=0 leaves them out
@@ -219,6 +221,19 @@ app.appendChild(renderer.domElement);
 const post = new Post(renderer);
 /** packs the painted textures small, on phones and tablets (?squeeze=0|1 for tests) */
 const squeezer = (q.get('squeeze') ?? (touchy() ? '1' : '0')) === '1' ? new Squeezer(renderer) : null;
+// A phone that ran out of graphics memory had its graphics turned down, and nothing ever turned them up
+// again. With the textures packed a square takes a third less than it did: once, they go back to what
+// they'd be on a phone that never had.
+try {
+  const kept = JSON.parse(localStorage.getItem('celplanet-settings') ?? 'null') as Partial<Settings> | null;
+  if (kept && !kept.packed) {
+    if (kept.safe && squeezer?.on) {
+      const back = { safe: 0, view: defaults.view, detailDist: defaults.detailDist };
+      Object.assign(kept, back); if (!q.has('safe')) { Object.assign(settings, back); GPU.safe = 0; }
+    }
+    localStorage.setItem('celplanet-settings', JSON.stringify({ ...kept, packed: true }));
+  }
+} catch { /* private mode */ }
 // phones: 8-bit targets and no FXAA pass (their dense screens hide the jaggies FXAA would soften)
 const postFor = () => post.configure({ msaa: 0, bloom: true, edges: true, fxaa: !touchy() || !!settings.quality, lite: touchy() && !settings.quality });
 postFor();
@@ -1452,11 +1467,12 @@ onGpuLost(renderer.domElement, (away) => {
   if (session) session.paused = true;
   audio?.suspend();
   lostGpu = true;
-  const lighter = !away && settings.safe < 2;
-  if (!away) { settings.safe = Math.min(2, settings.safe + 1); settings.quality = 0; settings.view = Math.min(settings.view, 0); settings.detailDist = 0; settings.lean = true; save(); }
+  const lighter = !away && (settings.safe < 1 || settings.windows);
+  // (the rooms behind the windows are the last to go)
+  if (!away) { if (settings.safe < 1) settings.safe = 1; else settings.windows = false; settings.quality = 0; settings.view = Math.min(settings.view, 0); settings.detailDist = 0; settings.lean = true; save(); }
   const box = document.createElement('div');
   box.className = 'gpulost';
-  box.innerHTML = `<b>THE GRAPHICS STOPPED</b><p>${away ? 'Your browser took the graphics back while you were away.' : 'Your browser ran out of graphics memory, or gave up waiting for it.'}${lighter ? ' Reload to carry on with lighter graphics.' : ' Reload to carry on.'}</p><button>RELOAD</button>${lighter ? '<small>To go back: SETTINGS, GRAPHICS, LIGHT GRAPHICS</small>' : ''}`;
+  box.innerHTML = `<b>THE GRAPHICS STOPPED</b><p>${away ? 'Your browser took the graphics back while you were away.' : 'Your browser ran out of graphics memory, or gave up waiting for it.'}${lighter ? ' Reload to carry on with lighter graphics.' : ' Reload to carry on.'}</p><button>RELOAD</button>${lighter ? `<small>To go back: SETTINGS, GRAPHICS, ${settings.windows ? 'LIGHT GRAPHICS' : 'ROOMS IN WINDOWS'}</small>` : ''}`;
   box.querySelector('button')!.addEventListener('click', () => { if (at) setLink(at.lat, at.lon, at.name); location.reload(); });
   document.body.appendChild(box);
   // (the game's stopped: nothing else is looking at the pad)
@@ -1574,7 +1590,7 @@ function holdForLanding(l: Landing, c: City, shot: Hunt | null) {
 async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
   if (mode === 'loading') return;
   if (setup) showSetup(false);
-  GPU.safe = settings.safe;
+  GPU.safe = settings.safe; GPU.rooms = settings.windows;
   // everything downstream uses the rounded point, exactly what a shared link carries
   const p: Pick = { ...p0, lat: round5(p0.lat), lon: round5(p0.lon) };
   // presets with nothing much mapped (Everest) go straight to the bare hills
@@ -1638,7 +1654,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     prof.mark('parse');
     // ?edge=sketch: past the edge, the rest of the download is drawn as a sketch (off by default: it costs about 5% of a frame)
     const ring = q.get('edge') === 'sketch' ? parseOsm(pastEdge(osm, md.proj, HALF), p.lat, p.lon, HALF + EDGE_MARGIN) : null;
-    post.paperEdge = ring ? HALF : 0;
+    post.paperEdge = ring ? HALF : 0; post.rain = rainOn();
     post.thin = !!(md.parks.length || md.coasters.length || md.rides.length || md.slides.length || md.venues.some((v) => v.kind === 'farm'));
     prof.mark('parse past the edge');
     await breathe(); if (signal.aborted) return;
@@ -1925,6 +1941,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     applyTime();
     applyCull();
     settle(scene);
+    if ((q.get('gather') ?? (settings.lean ? '1' : '0')) === '1') c.stats.gathered = gather(c.group, renderer, settings.lean).join(' into ') as unknown as number;
     if (!settings.quality) { lightFiltering(renderer, c.group); c.venues.crops.most = 900; }
     // the textures go up a few to a frame, so that doesn't freeze the first frame of play; before the
     // city itself, where there's a squeezer: plain and packed, all at once, is more than some phones have
@@ -2385,7 +2402,8 @@ function buildMenu(page: typeof menuPage) {
       { label: 'VIEW DISTANCE', value: () => VIEW_NAMES[settings.view] ?? 'FAR', change: (d) => { settings.view = cycle(VIEW_NAMES.length, settings.view, d); save(); applyTime(); applyCull(); } },
       { label: 'DETAIL DISTANCE', value: () => DETAIL_NAMES[settings.detailDist] ?? 'ALL', change: (d) => { settings.detailDist = cycle(DETAIL_NAMES.length, settings.detailDist, d); save(); applyCull(); } },
       { label: 'MEMORY SAVER', note: 'next square', value: () => (settings.lean ? 'ON' : 'OFF'), change: () => { settings.lean = !settings.lean; save(); } },
-      { label: 'LIGHT GRAPHICS', note: 'for phones short of memory: smaller textures, then no rooms behind the windows (from the next square)', value: () => ['OFF', 'ON', 'LIGHTEST'][settings.safe] ?? 'OFF', change: (d) => { settings.safe = cycle(3, settings.safe, d); save(); } },
+      { label: 'ROOMS IN WINDOWS', note: 'somebody’s home behind every pane, to look in on as you pass (from the next square)', value: () => (settings.windows ? 'ON' : 'OFF'), change: () => { settings.windows = !settings.windows; save(); } },
+      { label: 'LIGHT GRAPHICS', note: 'for phones short of memory: smaller textures, no cast shadows (from the next square)', value: () => (settings.safe ? 'ON' : 'OFF'), change: () => { settings.safe = settings.safe ? 0 : 1; save(); } },
       { label: 'FPS MONITOR', value: () => (settings.fps ? 'ON' : 'OFF'), change: () => { fps.on = settings.fps = !settings.fps; save(); } },
       { label: 'TIME OF DAY', value: () => (settings.time === 'live' ? 'LOCAL' : settings.time.toUpperCase()), change: (d) => { settings.time = TIMES[cycle(TIMES.length, TIMES.indexOf(settings.time), d)]; save(); applyTime(); drawTimes(); if (session) setLink(here.lat, here.lon, here.name); } },
       { label: 'AUDIO', head: true },

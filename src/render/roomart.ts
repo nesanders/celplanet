@@ -68,5 +68,5 @@ export const FOLK_ART = new Art(() => steps(FOLK_LAYERS, folkSide(), paintFolk, 
 
 /** paints them a picture at a time while something else is waited for */
 export async function paintRooms(pause: () => Promise<unknown>, stop?: AbortSignal) {
-  for (const a of [ROOM_ART, FOLK_ART, SCENE_ART]) while (!a.done && GPU.safe < 2 && !stop?.aborted) { a.step(); await pause(); }
+  for (const a of [ROOM_ART, FOLK_ART, SCENE_ART]) while (!a.done && GPU.rooms && !stop?.aborted) { a.step(); await pause(); }
 }
