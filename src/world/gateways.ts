@@ -140,7 +140,7 @@ export class Gateways implements Actor {
   setNight(k: number) { this.paint.color.setScalar(1 - 0.38 * k); }
 
   update(dt: number, s: Session) {
-    const P = s.player, p = P.pos, v = P.vel, half = s.world.half, g = this.gates.find((q) => depth(q, p) > 0 && Math.abs(across(q, p)) < q.hw + 0.5) ?? null, d = g ? depth(g, p) : 0;
+    const P = s.player, p = P.pos, v = P.vel, g = this.gates.find((q) => depth(q, p) > 0 && Math.abs(across(q, p)) < q.hw + 0.5) ?? null, d = g ? depth(g, p) : 0;
     this.gates.forEach((q, i) => { this.meshes[i].visible = Math.hypot(q.x - p.x, q.z - p.z) < 420; });
     if (this.came && this.came !== g) this.came = null;
     if (!g) { if (this.on) { this.on = null; this.box.classList.add('hidden'); this.hooks.stay(); } this.edge(dt, s); return; }
@@ -165,7 +165,6 @@ export class Gateways implements Actor {
     // the map's still coming: a moment for it, and then the loading screen can do the waiting
     this.waited += dt;
     if (a === 'ready' || this.waited > 5) { this.gone = true; this.box.classList.add('hidden'); this.hooks.go(g); }
-    void half;
   }
 
   /** pushing at the edge where there's no way through: where there is one */

@@ -83,9 +83,22 @@ poses are in `anim.ts`.)
 **On foot.** The blades come off (X, d-pad down, or the ON FOOT button: about a second, and the same to
 put them back). You're a third as fast, jump knee high, and there are no tricks, boost or power-ups; but
 you can climb anything with a side to it by walking into it, as much as five storeys at a time, counted
-from wherever you last stood (the boost bar shows what's left in your arms). Stick along the wall to go
+from wherever you last stood. The boost bar shows what's left in your arms, and on a wall that goes up
+further than they do there's a line across it, marked MAX, that turns red as you near it: push on past that
+and your hands slip off. Each hand and foot keeps its hold while you go up past it (two-bone reaches to
+places on the wall, `src/game/climber.ts`), and at the top they take the edge. Stick along the wall to go
 sideways, away to come down, jump to let go. Fences and rails you go over. You can still paint, take
 photos and talk to people. (`src/game/onfoot.ts`; the poses are in `anim.ts`.)
+
+**Ways out.** Here and there a street that carries on past the edge of the square goes into a tunnel, a
+colour to each side (blue north, yellow east, pink south, green west): up to three a side, on the WAY OUT
+layer of the map and as arrows on the minimap's rim. Skate on down it for about 45 m and the next square mile is loaded
+and you come out on the same street over there, with your cans, points, power-ups, ladders, crew and
+score; turn round any time before and nothing's happened. The next map is fetched while you're still in
+the tunnel, so if it can't be had you're told there, not after you've left. TURN BACK on the loading
+screen puts you back where you were, and going back the way you came is the same square you left. Push at
+the edge anywhere else and you're told where the nearest way out is. (`src/world/gateways.ts`: a tunnel
+is a hole in `World.groundAt`'s edge wall, so the skater, the camera and everything else see one.)
 
 **Tricks on a rail.** TRICK while grinding hops you into another way of standing on it (frontside,
 soul, royale, makio, unity, fishbrain); pull back as you press for a low one (coffin slide, superman,
@@ -173,7 +186,9 @@ hand you a photo of a real spot somewhere in the square, with no name and no mar
 the screen (tap it, or PHOTO HUNT in the pause menu, for a proper look). HINT names the part of town.
 Stand about where it was taken, facing the same way, and green corners close round the view: TRICK takes
 your own, which says what it was, pays 6 points (4 with the hint) in game mode, and goes in the album. A
-city has up to four of them, a town two, the wilds one if there's anything there to photograph; there's one hunt at a time, kept if you leave.
+city has up to four of them, a town two, the wilds one if there's anything there to photograph. You can be after three at once in a square: they're
+pinned up in a fan (a column, on a tall screen), the one you're lined up with comes to the front, NEXT PHOTO
+on the card turns them over, and they wait for you in their own square if you leave.
 Subjects are things that are really there (art, landmarks, named buildings, rides, waterfalls, streets)
 with a clear line of sight, and a photo with nothing in it is thrown away (`src/game/photoquest.ts`).
 
@@ -578,7 +593,10 @@ else stays up where you sprayed it.
 So are your points, power-ups, ladders, cans and style (`src/game/progress.ts`): written as you earn
 them, every few seconds, and when the page or installed app is hidden or closed. A save covers any
 square centred within half a mile of where it was made, since two picks of one place are seldom quite
-the same point. Free skate earns points too, and leaves what you've traded for in GAME as it was. A
+the same point. The same save has the uncovered map, your crew and any favour you're in the middle of, the
+flag you put down, and where you left off (the last solid ground, and whether your blades were off), which
+is where you start next time; BACK TO START in the pause menu is the square's own start. What's new each time: spray
+cans lying about, cars, people and the weather, whatever you knocked over, and a combo you hadn't banked. Free skate earns points too, and leaves what you've traded for in GAME as it was. A
 square with walls of yours but no save of its own starts with the points those walls were worth. A
 browser and an app installed from it can keep separate storage (iPhones and iPads do), and private
 browsing keeps none: the game says so if it can't save.
@@ -588,6 +606,10 @@ lists the keys for your layout down the left edge: skating, jumping, boost, tric
 camera, the map, the next tune and pause, plus the MAG power and the ladder while you have them,
 the row lighting up when it's the key to press now.
 Tag every spot for *ALL CITY*.
+
+A piece is watched from one place from beginning to end, picked as it starts: the whole wall in sight,
+nothing in the way, on the side you came from if it can be. The camera cuts there if gliding would take it
+through a building. Rooftop pieces go where there's no hut, tank or vent standing on them.
 
 ### Flair
 
@@ -1595,6 +1617,13 @@ One set of rules (`src/render/style.ts`), after the street-cartoon games of the 
 Settings > GRAPHICS > FPS MONITOR (off at first) puts the frame rate on the HUD, small, under the
 place's name, with a sparkline of the last few seconds (`src/ui/fpsmeter.ts`).
 
+PERFORMANCE LOG, under it (off at first), writes down a row a second while you skate: the frame rate, how long
+each part of a frame took here and (where the browser lets it be read) on the GPU, what was drawn, where you
+were and what was going on; and a line for every frame that stuck, with what took longest. It's kept in a store
+of its own on the device, an hour and a half of it, and goes nowhere by itself: SAVE THE LOG hands over a text
+file (`src/core/perflog.ts`). `node tools/readlog.mjs log.txt` says what's in one: what goes with the slow
+seconds, the slowest places, and the frames that stuck.
+
 Profiled with a dense square (République, Paris) in software GL, where the cost of each part is easy
 to see; the frame went from about 426 ms to 234 ms there, and the simulation from 1.5 to 0.8 ms:
 
@@ -1808,6 +1837,14 @@ triangles a frame) and memory (a 462 MB heap after garbage collection).
   (`ORDER` in `src/render/view.ts`): three.js goes through 582 things a frame, not 1,533, and the time
   fell another fifth. (Doing the same for people, cars and clutter, a kind at a time out of shared
   buffers, was tried: no quicker.)
+- **A wood is mostly trees you can't see.** Athens had places that drew twice what the rest of the square did,
+  all of it leaves: a hill of 6,500 trees at 120 triangles and up. Trees come in three shapes by distance, the
+  plainest 20 triangles, and where they're thick only the nearest few hundred get the finer two
+  (`most` in `src/render/nearinst.ts`, counted all round, so nothing changes as you turn). Gathered pieces are
+  cut into squares of a street or so, each tested against the picture and with its biggest things first in the
+  index, so what's too small to see is left out by stopping short. Nothing's put in order as you go any more,
+  which had meant sending the GPU the roofs' index again each time. The ground has five levels of detail, not
+  two. Athens at MEDIUM: 510k triangles in the middling place and 1,087k in the worst, now 369k and 599k.
 - **Room for who's there**: the crowd's buffers start with room for 48 of each part and grow
   (`fits` in `src/sim/crowd.ts`); room for everybody in town under every kind of hat was 13 MB, twice.
   The canvases things were painted on are let go of with MEMORY SAVER.
