@@ -15,7 +15,7 @@ import { SKY } from './horizon';
 // the sun draws its shadow from it.
 
 /** one piece: its mesh, and what has to be shown for it to be */
-export interface Part { o: THREE.Mesh; up: THREE.Object3D[]; /** past the distance it's drawn to */ out: boolean }
+export interface Part { o: THREE.Mesh; up: THREE.Object3D[]; /** past the distance it's drawn to */ out: boolean; /** was it out of sight, and as of when? */ hid?: boolean; turn?: number }
 /**
  * A piece's triangles are put in order once, the biggest things' first, and how many there are as big as
  * each of these. So what's under a pixel from where you are is left out by stopping short, and nothing's
@@ -126,7 +126,7 @@ class Gathered extends THREE.Mesh {
       // (how far to the nearest of it, on the map)
       const q = o.geometry.boundingBox!, qx = Math.max(q.min.x - ex, 0, ex - q.max.x), qz = Math.max(q.min.z - ez, 0, ez - q.max.z), at = Math.sqrt(qx * qx + qz * qz);
       // (behind the houses, or over the hill)
-      if (sky && at > 7 && sky.hides((q.min.x + q.max.x) / 2, (q.min.z + q.max.z) / 2, Math.hypot(q.max.x - q.min.x, q.max.z - q.min.z) / 2, q.max.y)) continue;
+      if (sky && at > 7) { if (p.turn !== turn) { p.turn = turn; p.hid = sky.hides((q.min.x + q.max.x) / 2, (q.min.z + q.max.z) / 2, Math.hypot(q.max.x - q.min.x, q.max.z - q.min.z) / 2, q.max.y); } if (p.hid) continue; }
       // (put in its place as it comes: there are seldom more than a couple of dozen)
       let k = m++;
       for (; k > 0 && far[k - 1] > at; k--) { far[k] = far[k - 1]; near[k] = near[k - 1]; }
@@ -233,7 +233,7 @@ export function* gather(root: THREE.Object3D, renderer: THREE.WebGLRenderer, rel
         const key = `${id}|${m.renderOrder}|` + names.filter((k) => !SPARE.has(k)).map((k) => { const a = g.attributes[k] as THREE.BufferAttribute; return `${k}${a.itemSize}${a.array.constructor.name}${a.normalized}`; }).join();
         let l = lots.get(key); if (!l) lots.set(key, (l = { mat, parts: [], names: new Map() }));
         for (const k of names) if (!l.names.has(k)) l.names.set(k, g.attributes[k] as THREE.BufferAttribute);
-        l.parts.push({ o: m, up, out: m.layers.mask !== 1 });
+        l.parts.push({ o: m, up, out: m.layers.mask !== 1, hid: false, turn: -1 });
       }
     }
     if (o.children.length) { const u = o === root ? up : [...up, o]; for (const c of o.children) walk(c, u, rooms || o.name === 'interiors'); }
