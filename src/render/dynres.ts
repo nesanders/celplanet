@@ -4,7 +4,8 @@
 // ratio); after a few seconds of steady full frame rate it creeps back up, a little past the base where
 // the screen is sharp enough to show it. A size that turned out too much is remembered, so it doesn't
 // keep climbing into the same wall. If shrinking doesn't speed things up (the CPU is the limit, not the
-// pixels) it puts the pixels back and leaves them alone for a while.
+// pixels) it puts the pixels back and leaves them alone for a while. A frame that was as long as this thread
+// took over it isn't the pixels' doing in the first place, and a few frames that stuck say nothing of the rest.
 //
 // Then trade rate for evenness: a device that makes 42 frames a second on a 60 Hz screen shows some for
 // one refresh and some for two, which looks worse than an even 30; the same goes for 90 on a 120 Hz one.
@@ -21,7 +22,8 @@ export class DynRes {
   every = 1;
   private acc = 0;
   private frames = 0;
-  private busy = 0;
+  /** how long each frame of this lot was, and how long this thread alone would have made it, ms */
+  private took = new Float32Array(200); private ours = new Float32Array(200); private busy = 0;
   private fast = 0;
   private slow = 0;
   private settle = 2;
@@ -94,12 +96,14 @@ export class DynRes {
     this.noRaise -= dt; this.noDrop -= dt; this.trialIn -= dt;
     if ((this.topT -= dt) <= 0) this.top = Infinity;
     if (this.settle > 0) { this.settle -= dt; return false; }
+    const i = Math.min(this.frames, 199), p = this.period;
+    this.took[i] = dt * 1000; this.ours[i] = Math.max(this.every, Math.ceil((busy + 1.5) / p)) * p;
     this.acc += dt; this.frames++; this.busy += busy;
     if (this.acc < WINDOW) return false;
-    const ms = (this.acc / this.frames) * 1000, work = this.busy / this.frames;
+    const n = Math.min(this.frames, 200), ms = middling(this.took, n), here = middling(this.ours, n), work = this.busy / this.frames, pixels = ms > here * 1.12;
     this.acc = 0; this.frames = 0; this.busy = 0;
     const was = this.pr, aim = this.every * this.period, good = aim < 16 ? aim * 1.08 : Math.max(17.6, aim * 1.05);
-    const wall = (pr: number) => { this.top = pr; this.topT = this.topBack; this.topBack = Math.min(480, this.topBack * 2); };
+    const wall = (pr: number) => { this.top = pr; this.topT = this.topBack; this.topBack = Math.min(120, this.topBack * 2); };
     if (this.trial) {
       this.trial = false;
       if (ms > aim * 1.2) { this.every++; this.trialIn = this.trialBack; this.hold(0.3); return false; }
@@ -109,10 +113,10 @@ export class DynRes {
       if (ms > this.dropFrom.ms * 0.93) { this.pr = this.dropFrom.pr; this.noDrop = this.noRaise = this.backoff; this.backoff = Math.min(240, this.backoff * 2); }
       else wall(this.pr);
       this.dropFrom = null;
-    } else if (this.climbed !== null && ms > good) {
+    } else if (this.climbed !== null && ms > good && pixels) {
       // that was one step too far
       this.pr = this.climbed; wall(this.pr); this.noRaise = 8; this.fast = 0;
-    } else if (ms > Math.max(21, aim * 1.25) && this.noDrop <= 0 && this.pr > this.minPR) {
+    } else if (ms > Math.max(21, aim * 1.25) && pixels && this.noDrop <= 0 && this.pr > this.minPR) {
       // pixels go as the square of the ratio: aim for a little under the frame's time, at most a 20% step
       const next = Math.max(this.minPR, this.pr * Math.max(0.8, Math.sqrt(Math.max(18, aim) / ms)));
       this.dropFrom = { pr: this.pr, ms };
@@ -127,7 +131,7 @@ export class DynRes {
     this.pr = Math.round(this.pr * 100) / 100;
     if (this.pr !== was) { this.slow = 0; this.hold(0.3); return true; }
     // well short of an even rate, and the pixels are done with (or a fast screen: those stay)
-    if (ms > aim * 1.38 && aim < 30 && (aim < 14 || this.pr <= this.minPR || this.noDrop > 0)) {
+    if (ms > aim * 1.38 && aim < 30 && (aim < 14 || this.pr <= this.minPR || this.noDrop > 0 || !pixels)) {
       if (++this.slow >= 3) { this.every++; this.slow = 0; this.trialIn = this.trialBack; this.hold(0.3); }
     } else {
       this.slow = 0;
@@ -137,4 +141,11 @@ export class DynRes {
     }
     return false;
   }
+}
+
+/** the average of the middle half of them */
+function middling(a: Float32Array, n: number) {
+  const l = a.slice(0, n).sort(), lo = Math.floor(n / 4), hi = Math.max(lo + 1, Math.ceil(n * 0.75)); let t = 0;
+  for (let i = lo; i < hi; i++) t += l[i];
+  return t / (hi - lo);
 }
