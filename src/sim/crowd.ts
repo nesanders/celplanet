@@ -170,7 +170,22 @@ function joint(out: THREE.Matrix4, parent: THREE.Matrix4) {
   O[3] = O[7] = O[11] = 0; O[15] = 1;
   return out;
 }
-const put = (m: THREE.InstancedMesh, i: number, mat: THREE.Matrix4, col: THREE.Color) => { m.setMatrixAt(i, mat); m.setColorAt(i, col); };
+/**
+ * Is there room for an i-th one of these? There's made to be, up to the most there could ever be: with
+ * room for everybody in town under every kind of hat from the start, it was mostly empty, and big.
+ */
+const FEW = 48;
+function fits(m: THREE.InstancedMesh, i: number): boolean {
+  const was = m.instanceMatrix, n = was.count; if (i < n) return true;
+  const most = (m.userData.most as number | undefined) ?? n; if (i >= most) return false;
+  const to = Math.min(most, Math.max(i + 1, n * 2)), c = m.instanceColor;
+  // (what it had on the GPU goes)
+  m.dispose();
+  m.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(to * 16), 16); (m.instanceMatrix.array as Float32Array).set(was.array);
+  if (c) { m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(to * 3), 3); (m.instanceColor.array as Float32Array).set(c.array); }
+  return true;
+}
+const put = (m: THREE.InstancedMesh, i: number, mat: THREE.Matrix4, col: THREE.Color) => { if (!fits(m, i)) return; m.setMatrixAt(i, mat); m.setColorAt(i, col); };
 const mRoot = new THREE.Matrix4(), mPart = new THREE.Matrix4(), mTmp = new THREE.Matrix4();
 const mHip = new THREE.Matrix4(), mChest = new THREE.Matrix4(), mNeck = new THREE.Matrix4(), mA = new THREE.Matrix4(), mB = new THREE.Matrix4(), mC = new THREE.Matrix4();
 const CHEST_Y = 0.86, NECK_Y = 1.45;
@@ -217,7 +232,7 @@ export class Crowd implements Actor {
     const walkers = max;
     max += gN;
     const parts = personParts(), mat = personMaterial();
-    const im = (g: THREE.BufferGeometry, n: number) => { const m = new THREE.InstancedMesh(g, mat, Math.max(1, n)); m.count = 0; m.frustumCulled = false; this.group.add(m); return m; };
+    const im = (g: THREE.BufferGeometry, n: number) => { const m = new THREE.InstancedMesh(g, mat, Math.max(1, Math.min(FEW, n))); m.userData.most = Math.max(1, n); m.count = 0; m.frustumCulled = false; this.group.add(m); return m; };
     this.mesh = {
       head: im(parts.head, max), torso: im(parts.torso, max), bag: im(parts.bag, max),
       upperArm: im(parts.upperArm, max * 2), forearm: im(parts.forearm, max * 2), hand: im(parts.hand, max * 2),
@@ -996,7 +1011,7 @@ export class Crowd implements Actor {
   private hold(p: Ped, r: typeof RP, neck: THREE.Matrix4) {
     const dt = Math.min(0.1, Math.max(0, this.time - p.heldT)); p.heldT = this.time;
     const yaw = p.yaw + r.spin + r.twist, fx = Math.sin(yaw), fz = Math.cos(yaw);
-    const add = (k: Held, m: THREE.Matrix4) => { const im = this.heldMesh[k]; if (im.count >= im.instanceMatrix.count) return; const c = tints(k); im.setMatrixAt(im.count, m); im.setColorAt(im.count++, tmpC.setHex(c[Math.floor(p.act * 7.7 + p.ri * 3) % c.length])); };
+    const add = (k: Held, m: THREE.Matrix4) => { const im = this.heldMesh[k]; if (!fits(im, im.count)) return; const c = tints(k); im.setMatrixAt(im.count, m); im.setColorAt(im.count++, tmpC.setHex(c[Math.floor(p.act * 7.7 + p.ri * 3) % c.length])); };
     for (let i = 0; i < 2; i++) {
       const want = r.held[i], was = p.held[i];
       if (want !== was && (p.heldS[i] <= 0.02 || (want && was && want.startsWith('fork') && was.startsWith('fork')))) p.held[i] = want;
@@ -1441,7 +1456,7 @@ export class Crowd implements Actor {
   /** how many of everything have been drawn so far this frame, and what the drawing of each person needs to know */
   private D = { nNear: 0, nFar: 0, nb: 0, nBoard: 0, nCrate: 0, nDrum: 0, nRod: 0, coarse: 0, nearHair: [] as number[], farHair: [] as number[], nAug: [] as number[] };
   private wn: Record<string, number> = {};
-  private wput(k: keyof Crowd['wear'], mat: THREE.Matrix4, col: THREE.Color) { const m = this.wear[k], i = this.wn[k]; if (i >= m.instanceMatrix.count) return; this.wn[k] = i + 1; m.setMatrixAt(i, mat); m.setColorAt(i, col); }
+  private wput(k: keyof Crowd['wear'], mat: THREE.Matrix4, col: THREE.Color) { const m = this.wear[k], i = this.wn[k]; if (!fits(m, i)) return; this.wn[k] = i + 1; m.setMatrixAt(i, mat); m.setColorAt(i, col); }
   /**
    * Everybody in sight. (A person at a time, each a call to `figure`: with the whole of it written out in the
    * loop, the browser kept starting over on making it fast, and never got there.)

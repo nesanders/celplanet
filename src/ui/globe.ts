@@ -126,7 +126,9 @@ export class GlobeView {
   active = false;
   private ray = new THREE.Raycaster();
   private spinT = 0;
-  private labels: { el: HTMLElement; v: THREE.Vector3; place: Place }[] = [];
+  private labels: { el: HTMLElement; v: THREE.Vector3; place: Place; /** how wide its name is, about; where it is on the screen; and whether there's been room for it */ wide: number; x: number; y: number; named: boolean; turn: boolean; was: string }[] = [];
+  /** the names there's been room for so far, this frame: left, top, right (they're all as tall) */
+  private taken: number[] = [];
 
   constructor(private dom: HTMLElement, private labelLayer: HTMLElement, maxTex = 4096) {
     this.scene.background = new THREE.Color(0x120a2e);
@@ -156,7 +158,7 @@ export class GlobeView {
       el.textContent = p.name;
       el.addEventListener('click', (e) => { e.stopPropagation(); if (this.locked) return; this.select(p.lat, p.lon, `${p.name}, ${p.sub}`, true); });
       labelLayer.appendChild(el);
-      this.labels.push({ el, v: llToVec(p.lat, p.lon, 1.0), place: p });
+      this.labels.push({ el, v: llToVec(p.lat, p.lon, 1.0), place: p, wide: 20 + p.name.length * 7.4, x: 0, y: 0, named: true, turn: true, was: '-' });
     }
     this.bind();
   }
@@ -272,14 +274,27 @@ export class GlobeView {
     // labels for the preset places on the near side
     const camDir = this.cam.position.clone().normalize();
     const v = new THREE.Vector3();
+    const put = (L: (typeof this.labels)[number], key: string, f: () => void) => { if (L.was !== key) { L.was = key; f(); } };
     for (const L of this.labels) {
       const facing = L.v.dot(camDir);
-      if (facing < 0.25 || this.dist > 4) { L.el.style.display = 'none'; continue; }
+      if (facing < 0.25 || this.dist > 4) { L.x = -1e4; put(L, '', () => { L.el.style.display = 'none'; }); continue; }
       v.copy(L.v).project(this.cam);
-      L.el.style.display = '';
-      L.el.style.transform = `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px)`;
-      L.el.style.opacity = String(Math.min(1, (facing - 0.25) * 4));
+      L.x = ((v.x + 1) / 2) * w; L.y = ((1 - v.y) / 2) * h;
+      const at = `translate(${L.x.toFixed(1)}px, ${L.y.toFixed(1)}px)`, o = Math.min(1, (facing - 0.25) * 4).toFixed(2);
+      put(L, at + o, () => { L.el.style.display = ''; L.el.style.transform = at; L.el.style.opacity = o; });
     }
+    // where they crowd together only some get their names, the rest a dot (and the name when it's
+    // pointed at). Those that had theirs go first, so they don't swap about as it turns
+    const T = this.taken; T.length = 0;
+    for (const had of [true, false]) for (const L of this.labels) {
+      if (L.named !== had || L.x < -9e3) continue;
+      let room = true;
+      for (let i = 0; i < T.length; i += 3) if (L.x < T[i + 2] && L.x + L.wide > T[i] && Math.abs(L.y - T[i + 1]) < 14) { room = false; break; }
+      if (room) T.push(L.x, L.y, L.x + L.wide);
+      if (room !== had) L.el.classList.toggle('mute', !room);
+      L.turn = room;
+    }
+    for (const L of this.labels) if (L.x > -9e3) L.named = L.turn;
   }
 
   show(on: boolean) {

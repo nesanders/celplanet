@@ -37,7 +37,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .glabel { position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer; font-family: var(--block); font-size: 11px; white-space: nowrap; color: var(--cream);
   padding: 1px 6px 1px 14px; margin: -9px 0 0 -6px; text-shadow: 1px 1px 0 var(--ink), -1px -1px 0 var(--ink), 1px -1px 0 var(--ink), -1px 1px 0 var(--ink); }
 .glabel::before { content: ''; position: absolute; left: 2px; top: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--mag); border: 2px solid var(--ink); }
-.glabel:hover { color: var(--yel); }
+.glabel:hover { color: var(--yel); z-index: 1; }
+.glabel.mute:not(:hover) { width: 18px; box-sizing: border-box; padding-right: 0; overflow: hidden; color: transparent; text-shadow: none; }
 .gtitle { position: absolute; left: 22px; top: 14px; transform: rotate(-3deg); pointer-events: none; }
 .gtitle .l1 { font-size: clamp(30px, 5vw, 58px); color: var(--yel); -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; text-shadow: 4px 4px 0 var(--mag), 7px 7px 0 var(--ink); }
 .gtitle .l2 { font-family: var(--tag); color: var(--cya); font-size: clamp(14px, 2vw, 22px); text-shadow: 2px 2px 0 var(--ink); margin-left: 6px; }
@@ -188,6 +189,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .menu.settings .msub { margin-bottom: 8px; }
 .menu.settings .mlist { gap: 4px; }
 .menu.settings .mhead { margin-top: 6px; }
+/* (on a phone the list keeps to one side or the top, so you can see what you're putting on) */
+@media (max-width: 760px) and (orientation: portrait) { .menu.flairpage { align-items: flex-start; } .menu.flairpage .mtitle { font-size: 26px; } .menu.flairpage .mitem { padding-top: 3px; padding-bottom: 3px; } .menu.flairpage .mfoot { display: none; } }
+@media (max-height: 520px) { .menu.flairpage .mpanel { width: min(50vw, 400px); } .menu.flairpage .mitem { min-width: 0; } .menu.flairpage .mfoot { display: none; } }
 /* while paused, the in-game hint, tips and Walkman get out of the menu's way */
 .app-paused .hud *, .app-paused .walkman * { animation-play-state: paused !important; }
 .app-paused .hud .vline[data-k='tip'], .app-paused .hud .vline[data-k='prompt'], .app-paused .walkman, .app-paused .touch { opacity: 0 !important; pointer-events: none !important; }

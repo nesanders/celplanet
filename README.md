@@ -1801,7 +1801,15 @@ triangles a frame) and memory (a 462 MB heap after garbage collection).
   draws was most of a phone's main thread. Chunks in the same material share one set of buffers, and
   those in the picture go out nearest first in one multi-draw. A piece's own mesh stays, on no layer,
   to say if it's shown, which triangles it has, and to throw its shadow. Draws went from 401 to 210
-  and the time to issue them from 13 to 9 ms (Times Square, this machine slowed four times).
+  and the time to issue them from 13 to 9 ms (Times Square, this machine slowed four times). Once the
+  square's loaded those meshes leave the scene (`untree`), batches with nothing in the picture aren't
+  set up at all, and since the walls' depth is down first the rest is drawn a shader at a time
+  (`ORDER` in `src/render/view.ts`): three.js goes through 582 things a frame, not 1,533, and the time
+  fell another fifth. (Doing the same for people, cars and clutter, a kind at a time out of shared
+  buffers, was tried: no quicker.)
+- **Room for who's there**: the crowd's buffers start with room for 48 of each part and grow
+  (`fits` in `src/sim/crowd.ts`); room for everybody in town under every kind of hat was 13 MB, twice.
+  The canvases things were painted on are let go of with MEMORY SAVER.
 - **MEMORY SAVER** (phones default ON): once the city is built it's drawn once, whole, into a 1×1
   target, so every mesh is on the GPU and three.js lets go of its JS copy of the vertex arrays
   (135 MB down to 12 MB); this also compiles every shader before the curtain goes up, rather than

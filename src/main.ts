@@ -73,7 +73,7 @@ import { Sights } from './game/sights';
 import { FpsMeter } from './ui/fpsmeter';
 import { cullNear, clearNear } from './render/nearinst';
 import { picture } from './render/nearorder';
-import { nearestFirst } from './render/view';
+import { nearestFirst, ORDER, tellPrograms } from './render/view';
 import { Squeezer } from './render/squeeze';
 import { gather, untree } from './render/gather';
 import { lightFiltering, uploadAll, sendRest } from './render/cull';
@@ -204,7 +204,7 @@ renderer.localClippingEnabled = true; // (planes rolling out over the square's e
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 // (reading each shader's log back makes the first frame wait for the GPU to finish compiling it)
 renderer.debug.checkShaderErrors = import.meta.env.DEV && !q.has('prof');
-renderer.setOpaqueSort(nearestFirst);
+renderer.setOpaqueSort(nearestFirst); tellPrograms(renderer);
 sunFor(renderer);
 const basePR = () => Math.min(devicePixelRatio || 1, settings.quality ? 1.5 : 1);
 // the ratio actually used: adapts to the frame rate while skating (not in headless test runs,
@@ -1942,7 +1942,8 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     applyTime();
     applyCull();
     settle(scene);
-    if ((q.get('gather') ?? (settings.lean ? '1' : '0')) === '1') { const go = gather(c.group, renderer, settings.lean); let r = go.next(); while (!r.done) { await pause(); if (signal.aborted) return; r = go.next(); } prof.mark('gather'); }
+    ORDER.walls = (q.get('gather') ?? (settings.lean ? '1' : '0')) === '1';
+    if (ORDER.walls) { const go = gather(c.group, renderer, settings.lean); let r = go.next(); while (!r.done) { await pause(); if (signal.aborted) return; r = go.next(); } prof.mark('gather'); }
     if (!settings.quality) { lightFiltering(renderer, c.group); c.venues.crops.most = 900; }
     // the textures go up a few to a frame, so that doesn't freeze the first frame of play; before the
     // city itself, where there's a squeezer: plain and packed, all at once, is more than some phones have
@@ -1965,6 +1966,8 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
         squeezer?.squeeze(t);
         if (performance.now() - t0 > 25) { await breathe(); if (signal.aborted) return; t0 = performance.now(); }
       }
+      // (and what they were painted on needn't be kept: nobody paints on those again)
+      if (settings.lean) for (const t of seen) { const im = t.image as HTMLCanvasElement | undefined; if (t.userData.still && im instanceof HTMLCanvasElement && im.width > 1) im.width = im.height = 1; }
     };
     // MEMORY SAVER: everything to the GPU now, so the city's vertex arrays are let go at once
     // (its shaders first: each is finished the first time it's drawn with, a few per frame here)
