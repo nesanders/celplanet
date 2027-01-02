@@ -3,6 +3,7 @@ import { PHYS, STYLE, TUNE } from '../config';
 import { clamp, closestT, damp, dampAngle, hLen, wrapAngle } from '../core/math';
 import { GrindTricks } from './grindtricks';
 import { GroundTricks } from './groundtricks';
+import { Climber, type Hold } from './climber';
 import { Blades, bladesAt, CLIMB, CLIMB_MAX, HOP, ledge, letGo, SWAP, WALK } from './onfoot';
 import { Rail, WallSeg, type Updraft, type World } from '../world/collision';
 import { Booster } from './booster';
@@ -143,6 +144,12 @@ export class Skater {
   private bladesWere = 'boots';
   /** on foot: the height you last stood at, that five storeys are counted from */
   private climbFrom = 0;
+  private readonly climber = new Climber();
+  private readonly hold: Hold = { top: 0, foot: 0, across: 0, up: 0, spent: 0 };
+  /** how long you've been pushing on up with nothing left in your arms, seconds; and told each time it starts */
+  armsSpent = 0; onSpent: (() => void) | null = null;
+  /** on foot, on a wall that goes up further than your arms do: how high your soles can get on it */
+  get limit(): { wall: WallSeg; y: number } | null { const y = this.climbFrom + CLIMB_MAX, w = this.wall; return this.foot && this.state === 'climb' && w && w.name !== 'ladder' && w.top > y + 0.3 ? { wall: w, y } : null; }
   private pressed = 0; private pressAt = -1; private stride = 0;
   /** what's left in your arms, 0..1 */
   get reach() { return this.state === 'climb' && this.wall?.name !== 'ladder' ? clamp(1 - (this.pos.y - this.climbFrom) / CLIMB_MAX, 0, 1) : 1; }
@@ -1282,7 +1289,10 @@ export class Skater {
     this.climbUp = damp(this.climbUp, clamp(up, -1, 1) * top, Math.abs(up) > 0.1 ? grip : Math.max(6, grip), dt);
     this.climbAlong = damp(this.climbAlong, clamp(side, -1, 1) * top * 0.8, Math.abs(side) > 0.1 ? grip : Math.max(6, grip), dt);
     // five storeys, and your arms have had enough: along, or down, or off
-    if (this.foot && !ladder && this.climbUp > 0 && p.y + this.climbUp * dt > this.climbFrom + CLIMB_MAX) this.climbUp = 0;
+    if (this.foot && !ladder && this.climbUp > 0 && p.y + this.climbUp * dt > this.climbFrom + CLIMB_MAX) {
+      this.climbUp = 0;
+      if (up > 0.3) { if (!this.armsSpent) { this.onSpent?.(); ctx.sfx('skid', p, 0.35); } this.armsSpent += dt; }
+    } else if (up < 0.1 || p.y < this.climbFrom + CLIMB_MAX - 0.3) this.armsSpent = 0;
     this.pushing = Math.min(1, Math.hypot(up, side));
     p.y += this.climbUp * dt;
     let along = w.along(p) + this.climbAlong * dt;
@@ -1567,6 +1577,13 @@ export class Skater {
     this.booster.update(dt, this.boosting, this.boost, this.exhausted);
     if (this.booster.lit) m.animator.trigger('ignite');
     m.update(dt, a);
+    const on = byHand && this.wall;
+    if (on) {
+      const h = this.hold, c = Math.cos(this.facing), s = Math.sin(this.facing), y = this.pos.y;
+      h.top = on.name === 'ladder' ? 9 : on.top - y; h.foot = ctx.world.groundAt(this.pos.x, this.pos.z, y + 0.3) - y; h.across = this.vel.x * c - this.vel.z * s; h.up = this.climbUp; h.spent = this.armsSpent;
+    } else this.armsSpent = 0;
+    this.climber.update(dt, m, on ? this.hold : null);
+    if (this.climber.slipped) ctx.sfx('step', this.pos, 0.7);
     this.groundContact(dt, ctx);
 
     const g = ctx.world.groundAt(this.pos.x, this.pos.z, this.pos.y + 0.2);

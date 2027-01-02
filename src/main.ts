@@ -74,6 +74,7 @@ import { FpsMeter } from './ui/fpsmeter';
 import { cullNear, clearNear } from './render/nearinst';
 import { DRAWN } from './render/gather';
 import { PerfLog, handOver } from './core/perflog';
+import { ReachLine } from './game/climber';
 import { picture } from './render/nearorder';
 import { nearestFirst, ORDER, tellPrograms } from './render/view';
 import { Squeezer } from './render/squeeze';
@@ -1953,6 +1954,8 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
       session.actors.push(uncover);
     }
     session.actors.push(secrets, traffic, trains, boats, flights, c.venues.fleet, c.high.hoists, c.lifts, crowd, fauna, flocks, steam, flies, weather, graffiti, clutter, locals, districts, new GlassRoofs(c.world), ...(powers ? [powers] : []), ...(stores ? [stores] : []), mag, ladder, route, gangs, boomboxes, sights, gapScorer);
+    // how high your arms will take you on foot
+    { const line = new ReachLine(), ss = session; scene.add(line.mesh); session.actors.push(line); ss.player.onSpent = () => { input.rumble(0.4, 160); hud.hint('<b>AS HIGH AS YOUR ARMS GO</b> along, down or jump off', 3); }; }
     logNames = { secrets, trains, boats, flocks, steam, flies, gapScorer, districts };
     if (painters) { session.actors.push(painters); scene.add(painters.group); }
     if (babble) {

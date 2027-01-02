@@ -124,6 +124,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .meter { display: flex; align-items: center; gap: 8px; transform: skewX(-14deg); }
 .mtrack { width: min(200px, 32vw); height: 14px; border: 3px solid var(--ink); background: rgba(20,8,43,.65); overflow: hidden; }
 .mfill { height: 100%; transform-origin: left; transform: scaleX(0); background: repeating-linear-gradient(90deg, var(--cya) 0 8px, #8ff4ff 8px 10px); }
+/* on foot it's what's left in your arms */
+.meter.spent .mfill { background: repeating-linear-gradient(90deg, #ff2b3d 0 8px, #ff8a7a 8px 10px); }
 .meter.on .mtrack { box-shadow: 0 0 12px var(--cya); }
 .tricks { position: absolute; right: 22px; bottom: calc(clamp(110px, 16vw, 170px) + 34px); text-align: right; opacity: 0; transition: opacity .3s; }
 .tricks.show { opacity: 1; }
