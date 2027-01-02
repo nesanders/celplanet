@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { freeNow, resize } from '../core/free';
 
 /** Numbers pushed two or three at a time, straight into a typed array that grows as needed. */
 export class Buf {
@@ -19,11 +20,9 @@ export class Buf {
     this.length += b.length;
   }
   private grow(need: number) {
-    const b = new Float32Array(Math.max(256, need, this.a.length * 2));
-    b.set(this.a.subarray(0, this.length));
-    this.a = b;
+    this.a = resize(this.a, Math.max(256, need, this.a.length * 2));
   }
-  clear() { this.a = EMPTY; this.length = 0; }
+  clear() { freeNow(this.a); this.a = EMPTY; this.length = 0; }
 }
 const EMPTY = new Float32Array(0);
 
@@ -88,17 +87,19 @@ export function weld(parts: Soup[], layers?: number[]): THREE.BufferGeometry | n
     part.cor.clear();
   });
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos.slice(0, n * 3), 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(nor.slice(0, n * 3), 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(uv.slice(0, n * 2), 2));
-  g.setAttribute('color', new THREE.BufferAttribute(col.slice(0, n * 3), 3));
-  if (lay) g.setAttribute('aLayer', new THREE.BufferAttribute(lay.slice(0, n), 1));
+  // (there was room for no corner being shared: the rest goes back)
+  g.setAttribute('position', new THREE.BufferAttribute(resize(pos, n * 3), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(resize(nor, n * 3), 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(resize(uv, n * 2), 2));
+  g.setAttribute('color', new THREE.BufferAttribute(resize(col, n * 3), 3));
+  if (lay) g.setAttribute('aLayer', new THREE.BufferAttribute(resize(lay, n), 1));
   if (cor) {
     const a = new Uint16Array(n * 4), b = new Uint16Array(n * 4);
     for (let v = 0; v < n; v++) for (let c = 0; c < 4; c++) { a[v * 4 + c] = cor[v * 8 + c]; b[v * 4 + c] = cor[v * 8 + 4 + c]; }
-    g.setAttribute('aCorner', new THREE.BufferAttribute(a, 4)); g.setAttribute('aCornerBox', new THREE.BufferAttribute(b, 4));
+    g.setAttribute('aCorner', new THREE.BufferAttribute(a, 4)); g.setAttribute('aCornerBox', new THREE.BufferAttribute(b, 4)); freeNow(cor);
   }
   g.setIndex(new THREE.BufferAttribute(n < 65536 ? new Uint16Array(idx) : idx, 1));
+  if (n < 65536) freeNow(idx);
   g.computeBoundingSphere();
   return g;
 }

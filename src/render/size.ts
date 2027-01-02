@@ -1,3 +1,5 @@
+import { freeNow } from '../core/free';
+
 // How big each triangle of a merged mesh looks: not the triangle, but the thing it belongs to (a
 // vent, a rail, a dome), so that all of it can stop being drawn once it's under a pixel.
 
@@ -19,6 +21,7 @@ function same(key: Int32Array): { id: Int32Array; count: number } {
       h = (h + 1) & mask;
     }
   }
+  freeNow(slot, first);
   return { id, count: c };
 }
 
@@ -76,5 +79,6 @@ export function sizes(P: Float32Array, N: Float32Array, ix: ArrayLike<number>, r
     if (y > 3 * Math.hypot(x, z)) S[s + 1] = Math.max(S[s + 1], y / 12);
   }
   for (let t = 0; t < T; t++) if (out[t] < WIDE) out[t] = S[nth[top(thing, pid[ix[t * 3]])] + 1];
+  freeNow(alt, area, key, pid, fid, face, wide, thing, nth);
   return out;
 }

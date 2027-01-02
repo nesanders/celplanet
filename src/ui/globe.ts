@@ -1,4 +1,5 @@
 import { globeWidth } from '../core/gpu';
+import { still } from '../render/squeeze';
 import * as THREE from 'three';
 import { COLORS } from '../config';
 import { PLACES, type Place } from './places';
@@ -109,7 +110,12 @@ function stars() {
 export class GlobeView {
   readonly scene = new THREE.Scene();
   readonly cam = new THREE.PerspectiveCamera(40, 1, 0.01, 200);
-  private earth: THREE.Mesh;
+  private earth: THREE.Mesh; private paint: THREE.MeshToonMaterial; private packed = false;
+  /** a phone's off to build a city: the globe's picture goes down to a quarter of the size on the GPU, and what it was painted on isn't kept */
+  pack(by: { squeeze(t: THREE.Texture): boolean; on: boolean }, renderer: THREE.WebGLRenderer) {
+    const t = this.paint.map, c = t?.image as HTMLCanvasElement | undefined; if (this.packed || !t || !c) return;
+    this.packed = true; renderer.initTexture(still(t)); by.squeeze(t); c.width = c.height = 1;
+  }
   private pin: THREE.Group;
   private camLat = 25;
   private camLon = 20;
@@ -133,7 +139,7 @@ export class GlobeView {
   constructor(private dom: HTMLElement, private labelLayer: HTMLElement, maxTex = 4096) {
     this.scene.background = new THREE.Color(0x120a2e);
     const mat = new THREE.MeshToonMaterial({ color: 0xffffff });
-    this.earth = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 64), mat);
+    this.earth = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 64), mat); this.paint = mat;
     this.scene.add(this.earth, atmosphere(), stars());
     earthTexture(maxTex).then(({ tex, data }) => { mat.map = tex; mat.needsUpdate = true; this.data = data; });
     this.scene.add(new THREE.AmbientLight(0xb8b0ff, 1.25));

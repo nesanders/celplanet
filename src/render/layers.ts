@@ -1,3 +1,4 @@
+import { freeNow } from '../core/free';
 import * as THREE from 'three';
 import { still } from './squeeze';
 
@@ -23,7 +24,7 @@ export class Layers {
     t.anisotropy = 4;
     t.needsUpdate = true;
     // (once it's on the GPU the painted copy goes)
-    t.onUpdate = () => { (t.image as { data: Uint8Array | null }).data = null; this.data = NONE; t.onUpdate = null; };
+    t.onUpdate = () => { const was = this.data; (t.image as { data: Uint8Array | null }).data = null; this.data = NONE; t.onUpdate = null; queueMicrotask(() => freeNow(was)); };
   }
   set(k: number, px: Uint8Array) { this.data.set(px, k * this.w * this.h * this.bytes); }
 }
@@ -42,6 +43,7 @@ export function pixels(g: CanvasRenderingContext2D, two = false): Uint8Array {
     const o16 = new Uint16Array(out.buffer);
     for (let y = 0; y < h; y++) for (let x = 0, f = (h - 1 - y) * w, t = y * w; x < w; x++) o16[t + x] = s32[f + x];
   }
+  freeNow(src);
   return out;
 }
 

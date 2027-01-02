@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { keepAlive } from './dispose';
 import { pixels, unorder, type NearOrder } from './nearorder';
 import { sizes } from './size';
+import { freeNow, resize } from '../core/free';
 import { addNearFade } from './toon';
 
 // A phone spends more of a frame telling its graphics chip what to draw than the chip does drawing it,
@@ -73,6 +74,7 @@ function cells(index: Uint32Array, from: number, n: number, P: Float32Array, S: 
     out.push({ from: start, n: l.length * 3, x: (bx0 + bx1) / 2, y: (by0 + by1) / 2, z: (bz0 + bz1) / 2, r: Math.hypot(bx1 - bx0, by1 - by0, bz1 - bz0) / 2, x0: bx0, x1: bx1, z0: bz0, z1: bz1, cut });
   };
   cutUp(new Uint32Array(T).map((_, i) => i));
+  freeNow(was, cx, cz, at);
   return out;
 }
 
@@ -211,7 +213,7 @@ const stays = THREE.Object3D.prototype.onBeforeRender;
  * Put together what can be under `root`, whose matrices and layers are final. `release`: the arrays go
  * once they're on the GPU. A material at a time; gives back how many meshes went into how many.
  */
-export function* gather(root: THREE.Object3D, renderer: THREE.WebGLRenderer, release: boolean): Generator<void, [number, number]> {
+export function* gather(root: THREE.Object3D, renderer: THREE.WebGLRenderer, release: boolean): Generator<THREE.BufferGeometry | void, [number, number]> {
   teach(renderer.getContext() as WebGL2RenderingContext);
   const lots = new Map<string, { mat: THREE.Material; parts: Part[]; names: Map<string, THREE.BufferAttribute> }>(), ids = new Map<THREE.Material, number>(), one = new THREE.Matrix4();
   const walk = (o: THREE.Object3D, up: THREE.Object3D[], rooms: boolean) => {
@@ -236,6 +238,9 @@ export function* gather(root: THREE.Object3D, renderer: THREE.WebGLRenderer, rel
   const into = new THREE.Group(); into.name = 'gathered'; into.matrixAutoUpdate = into.matrixWorldAutoUpdate = false;
   let from = 0;
   // (vertices that more than one piece has a part of)
+  // (and how many wear each array, so it can go as the last of them's been copied. Anything that isn't to be put together counts too, and keeps it)
+  const wearers = new Map<unknown, number>(), counted = new Set<THREE.BufferGeometry>(), arrays = (g: THREE.BufferGeometry) => [...Object.values(g.attributes).map((a) => (a as THREE.BufferAttribute).array), g.index?.array];
+  root.traverse((o) => { for (const g of [(o as THREE.Mesh).geometry, ...((o.userData.spare as THREE.BufferGeometry[] | undefined) ?? [])]) if (g?.isBufferGeometry && !counted.has(g)) { counted.add(g); for (const a of arrays(g)) if (a) wearers.set(a, (wearers.get(a) ?? 0) + 1); } });
   const users = new Map<unknown, number>();
   for (const l of lots.values()) for (const p of l.parts) for (const g of [p.o.geometry, ...((p.o.userData.spare as THREE.BufferGeometry[] | undefined) ?? [])]) users.set(g.attributes.position, (users.get(g.attributes.position) ?? 0) + 1);
   for (const l of lots.values()) {
@@ -249,10 +254,12 @@ export function* gather(root: THREE.Object3D, renderer: THREE.WebGLRenderer, rel
     for (const g of geos) { const p = g.attributes.position; tris += g.index?.count ?? p.count; if (!whole.has(p)) { whole.add(p); most += p.count; } }
     const names = [...l.names.entries()].map(([k, a]) => ({ k, size: a.itemSize, norm: a.normalized, to: new (a.array.constructor as new (n: number) => Arr)(most * a.itemSize) }));
     const index = new Uint32Array(tris), moved = new Map<unknown, Int32Array>(), ranges: [number, number][] = [];
-    let nv = 0, ni = 0;
+    let nv = 0, ni = 0; const last = new Map(geos.map((g, i) => [g, i]));
     // (the walls are as big as houses, and some know already how big their things are)
     const first = !!l.mat.userData.first, things = THINGS.test(l.parts[0].up[0]?.name ?? '') && l.parts[0].o.name !== 'outline', big = new Map(l.parts.map((p) => [p.o.geometry, p.o]));
-    for (const g of geos) {
+    for (const [gi, g] of geos.entries()) {
+      if (!g.boundingSphere) g.computeBoundingSphere();
+      if (!g.boundingBox) g.computeBoundingBox();
       const known = (big.get(g)?.userData.order as NearOrder | undefined)?.size;
       const src = names.map(({ k }) => (g.attributes[k] as THREE.BufferAttribute | undefined)?.array as Arr | undefined), ix = g.index?.array, n = g.index?.count ?? g.attributes.position.count, start = ni;
       if (ix && users.get(g.attributes.position)! > 1) {
@@ -270,25 +277,26 @@ export function* gather(root: THREE.Object3D, renderer: THREE.WebGLRenderer, rel
       // (what's small on a roof goes at a pixel, as it always has; what you skate among not till it's a speck)
       if (!spare.has(g) && n > 300) {
         const S = known ?? (things && !first ? sizesOf(g, ix, n) : null);
-        g.userData.cells = cells(index, start, n, names.find((q) => q.k === 'position')!.to as Float32Array, S); g.userData.bit = known ? 1 : BIT; yield;
+        g.userData.cells = cells(index, start, n, names.find((q) => q.k === 'position')!.to as Float32Array, S); g.userData.bit = known ? 1 : BIT; if (known !== S) freeNow(S); yield;
       }
+      if (release && last.get(g) === gi) { for (const a of arrays(g)) if (a) { const w = wearers.get(a)! - 1; wearers.set(a, w); if (!w) freeNow(a); } }
     }
-    const all = new THREE.BufferGeometry(), put = new THREE.BufferAttribute(index, 1), attrs = names.map(({ k, size, norm, to }) => [k, new THREE.BufferAttribute(to.slice(0, nv * size), size, norm)] as const);
+    for (const at of moved.values()) freeNow(at);
+    const all = new THREE.BufferGeometry(), put = new THREE.BufferAttribute(index, 1), attrs = names.map(({ k, size, norm, to }) => [k, new THREE.BufferAttribute(resize(to as Float32Array, nv * size) as Arr, size, norm)] as const);
     const wear = (g: THREE.BufferGeometry) => { for (const [k, a] of attrs) g.setAttribute(k, a); g.setIndex(put); };
     wear(all); all.boundingSphere = new THREE.Sphere(new THREE.Vector3(), Infinity);
     geos.forEach((g, i) => {
-      if (!g.boundingSphere) g.computeBoundingSphere();
-      if (!g.boundingBox) g.computeBoundingBox();
       for (const k of Object.keys(g.attributes)) g.deleteAttribute(k);
       wear(g);
       g.setDrawRange(ranges[i][0], ranges[i][1]);
     });
     for (const p of l.parts) { if (p.o.userData.order) { unorder(p.o); p.o.visible = true; } p.o.userData.part = p; p.o.layers.mask = 0; }
-    if (release) { const drop = function (this: THREE.BufferAttribute) { (this as unknown as { array: null }).array = null; }; for (const [, a] of attrs) a.onUpload(drop); put.onUpload(drop); }
+    if (release) { const drop = function (this: THREE.BufferAttribute) { const was = this.array; (this as unknown as { array: null }).array = null; queueMicrotask(() => freeNow(was)); }; for (const [, a] of attrs) a.onUpload(drop); put.onUpload(drop); }
     let deep: Gathered | null = null;
     if (first) { deep = new Gathered(all, DEEP, l.parts); deep.renderOrder = -9; deep.name = 'walls first'; into.add(deep); }
     const mesh = new Gathered(all, l.mat, l.parts, deep); mesh.renderOrder = l.parts[0].o.renderOrder; mesh.name = l.parts[0].o.name;
     into.add(mesh); from += l.parts.length;
+    yield all;
   }
   root.add(into); into.updateMatrixWorld(true);
   let scene: THREE.Object3D = root; while (scene.parent) scene = scene.parent;

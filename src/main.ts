@@ -82,7 +82,7 @@ import { picture } from './render/nearorder';
 import { nearestFirst, ORDER, tellPrograms } from './render/view';
 import { Squeezer } from './render/squeeze';
 import { gather, untree } from './render/gather';
-import { lightFiltering, uploadAll, sendRest } from './render/cull';
+import { lightFiltering, sendShape, uploadAll, sendRest } from './render/cull';
 import { Sunlight, sunFor } from './render/sunlight';
 import { CastShadows, cast } from './render/castshadow';
 import { placeVisible } from './render/freeze';
@@ -1811,6 +1811,45 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     hemi = new THREE.HemisphereLight(0xffffff, 0x8070a0, 1.6);
     sun = new THREE.DirectionalLight(0xffffff, 1.8);
     scene.add(hemi, sun);
+    // the city itself goes to the GPU as soon as there is one (MEMORY SAVER): its shapes, and then what's
+    // painted on them. That's 350 MB that needn't be held on to while the rest of it's made, and a phone that
+    // runs short spends the next minute putting memory away, with everything else running at half speed
+    const eye = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 2000);
+    settle(c.group);
+    ORDER.walls = (q.get('gather') ?? (settings.lean ? '1' : '0')) === '1';
+    if (ORDER.walls) { const go = gather(c.group, renderer, settings.lean); let r = go.next(); while (!r.done) { if (r.value && settings.lean) sendShape(renderer, eye, r.value); await pause(); if (signal.aborted) return; r = go.next(); } prof.mark('gather'); }
+    if (!settings.quality) { lightFiltering(renderer, c.group); c.venues.crops.most = 900; }
+    // the textures go up a few to a frame, so that doesn't freeze the first frame of play; and packed as they go,
+    // where there's a squeezer: plain and packed, all at once, is more than some phones have
+    const sendTextures = async (root: THREE.Object3D) => {
+      const seen = new Set<THREE.Texture>();
+      const take = (v: unknown) => { if (v instanceof THREE.Texture && !(v as THREE.Texture & { isRenderTargetTexture?: boolean }).isRenderTargetTexture && v.image) seen.add(v); };
+      root.traverse((o) => {
+        const ms = (o as THREE.Mesh).material;
+        if (!ms) return;
+        for (const m of Array.isArray(ms) ? ms : [ms]) {
+          for (const v of Object.values(m)) take(v);
+          for (const v of (m.userData.textures as unknown[] | undefined) ?? []) take(v);
+          // (the uniforms the renderer holds, so textures added when a shader was patched count too)
+          const u = (renderer.properties.get(m) as { uniforms?: Record<string, { value: unknown }> }).uniforms ?? (m as THREE.ShaderMaterial).uniforms;
+          if (u) for (const k in u) { const v = u[k]?.value; if (Array.isArray(v)) v.forEach(take); else take(v); }
+        }
+      });
+      let t0 = performance.now();
+      for (const t of seen) {
+        renderer.initTexture(t);
+        squeezer?.squeeze(t);
+        if (performance.now() - t0 > 25) { await breathe(); if (signal.aborted) return; t0 = performance.now(); }
+      }
+      // (and what they were painted on needn't be kept: nobody paints on those again)
+      if (settings.lean) for (const t of seen) { const im = t.image as HTMLCanvasElement | undefined; if (t.userData.still && im instanceof HTMLCanvasElement && im.width > 1) im.width = im.height = 1; }
+    };
+    if (settings.lean) {
+      c.group.updateMatrixWorld(true);
+      await uploadAll(renderer, scene, eye, c.group, pause, signal, true); if (signal.aborted) return;
+      prof.mark('upload shapes');
+      if (squeezer) { globe.pack(squeezer, renderer); await sendTextures(c.group); if (signal.aborted) return; prof.mark('pack the city'); }
+    }
     const dens = new DensityMap(md, c.buildings.infos);
     prof.mark('density');
     await pause(); if (signal.aborted) return;
@@ -2071,38 +2110,11 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     applyTime();
     applyCull();
     settle(scene);
-    ORDER.walls = (q.get('gather') ?? (settings.lean ? '1' : '0')) === '1';
-    if (ORDER.walls) { const go = gather(c.group, renderer, settings.lean); let r = go.next(); while (!r.done) { await pause(); if (signal.aborted) return; r = go.next(); } prof.mark('gather'); }
-    if (!settings.quality) { lightFiltering(renderer, c.group); c.venues.crops.most = 900; }
-    // the textures go up a few to a frame, so that doesn't freeze the first frame of play; before the
-    // city itself, where there's a squeezer: plain and packed, all at once, is more than some phones have
-    const sendTextures = async () => {
-      const seen = new Set<THREE.Texture>();
-      const take = (v: unknown) => { if (v instanceof THREE.Texture && !(v as THREE.Texture & { isRenderTargetTexture?: boolean }).isRenderTargetTexture && v.image) seen.add(v); };
-      scene!.traverse((o) => {
-        const ms = (o as THREE.Mesh).material;
-        if (!ms) return;
-        for (const m of Array.isArray(ms) ? ms : [ms]) {
-          for (const v of Object.values(m)) take(v);
-          // (the uniforms the renderer holds, so textures added when a shader was patched count too)
-          const u = (renderer.properties.get(m) as { uniforms?: Record<string, { value: unknown }> }).uniforms ?? (m as THREE.ShaderMaterial).uniforms;
-          if (u) for (const k in u) { const v = u[k]?.value; if (Array.isArray(v)) v.forEach(take); else take(v); }
-        }
-      });
-      let t0 = performance.now();
-      for (const t of seen) {
-        renderer.initTexture(t);
-        squeezer?.squeeze(t);
-        if (performance.now() - t0 > 25) { await breathe(); if (signal.aborted) return; t0 = performance.now(); }
-      }
-      // (and what they were painted on needn't be kept: nobody paints on those again)
-      if (settings.lean) for (const t of seen) { const im = t.image as HTMLCanvasElement | undefined; if (t.userData.still && im instanceof HTMLCanvasElement && im.width > 1) im.width = im.height = 1; }
-    };
     // MEMORY SAVER: everything to the GPU now, so the city's vertex arrays are let go at once
     // (its shaders first: each is finished the first time it's drawn with, a few per frame here)
     if (settings.lean) {
       await readyShaders(session.camera.cam, signal); if (signal.aborted) return;
-      if (squeezer) { await sendTextures(); if (signal.aborted) return; prof.mark('pack textures'); }
+      if (squeezer) { await sendTextures(scene); if (signal.aborted) return; prof.mark('pack textures'); }
       await uploadAll(renderer, scene, session.camera.cam, c.group, pause, signal); if (signal.aborted) return;
       prof.mark('upload city');
     }
@@ -2153,7 +2165,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     await breathe(); if (signal.aborted) return;
     await readyShaders(session.camera.cam, signal); if (signal.aborted) return;
     prof.mark('ready shaders');
-    await sendTextures(); if (signal.aborted) return;
+    await sendTextures(scene); if (signal.aborted) return;
     squeezer?.rest();
     prof.mark('upload textures');
     if (!GPU.safe) {

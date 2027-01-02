@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { sizes } from './size';
+import { freeNow } from '../core/free';
 
 /**
  * Keeps a static mesh's triangles in order, nearest the camera first, so the walls in front are
@@ -40,6 +41,9 @@ export class NearOrder {
     mesh.userData.keepIndex = true;
     mesh.userData.order = this;
   }
+
+  /** not to be kept in order any more (`size` is left: somebody may still want to know) */
+  drop() { freeNow(this.cx, this.cz); }
 
   /** how far the camera is from the mesh, on the map; and what that is as a depth, for the draw order */
   look(x: number, z: number, near: number, far: number) {
@@ -105,7 +109,7 @@ const ZOOM = 54;
 export function nearOrder(mesh: THREE.Mesh, thin = false, small?: { from: number; size: number }[]) { ALL.add(new NearOrder(mesh, thin, small)); }
 
 /** leave this mesh's triangles as they are from now on */
-export function unorder(mesh: THREE.Mesh) { const o = mesh.userData.order as NearOrder | undefined; if (o) { ALL.delete(o); delete mesh.userData.order; delete mesh.userData.nearZ; } }
+export function unorder(mesh: THREE.Mesh) { const o = mesh.userData.order as NearOrder | undefined; if (o) { ALL.delete(o); o.drop(); delete mesh.userData.order; delete mesh.userData.nearZ; } }
 
 /** once a frame, with the camera where it will be drawn from; force: all of them now */
 export function sortNear(cam: THREE.PerspectiveCamera, force: boolean) {

@@ -1,3 +1,4 @@
+import { freeNow } from '../core/free';
 import * as THREE from 'three';
 
 /**
@@ -117,7 +118,9 @@ function slim(g: THREE.BufferGeometry) {
 export function releaseAfterUpload(root: THREE.Object3D): number {
   let n = 0;
   const seen = new Set<THREE.BufferGeometry>();
-  const drop = function (this: THREE.BufferAttribute) { (this as unknown as { array: ArrayLike<number> | null }).array = null; };
+  // (three.js is still looking at it when it says it's gone)
+  const drop = function (this: THREE.BufferAttribute) { const was = this.array; (this as unknown as { array: ArrayLike<number> | null }).array = null; queueMicrotask(() => freeNow(was)); };
+  const plain = new Set<THREE.BufferAttribute>();
   root.traverse((o) => {
     const m = o as THREE.Mesh;
     if (!m.isMesh || (m as unknown as THREE.InstancedMesh).isInstancedMesh || !m.geometry || seen.has(m.geometry) || m.userData.keepArrays) return;
@@ -125,6 +128,7 @@ export function releaseAfterUpload(root: THREE.Object3D): number {
     seen.add(g);
     if (!g.boundingSphere) g.computeBoundingSphere();
     if (!g.boundingBox) g.computeBoundingBox();
+    for (const k of ['normal', 'color']) if (g.attributes[k]) plain.add(g.attributes[k] as THREE.BufferAttribute);
     slim(g);
     // (what it changes into shares its corners: the same ones, slimmed)
     for (const s of (m.userData.spare as THREE.BufferGeometry[] | undefined) ?? []) { slim(s); seen.add(s); if (s.index) s.index.onUpload(drop); }
@@ -135,6 +139,9 @@ export function releaseAfterUpload(root: THREE.Object3D): number {
     m.raycast = () => {};
     n++;
   });
+  // (the full-size ones, if nobody here's still wearing them)
+  root.traverse((o) => { for (const g of [(o as THREE.Mesh).geometry, ...((o.userData.spare as THREE.BufferGeometry[] | undefined) ?? [])]) if (g?.attributes) for (const k of ['normal', 'color']) plain.delete(g.attributes[k] as THREE.BufferAttribute); });
+  for (const a of plain) if (!(a as unknown as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute) freeNow(a.array);
   return n;
 }
 
@@ -147,9 +154,10 @@ const SENDING = 30;
  * Draw all of `root` once into a 1×1 target: every geometry goes to the GPU now (so meshes set to
  * let go of their arrays do it at once, not when first seen) instead of hitching the first time
  * something comes into view. A few MB at a time, with `rest` between two lots.
+ * `shapes`: only the geometry, in a plain paint: no textures go, and no shaders are made.
  */
-export async function uploadAll(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Camera, root: THREE.Object3D, rest: () => Promise<unknown>, stop: AbortSignal) {
-  const rt = new THREE.WebGLRenderTarget(1, 1), eye = cam.clone();
+export async function uploadAll(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Camera, root: THREE.Object3D, rest: () => Promise<unknown>, stop: AbortSignal, shapes = false) {
+  const rt = new THREE.WebGLRenderTarget(1, 1), eye = cam.clone(), plain = shapes ? new THREE.MeshBasicMaterial({ colorWrite: false }) : null;
   eye.layers.set(SENDING);
   const lights: THREE.Object3D[] = [], lots: THREE.Mesh[][] = [];
   scene.traverseVisible((o) => { if ((o as THREE.Light).isLight) lights.push(o); });
@@ -169,7 +177,8 @@ export async function uploadAll(renderer: THREE.WebGLRenderer, scene: THREE.Scen
     for (const o of culled) o.frustumCulled = false;
     const was = renderer.getRenderTarget();
     renderer.setRenderTarget(rt);
-    renderer.render(scene, eye);
+    scene.overrideMaterial = plain;
+    try { renderer.render(scene, eye); } finally { scene.overrideMaterial = null; }
     renderer.setRenderTarget(was);
     for (const o of culled) o.frustumCulled = true;
     for (const o of lot) o.layers.disable(SENDING);
@@ -177,7 +186,15 @@ export async function uploadAll(renderer: THREE.WebGLRenderer, scene: THREE.Scen
     if (stop.aborted) break;
   }
   for (const l of lights) l.layers.disable(SENDING);
-  rt.dispose();
+  rt.dispose(); plain?.dispose();
+}
+
+/** just these numbers, now (a mesh put together from others is the same again in memory till it's gone) */
+export function sendShape(renderer: THREE.WebGLRenderer, cam: THREE.Camera, g: THREE.BufferGeometry) {
+  const rt = new THREE.WebGLRenderTarget(1, 1), scene = new THREE.Scene(), m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ colorWrite: false })), was = renderer.getRenderTarget(), { start, count } = g.drawRange;
+  m.frustumCulled = false; scene.add(m); g.setDrawRange(0, 3);
+  renderer.setRenderTarget(rt);
+  try { renderer.render(scene, cam); } finally { renderer.setRenderTarget(was); g.setDrawRange(start, count); (m.material as THREE.Material).dispose(); rt.dispose(); }
 }
 
 /**
