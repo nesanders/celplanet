@@ -1621,9 +1621,12 @@ place's name, with a sparkline of the last few seconds (`src/ui/fpsmeter.ts`).
 
 PERFORMANCE LOG, under it (off at first), writes down a row a second while you skate: the frame rate, how long
 each part of a frame took here and (where the browser lets it be read) on the GPU, what was drawn, where you
-were and what was going on; and a line for every frame that stuck, with what took longest. It's kept in a store
-of its own on the device, an hour and a half of it, and goes nowhere by itself: SAVE THE LOG hands over a text
-file (`src/core/perflog.ts`). `node tools/readlog.mjs log.txt` says what's in one: what goes with the slow
+were and what was going on; and a line for every frame that stuck, with what took longest. In Chrome and Edge,
+on Android too, switching it on asks where to put the file, and it's added to twice a minute and whenever you
+pause or look away, a line to an entry. The next time you play it goes on with the same file; the browser may
+want a yes to that, asked for as you tap SKATE IT. Elsewhere, or with the file out of reach, the last hour and
+a half is in a store of its own on the device and SAVE THE LOG hands over a text file (`src/core/perflog.ts`).
+Either way it goes nowhere else. `node tools/readlog.mjs log.txt` says what's in one: what goes with the slow
 seconds, the slowest places, and the frames that stuck. Each row also times the same small sum, so a phone
 that's slow for reasons of its own can be told from a game that's asking too much.
 

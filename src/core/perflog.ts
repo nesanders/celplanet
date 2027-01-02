@@ -222,7 +222,9 @@ export class PerfLog {
       const at = (await f.handle.getFile()).size;
       // (it's been emptied, or there's no telling how long it is: all of it again, rather than make a mess of it)
       const whole = !f.size || at < f.size, l = await after(whole ? f.from : f.upto); if (!l.length && !whole) { this.is('ok'); return; }
-      const text = new TextEncoder().encode((whole || f.build !== this.build ? this.head() : '') + l.map(lineOf).join('')), w = await f.handle.createWritable({ keepExistingData: !whole });
+      // (a file begun part way through a square: what it was, and on what, comes first)
+      const ids = new Set(l.map(([, e]) => e.id)).add(this.id), been = whole ? (await after(0)).filter(([n, e]) => n <= f.from && e.k === 'square' && ids.has(e.id)) : [];
+      const text = new TextEncoder().encode((whole || f.build !== this.build ? this.head() : '') + [...been, ...l].map(lineOf).join('')), w = await f.handle.createWritable({ keepExistingData: !whole });
       try { await w.write({ type: 'write', position: whole ? 0 : at, data: text }); await w.close(); } catch (e) { await w.abort().catch(() => {}); throw e; }
       f.size = (whole ? 0 : at) + text.length; f.build = this.build; if (l.length) f.upto = l[l.length - 1][0];
       await this.keep(); await ask('readwrite', (s) => s.put(f.upto, 'upto'), FILE);
