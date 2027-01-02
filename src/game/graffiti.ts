@@ -190,8 +190,8 @@ export class Graffiti implements Actor {
     now: number; heard: number; still: number; ticks: number;
     /** the painting half done: how much of each coat's on, a flash, and a sweep of light over it at the end */
     work: { uCoat: { value: THREE.Vector3 }; uPop: { value: number }; uSweep: { value: number }; tSketch: { value: THREE.Texture }; tFill: { value: THREE.Texture } };
-    /** where the can's pointing on it (-0.5..0.5 each way), which way it was last pushed, the side it's watched from */
-    tip: { x: number; y: number }; push: { x: number; y: number }; side: number; stage: number; dir: Dir | -1; idle: boolean;
+    /** where the can's pointing on it (-0.5..0.5 each way), which way it was last pushed, and where it's watched from */
+    tip: { x: number; y: number }; push: { x: number; y: number }; view?: { eye: THREE.Vector3; at: THREE.Vector3; /** from `at` to the eye, and how much of that */ off: THREE.Vector3; k: number }; stage: number; dir: Dir | -1; idle: boolean;
     last: { text: string; j: number; t: number } | null; hiss: number; end: { text: string; good: boolean; t: number; fresh: boolean } | null;
   } | null = null;
   private paints: THREE.Color[];
@@ -253,6 +253,8 @@ export class Graffiti implements Actor {
     const cands: Cand[] = [];
     /** where a piece fits in the middle of a flat roof, along its longest edge */
     const hatch = (info: BuildingInfo) => !!info.sig?.includes('|hatch');
+    /** roofs with no room among what's standing on them */
+    const full = new Set<BuildingInfo>();
     const roofPlace = (info: BuildingInfo, most: number) => {
       const ring = info.b.outer, n = ring.length / 2, [cx, cz] = ringCentroid(ring);
       // (a skybridge passing over doesn't count)
@@ -268,7 +270,22 @@ export class Graffiti implements Actor {
       }
       // (nor across a hatch: that's a way in)
       if (hatch(info)) { const [hx, hz, hr] = info.roofItems!, dx = hx - cx, dz = hz - cz; if (Math.abs(dx * ux + dz * uz) < w / 2 + hr && Math.abs(-dx * uz + dz * ux) < w / 4 + hr) return null; }
-      return w < 4 ? null : { cx, cz, ux, uz, w };
+      if (w < 4) return null;
+      // (a hut, a tank or a vent in the way: along or across a bit, or a little smaller, wherever it's clear)
+      const clear = (x: number, z: number, w: number) => {
+        for (let i = -3; i <= 3; i++) for (let j = -2; j <= 2; j++) {
+          const a = (i / 6) * (w + 0.6), c = (j / 4) * (w / 2 + 0.6), px = x + ux * a - uz * c, pz = z + uz * a + ux * c;
+          if (!pointInRing(px, pz, ring) || Math.abs(world.groundAt(px, pz, Math.min(under, info.top + 7)) - info.top) > 0.3) return false;
+        }
+        return true;
+      };
+      if (clear(cx, cz, w)) return { cx, cz, ux, uz, w };
+      for (const k of [1, 0.8, 0.62]) {
+        if (w * k < 4) break;
+        for (let far = 1.5; far <= 21; far += 1.5) for (let q = 0; q < 12; q++) { const x = cx + Math.cos(q * 0.5236) * far, z = cz + Math.sin(q * 0.5236) * far; if (clear(x, z, w * k)) return { cx: x, cz: z, ux, uz, w: w * k }; }
+      }
+      full.add(info);
+      return null;
     };
     const solid = (x: number, z: number) => { const t = world.terrainAt(x, z); return world.groundAt(x, z, t + 1) - t > 0.5; };
     for (const info of buildings.infos) {
@@ -340,7 +357,7 @@ export class Graffiti implements Actor {
       // flat roofs big enough for a piece seen from above
       if (!info.pitched && height >= 5 && height < 45 && b.area >= 220 && !b.holes.length) {
         const at = roofPlace(info, 10);
-        if (!at) { if (info.garage || hatch(info)) r(); continue; } // (its ramps come out in the middle: the dice go on as if they didn't)
+        if (!at) { if (info.garage || hatch(info) || full.has(info)) r(); continue; } // (its ramps come out in the middle: the dice go on as if they didn't)
         const { cx, cz, ux, uz, w } = at;
         cands.push({
           kind: 'roof', score: r() * 0.8 + 0.4, make: () => ({
@@ -869,7 +886,7 @@ export class Graffiti implements Actor {
       const x = proj.x(g.lo), z = proj.z(g.la);
       if (Math.abs(x) > w.half || Math.abs(z) > w.half) continue;
       // one of this square's own spots on the same wall (or roof): it counts as done here too
-      const sp = this.spots.find((o) => Math.hypot(home(o).x - x, home(o).z - z) < 3 && o.n.x * g.nx + o.n.y * g.ny + o.n.z * g.nz > 0.8);
+      const sp = this.spots.find((o) => Math.hypot(home(o).x - x, home(o).z - z) < (g.k === 'roof' && o.kind === 'roof' && !o.room ? 9 : 3) && o.n.x * g.nx + o.n.y * g.ny + o.n.z * g.nz > 0.8);
       if (sp) {
         if (!sp.tagged) { sp.tagged = true; this.paint(sp, 1); }
         mine = true;
@@ -1082,9 +1099,10 @@ export class Graffiti implements Actor {
     const first = Math.ceil(b.beats + 0.25) + 2, { m, u } = this.workMaterial();
     this.piece = {
       spot: s, game: new PieceGame(plan, 60 / b.bpm), first, bpm: b.bpm, by: b.by, clock: b.clock, now: b.beats, heard: b.beats, still: 0, ticks: Math.ceil(b.beats + 0.25), work: u,
-      tip: { x: -0.42, y: 0 }, push: { x: 0, y: 0 }, side: Math.random() < 0.5 ? 1 : -1, stage: -1, dir: -1, idle: false, last: null, hiss: 0, end: null,
+      tip: { x: -0.42, y: 0 }, push: { x: 0, y: 0 }, stage: -1, dir: -1, idle: false, last: null, hiss: 0, end: null,
     };
     ses.lock = true;
+    ses.camera.watch(this.view(ses, this.piece!), this.city.world);
     s.art = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.h), m); this.orient(s.art, s, 0.02); this.group.add(s.art);
     s.marker.visible = false; if (s.framed) this.showBuff(s, s.framed = false);
     // a can in the hand
@@ -1094,7 +1112,7 @@ export class Graffiti implements Actor {
   }
 
   /** hands off the wall: the skater, the camera and the can go back to what they were doing */
-  private leavePiece(ses: Session) { this.piece = null; this.rhythm = null; ses.lock = false; ses.player.paint = null; ses.camera.scene = null; this.hand?.removeFromParent(); }
+  private leavePiece(ses: Session) { this.piece = null; this.rhythm = null; ses.lock = false; ses.player.paint = null; ses.camera.unwatch(this.city.world); this.hand?.removeFromParent(); }
   private wipe(s: Spot) { if (s.art) { s.art.removeFromParent(); s.art.geometry.dispose(); (s.art.material as THREE.Material).dispose(); s.art = null; } s.marker.visible = true; this.showBuff(s, s.framed = true); }
 
   private updatePiece(dt: number, ses: Session, cancel: boolean) {
@@ -1113,7 +1131,7 @@ export class Graffiti implements Actor {
     const dir: Dir | -1 = way >= 0 && way !== pc.dir ? way : -1; if (way >= 0 || far < 0.35) pc.dir = way;
     const press = !!f?.pressed.spray, hits = G.step(t, { press, down: !!f?.down.spray, dir });
     pc.stage = G.stageAt(t); const st = G.plan.stages[pc.stage], u = G.through(pc.stage, t), holding = G.plan.notes.some((n) => n.on);
-    if (pc.stage !== was) { pc.side = -pc.side; if (was >= 0) ses.audio?.fx('rattle', 0.35, 1.2); }
+    if (pc.stage !== was && was >= 0) ses.audio?.fx('rattle', 0.35, 1.2);
 
     // ---- where the can's pointing: each stage goes about it its own way
     const T = pc.tip; let x = -0.42 + 0.84 * u, y = 0;
@@ -1140,7 +1158,7 @@ export class Graffiti implements Actor {
       P.model.animator.jab(good ? 1 : 0.5, n.kind === 'dir' ? pc.push.x : 0);
       if (good) {
         if (n.kind !== 'shake') this.hiss(ses, 0.55, n.kind === 'big' ? 0.6 : 0.22);
-        if (h.j === 2) { ses.audio?.fx('blipHi', 0.24, 1.1 + Math.min(10, G.streak) * 0.07); pc.work.uPop.value = 1; ses.camera.punch(0.12 + Math.min(8, G.streak) * 0.015); }
+        if (h.j === 2) { ses.audio?.fx('blipHi', 0.24, 1.1 + Math.min(10, G.streak) * 0.07); pc.work.uPop.value = 1; ses.camera.punch(0.08 + Math.min(8, G.streak) * 0.01); }
         ses.particles.burst(at, h.j === 2 ? 12 + Math.min(12, G.streak) : 5, this.paints, 3.4, 0.6, 7);
       } else { ses.audio?.fx('blipLo', 0.3, 0.6); if (n.kind !== 'shake') ses.particles.burst(at, 7, this.paints, 1.2, 0.9, 12); }
       if (n.kind === 'big' && good) { up('x', 1); up('y', 1); }
@@ -1152,7 +1170,7 @@ export class Graffiti implements Actor {
     if (holding && (pc.hiss -= dt) <= 0) { pc.hiss = 0.24; this.hiss(ses, 0.42, 0.32); }
 
     this.stand(dt, ses, pc, st.id === 'sign' ? (t > st.from - 0.35 ? 'sign' : 'wait') : t < st.from - 0.6 && st.id !== 'shake' ? 'wait' : st.id, st.id === 'sign' ? t > st.from - 0.12 : st.id === 'shake' ? press || (f?.down.spray ?? false) : holding || going);
-    this.watch(ses, pc, st.id === 'sign' ? pc.side * 0.42 : pc.side * (st.id === 'outline' ? 0.78 : st.id === 'shake' ? 0.95 : 0.6), st.id === 'outline' ? 0.86 : st.id === 'shake' ? 0.8 : 1);
+    this.lean(dt, pc, st.id === 'outline' ? 0.9 : st.id === 'shake' ? 0.94 : 1);
     const N = G.plan.notes, ph = t - Math.floor(t);
     this.rhythm = { notes: N.map((n) => ({ d: n.at - t, len: n.len, kind: n.kind, dir: n.dir, j: n.j, on: n.on, got: n.got, need: n.need })), stage: st.id, stages: G.plan.stages.map((q) => q.id), at: pc.stage, ph, soon: t < st.from - 0.2, last: pc.last, streak: G.streak, end: null, colours: [this.design.fill, this.design.fill2], spot: s.kind };
     if (G.over && t > G.plan.beats + 0.2) this.finish(ses, pc);
@@ -1174,17 +1192,31 @@ export class Graffiti implements Actor {
     P.paint = { at, x: ((q.x - P.pos.x) * rx + (q.z - P.pos.z) * rz) / 0.9, y: roof ? 0 : (q.y - P.pos.y - 1.45) / 0.9, roof, on };
   }
 
-  /** the camera off to one side, near enough to fill the picture, wherever there's room for it */
-  private watch(ses: Session, pc: NonNullable<Graffiti['piece']>, side: number, near: number) {
-    const s = pc.spot, W = this.city.world, cam = ses.camera, tan = Math.tan((62 * Math.PI) / 360) * Math.min(cam.cam.aspect, 1.9), roof = s.kind === 'roof', D = Math.max(4.6, Math.min(10, (s.w * 0.5 + 1.3) / tan)) * near, v = tmp2.crossVectors(s.n, s.u).normalize().clone();
-    const at = this.pointOn(s, pc.tip.x * 0.25, roof ? -0.1 : -0.06, new THREE.Vector3()); at.y -= D * 0.1; // (room for the strip along the bottom)
-    for (const [a, k] of [[side, 1], [-side, 1], [side * 0.4, 0.85], [side, 0.7], [0, 0.6]] as const) {
-      const eye = at.clone(), d = D * k; if (roof) eye.addScaledVector(v, -d * 0.72).addScaledVector(s.n, d * 0.8).addScaledVector(s.u, Math.sin(a) * d * 0.9); else { eye.addScaledVector(s.n, Math.cos(a) * d).addScaledVector(s.u, Math.sin(a) * d); eye.y = Math.max(at.y, s.stand.y + 1.7) + 0.35; }
-      let clear = true; for (let i = 2; i <= 8 && clear; i++) { const q = i / 8, x = at.x + (eye.x - at.x) * q, y = at.y + (eye.y - at.y) * q, z = at.z + (eye.z - at.z) * q; if (W.groundAt(x, z, y + 0.3) > y - 0.3 || (s.room && W.ceilingAt(x, z, y - 1) < y + 0.25)) clear = false; }
-      if (clear) { cam.scene = { eye, at }; return; }
+  /**
+   * Where to watch it from: off to one side, near enough to fill the picture, with the whole wall in sight and
+   * nothing in the way. It's picked as the piece starts and kept to till it's done: the eye's on the can, and
+   * the can's what should be moving. The side you came from is best, then the one your spraying arm's on.
+   */
+  private view(ses: Session, pc: NonNullable<Graffiti['piece']>) {
+    const s = pc.spot, W = this.city.world, cam = ses.camera.cam, tan = Math.tan((62 * Math.PI) / 360) * Math.min(cam.aspect, 1.9), roof = s.kind === 'roof', D = Math.max(4.6, Math.min(10, (s.w * 0.5 + 1.3) / tan)), v = tmp2.crossVectors(s.n, s.u).normalize().clone();
+    const at = this.pointOn(s, 0, roof ? -0.1 : -0.06, new THREE.Vector3()); at.y -= D * 0.1; // (room for the strip along the bottom)
+    const came = Math.sign((cam.position.x - s.c.x) * s.u.x + (cam.position.z - s.c.z) * s.u.z) || 1, arm = Math.sign(s.n.z * s.u.x - s.n.x * s.u.z) || 1;
+    const clear = (eye: THREE.Vector3, to: THREE.Vector3) => { for (let i = 1; i <= 12; i++) { const q = i / 12, x = to.x + (eye.x - to.x) * q, y = to.y + (eye.y - to.y) * q, z = to.z + (eye.z - to.z) * q; if (W.groundAt(x, z, y + 0.3) > y - 0.25 || (s.room && W.ceilingAt(x, z, y - 1) < y + 0.25)) return false; } return true; };
+    // (a little off the wall: the middle of it, both ends, and whoever's painting it)
+    const marks = [[0, 0], [-0.46, 0], [0.46, 0], [0, 0.4]].map(([x, y]) => this.pointOn(s, x, y, new THREE.Vector3()).addScaledVector(s.n, 0.45));
+    let best: THREE.Vector3 | null = null, most = -Infinity;
+    for (const k of [1, 0.85, 0.7, 0.55]) for (const a of [0.5, -0.5, 0.25, -0.25, 0.8, -0.8, 0]) {
+      const eye = at.clone(), d = D * k;
+      if (roof) eye.addScaledVector(v, -d * 0.72).addScaledVector(s.n, d * 0.8).addScaledVector(s.u, Math.sin(a) * d * 0.9); else { eye.addScaledVector(s.n, Math.cos(a) * d).addScaledVector(s.u, Math.sin(a) * d); eye.y = Math.max(at.y, s.stand.y + 1.7) + 0.35; }
+      // (and a step back from there, for admiring it)
+      const room = clear(eye.clone().addScaledVector(tmp.copy(eye).sub(at), 0.08), at);
+      const score = (room ? 8 : 0) + marks.reduce((n, m) => n + (clear(eye, m) ? 3 : 0), 0) + k * 6 - Math.abs(Math.abs(a) - 0.5) * 3 + (Math.sign(a) === came ? 1.5 : 0) + (Math.sign(a) === arm ? 1 : 0);
+      if (score > most) { most = score; best = eye; }
     }
-    cam.scene = null;
+    return (pc.view = { eye: best!.clone(), at, off: best!.sub(at), k: 1 });
   }
+  /** in a little for the close work, and out to look at it: along the same line, and slowly */
+  private lean(dt: number, pc: NonNullable<Graffiti['piece']>, k: number) { const V = pc.view!; V.k += (k - V.k) * (1 - Math.exp(-dt * 1.6)); V.eye.copy(V.at).addScaledVector(V.off, V.k); }
 
   /** the last note's gone: what it came to */
   private finish(ses: Session, pc: NonNullable<Graffiti['piece']>) {
@@ -1209,7 +1241,7 @@ export class Graffiti implements Actor {
   private admire(dt: number, ses: Session, pc: NonNullable<Graffiti['piece']>, off: boolean) {
     const E = pc.end!, s = pc.spot; E.t += dt; pc.tip.x += (0 - pc.tip.x) * Math.min(1, dt * 5); pc.tip.y += (0 - pc.tip.y) * Math.min(1, dt * 5);
     pc.work.uPop.value *= Math.exp(-dt * 4); if (E.good) pc.work.uSweep.value = E.t * 1.5 - 0.35;
-    this.stand(dt, ses, pc, E.good ? 'done' : 'flop', false); this.watch(ses, pc, pc.side * 0.5, 1.12);
+    this.stand(dt, ses, pc, E.good ? 'done' : 'flop', false); this.lean(dt, pc, 1.06);
     if (this.rhythm) { this.rhythm.end = E; this.rhythm.last = null; }
     if (!E.good) { pc.work.uCoat.value.multiplyScalar(Math.exp(-dt * 1.5)); if (Math.random() < dt * 20) ses.particles.emit(this.pointOn(s, Math.random() - 0.5, -0.2, tmp).addScaledVector(s.n, 0.1), tmp2.set(0, -0.6, 0), 0.4, this.paints[0], 0.7, 5); }
     if (E.t > (E.good ? 1.5 : 1.2) || (off && E.t > 0.35)) { if (E.good) this.settle(pc); else this.wipe(s); this.leavePiece(ses); }

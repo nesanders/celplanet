@@ -27,12 +27,32 @@ export class ChaseCamera {
   /** a squeezed boom widens the lens instead (0..1, smoothed) */
   private squeeze = 0;
 
-  /** somewhere to watch from for a while instead (a piece going up): eased to, and back again when it's let go */
-  scene: { eye: THREE.Vector3; at: THREE.Vector3 } | null = null;
+  /** somewhere to watch from for a while instead (a piece going up) */
+  private scene: { eye: THREE.Vector3; at: THREE.Vector3 } | null = null;
   private sceneK = 0; private sEye = new THREE.Vector3(); private sAt = new THREE.Vector3();
 
   constructor(aspect: number) {
     this.cam = new THREE.PerspectiveCamera(62, aspect, 0.1, 2600);
+  }
+
+  /** go and watch from there. It glides across if there's nothing in the way and it isn't far round; if not
+   *  it cuts, rather than swing through the buildings. `view` may be moved a little after: it's followed */
+  watch(view: { eye: THREE.Vector3; at: THREE.Vector3 }, world: World) {
+    const from = this.cam.position, was = this.cam.getWorldDirection(new THREE.Vector3()), to = view.at.clone().sub(view.eye).normalize();
+    this.scene = view; this.sEye.copy(view.eye); this.sAt.copy(view.at);
+    this.sceneK = was.dot(to) < -0.1 || from.distanceTo(view.eye) > 16 || !this.open(from, view.eye, world) ? 1 : 0.001;
+  }
+  /** and back to following, the same way */
+  unwatch(world: World) {
+    if (!this.scene) return;
+    this.scene = null;
+    if (!this.open(this.cam.position, this.pos, world) || this.cam.position.distanceTo(this.pos) > 16) this.sceneK = 0;
+  }
+  /** is there nothing solid between two places? */
+  private open(a: THREE.Vector3, b: THREE.Vector3, world: World) {
+    const n = Math.max(3, Math.ceil(a.distanceTo(b) / 0.8));
+    for (let i = 1; i <= n; i++) { const t = i / n, y = a.y + (b.y - a.y) * t; if (world.groundAt(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, y + 0.3) > y - 0.2) return false; }
+    return true;
   }
 
   punch(amount: number) { this.punchV = Math.max(this.punchV, amount); }
@@ -159,7 +179,7 @@ export class ChaseCamera {
     let gaze = this.look;
     if (this.scene || this.sceneK > 0.001) {
       const S = this.scene;
-      if (S) { if (this.sceneK < 0.001) { this.sEye.copy(S.eye); this.sAt.copy(S.at); } const k = 1 - Math.exp(-dt * 3.2); this.sEye.lerp(S.eye, k); this.sAt.lerp(S.at, k); }
+      if (S) { const k = 1 - Math.exp(-dt * 3.2); this.sEye.lerp(S.eye, k); this.sAt.lerp(S.at, k); }
       this.sceneK = S ? Math.min(1, this.sceneK + dt * 1.9) : Math.max(0, this.sceneK - dt * 2.4);
       const k = this.sceneK * this.sceneK * (3 - 2 * this.sceneK);
       this.cam.position.lerp(this.sEye, k); gaze = _gaze.copy(this.look).lerp(this.sAt, k);
