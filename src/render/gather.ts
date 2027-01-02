@@ -17,6 +17,8 @@ export interface Part { o: THREE.Mesh; up: THREE.Object3D[]; /** past the distan
 let pending: Gathered | null = null;
 const _m = new THREE.Matrix4(), _f = new THREE.Frustum(), _s = new THREE.Sphere(), _e = new THREE.Vector3();
 let seenBy: THREE.Camera | null = null, seenAt = -1;
+/** counts the pictures: what's worked out as one's put together holds till it's drawn */
+let pass = 0;
 
 class Gathered extends THREE.Mesh {
   readonly starts: Int32Array; readonly counts: Int32Array; n = 0;
@@ -29,19 +31,26 @@ class Gathered extends THREE.Mesh {
     this.frustumCulled = false; this.matrixAutoUpdate = this.matrixWorldAutoUpdate = false;
     this.userData.noSun = true; this.userData.keepArrays = true;
     this.raycast = () => {};
-    this.onBeforeRender = (r, _scene, cam) => this.look(r, cam);
+    this.onBeforeRender = (_r, _scene, cam) => this.look(cam);
     this.onAfterRender = () => { pending = null; };
   }
+  /** before a picture's put together: are any of its pieces in this one at all? (Not asked by what sends things to the GPU, which wants them all) */
+  ready(cam: THREE.Camera) {
+    if (!(cam.layers.mask & 1)) { this.visible = true; return; }
+    this.look(cam); pending = null;
+    this.visible = (this.like ?? this).n > 0;
+  }
   /** which pieces are in this picture, nearest first */
-  private look(r: THREE.WebGLRenderer, cam: THREE.Camera) {
+  private look(cam: THREE.Camera) {
     const L = this.like;
+    if (!L && this.cam === cam && this.at === pass) { pending = this.n ? this : null; return; }
     if (L) {
-      if (L.cam !== cam || L.at !== r.info.render.frame) L.look(r, cam);
+      if (L.cam !== cam || L.at !== pass) L.look(cam);
       this.userData.nearZ = L.userData.nearZ; pending = L.n ? L : null; return;
     }
-    this.cam = cam; this.at = r.info.render.frame;
-    if (seenBy !== cam || seenAt !== r.info.render.frame) {
-      seenBy = cam; seenAt = r.info.render.frame;
+    this.cam = cam; this.at = pass;
+    if (seenBy !== cam || seenAt !== pass) {
+      seenBy = cam; seenAt = pass;
       _f.setFromProjectionMatrix(_m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); _e.setFromMatrixPosition(cam.matrixWorld);
     }
     const { parts, starts, counts, far } = this;
@@ -77,6 +86,22 @@ class Gathered extends THREE.Mesh {
 const DEEP = keepAlive(new THREE.MeshBasicMaterial({ colorWrite: false, fog: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 }));
 addNearFade(DEEP);
 
+/**
+ * Everything that wanted to go through the city's tree has been: the pieces' own meshes, which are only
+ * records by now, come out of it. (three.js goes through all there is, every frame.)
+ */
+export function untree(root: THREE.Object3D) {
+  const into = root.children.find((c) => c.name === 'gathered'); if (!into) return;
+  const gone: THREE.BufferGeometry[] = [];
+  for (const g of new Set((into.children as Gathered[]).flatMap((m) => m.parts))) {
+    const o = g.o; if (o.children.length || !o.parent) continue;
+    o.parent.remove(o);
+    // (still to be let go of with the rest)
+    gone.push(o.geometry, ...((o.userData.spare as THREE.BufferGeometry[] | undefined) ?? []));
+  }
+  into.userData.disposables = gone;
+}
+
 /** teach this context to draw a list of pieces when one's pending (once) */
 const taught = new WeakSet<object>();
 function teach(gl: WebGL2RenderingContext) {
@@ -104,9 +129,10 @@ const stays = THREE.Object3D.prototype.onBeforeRender;
 export function* gather(root: THREE.Object3D, renderer: THREE.WebGLRenderer, release: boolean): Generator<void, [number, number]> {
   teach(renderer.getContext() as WebGL2RenderingContext);
   const lots = new Map<string, { mat: THREE.Material; parts: Part[]; names: Map<string, THREE.BufferAttribute> }>(), ids = new Map<THREE.Material, number>(), one = new THREE.Matrix4();
-  const walk = (o: THREE.Object3D, up: THREE.Object3D[]) => {
-    // (rooms come and go; and what moves takes what hangs from it along)
-    if (o.name === 'interiors' || (o !== root && o.matrixAutoUpdate)) return;
+  const walk = (o: THREE.Object3D, up: THREE.Object3D[], rooms: boolean) => {
+    // (what moves takes what hangs from it along. And a room nobody's near is a lot of memory that
+    // isn't spent till somebody is: only what shows from the street)
+    if ((o !== root && o.matrixAutoUpdate) || (rooms && !o.visible)) return;
     const m = o as THREE.Mesh, g = m.geometry, mat = m.material as THREE.Material;
     if (m.isMesh && !(m as THREE.InstancedMesh).isInstancedMesh && !(m as THREE.SkinnedMesh).isSkinnedMesh && g && !Array.isArray(mat) && !mat.transparent && m.onBeforeRender === stays
       && m.matrixWorld.equals(one) && !m.userData.keepArrays && !Object.keys(g.morphAttributes).length && g.getAttribute('position')?.count) {
@@ -119,9 +145,9 @@ export function* gather(root: THREE.Object3D, renderer: THREE.WebGLRenderer, rel
         l.parts.push({ o: m, up, out: m.layers.mask !== 1 });
       }
     }
-    if (o.children.length) { const u = o === root ? up : [...up, o]; for (const c of o.children) walk(c, u); }
+    if (o.children.length) { const u = o === root ? up : [...up, o]; for (const c of o.children) walk(c, u, rooms || o.name === 'interiors'); }
   };
-  walk(root, []);
+  walk(root, [], false);
   const into = new THREE.Group(); into.name = 'gathered'; into.matrixAutoUpdate = into.matrixWorldAutoUpdate = false;
   let from = 0;
   // (vertices that more than one piece has a part of)
@@ -173,5 +199,8 @@ export function* gather(root: THREE.Object3D, renderer: THREE.WebGLRenderer, rel
     into.add(mesh); from += l.parts.length;
   }
   root.add(into); into.updateMatrixWorld(true);
+  let scene: THREE.Object3D = root; while (scene.parent) scene = scene.parent;
+  const all = into.children as Gathered[];
+  scene.onBeforeRender = (_r, _s, cam) => { pass++; for (let i = 0; i < all.length; i++) all[i].ready(cam); };
   return [from, into.children.length];
 }

@@ -191,10 +191,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* while paused, the in-game hint, tips and Walkman get out of the menu's way */
 .app-paused .hud *, .app-paused .walkman * { animation-play-state: paused !important; }
 .app-paused .hud .vline[data-k='tip'], .app-paused .hud .vline[data-k='prompt'], .app-paused .walkman, .app-paused .touch { opacity: 0 !important; pointer-events: none !important; }
+/* (on a phone there's no room beside the menu: the minimap and what was being said go too) */
+@media (max-width: 760px), (max-height: 520px) { .app-paused .hud .minimap, .app-paused .hud .voice, .app-paused .hud .loc { visibility: hidden; } }
 .mitem { font-size: clamp(16px, 2.3vw, 24px); padding: 7px 20px; color: var(--cream); background: rgba(20,8,43,.75); border: 3px solid var(--ink); transform: skewX(-12deg); cursor: pointer;
   display: flex; justify-content: space-between; gap: 30px; min-width: min(420px, 86vw); transition: transform .08s, background .08s; }
 .mitem.sel, .mitem:hover { background: var(--mag); color: var(--yel); transform: skewX(-12deg) translateX(12px); box-shadow: 6px 6px 0 var(--ink); }
-.mitem .mv { font-family: var(--mono); font-size: .65em; align-self: center; color: var(--cya); }
+.mitem .mv { font-family: var(--mono); font-size: .65em; align-self: center; color: var(--cya); white-space: nowrap; flex: none; }
 .mitem.sel .mv, .mitem:hover .mv { color: var(--cream); }
 .mfoot { margin-top: 18px; font-family: var(--mono); font-size: 11px; letter-spacing: 1px; opacity: .85; max-width: 560px; line-height: 1.7; text-shadow: 1px 1px 0 var(--ink); }
 .mfoot b { color: var(--yel); font-weight: normal; }
@@ -428,11 +430,11 @@ body.on-foot :is(.b-boost, .b-mag, .b-ladder, .b-rocket) { display: none; }
 .tm-head { display: flex; align-items: baseline; gap: 14px; padding: 12px 18px; background: var(--yel); color: var(--ink); }
 .tm-head b { font-size: 26px; transform: skewX(-8deg); }
 .tm-head span { font-family: var(--tag); font-size: 16px; flex: 1; }
-.tm-head .tm-x { background: none; border: 0; font-size: 22px; color: var(--ink); }
+.tm-head .tm-x { margin-left: auto; background: none; border: 0; font-size: 22px; color: var(--ink); }
 .tm-body { display: flex; gap: 16px; padding: 14px 18px; overflow: auto; flex: 1; min-height: 0; }
 .tm-left { flex: 1.25; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .tm-right { flex: 1; min-width: 280px; display: flex; flex-direction: column; gap: 6px; }
-.tm-wall { position: relative; border: 3px solid var(--ink); border-radius: 10px; overflow: hidden; aspect-ratio: 2 / 1.15;
+.tm-wall { flex: none; position: relative; border: 3px solid var(--ink); border-radius: 10px; overflow: hidden; aspect-ratio: 2 / 1.15;
   background: repeating-linear-gradient(0deg, transparent 0 22px, rgba(60,40,40,.25) 22px 24px), repeating-linear-gradient(90deg, transparent 0 50px, rgba(60,40,40,.18) 50px 52px), linear-gradient(#cfc5bb, #b9ada2); }
 .tm-wall .tm-piece { position: absolute; left: 0; top: 0; width: 100%; height: auto; }
 .tm-quick { position: absolute; right: 8px; bottom: 6px; width: 34%; display: flex; flex-direction: column; align-items: center; }
@@ -462,6 +464,8 @@ body.on-foot :is(.b-boost, .b-mag, .b-ladder, .b-rocket) { display: none; }
 .tm-foot button { font-family: var(--block); font-size: 18px; padding: 8px 18px; border: 3px solid var(--ink); border-radius: 10px; background: #2a1a5a; box-shadow: 3px 3px 0 var(--ink); }
 .tm-foot .tm-done { background: var(--mag); }
 @media (max-width: 760px) { .tm-body { flex-direction: column; } .tm-right { min-width: 0; } }
+/* (a phone on its side: what you're making stays in sight while the rest goes by) */
+@media (max-height: 520px) and (min-width: 560px) { .tm-head { padding: 6px 16px; } .tm-head b { font-size: 20px; } .tm-body { flex-direction: row; padding: 10px 16px; } .tm-wall { position: sticky; top: 0; z-index: 1; width: auto; height: 40vh; align-self: center; } .tm-foot { padding: 6px 16px; } .tm-foot button { font-size: 15px; padding: 6px 14px; } }
 
 /* ---------------------------------------------------------------- globe: your walls */
 .gwalls { margin-top: 10px; font-family: var(--mono); font-size: 11px; }

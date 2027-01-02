@@ -75,7 +75,7 @@ import { cullNear, clearNear } from './render/nearinst';
 import { picture } from './render/nearorder';
 import { nearestFirst } from './render/view';
 import { Squeezer } from './render/squeeze';
-import { gather } from './render/gather';
+import { gather, untree } from './render/gather';
 import { lightFiltering, uploadAll, sendRest } from './render/cull';
 import { Sunlight, sunFor } from './render/sunlight';
 import { CastShadows, cast } from './render/castshadow';
@@ -665,7 +665,7 @@ const pickHint = h('<div class="wtpick hidden"><span>TAP ANYTHING TO LOOK IT UP<
 app.appendChild(pickHint);
 const pickPin = h('<div class="wtpin hidden"></div>');
 app.appendChild(pickPin);
-whatsThis.onClose = () => { pickPin.classList.add('hidden'); if (viewPick && viewQuick) endViewPick(); wake(); };
+whatsThis.onClose = () => { pickPin.classList.add('hidden'); if (viewPick && viewQuick) endViewPick(); else if (viewPick) pickHint.classList.remove('hidden'); wake(); };
 pickHint.querySelector('button')!.addEventListener('click', () => endViewPick());
 function startViewPick() {
   if (!session) return;
@@ -690,6 +690,7 @@ function lookUp(x: number, z: number) {
   const b = md.buildings.find((b) => b.name && pointInRing(x, z, b.outer));
   let poi: string | undefined, bd = 30;
   for (const p of md.pois) { if (!p.name) continue; const d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; poi = p.name; } }
+  pickHint.classList.add('hidden'); // (the card goes where that is)
   void whatsThis.open(md.proj.lat(z), md.proj.lon(x), { building: b?.name, poi: poi !== b?.name ? poi : undefined });
 }
 const pickRay = new THREE.Raycaster(), pickNdc = new THREE.Vector2();
@@ -2019,6 +2020,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     }
     await breathe(); if (signal.aborted) return;
     await sendRest(renderer, scene, session.camera.cam, c.group, breathe, signal); if (signal.aborted) return;
+    untree(c.group);
     prof.mark('send the rest');
     post.warm(scene, session.camera.cam);
     // (some graphics drivers only finish a shader when it's first drawn with: wait that out here too)
@@ -2247,6 +2249,8 @@ function cycle(n: number, i: number, d: number) { return (i + d + n) % n; }
 /** a word on the power-ups page after a trade that didn't go through */
 let powerMsg = '';
 function buildMenu(page: typeof menuPage) {
+  // (a new page from its top, wherever the last one had got to)
+  if (page !== menuPage) { const p = menu.querySelector('.mpanel'); if (p) p.scrollTop = 0; }
   menuPage = page;
   const vol = (k: 'music' | 'sfx') => (d: number) => { settings[k] = Math.max(0, Math.min(10, settings[k] + d)); save(); applyVolumes(); };
   const bar = (v: number) => '█'.repeat(v) + '░'.repeat(10 - v);
@@ -2450,16 +2454,17 @@ function menuKeys(f: typeof input.frame) {
   }
   if (f.pressed.confirm || (f.pressed.jump && !pad)) { const it = items[sel]; if (it.act) it.act(); else it.change?.(1); if (paused || setup) drawMenu(); }
 }
+const selInView = () => menu.querySelector('.mitem.sel')?.scrollIntoView({ block: 'nearest' });
 /** back out of a sub-page, or resume from the main page */
 function menuBack() {
   if (menuPage === 'cloud' && setup && cloudFromGlobe) { showSetup(false); return; }
   if (menuPage === 'cloud') { buildMenu('settings'); sel = items.findIndex((it) => it.label.startsWith('SYNC DEVICES')); drawMenu(); menu.querySelector('.mitem.sel')?.scrollIntoView({ block: 'nearest' }); return; }
   if (setup) { showSetup(false); return; }
-  if (menuPage === 'share' || menuPage === 'hunts' || menuPage === 'crew') { const was = menuPage === 'share' ? 'SHARE' : menuPage === 'crew' ? 'CREW' : 'PHOTO HUNTS'; buildMenu('main'); sel = Math.max(0, items.findIndex((it) => it.label.startsWith(was))); drawMenu(); return; }
+  if (menuPage === 'share' || menuPage === 'hunts' || menuPage === 'crew') { const was = menuPage === 'share' ? 'SHARE' : menuPage === 'crew' ? 'CREW' : 'PHOTO HUNTS'; buildMenu('main'); sel = Math.max(0, items.findIndex((it) => it.label.startsWith(was))); drawMenu(); selInView(); return; }
   if (menuPage === 'settings' || menuPage === 'flair' || menuPage === 'powers') {
     const was = menuPage;
     if (was === 'flair') { flairView(false); stillFrame(); }
-    buildMenu('main'); sel = items.findIndex((it) => it.label.startsWith(was === 'flair' ? 'FLAIR' : was === 'powers' ? 'POWER-UPS' : 'SETTINGS')); drawMenu();
+    buildMenu('main'); sel = items.findIndex((it) => it.label.startsWith(was === 'flair' ? 'FLAIR' : was === 'powers' ? 'POWER-UPS' : 'SETTINGS')); drawMenu(); selInView();
   }
   else setPaused(false);
 }
