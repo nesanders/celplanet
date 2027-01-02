@@ -4,6 +4,7 @@ import { pixels, unorder, type NearOrder } from './nearorder';
 import { sizes } from './size';
 import { freeNow, resize } from '../core/free';
 import { addNearFade } from './toon';
+import { SKY } from './horizon';
 
 // A phone spends more of a frame telling its graphics chip what to draw than the chip does drawing it,
 // and most of the telling is setting up: which shader, which textures, which vertices. The city's in
@@ -39,7 +40,7 @@ let pass = 0;
  * A piece cut into smaller squares of ground, each with its own stretch of the index, so that what's
  * off the picture or too small to see is told street by street rather than by the whole chunk.
  */
-interface Cell { from: number; n: number; x: number; y: number; z: number; r: number; x0: number; x1: number; z0: number; z1: number; cut: Uint32Array | null }
+interface Cell { from: number; n: number; x: number; y: number; z: number; r: number; x0: number; x1: number; z0: number; z1: number; /** how high it goes, how far it reaches on the map, and whether it was out of sight, and as of when */ top: number; reach: number; hid: boolean; turn: number; cut: Uint32Array | null }
 /** triangles in a cell: no more than this, unless it's small already (metres); and no fewer than a quarter of it or so */
 const MANY = 1400, SMALL = 36;
 /** put this stretch of the index in order, square by square and in each biggest things first. `S`: how big the thing each triangle's part of is, if that matters */
@@ -71,7 +72,7 @@ function cells(index: Uint32Array, from: number, n: number, P: Float32Array, S: 
         if (P[q] < bx0) bx0 = P[q]; if (P[q] > bx1) bx1 = P[q]; if (P[q + 1] < by0) by0 = P[q + 1]; if (P[q + 1] > by1) by1 = P[q + 1]; if (P[q + 2] < bz0) bz0 = P[q + 2]; if (P[q + 2] > bz1) bz1 = P[q + 2];
       }
     }
-    out.push({ from: start, n: l.length * 3, x: (bx0 + bx1) / 2, y: (by0 + by1) / 2, z: (bz0 + bz1) / 2, r: Math.hypot(bx1 - bx0, by1 - by0, bz1 - bz0) / 2, x0: bx0, x1: bx1, z0: bz0, z1: bz1, cut });
+    out.push({ from: start, n: l.length * 3, x: (bx0 + bx1) / 2, y: (by0 + by1) / 2, z: (bz0 + bz1) / 2, r: Math.hypot(bx1 - bx0, by1 - by0, bz1 - bz0) / 2, x0: bx0, x1: bx1, z0: bz0, z1: bz1, top: by1, reach: Math.hypot(bx1 - bx0, bz1 - bz0) / 2, hid: false, turn: -1, cut });
   };
   cutUp(new Uint32Array(T).map((_, i) => i));
   freeNow(was, cx, cz, at);
@@ -112,7 +113,7 @@ class Gathered extends THREE.Mesh {
       seenBy = cam; seenAt = pass;
       _f.setFromProjectionMatrix(_m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); _e.setFromMatrixPosition(cam.matrixWorld);
     }
-    const { parts, starts, counts, far, near } = this, SHARP = pixels(), ex = _e.x, ez = _e.z;
+    const { parts, starts, counts, far, near } = this, SHARP = pixels(), ex = _e.x, ez = _e.z, sky = SKY.line?.holds(ex, _e.y, ez) ? SKY.line : null, turn = sky?.turn ?? 0;
     let m = 0;
     next: for (let i = 0; i < parts.length; i++) {
       const p = parts[i], o = p.o;
@@ -124,6 +125,8 @@ class Gathered extends THREE.Mesh {
       if (!_f.intersectsSphere(_s)) continue;
       // (how far to the nearest of it, on the map)
       const q = o.geometry.boundingBox!, qx = Math.max(q.min.x - ex, 0, ex - q.max.x), qz = Math.max(q.min.z - ez, 0, ez - q.max.z), at = Math.sqrt(qx * qx + qz * qz);
+      // (behind the houses, or over the hill)
+      if (sky && at > 7 && sky.hides((q.min.x + q.max.x) / 2, (q.min.z + q.max.z) / 2, Math.hypot(q.max.x - q.min.x, q.max.z - q.min.z) / 2, q.max.y)) continue;
       // (put in its place as it comes: there are seldom more than a couple of dozen)
       let k = m++;
       for (; k > 0 && far[k - 1] > at; k--) { far[k] = far[k - 1]; near[k] = near[k - 1]; }
@@ -139,6 +142,7 @@ class Gathered extends THREE.Mesh {
         const c = C[i];
         _s.center.set(c.x, c.y, c.z); _s.radius = c.r;
         if (C.length > 1 && !_f.intersectsSphere(_s)) continue;
+        if (sky && C.length > 1) { if (c.turn !== turn) { c.turn = turn; c.hid = sky.hides((c.x0 + c.x1) / 2, (c.z0 + c.z1) / 2, c.reach, c.top); } if (c.hid) continue; }
         if (!c.cut) { put(c.from, c.n); continue; }
         const qx = Math.max(c.x0 - ex, 0, ex - c.x1), qz = Math.max(c.z0 - ez, 0, ez - c.z1), least = (Math.sqrt(qx * qx + qz * qz) / SHARP) * bit;
         let k = STEPS - 1; while (k >= 0 && BIG[k] < least) k--;

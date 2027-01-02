@@ -82,6 +82,7 @@ import { picture } from './render/nearorder';
 import { nearestFirst, ORDER, tellPrograms } from './render/view';
 import { Squeezer } from './render/squeeze';
 import { gather, untree } from './render/gather';
+import { Skyline, SKY } from './render/horizon';
 import { lightFiltering, sendShape, uploadAll, sendRest } from './render/cull';
 import { Sunlight, sunFor } from './render/sunlight';
 import { CastShadows, cast } from './render/castshadow';
@@ -1478,7 +1479,7 @@ function teardown() {
   saveProgress(true); progress = null; lastSpot = undefined; uncover = null; guide = null; stamps.clear(); shots.length = 0;
   audio?.setRoom(0);
   abort?.abort();
-  city?.near.dispose();
+  city?.near.dispose(); SKY.line = null;
   session?.player.dispose();
   if (scene) disposeTree(scene);
   mag?.dispose(); mag = null;
@@ -1818,6 +1819,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     settle(c.group);
     ORDER.walls = (q.get('gather') ?? (settings.lean ? '1' : '0')) === '1';
     if (ORDER.walls) { const go = gather(c.group, renderer, settings.lean); let r = go.next(); while (!r.done) { if (r.value && settings.lean) sendShape(renderer, eye, r.value); await pause(); if (signal.aborted) return; r = go.next(); } prof.mark('gather'); }
+    SKY.line = ORDER.walls && q.get('horizon') !== '0' ? new Skyline(c.buildings.infos.filter((i) => i.opaque && !i.room && !i.lobby && !i.garage).map((i) => ({ ring: i.b.outer, top: i.top })), md.half, (x, z) => c.world.terrainAt(x, z)) : null;
     if (!settings.quality) { lightFiltering(renderer, c.group); c.venues.crops.most = 900; }
     // the textures go up a few to a frame, so that doesn't freeze the first frame of play; and packed as they go,
     // where there's a squeezer: plain and packed, all at once, is more than some phones have
@@ -3129,6 +3131,7 @@ function frame(now: number) {
   if (logging) plog.lap('ground');
   cullNear(session.player.pos.x, session.player.pos.z, session.time, false, session.camera.cam);
   city?.cull.update(session.camera.cam.position);
+  { const e = session.camera.cam.position, p = session.player.pos; SKY.line?.look(e.x, e.y, e.z, p.x, p.z); }
   if (logging) { plog.lap('cull'); plog.drawing(true); }
   lightUp();
   post.keepColour(session.player.pos);
@@ -3146,4 +3149,4 @@ requestAnimationFrame(frame);
 setTimeout(() => void cloud.start(), 1200);
 document.addEventListener('visibilitychange', () => cloud.nudge(document.hidden ? 45 : 120));
 addEventListener('online', () => cloud.nudge(5));
-(window as unknown as Record<string, unknown>).cel = { squeezer, get recruits() { return recruits; }, get street() { return street; }, get painters() { return painters; }, fps, cloud, get sunlight() { return sunlight; }, get babble() { return babble; }, get chatter() { return chatter; }, get flights() { return flights; }, get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get flocks() { return flocks; }, get weather() { return weather; }, get steam() { return steam; }, get flies() { return flies; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get trains() { return trains; }, get boats() { return boats; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, get uncover() { return uncover; }, get guide() { return guide; }, get photos() { return photos; }, readPhotos, guideView, shots, stamps, readGuide, ENTRIES, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };
+(window as unknown as Record<string, unknown>).cel = { squeezer, get skyline() { return SKY.line; }, get recruits() { return recruits; }, get street() { return street; }, get painters() { return painters; }, fps, cloud, get sunlight() { return sunlight; }, get babble() { return babble; }, get chatter() { return chatter; }, get flights() { return flights; }, get fullMap() { return fullMap; }, busy, cullNear, nearestFirst, get session() { return session; }, get city() { return city; }, get fauna() { return fauna; }, get flocks() { return flocks; }, get weather() { return weather; }, get steam() { return steam; }, get flies() { return flies; }, get graffiti() { return graffiti; }, get mag() { return mag; }, get ladder() { return ladder; }, get powers() { return powers; }, get stores() { return stores; }, get sights() { return sights; }, get scene() { return scene; }, renderer, get post() { return post; }, ROOMS, maker, get traffic() { return traffic; }, get trains() { return trains; }, get boats() { return boats; }, get audio() { return audio; }, get walkman() { return walkman; }, get clutter() { return clutter; }, get crowd() { return crowd; }, get locals() { return locals; }, get gangs() { return gangs; }, get boomboxes() { return boomboxes; }, get uncover() { return uncover; }, get guide() { return guide; }, get photos() { return photos; }, readPhotos, guideView, shots, stamps, readGuide, ENTRIES, hud, input, globe, startSkate, backToGlobe, get flair() { return flair; }, earnFlair, wearFlair: (ids: string[]) => { flair.wear = ids; session?.player.setLook(crewDef().look); }, openMenu: (p: 'main' | 'settings' | 'flair' | 'powers') => { buildMenu(p); drawMenu(); if (p === 'flair') { flairView(true); stillFrame(); } } };

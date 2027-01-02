@@ -65,6 +65,8 @@ export interface BuildingInfo {
   shops?: boolean;
   /** a lift goes up through it from a lobby (lobby.ts) */
   lobby?: boolean;
+  /** solid from the ground to the top of its walls, and no way in: what's behind it can't be seen through it */
+  opaque?: boolean;
 }
 
 // sunny, saturated pastels: the street-level palette of the genre
@@ -829,7 +831,7 @@ export async function buildBuildings(md: MapData, world: World, chunks = 8, regi
       // a mapped height includes the roof; a guessed one is the walls
       if (b.roofIncluded) { top = Math.max(base + 2.8, hi + 2.4, top - rise); height = top - base; }
     }
-    const info: BuildingInfo = { b, base, top, height, cx, cz, facade, density, pitched: !!pitch, ridge: top + rise };
+    const info: BuildingInfo = { b, base, top, height, cx, cz, facade, density, pitched: !!pitch, ridge: top + rise, opaque: !raised && !room && !court && height > 2.5 };
     infos.push(info);
     const bottom = raised ? base + b.minHeight : base - 1.5;
     // (raised: passed under, never through; how deep it is from below is what's drawn there: a
