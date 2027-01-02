@@ -4,7 +4,7 @@
 // (tools/readlog.mjs reads one.) Nothing says who you are; it does say where in the game you skated.
 
 /** what each row holds, in order (ms unless it says) */
-export const COLS = ['t', 'frames', 'avg', 'worst', 'cpu', 'step', 'hud', 'ground', 'cull', 'draw', 'gpu', 'ratio', 'every', 'calls', 'ktri', 'kcity', 'pieces', 'x', 'y', 'z', 'yaw', 'pitch', 'speed', 'state', 'flags', 'peds', 'cars', 'heap', 'textures', 'geometries', 'programs', 'slowest', 'slowestMs'] as const;
+export const COLS = ['t', 'frames', 'avg', 'worst', 'cpu', 'step', 'hud', 'ground', 'cull', 'draw', 'gpu', 'ratio', 'every', 'calls', 'ktri', 'kcity', 'pieces', 'x', 'y', 'z', 'yaw', 'pitch', 'speed', 'state', 'flags', 'peds', 'cars', 'heap', 'textures', 'geometries', 'programs', 'slowest', 'slowestMs', 'sum'] as const;
 /** and each slow frame */
 export const SLOW = ['t', 'ms', 'cpu', 'step', 'hud', 'ground', 'cull', 'draw', 'outside', 'x', 'z', 'newPrograms', 'newTextures', 'newGeometries', 'heapChange', 'painting', 'slowest', 'slowestMs'] as const;
 /** the parts of a frame, in the order they're done */
@@ -21,6 +21,10 @@ const DB = 'celplanet.perflog', STORE = 'log';
 /** kept: about this many seconds (the oldest go first); and written down this often */
 const MOST = 5400, WRITE = 15;
 const one = (v: number) => Math.round(v * 10) / 10;
+/** the same sum, every time: how long it takes says how fast the phone itself is running just now, whatever the game's doing (ms) */
+const BENCH = new Float32Array(4096).map((_, i) => i % 97);
+let sink = 0;
+function sumOf() { const t = performance.now(); let s = 0; for (let k = 0; k < 40; k++) for (let i = 0; i < 4096; i++) s = s * 0.999 + BENCH[(i * 31 + k) & 4095]; sink = s; return Math.round((performance.now() - t + sink * 0) * 100) / 100; }
 const heap = () => ((performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0) / 1048576;
 
 let db: Promise<IDBDatabase | null> | null = null;
@@ -119,7 +123,7 @@ export class PerfLog {
     const s = look(), n = this.frames, L = this.sum, mem = heap();
     let w = -1; for (let i = 0; i < this.part.length; i++) if (w < 0 || this.part[i] > this.part[w]) w = i;
     this.rows.push([Math.round(secs), n, one(this.took / n), one(this.worst), one(this.cpu / n), one(L[0] / n), one(L[1] / n), one(L[2] / n), one(L[3] / n), one(L[4] / n), this.gpuN ? one(this.gpu / this.gpuN) : -1,
-      s.ratio, s.every, s.calls, Math.round(s.tris / 1000), Math.round(s.city / 1000), s.pieces, one(s.x), one(s.y), one(s.z), Math.round(s.yaw * 57.3), Math.round(s.pitch * 57.3), one(s.speed), s.state, s.flags, s.peds, s.cars, one(mem), s.textures, s.geometries, s.programs, w, w < 0 ? 0 : one(this.part[w] / n)]);
+      s.ratio, s.every, s.calls, Math.round(s.tris / 1000), Math.round(s.city / 1000), s.pieces, one(s.x), one(s.y), one(s.z), Math.round(s.yaw * 57.3), Math.round(s.pitch * 57.3), one(s.speed), s.state, s.flags, s.peds, s.cars, one(mem), s.textures, s.geometries, s.programs, w, w < 0 ? 0 : one(this.part[w] / n), sumOf()]);
     this.was.heap = mem; this.next = t + 1000;
     this.frames = this.took = this.worst = this.cpu = this.gpu = this.gpuN = 0; L.fill(0); this.part.fill(0);
     if (t - this.wrote > WRITE * 1000) { this.wrote = t; void this.write(); }

@@ -17,7 +17,10 @@ for (const q of log.squares) {
   const part = (l) => ['avg', 'cpu', 'step', 'hud', 'ground', 'cull', 'draw', 'gpu'].map((c) => `${c} ${f(avg(l.map((r) => r[C[c]])))}`).join('  ');
   const by = [...R].sort((a, b) => a[C.avg] - b[C.avg]), n = Math.max(1, Math.floor(R.length / 4));
   console.log(`   quickest quarter, ms: ${part(by.slice(0, n))}\n   slowest quarter, ms:  ${part(by.slice(-n))}`);
-  const with_ = ['cpu', 'step', 'ground', 'cull', 'draw', 'gpu', 'ratio', 'calls', 'ktri', 'kcity', 'pieces', 'y', 'pitch', 'speed', 'peds', 'cars', 'heap', 'textures', 't'].map((c) => [c, goes(col(c), col('avg'))]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+  // (the same sum every second: when that's slow, the phone is, and not the game)
+  const sums = C.sum === undefined ? [] : col('sum').filter((v) => v > 0);
+  if (sums.length) { const m = pct(sums, 0.5); console.log(`   the phone itself: a sum takes ${f(m, 2)} ms, usually; twice that or more in ${sums.filter((v) => v > m * 2).length} s of ${sums.length}`); }
+  const with_ = ['sum', 'cpu', 'step', 'ground', 'cull', 'draw', 'gpu', 'ratio', 'calls', 'ktri', 'kcity', 'pieces', 'y', 'pitch', 'speed', 'peds', 'cars', 'heap', 'textures', 't'].filter((c) => C[c] !== undefined).map((c) => [c, goes(col(c), col('avg'))]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
   console.log(`   goes with slow: ${with_.slice(0, 9).map(([c, v]) => `${c} ${f(v, 2)}`).join(', ')}`);
   for (const [k, what] of [['r', 'rain'], ['i', 'indoors'], ['g', 'painting ground'], ['b', 'boosting'], ['p', 'painting a wall']]) { const a = R.filter((r) => r[C.flags].includes(k)), b = R.filter((r) => !r[C.flags].includes(k)); if (a.length > 4 && b.length > 4) console.log(`   ${what}: ${f(1000 / avg(a.map((r) => r[C.avg])))} fps in ${a.length} s, against ${f(1000 / avg(b.map((r) => r[C.avg])))}`); }
   const cell = new Map(); for (const r of R) { const k = `${Math.round(r[C.x] / 80) * 80},${Math.round(r[C.z] / 80) * 80}`; (cell.get(k) ?? cell.set(k, []).get(k)).push(r); }
