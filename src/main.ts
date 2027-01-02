@@ -97,6 +97,7 @@ import { paintAhead } from './world/buildings';
 import { GlobeView, DetailMap, type Pick } from './ui/globe';
 import { askName, asking, cancelAsk } from './ui/askname';
 import { dropFav, favSimple, favorites, favSaved, storeFav, MAX_FAVS } from './geo/favorites';
+import { YOURS } from './cloud/keep';
 import { makeCloud } from './cloud/sync';
 import { forgetHunts, huntsBy, huntsIn, newHunts } from './cloud/hunts';
 import { Recruits, type Mate, type Owed } from './game/recruits';
@@ -1103,11 +1104,22 @@ const cloud = makeCloud({
   canTake: () => mode === 'globe' || mode === 'boot' || (mode === 'loading' && !keptRead),
   took: (gone) => {
     for (const f of gone) void dropFav(f.lat, f.lon);
-    design = loadDesign();
+    design = loadDesign(); prefsIn();
     renderPresets(); renderWalls(); renderRoutes(); syncFav();
   },
   changed: () => { drawSync(); if (menuPage === 'cloud' && (paused || setup)) { buildMenu('cloud'); drawMenu(); } },
 });
+/** settings that have come from another device: yours, not that device's (cloud/keep.ts) */
+function prefsIn() {
+  let got: Record<string, unknown> = {}; try { got = JSON.parse(localStorage.getItem('celplanet-settings') ?? '{}'); } catch { return; }
+  const to = settings as unknown as Record<string, unknown>;
+  for (const k of YOURS) if (typeof got[k] === typeof to[k] && got[k] !== null) to[k] = got[k];
+  const most = (k: 'who' | 'keys' | 'cam' | 'stick' | 'boost' | 'helpers', n: number) => { settings[k] = Number.isInteger(settings[k]) ? Math.max(0, Math.min(n - 1, settings[k])) : defaults[k]; };
+  most('who', CREW.length); most('keys', LAYOUTS.length); most('cam', 3); most('stick', 3); most('boost', BOOST_LEVELS.length); most('helpers', HELP_NAMES.length);
+  if (!TIMES.includes(settings.time)) settings.time = 'live';
+  input.layout = LAYOUTS[settings.keys]; input.invertY = settings.invertY; input.stickSpeed = STICKS[settings.stick]; input.shake = settings.shake; TUNE.boost = BOOST_LEVELS[settings.boost]; hud.helpers = settings.helpers; Object.assign(hud.layers, settings.map);
+  drawCrew(); if (setup) { const at = sel; buildMenu('settings'); sel = at; drawMenu(); }
+}
 const ago = (t: number) => { const m = Math.floor((Date.now() - t) / 60_000); return m < 1 ? 'JUST NOW' : m < 60 ? `${m} MIN AGO` : m < 1440 ? `${Math.floor(m / 60)} H AGO` : `${Math.floor(m / 1440)} DAYS AGO`; };
 /** DELETE CLOUD SAVE has been pressed once */
 let sure = false;
@@ -1350,11 +1362,20 @@ let uncover: Uncover | null = null;
 /** for finding everything in a square */
 const GUIDE_POINTS = 10;
 /** (from the moment play starts to the moment it's torn down; a half-built square has nothing to say) */
-const saveProgress = () => { if (progress && powers && graffiti && session) progress.save({ power: powers.toSave(), cans: graffiti.held, style: session.styleTotal, best: session.bestCombo, map: uncover?.save(), ...recruits?.save() }); };
+const saveProgress = (off = false) => { if (progress && powers && graffiti && session) progress.save({ power: powers.toSave(), cans: graffiti.held, style: session.styleTotal, best: session.bestCombo, map: uncover?.save(), ...recruits?.save(), ...leftOff() }, off); };
+/** where you are, to come back to: the last solid ground, whatever you're up to (not aboard something, or on your way out) */
+function leftOff() {
+  const P = session!.player, w = session!.world, pr = city!.md.proj, way = hud.waypoint, out = way ? { way: { la: pr.lat(way.z), lo: pr.lon(way.x) } } : { way: null };
+  const p = P.grounded && !session!.carry.on ? P.pos : P.safe, g = w.groundAt(p.x, p.z, p.y + 0.5);
+  if (Math.abs(p.x) > HALF - 4 || Math.abs(p.z) > HALF - 4 || Math.abs(g - p.y) > 1 || w.roomAt(p.x, p.y + 0.5, p.z)) return { ...out, ...(lastSpot ? { spot: lastSpot } : {}) };
+  lastSpot = { la: +pr.lat(p.z).toFixed(6), lo: +pr.lon(p.x).toFixed(6), h: Math.round((g - w.terrainAt(p.x, p.z)) * 10) / 10, yaw: Math.round(P.facing * 100) / 100, ...(P.foot ? { foot: true } : {}) };
+  return { ...out, spot: lastSpot };
+}
+let lastSpot: NonNullable<Progress['had']>['spot'];
 setInterval(() => { if (mode === 'play') saveProgress(); }, 5000);
-addEventListener('pagehide', () => { route?.save(); saveProgress(); });
+addEventListener('pagehide', () => { route?.save(); saveProgress(true); });
 // (an installed app that's swiped away may only ever hear that it was hidden)
-document.addEventListener('visibilitychange', () => { if (document.hidden) { route?.save(); saveProgress(); } else wakeSound(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { route?.save(); saveProgress(true); } else wakeSound(); });
 let design: TagDesign = loadDesign();
 let sky: THREE.Mesh | null = null;
 /** how bright the sky's fill is out of doors, and how far into a lit room you are (0..1) */
@@ -1454,7 +1475,7 @@ function applyTime() {
 }
 
 function teardown() {
-  saveProgress(); progress = null; uncover = null; guide = null; stamps.clear(); shots.length = 0;
+  saveProgress(true); progress = null; lastSpot = undefined; uncover = null; guide = null; stamps.clear(); shots.length = 0;
   audio?.setRoom(0);
   abort?.abort();
   city?.near.dispose();
@@ -2101,6 +2122,14 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     } else if (kept?.had) {
       session.styleTotal = kept.had.style; session.bestCombo = kept.had.best;
       graffiti.held = Math.max(0, Math.min(CAN_MAX, kept.had.cans));
+      // (and where you left off, unless you were sent here to see something)
+      const s = kept.had.spot, x = s ? md.proj.x(s.lo) : NaN, z = s ? md.proj.z(s.la) : NaN;
+      if (s && !arrive?.pos && !arrive?.shot && Math.abs(x) < md.half - 4 && Math.abs(z) < md.half - 4) {
+        session.player.spawn(session.standNear(new THREE.Vector3(x, c.world.terrainAt(x, z) + s.h, z)), s.yaw);
+        session.camera.snapBehind(session.player);
+        if (s.foot) session.player.startOnFoot();
+        lastSpot = s; back = `back where you left off${back.startsWith('welcome') ? back.slice(12) : ''}`;
+      }
     }
     // (a link can say where to start)
     if (!carry && arrive?.pos) {
@@ -2157,7 +2186,7 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     }
     document.querySelectorAll('.lgpark').forEach((e) => e.classList.toggle('hidden', !md.coasters.length && !md.rides.length && !md.slides.length));
     const tr = c.world.terrain; hud.setMap(md, (x, z) => c.world.groundAt(x, z), { grid: c.world.sea, n: tr.n, x0: tr.x0, z0: tr.z0, step: tr.step }, c.world.falls); hud.setFog(uncover);
-    setWaypoint(carry?.waypoint ?? null);
+    { const w = carry ? null : kept?.had?.way, x = w ? md.proj.x(w.lo) : NaN, z = w ? md.proj.z(w.la) : NaN; setWaypoint(carry ? carry.waypoint : w && Math.abs(x) < md.half && Math.abs(z) < md.half ? { x, z } : null); }
     prof.mark('minimap');
     if (q.has('prof')) console.log(prof.report());
     hud.setPlace(here.name, p.lat, p.lon);
@@ -2603,7 +2632,7 @@ function setPaused(on: boolean) {
   paused = on;
   if (!on) dyn.hold(1);
   if (session) session.paused = on;
-  if (on) { route?.save(); saveProgress(); cloud.nudge(60); }
+  if (on) { route?.save(); saveProgress(true); cloud.nudge(60); }
   menu.classList.toggle('hidden', !on);
   app.classList.toggle('app-paused', on);
   if (on) {

@@ -18,6 +18,8 @@ interface Saved {
   map?: Patch[];
   /** who rides with you here, and the favour you're in the middle of (recruits.ts) */
   crew?: Mate[]; favour?: Owed | null;
+  /** where you left off: how high above the ground that was, which way you faced, and whether your blades were off; and the flag you'd put down */
+  spot?: { la: number; lo: number; h: number; yaw: number; foot?: boolean }; way?: { la: number; lo: number } | null;
   /** when it was last played */
   t: number;
 }
@@ -37,6 +39,7 @@ function tidy(s: Partial<Saved> | null): Saved | null {
     map: Array.isArray(s.map) ? s.map.filter((m) => m && isFinite(m.lat) && isFinite(m.lon) && typeof m.b === 'string') : undefined,
     crew: Array.isArray(s.crew) ? s.crew.filter((m) => m && typeof m.id === 'string' && typeof m.name === 'string' && /^[\p{L}\p{N}]{1,14}$/u.test(m.name) && typeof m.crew === 'string' && m.look && typeof m.look === 'object').slice(0, 40) : undefined,
     favour: s.favour && typeof s.favour.id === 'string' ? s.favour : undefined,
+    spot: s.spot && [s.spot.la, s.spot.lo, s.spot.h, s.spot.yaw].every((v) => typeof v === 'number' && isFinite(v)) ? s.spot : undefined, way: s.way && isFinite(s.way.la) && isFinite(s.way.lo) ? s.way : undefined,
     power: {
       points: num(p.points), earned: num(p.earned), owned: p.owned, equipped: Array.isArray(p.equipped) ? p.equipped : [],
       ladders: num(p.ladders), superCharge: num(p.superCharge), magCharge: num(p.magCharge), rocketCharge: num(p.rocketCharge),
@@ -52,7 +55,9 @@ function read(): Saved[] {
 function merge(a: Saved, b: Saved): Saved {
   const both = (x: PowerId[], y: PowerId[]) => [...new Set([...x, ...y])];
   const [p, q] = [a.power, b.power];
+  const late = a.t >= b.t ? a : b;
   return {
+    spot: late.spot, way: late.way,
     at: [...a.at, ...b.at], t: Math.max(a.t, b.t), cans: Math.max(a.cans, b.cans), style: a.style + b.style, best: Math.max(a.best, b.best),
     crew: a.crew || b.crew ? [...(a.crew ?? []), ...(b.crew ?? []).filter((m) => !a.crew?.some((o) => o.id === m.id))] : undefined, favour: a.favour ?? b.favour,
     map: a.map || b.map ? [...(a.map ?? []), ...(b.map ?? [])] : undefined,
@@ -85,10 +90,11 @@ export class Progress {
   }
   private covers(s: Saved, lat: number, lon: number) { return s.at.some(([a, o]) => apart(a, o, lat, lon) < REACH); }
 
-  save(now: { power: Pack; cans: number; style: number; best: number; map?: Patch; crew?: Mate[]; favour?: Owed | null }) {
+  /** `off`: you're stopping (or might be): where you are is worth writing down, too */
+  save(now: { power: Pack; cans: number; style: number; best: number; map?: Patch; crew?: Mate[]; favour?: Owed | null; spot?: Saved['spot']; way?: Saved['way'] }, off = false) {
     if ('crew' in now) this.crew = { crew: now.crew, favour: now.favour }; now = { ...now, ...this.crew };
     // (the charges creep up by themselves: not worth writing for)
-    const mark = JSON.stringify([{ ...now.power, superCharge: 0, magCharge: 0, rocketCharge: 0 }, now.cans, now.style, now.map?.b, now.crew?.map((m) => [m.id, m.on]), now.favour]);
+    const mark = JSON.stringify([{ ...now.power, superCharge: 0, magCharge: 0, rocketCharge: 0 }, now.cans, now.style, now.map?.b, now.crew?.map((m) => [m.id, m.on]), now.favour, now.way, off && now.spot]);
     if (mark === this.last) return;
     this.last = mark;
     try {

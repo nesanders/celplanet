@@ -33,7 +33,7 @@ function byKey<T>(b: T[], m: T[], t: T[], key: (v: T) => string, both: (b: T | u
 // ---- what's earned, square by square (game/progress.ts) ----------------------------------------
 interface Rec {
   at: [number, number][]; t: number; cans: number; style: number; best: number; map?: { lat: number; lon: number; b: string }[];
-  crew?: { id: string; on?: boolean }[]; favour?: unknown;
+  crew?: { id: string; on?: boolean }[]; favour?: unknown; spot?: unknown; way?: unknown;
   power: { points: number; earned: number; owned: string[]; equipped: string[]; ladders: number; superCharge: number; magCharge: number; rocketCharge: number };
 }
 const spot = (p: [number, number]) => `${p[0]},${p[1]}`;
@@ -68,6 +68,8 @@ function progress(bv: unknown, mv: unknown, tv: unknown, floor: boolean): Rec[] 
     out.push({
       at: [...at.values()], t: num(newest.t), cans: num(newest.cans), style: add((r) => r.style), best: most((r) => r.best),
       ...(patch.size ? { map: [...patch.values()].slice(0, 9) } : {}),
+      // (where you left off, wherever you last were)
+      ...(newest.spot ? { spot: newest.spot } : {}), ...(newest.way ? { way: newest.way } : {}),
       // (everyone who's joined on either; who's along today goes by the last one played)
       ...crew(newest, [...m, ...t]),
       power: {
@@ -165,6 +167,8 @@ function one(key: string, b: unknown, m: unknown, t: unknown): unknown {
     const done = union(arr<string>(obj(t).done), arr<string>(obj(m).done)).slice(-400), had = new Set(done), now = (v: unknown) => arr<{ id: string }>(obj(v).now).filter((n) => n && typeof n.id === 'string');
     return { done, now: byKey(now(b), now(m), now(t), (n) => n.id, (_, x) => x, () => false).filter((n) => !had.has(n.id)).slice(-60) };
   }
+  // (setting by setting: one changed here goes there)
+  if (key === 'celplanet.prefs') { const o: Obj = {}; for (const k of new Set([...Object.keys(obj(t)), ...Object.keys(obj(m))])) o[k] = pick(obj(b)[k], obj(m)[k], obj(t)[k]); return o; }
   if (key === 'celplanet.locals' || key === 'cel.secrets') return union(arr<string>(t), arr<string>(m)).slice(-400);
   return pick(b, m, t);
 }
@@ -192,7 +196,7 @@ export function digest(s: Save): Save {
   const out: Save = {};
   for (const [k, v] of Object.entries(s)) {
     if (k === 'celplanet.progress') out[k] = recs(v).map((r) => ({ at: r.at, style: r.style, power: { points: r.power.points, earned: r.power.earned, ladders: r.power.ladders, owned: [] } }));
-    else if (k === 'celplanet-favs' || k === 'celplanet.tag') out[k] = v;
+    else if (k === 'celplanet-favs' || k === 'celplanet.tag' || k === 'celplanet.prefs') out[k] = v;
     else if (k === 'celplanet.photos') out[k] = { now: arr<{ id: string }>(obj(v).now).map((n) => ({ id: n?.id })) };
     // (a route is known by its number)
     else if (k === 'celplanet.routes') out[k] = arr<Route>(v).map((r) => ({ id: r.id }));

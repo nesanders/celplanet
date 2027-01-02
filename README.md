@@ -1367,7 +1367,8 @@ until you ask.
 - **Sync devices** (`src/cloud/`): optional, and only offered as the last row of Settings and a small line of text on the globe screen. Signing in with
   Google (Firebase) keeps your progress the same on every device you do it on: points and power-ups, tags,
   the uncovered map, the field guide, flair, secrets, favorites and their names, routes and your tag design
-  (`keep.ts` lists what). Settings, downloaded maps and pictures stay on each device. The save in the browser is
+  (`keep.ts` lists what), the photo hunts you're on, where you left off in each square, who you skate as and how you like the
+  controls. Graphics and sound settings, downloaded maps and pictures stay on each device. The save in the browser is
   still the one the game uses; the cloud has one document per player, and `merge.ts` puts the two together:
   what changed here since the last sync is added to what's there, so points earned on two devices add up,
   nothing is counted twice, and a star taken away goes everywhere (`node tools/test_merge.ts` tries it at

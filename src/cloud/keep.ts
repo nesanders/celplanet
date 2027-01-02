@@ -1,10 +1,15 @@
 import { digest, merge, type Save } from './merge';
 
 // What of this browser's store is your progress (and goes with you to another device), and reading
-// and writing it all at once. Settings stay behind: they suit the device. So do pictures and maps,
-// which are kept elsewhere and are big.
+// and writing it all at once. The settings that suit you go too (who you skate as, how it's steered,
+// how much it helps); the ones that suit the device (graphics, sound) stay behind. So do pictures and
+// maps, which are kept elsewhere and are big.
 
 const KEYS = ['celplanet.progress', 'celplanet.guide', 'celplanet.photos', 'celplanet.walls', 'celplanet.tags.geo', 'celplanet.tag', 'celplanet-favs', 'celplanet.routes', 'celplanet.locals', 'cel.secrets', 'celplanet.name'];
+/** in with the rest of the settings in the store, and on its own in a save */
+const PREFS = 'celplanet.prefs', SETTINGS = 'celplanet-settings';
+export const YOURS = ['who', 'keys', 'cam', 'invertY', 'stick', 'shake', 'boost', 'helpers', 'free', 'rooms', 'sights', 'voices', 'menuMusic', 'time', 'map'] as const;
+const read = (k: string): Record<string, unknown> => { try { const v = JSON.parse(localStorage.getItem(k) ?? '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
 const FAMILIES = ['celplanet.flair.', 'celplanet.walls2.'];
 const mine = (k: string) => KEYS.includes(k) || FAMILIES.some((f) => k.startsWith(f));
 
@@ -21,6 +26,8 @@ export function gather(): { save: Save; text: string } {
       text.push(k, s);
     } catch { /* not ours, or broken: leave it be */ }
   }
+  const all = read(SETTINGS), prefs = Object.fromEntries(YOURS.filter((k) => all[k] !== undefined).map((k) => [k, all[k]]));
+  if (Object.keys(prefs).length) { save[PREFS] = prefs; text.push(PREFS, JSON.stringify(prefs)); }
   return { save, text: text.join('\n') };
 }
 
@@ -28,9 +35,10 @@ export function gather(): { save: Save; text: string } {
 export function store(save: Save, also: Record<string, string> = {}): boolean {
   const was = new Map<string, string | null>();
   try {
-    for (const [k, v] of Object.entries(save)) {
-      if (!mine(k)) continue;
-      const out = k === 'celplanet.photos' ? { ...JSON.parse(localStorage.getItem(k) ?? '{}'), ...(v as object) } : v;
+    for (const [q, v] of Object.entries(save)) {
+      const k = q === PREFS ? SETTINGS : q;
+      if (q !== PREFS && !mine(k)) continue;
+      const out = q === PREFS ? { ...read(SETTINGS), ...Object.fromEntries(Object.entries((v ?? {}) as object).filter(([f]) => (YOURS as readonly string[]).includes(f))) } : k === 'celplanet.photos' ? { ...JSON.parse(localStorage.getItem(k) ?? '{}'), ...(v as object) } : v;
       const s = JSON.stringify(out), o = localStorage.getItem(k);
       if (s === o) continue;
       was.set(k, o); localStorage.setItem(k, s);

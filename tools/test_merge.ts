@@ -63,6 +63,12 @@ for (run = 0; run < 4000; run++) {
   const rt = (...n: number[]) => ({ [R]: n.map((i) => ({ id: `r${i}`, t0: i, dist: 50 })) });
   eq((merge(digest(rt(1, 2)), rt(1, 2), rt(1))[R] as Any[]).map((x) => x.id), ['r1'], 'route deleted there');
   eq(merge({}, { 'celplanet.tag': { text: 'NEW' } }, { 'celplanet.tag': { text: 'MINE' } })['celplanet.tag'], { text: 'MINE' }, 'design: the cloud’s the first time');
+  // settings: the cloud's the first time, and then whichever were changed
+  const S_ = 'celplanet.prefs', pf = (who: number, cam: number) => ({ [S_]: { who, cam } });
+  eq(merge({}, pf(2, 1), pf(5, 2))[S_], { who: 5, cam: 2 }, 'settings, first time'); eq(merge(digest(pf(5, 2)), pf(3, 2), pf(5, 0))[S_], { who: 3, cam: 0 }, 'settings, one each');
+  // photo hunts: on till they're found or given up, on either
+  const ph = (done: string[], ...now: string[]) => ({ 'celplanet.photos': { done, now: now.map((id) => ({ id, asked: false })) } }), on = (s: Save) => ((s['celplanet.photos'] as Any).now as Any[]).map((x) => x.id).sort();
+  eq(on(merge(digest(ph([], 'a', 'b')), ph([], 'a', 'b', 'c'), ph(['a'], 'b', 'd'))), ['b', 'c', 'd'], 'found there, one more on each'); eq(on(merge(digest(ph([], 'a', 'b')), ph([], 'b'), ph([], 'a', 'b'))), ['b'], 'given up here');
   // two squares that became one here
   const rec = (at: number[][], points: number) => ({ at, t: 1, cans: 0, style: 0, best: 0, power: { points, earned: points, owned: [], equipped: [], ladders: 0, superCharge: 0, magCharge: 0, rocketCharge: 0 } });
   const o = merge(digest({ [P]: [rec([[1, 1]], 5), rec([[2, 2]], 7)] }), { [P]: [rec([[1, 1], [2, 2], [3, 3]], 14)] }, { [P]: [rec([[1, 1]], 6), rec([[2, 2]], 7)] })[P] as Any[];
