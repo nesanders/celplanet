@@ -104,8 +104,11 @@ export class PerfLog {
     this.names = s.names; this.part = new Float64Array(s.names.length); this.whole = new Float64Array(s.names.length); this.peak = new Float64Array(s.names.length);
     if (this.gl !== gl) { this.gl = gl; this.timer = gl.getExtension('EXT_disjoint_timer_query_webgl2') as typeof this.timer; this.asked = null; }
     this.gap();
-    void ask('readwrite', (st) => st.add({ k: 'square', id: this.id, at: new Date().toISOString(), ...s, device: { ...s.device, gpuClock: !!this.timer } } satisfies Square));
+    this.here = { k: 'square', id: this.id, at: new Date().toISOString(), ...s, device: { ...s.device, gpuClock: !!this.timer } }; void this.say();
   }
+  /** where you are goes down as you get there, and again if that's been thrown away since: the rows are no use without it */
+  private here: Square | null = null; private hereAt = 0;
+  private async say() { const q = this.here; if (q) this.hereAt = ((await ask('readwrite', (s) => s.add(q))) as number | undefined) ?? 0; }
   /** something worth knowing happened */
   note(what: string) { if (this.on && this.id) void ask('readwrite', (st) => st.add({ k: 'note', id: this.id, t: Math.round(performance.now() - this.t0) / 1000, what } satisfies Note)); }
   /** nothing was being drawn (paused): start the second again */
@@ -164,11 +167,11 @@ export class PerfLog {
     await ask('readwrite', (s) => s.add(e));
     // (an hour and a half is plenty)
     const keys = (await ask('readonly', (s) => s.getAllKeys())) ?? [], over = keys.length - MOST / WRITE;
-    if (over > 0) await ask('readwrite', (s) => s.delete(IDBKeyRange.upperBound(keys[over - 1])));
+    if (over > 0) { await ask('readwrite', (s) => s.delete(IDBKeyRange.upperBound(keys[over - 1]))); if (this.hereAt && this.hereAt <= (keys[over - 1] as number)) await this.say(); }
   }
   /** how many seconds of it there are */
   async length() { await this.write(); return (await after(0)).reduce((n, [, e]) => n + (e.k === 'rows' ? e.rows.length : 0), 0); }
-  async clear() { this.rows = []; this.slow = []; await ask('readwrite', (s) => s.clear()); }
+  async clear() { this.rows = []; this.slow = []; await ask('readwrite', (s) => s.clear()); if (this.on) await this.say(); }
   /** what goes at the top: what the numbers in it are */
   private head() { return JSON.stringify({ celplanet: 'performance log', v: 2, build: this.build, made: new Date().toISOString(), cols: COLS, slowCols: SLOW, partCols: ['name', 'ms', 'worstFrame', 'seconds'] }) + '\n'; }
   private name() { const d = new Date(), p = (n: number) => String(n).padStart(2, '0'); return `celplanet-performance-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.txt`; }

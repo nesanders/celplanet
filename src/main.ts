@@ -167,12 +167,7 @@ const DETAIL_DISTS = [150, 280, 500, Infinity], DETAIL_NAMES = ['NEAR', 'MEDIUM'
 const viewDist = () => VIEW_DISTS[settings.view] ?? Infinity;
 const detailDist = () => DETAIL_DISTS[settings.detailDist] ?? Infinity;
 const applyCull = () => { city?.cull.set(viewDist(), detailDist()); };
-const autoFull = () => {
-  const full = () => { if (settings.full && touchy()) enterFull(); };
-  // (the log's file may need allowing again, which takes a tap too; and the question can put you out of fullscreen)
-  if (settings.log && plog.state === 'ask') void plog.allow(true).then(full);
-  full();
-};
+const autoFull = () => { if (settings.full && touchy()) enterFull(); };
 /** what a link set for this visit, and what was there before: not kept, unless it's been changed since */
 const lent = new Map<keyof Settings, [now: unknown, own: unknown]>();
 const save = () => {
@@ -312,6 +307,8 @@ declare const __BUILD__: string;
 const plog = new PerfLog(__BUILD__); let logged = 0;
 const logMenu = () => { if (menuPage === 'settings' && (paused || setup)) { const at = sel; buildMenu('settings'); sel = at; drawMenu(); } };
 plog.changed = logMenu; if (settings.log) void plog.again();
+// (the browser may want a yes before it goes on with last time's file, and will only ask on a tap: the first there is, on the title)
+for (const e of ['click', 'keydown']) addEventListener(e, () => { if (settings.log && plog.state === 'ask') void plog.allow(true); }, true);
 function logOn(on: boolean) {
   plog.on = DRAWN.on = on; renderer.info.autoReset = !on;
   if (session) session.clock = on ? (i, ms) => plog.moved(i, ms) : null;
