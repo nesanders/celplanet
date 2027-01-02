@@ -2110,6 +2110,8 @@ async function startSkate(p0: Pick, bare = false, carry: Carry | null = null) {
     applyTime();
     applyCull();
     settle(scene);
+    // (the sharp ground where you'll be: under way while the rest is got ready)
+    { const s = kept?.had?.spot, at = carry ? (carry.cross ? null : carry.pos) : s && !arrive?.pos ? { x: md.proj.x(s.lo), z: md.proj.z(s.la) } : c.spawn; if (at) c.near.ahead(at.x, at.z); }
     // MEMORY SAVER: everything to the GPU now, so the city's vertex arrays are let go at once
     // (its shaders first: each is finished the first time it's drawn with, a few per frame here)
     if (settings.lean) {

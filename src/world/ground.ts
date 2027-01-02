@@ -1,3 +1,4 @@
+import { freeNow } from '../core/free';
 import { addWet } from '../render/wet';
 import { gradeBeaches } from './beach';
 import { carveCliffs, edges, terraces } from './falls';
@@ -12,17 +13,12 @@ import { cutPits } from './pits';
 import { toon } from '../render/toon';
 import { addGroundDetail } from '../render/streetart';
 import { mulberry32 } from '../core/math';
-import { paintCover, COVER_COLS, type LandCover } from './landcover';
+import { bbox, GroundInk, GroundPainter, letters, PAINT, sheet, type GroundMap, type InkOpts } from './groundart';
+import type { FromInk, ToInk } from './groundworker';
+export { PAINT };
 
 // The ground: real terrain from the DEM, lakes and rivers cut into it, and one big painted map
 // texture (land cover, roads with their markings, plazas, cast shadows) draped over it.
-
-export const PAINT = {
-  grass: '#8fd16a', grassDark: '#6dbb55', park: '#7fd35f', wood: '#3f9a52', sand: '#f2dc9a', paving: '#d9d0c2', pavingDark: '#c6bcae',
-  asphalt: '#5b607c', asphaltLight: '#656a86', sidewalk: '#ece3d2', curb: '#fffaf0', marking: '#fffbe8', yellow: '#ffd34d',
-  parking: '#5a5f7a', plaza: '#efe3cc', pitch: '#5fc45a', school: '#ead7a8', industrial: '#b9b3b8', railway: '#9a8f88',
-  water: '#2b7fd6', farmland: '#c9d97a', footway: '#f4e6c8', cycle: '#e0897a', steps: '#f7f0e0', shadow: 'rgba(40,20,90,0.30)',
-};
 
 /**
  * Mark water on the terrain grid (OSM water areas, rivers and the sea from the DEM), level each
@@ -366,149 +362,15 @@ function looseEnds(coast: Pts[], half: number) {
   return ends.some(([x, z], i) => Math.abs(x) < half && Math.abs(z) < half && !ends.some(([X, Z], k) => k !== i && Math.hypot(X - x, Z - z) < 1));
 }
 
-/** Paints a square window of the ground (x0..x0+span, z0..z0+span) into a size x size canvas. */
-export class GroundPainter {
-  readonly c: HTMLCanvasElement;
-  readonly g: CanvasRenderingContext2D;
-  readonly k: number;
-  constructor(public x0: number, public z0: number, public span: number, public size: number, canvas?: HTMLCanvasElement) {
-    this.c = canvas ?? document.createElement('canvas');
-    this.c.width = this.c.height = size;
-    this.g = this.c.getContext('2d')!;
-    this.k = size / span;
-  }
-  px(x: number) { return (x - this.x0) * this.k; }
-  pz(z: number) { return (z - this.z0) * this.k; }
-  /** does a box (grown by m metres) touch the window? */
-  sees(b: { minX: number; maxX: number; minZ: number; maxZ: number }, m = 0) {
-    return b.maxX + m >= this.x0 && b.minX - m <= this.x0 + this.span && b.maxZ + m >= this.z0 && b.minZ - m <= this.z0 + this.span;
-  }
-  ring(r: Pts) {
-    const g = this.g;
-    g.moveTo(this.px(r[0]), this.pz(r[1]));
-    for (let i = 2; i < r.length; i += 2) g.lineTo(this.px(r[i]), this.pz(r[i + 1]));
-    g.closePath();
-  }
-  poly(a: { outer: Pts; holes: Pts[] }, fill: string | CanvasPattern) {
-    const g = this.g;
-    g.beginPath();
-    this.ring(a.outer);
-    for (const h of a.holes) this.ring(h);
-    g.fillStyle = fill;
-    g.fill('evenodd');
-  }
-  line(p: Pts, width: number, color: string | CanvasPattern, dash?: number[], cap: CanvasLineCap = 'round') {
-    const g = this.g;
-    g.beginPath();
-    g.moveTo(this.px(p[0]), this.pz(p[1]));
-    for (let i = 2; i < p.length; i += 2) g.lineTo(this.px(p[i]), this.pz(p[i + 1]));
-    g.lineWidth = Math.max(1, width * this.k);
-    g.strokeStyle = color;
-    g.lineCap = cap; g.lineJoin = 'round';
-    g.setLineDash(dash ? dash.map((d) => d * this.k) : []);
-    g.stroke();
-    g.setLineDash([]);
-  }
-}
-
-/** paving (2), cobbles (3) and gravel (4) as world-anchored fills */
-function surfacePatterns(g: CanvasRenderingContext2D, P: GroundPainter, k: number): Record<2 | 3 | 4, CanvasPattern> {
-  const at = (p: CanvasPattern, metres: number, px: number) => { p.setTransform(new DOMMatrix().translate(P.px(0), P.pz(0)).scale((metres * k) / px)); return p; };
-  // slabs: 0.6 m squares in a warm grey
-  const slabs = pattern((c, s) => {
-    c.fillStyle = '#d9cfc0'; c.fillRect(0, 0, s, s);
-    c.strokeStyle = 'rgba(90,70,60,0.35)'; c.lineWidth = 1.5;
-    for (let i = 0; i <= s; i += s / 2) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i, s); c.moveTo(0, i); c.lineTo(s, i); c.stroke(); }
-  }, 32, g);
-  // setts: rows of small stones, every other row offset, dark joints
-  const setts = pattern((c, s) => {
-    c.fillStyle = '#6a6472'; c.fillRect(0, 0, s, s);
-    const rows = 6, w = s / 5;
-    for (let r = 0; r < rows; r++) for (let i = -1; i < 6; i++) {
-      const x = i * w + (r % 2 ? w / 2 : 0), y = (r * s) / rows;
-      c.fillStyle = ['#a49cab', '#968ea0', '#b0a8b4', '#8c8496'][(r * 7 + i * 3 + 8) % 4];
-      c.beginPath(); c.roundRect(x + 1, y + 1, w - 2, s / rows - 2, 2.5); c.fill();
-    }
-  }, 48, g);
-  // gravel: flat tan with a scatter of pebbles
-  const gravel = pattern((c, s) => {
-    c.fillStyle = '#cdb48c'; c.fillRect(0, 0, s, s);
-    let h = 7;
-    const next = (m: number) => (h = (h * 16807) % 2147483647) % m;
-    for (let i = 0; i < 9; i++) { const x = 4 + next(s - 8), y = 4 + next(s - 8), q = 1.6 + next(10) / 6; c.fillStyle = i % 3 ? '#ab9068' : '#e6d4ae'; c.beginPath(); c.ellipse(x, y, q * 1.3, q, next(6), 0, 7); c.fill(); }
-  }, 48, g);
-  return { 2: at(slabs, 1.2, 32), 3: at(setts, 0.9, 48), 4: at(gravel, 2.2, 48) };
-}
-
-function pattern(draw: (g: CanvasRenderingContext2D, s: number) => void, s: number, g0: CanvasRenderingContext2D) {
-  const c = document.createElement('canvas');
-  c.width = c.height = s;
-  draw(c.getContext('2d')!, s);
-  return g0.createPattern(c, 'repeat')!;
-}
-
-export interface PaintOpts { /** paint the buildings' shadows on the ground (there's no real sunlight, sunlight.ts) */ cast?: boolean; sunDir: THREE.Vector3; roofOf: (i: number) => number; size: number; cover?: LandCover }
-
-const boxCache = new WeakMap<object, { minX: number; maxX: number; minZ: number; maxZ: number }>();
-/** downtown cells: 25 m, paved where buildings cover this share of the ground round them */
-const URBAN_CELL = 25, URBAN_COVER = 0.3, URBAN_PACKED = 0.5;
-const bbox = (o: object, p: Pts) => { let b = boxCache.get(o); if (!b) boxCache.set(o, b = bounds(p)); return b; };
-
-/**
- * Everything painted on the ground, for any window of it: the whole square once at load (the far
- * texture), and small high-resolution tiles around the skater as they go (see NearGround).
- * Painting is a generator so tiles can be spread over several frames.
- */
-export class GroundArt {
-  private car: Road[];
-  private foot: Road[];
-  private coverC: HTMLCanvasElement | null = null;
-  /** centres of the 25 m cells that are downtown (see urban()) */
-  private urbanC: Float32Array | null = null;
-  constructor(private md: MapData, roadsOnGround: Road[], private opts: PaintOpts) {
-    this.car = roadsOnGround.filter((r) => r.car).sort((a, b) => a.width - b.width);
-    this.foot = roadsOnGround.filter((r) => !r.car && !r.airside);
-  }
-
-  /**
-   * Downtown: where buildings cover a good share of the ground round about, what's between them
-   * and the street is paved (Wabash Avenue, Nathan Road, the Dotonbori promenade), not lawn. Lawns
-   * and parks the map draws are painted on top as before; leafy streets of houses stay green.
-   */
-  urban(): Float32Array {
-    if (this.urbanC) return this.urbanC;
-    const { md } = this, half = md.half, C = URBAN_CELL, G = Math.ceil((half * 2) / C);
-    // blocks, and everything (a medina, Lagos Island, a hutong: small buildings packed so tight
-    // there's no room left for a garden)
-    const cov = new Float32Array(G * G), all = new Float32Array(G * G);
-    const ci = (v: number) => Math.max(0, Math.min(G - 1, Math.floor((v + half) / C)));
-    for (const b of md.buildings) {
-      if (b.part) continue;
-      // only blocks count: rows of houses keep their back gardens
-      const block = !(/^(house|detached|semidetached_house|terrace|bungalow|garage|garages|shed|hut|cabin|static_caravan)$/.test(b.kind) || (b.height < 11 && b.area < 400));
-      // spread over the cells the footprint's box spans, so a big block counts where it stands
-      const bb = bbox(b, b.outer), i0 = ci(bb.minX), i1 = ci(bb.maxX), j0 = ci(bb.minZ), j1 = ci(bb.maxZ);
-      const share = b.area / ((i1 - i0 + 1) * (j1 - j0 + 1) * C * C);
-      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { all[j * G + i] += share; if (block) cov[j * G + i] += share; }
-    }
-    const out: number[] = [];
-    for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
-      // coverage over the 75 m round the cell, the cell itself counting double
-      let s = cov[j * G + i], sa = all[j * G + i], w = 1;
-      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
-        const ii = i + di, jj = j + dj;
-        if (ii < 0 || jj < 0 || ii >= G || jj >= G) continue;
-        s += cov[jj * G + ii]; sa += all[jj * G + ii]; w++;
-      }
-      if (s / w >= URBAN_COVER || sa / w >= URBAN_PACKED) out.push(-half + (i + 0.5) * C, -half + (j + 0.5) * C);
-    }
-    return (this.urbanC = new Float32Array(out));
-  }
+export interface PaintOpts extends InkOpts { size: number }
+/** the whole square's ground, for the far texture */
+export class GroundArt extends GroundInk {
+  constructor(md: MapData, roadsOnGround: Road[], private size: PaintOpts) { super(md, roadsOnGround, size); }
 
   /** the whole square at the configured size */
   paintAll(): THREE.CanvasTexture {
     const h = this.md.half;
-    const P = new GroundPainter(-h, -h, h * 2, this.opts.size);
+    const P = new GroundPainter(-h, -h, h * 2, this.size.size);
     for (const _ of this.paint(P)) { /* all at once */ }
     return this.texOf(P);
   }
@@ -516,7 +378,7 @@ export class GroundArt {
   /** the same, a step at a time with a breather in between (so the loading screen keeps moving) */
   async paintAllAsync(breathe: () => Promise<unknown>): Promise<THREE.CanvasTexture> {
     const h = this.md.half;
-    const P = new GroundPainter(-h, -h, h * 2, this.opts.size);
+    const P = new GroundPainter(-h, -h, h * 2, this.size.size);
     for (const _ of this.paint(P)) await breathe();
     this.swatch(P.c);
     return this.texOf(P);
@@ -539,246 +401,6 @@ export class GroundArt {
     t.generateMipmaps = true;
     t.minFilter = THREE.LinearMipmapLinearFilter;
     return t;
-  }
-
-  *paint(P: GroundPainter): Generator<void> {
-    const { md, opts, car, foot } = this;
-    const g = P.g, k = P.k, half = md.half;
-    const full = P.span >= half * 2 - 1;
-    // base: the land cover (grass, or snow, rock, sand… by altitude, slope and climate)
-    if (opts.cover && !opts.cover.plain) {
-      if (full || !this.coverC) { const it = paintCover(g, P.size, half, opts.cover); let r = it.next(); while (!r.done) { if (full) yield; r = it.next(); } this.coverC = r.value; }
-      else {
-        const N = this.coverC.width, s = N / (half * 2);
-        g.imageSmoothingEnabled = true;
-        g.drawImage(this.coverC, (P.x0 + half) * s, (P.z0 + half) * s, P.span * s, P.span * s, 0, 0, P.size, P.size);
-      }
-    } else {
-      g.fillStyle = PAINT.grass;
-      g.fillRect(0, 0, P.size, P.size);
-      // speckle so big lawns aren't flat (seeded by window, a few per 100 m2)
-      const rnd = mulberry32(Math.round(P.x0 * 7 + P.z0 * 131) ^ 0x5eed);
-      const n = Math.min(40000, (P.span * P.span) / 72);
-      g.globalAlpha = 0.35;
-      for (let i = 0; i < n; i++) {
-        g.fillStyle = rnd() < 0.5 ? PAINT.grassDark : '#a5dc7c';
-        g.fillRect(rnd() * P.size, rnd() * P.size, (0.8 + rnd() * 5) * k, (0.8 + rnd() * 5) * k);
-      }
-      g.globalAlpha = 1;
-    }
-    yield;
-    // downtown the ground between the buildings is paved
-    const paving = md.snow ? '#e3eaf9' : PAINT.paving; g.fillStyle = paving;
-    const urb = this.urban(), ur = URBAN_CELL * 0.75;
-    for (let i = 0; i < urb.length; i += 2) {
-      const x = urb[i], z = urb[i + 1];
-      if (x < P.x0 - ur || x > P.x0 + P.span + ur || z < P.z0 - ur || z > P.z0 + P.span + ur) continue;
-      g.beginPath(); g.arc(P.px(x), P.pz(z), ur * k, 0, Math.PI * 2); g.fill();
-    }
-    // paving around every building, as if the plots were paved
-    let tick = 0;
-    for (const b of md.buildings) {
-      if (!P.sees(bbox(b, b.outer), 5)) continue;
-      if (full && ++tick % 100 === 0) yield;
-      g.beginPath();
-      P.ring(b.outer);
-      // big buildings sit in paved plots; houses get a narrow path round them and keep their lawns
-      g.lineWidth = (b.area < 500 && /^(house|detached|semidetached_house|bungalow|terrace|residential|yes|garage|shed)$/.test(b.kind) ? 2.4 : 9) * k;
-      g.strokeStyle = paving; g.lineJoin = 'round';
-      g.stroke(); g.fill();
-    }
-    // plaza slabs: a 1 m grid, anchored to the world so every window agrees
-    const tiles = pattern((c, s) => {
-      c.fillStyle = PAINT.plaza; c.fillRect(0, 0, s, s);
-      c.strokeStyle = 'rgba(120,100,80,0.25)'; c.lineWidth = 1;
-      for (let i = 0; i <= s; i += s / 4) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i, s); c.moveTo(0, i); c.lineTo(s, i); c.stroke(); }
-    }, 32, g);
-    tiles.setTransform(new DOMMatrix().translate(P.px(0), P.pz(0)).scale((4 * k) / 32));
-    // what the surface tags say: setts and cobbles, paving slabs, gravel (anchored to the world too)
-    const surf = surfacePatterns(g, P, k);
-    const order: Area['kind'][] = ['farmland', 'industrial', 'school', 'railway', 'grass', 'scrub', 'wetland', 'park', 'wood', 'sand', 'rock', 'snow', 'pitch', 'parking', 'plaza', 'water'];
-    // wild grass and scrub dry out with the climate, parks partly (pitches are watered)
-    const arid = opts.cover?.clim.arid ?? 0;
-    const dry = (wet: string, parched: string, k = 1) => '#' + new THREE.Color(wet).lerp(new THREE.Color(parched), k * Math.min(1, Math.max(0, (arid - 0.15) / 0.45))).getHexString();
-    const fill: Record<Area['kind'], string | CanvasPattern> = {
-      farmland: PAINT.farmland, industrial: PAINT.industrial, school: PAINT.school, railway: PAINT.railway, grass: dry('#9bd877', '#d2c47c'), park: dry(PAINT.park, '#bcbc72', 0.75), wood: md.snow ? '#dce7f8' : PAINT.wood,
-      sand: PAINT.sand, pitch: PAINT.pitch, parking: PAINT.parking, plaza: tiles, water: PAINT.water,
-      rock: COVER_COLS[1][0], snow: COVER_COLS[0][0], scrub: dry('#8fae5a', '#b4ac72'), wetland: '#6fae86',
-    };
-    for (const kind of order) {
-      if (full) yield;
-      md.areas.forEach((a, ai) => {
-        if (a.kind !== kind) return;
-        const b = bbox(a, a.outer);
-        if (!P.sees(b, 4)) return;
-        P.poly(a, kind === 'plaza' && a.surface && a.surface >= 2 ? surf[a.surface as 2 | 3 | 4] : fill[kind]);
-        if (kind === 'pitch') { g.strokeStyle = 'rgba(255,255,255,0.8)'; g.lineWidth = Math.max(1, 0.2 * k); g.beginPath(); P.ring(a.outer); g.stroke(); }
-        // dabs are seeded per area, so the far map and the near tiles put them in the same places
-        const rnd = mulberry32(ai * 2654435761 + 17);
-        if (kind === 'scrub' || kind === 'wetland' || kind === 'rock') {
-          // low bushes, reed pools or boulders as little painted dabs
-          const n = Math.min(600, ((b.maxX - b.minX) * (b.maxZ - b.minZ)) / 30);
-          const tones = kind === 'scrub' ? ['#6d9448', '#a3bf68'] : kind === 'wetland' ? ['#4f9cc4', '#8cc47a'] : [COVER_COLS[1][1], COVER_COLS[1][2]];
-          for (let i = 0; i < n; i++) {
-            const x = b.minX + rnd() * (b.maxX - b.minX), z = b.minZ + rnd() * (b.maxZ - b.minZ);
-            const t = rnd(), rx = (1 + rnd() * 2) * k, rz = (0.7 + rnd() * 1.4) * k, ro = rnd() * 3;
-            if (!pointInRing(x, z, a.outer)) continue;
-            g.fillStyle = tones[t < 0.55 ? 0 : 1];
-            g.beginPath(); g.ellipse(P.px(x), P.pz(z), rx, rz, ro, 0, Math.PI * 2); g.fill();
-          }
-        }
-        if (kind === 'wood') {
-          // painted canopy blobs
-          const n = Math.min(400, ((b.maxX - b.minX) * (b.maxZ - b.minZ)) / 40);
-          for (let i = 0; i < n; i++) {
-            const x = b.minX + rnd() * (b.maxX - b.minX), z = b.minZ + rnd() * (b.maxZ - b.minZ);
-            const t = rnd(), r = (2 + rnd() * 3) * k;
-            if (!pointInRing(x, z, a.outer)) continue;
-            g.fillStyle = t < 0.5 ? '#2f8044' : '#4fae5e';
-            g.beginPath(); g.arc(P.px(x), P.pz(z), r, 0, Math.PI * 2); g.fill();
-          }
-        }
-      });
-    }
-    // the cliffs beside a waterfall are rock, whatever the map says is at the foot of them
-    const rock = md.cliffInk;
-    if (rock) for (let i = 0; i < rock.length; i += 2) {
-      const x = rock[i], z = rock[i + 1]; if (x < P.x0 - 5 || x > P.x0 + P.span + 5 || z < P.z0 - 5 || z > P.z0 + P.span + 5) continue;
-      g.fillStyle = COVER_COLS[1][((x * 0.25) ^ (z * 0.5)) & 1]; g.fillRect(P.px(x - 0.5), P.pz(z - 0.5), 5 * k, 5 * k);
-    }
-    // playgrounds: soft ground, and a patch under each swing and slide
-    for (const a of md.playPaint?.grounds ?? []) if (P.sees(bbox(a, a.outer), 2)) { P.poly(a, a.fill); g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = Math.max(1, 0.24 * k); g.beginPath(); P.ring(a.outer); g.stroke(); }
-    for (const q of md.playPaint?.pads ?? []) {
-      const R = Math.hypot(q.hu, q.hv);
-      if (q.x < P.x0 - R || q.x > P.x0 + P.span + R || q.z < P.z0 - R || q.z > P.z0 + P.span + R) continue;
-      g.save(); g.translate(P.px(q.x), P.pz(q.z)); g.rotate(q.ang);
-      g.fillStyle = q.fill; g.strokeStyle = 'rgba(255,255,255,0.5)'; g.lineWidth = Math.max(0.6, 0.12 * k);
-      g.beginPath(); g.roundRect(-q.hu * k, -q.hv * k, q.hu * 2 * k, q.hv * 2 * k, Math.min(q.hu, q.hv) * 0.8 * k); g.fill(); g.stroke();
-      g.restore();
-    }
-    // courts, skateparks, pools: marked out as each was laid out
-    for (const q of md.venueInk ?? []) {
-      if (q.t === 'rows') {
-        const r = Math.hypot(q.hu, q.hv); if (!P.sees({ minX: q.x - r, maxX: q.x + r, minZ: q.z - r, maxZ: q.z + r })) continue;
-        // (each cut to the outline by hand: a canvas clip that shape and size is far slower)
-        const co = Math.cos(q.ang), si = Math.sin(q.ang), C = q.clip, m = C.length, cuts: number[] = [];
-        for (let n = Math.floor(q.hv / q.gap), i = -n; i <= n; i++) {
-          const v = i * q.gap; cuts.length = 0;
-          let xj = C[m - 2] - q.x, zj = C[m - 1] - q.z, dj = -xj * si + zj * co - v;
-          for (let e = 0; e < m; e += 2) {
-            const xi = C[e] - q.x, zi = C[e + 1] - q.z, d = -xi * si + zi * co - v;
-            if (d > 0 !== dj > 0) { const t = d / (d - dj), x = xi + (xj - xi) * t, z = zi + (zj - zi) * t; cuts.push(x * co + z * si); }
-            xj = xi; zj = zi; dj = d;
-          }
-          cuts.sort((a, b) => a - b);
-          for (let e = 0; e + 1 < cuts.length; e += 2) {
-            const u0 = Math.max(-q.hu, cuts[e]), u1 = Math.min(q.hu, cuts[e + 1]); if (u1 - u0 < 0.05) continue;
-            const ax = q.x + u0 * co - v * si, az = q.z + u0 * si + v * co, bx = q.x + u1 * co - v * si, bz = q.z + u1 * si + v * co;
-            if (P.sees({ minX: Math.min(ax, bx), maxX: Math.max(ax, bx), minZ: Math.min(az, bz), maxZ: Math.max(az, bz) }, 1)) P.line([ax, az, bx, bz], q.w, q.col, undefined, 'butt');
-          }
-        }
-        continue;
-      }
-      if (q.t === 'text') {
-        const r = q.h * (0.6 + q.str.length * 0.5); if (!P.sees({ minX: q.x - r, maxX: q.x + r, minZ: q.z - r, maxZ: q.z + r })) continue;
-        g.save(); g.translate(P.px(q.x), P.pz(q.z)); g.rotate(q.ang + Math.PI / 2); g.scale((q.h * k * 0.72) / 72, (q.h * k) / 72);
-        g.fillStyle = q.col; g.font = '100px "Rubik Mono One", "Arial Black", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillText(q.str, 0, 36); g.restore(); continue;
-      }
-      const pts = q.t === 'poly' ? q.outer : q.pts;
-      if (!P.sees(bbox(q, pts), 3)) continue;
-      if (q.clip) { g.save(); g.beginPath(); P.ring(q.clip); g.clip(); }
-      if (q.t === 'poly') P.poly({ outer: q.outer, holes: q.holes ?? [] }, q.fill);
-      else if (q.closed) { g.strokeStyle = q.col; g.lineWidth = Math.max(0.7, q.w * k); g.lineJoin = 'round'; g.beginPath(); P.ring(q.pts); g.stroke(); } else P.line(q.pts, q.w, q.col, q.dash, q.round ? 'round' : 'butt');
-      if (q.clip) g.restore();
-    }
-    for (const wl of md.waterlines) if (P.sees(bbox(wl, wl.pts), wl.width)) P.line(wl.pts, wl.width, PAINT.water);
-    yield;
-
-    // roads: sidewalks under everything, then asphalt, then markings
-    const seen = (r: Road, m: number) => P.sees(bbox(r, r.pts), m);
-    const carV = car.filter((r) => seen(r, r.width + 7)), footV = foot.filter((r) => seen(r, r.width + 1));
-    for (const r of carV) if (r.sidewalk) P.line(r.pts, r.width + 6.2, PAINT.sidewalk);
-    for (const r of carV) if (r.sidewalk) P.line(r.pts, r.width + 0.7, PAINT.curb);
-    for (const r of footV) {
-      const col = md.snow && !/steps|pedestrian/.test(r.cls) ? '#cfdaf0' : r.cls === 'cycleway' ? PAINT.cycle : r.cls === 'steps' ? PAINT.steps : r.cls === 'pedestrian' ? PAINT.plaza : r.cls === 'track' ? PAINT.sand : PAINT.footway;
-      P.line(r.pts, r.width, col);
-      if (r.cls === 'steps') P.line(r.pts, r.width * 0.9, 'rgba(120,100,80,0.45)', [0.12, 0.28], 'butt');
-    }
-    for (const r of carV) P.line(r.pts, r.width, r.cls === 'service' ? PAINT.asphaltLight : PAINT.asphalt);
-    for (const r of [...footV, ...carV]) if (r.surface && r.surface >= 2 && !(r.surface === 2 && r.car)) P.line(r.pts, r.width * 0.96, surf[r.surface as 2 | 3 | 4]);
-    for (const r of carV) {
-      if (r.width < 5.5 || r.cls === 'service' || (r.surface ?? 0) >= 3) continue;
-      const big = r.cls === 'motorway' || r.cls === 'trunk' || r.cls === 'primary';
-      if (r.oneway === 0) P.line(r.pts, 0.18, big ? PAINT.yellow : PAINT.marking, big ? undefined : [3, 3], 'butt');
-      else P.line(r.pts, 0.15, PAINT.marking, [3, 4], 'butt');
-    }
-    // zebra crossings at crossing nodes, across the nearest road
-    for (const poi of md.pois) {
-      if (poi.kind !== 'crossing') continue;
-      if (poi.x < P.x0 - 10 || poi.x > P.x0 + P.span + 10 || poi.z < P.z0 - 10 || poi.z > P.z0 + P.span + 10) continue;
-      let best: Road | null = null, bd = 6, ang = 0;
-      for (const r of carV) {
-        const p = r.pts, rb = bbox(r, p);
-        if (poi.x < rb.minX - 6 || poi.x > rb.maxX + 6 || poi.z < rb.minZ - 6 || poi.z > rb.maxZ + 6) continue;
-        for (let i = 0; i < p.length / 2 - 1; i++) {
-          const [d] = segDist(poi.x, poi.z, p[i * 2], p[i * 2 + 1], p[i * 2 + 2], p[i * 2 + 3]);
-          if (d < bd) { bd = d; best = r; ang = Math.atan2(p[i * 2 + 3] - p[i * 2 + 1], p[i * 2 + 2] - p[i * 2]); }
-        }
-      }
-      if (!best) continue;
-      g.save();
-      g.translate(P.px(poi.x), P.pz(poi.z));
-      g.rotate(ang);
-      g.fillStyle = PAINT.marking;
-      const w = best.width;
-      for (let s = -w / 2 + 0.3; s < w / 2 - 0.3; s += 1.0) g.fillRect(-1.6 * k, s * k, 3.2 * k, 0.5 * k);
-      g.restore();
-    }
-    // parking stalls
-    for (const a of md.areas) if (a.kind === 'parking' && P.sees(bbox(a, a.outer))) { g.save(); g.beginPath(); P.ring(a.outer); g.clip(); const b = bbox(a, a.outer); g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = Math.max(1, 0.12 * k); for (let x = b.minX; x < b.maxX; x += 2.6) { g.beginPath(); g.moveTo(P.px(x), P.pz(b.minZ)); g.lineTo(P.px(x), P.pz(b.maxZ)); g.stroke(); } g.restore(); }
-    yield;
-
-    // cel cast shadows from the buildings, swept away from the sun
-    if (opts.cast !== false) {
-    const sd = opts.sunDir;
-    const sl = Math.max(0.25, sd.y);
-    const ox = (-sd.x / sl), oz = (-sd.z / sl);
-    const reach = 90 * Math.max(Math.abs(ox), Math.abs(oz));
-    g.fillStyle = PAINT.shadow;
-    g.globalCompositeOperation = 'source-over';
-    const sh = document.createElement('canvas');
-    sh.width = sh.height = P.size;
-    const s2 = sh.getContext('2d')!;
-    s2.fillStyle = '#000';
-    for (const [i, b] of md.buildings.entries()) {
-      if (!P.sees(bbox(b, b.outer), reach)) continue;
-      if (full && ++tick % 100 === 0) yield;
-      const h = Math.min(opts.roofOf(i), 90);
-      const dx = ox * h, dz = oz * h;
-      const r = b.outer, n = r.length / 2;
-      s2.beginPath();
-      for (let e = 0; e < n; e++) {
-        const f = (e + 1) % n;
-        s2.moveTo(P.px(r[e * 2]), P.pz(r[e * 2 + 1]));
-        s2.lineTo(P.px(r[f * 2]), P.pz(r[f * 2 + 1]));
-        s2.lineTo(P.px(r[f * 2] + dx), P.pz(r[f * 2 + 1] + dz));
-        s2.lineTo(P.px(r[e * 2] + dx), P.pz(r[e * 2 + 1] + dz));
-        s2.closePath();
-      }
-      s2.fill('nonzero');
-      s2.beginPath();
-      for (let e = 0; e < n; e++) { const X = P.px(r[e * 2] + dx), Z = P.pz(r[e * 2 + 1] + dz); if (e) s2.lineTo(X, Z); else s2.moveTo(X, Z); }
-      s2.closePath(); s2.fill();
-    }
-    g.globalAlpha = 0.28;
-    g.drawImage(sh, 0, 0);
-    g.globalAlpha = 1;
-    sh.width = sh.height = 1;
-    }
-    // a dark contact line hugging each footprint
-    g.strokeStyle = 'rgba(30,15,70,0.45)';
-    g.lineWidth = Math.max(1, 0.5 * k);
-    for (const b of md.buildings) { if (!P.sees(bbox(b, b.outer), 1)) continue; if (full && ++tick % 200 === 0) yield; g.beginPath(); P.ring(b.outer); g.stroke(); }
   }
 }
 
@@ -806,24 +428,28 @@ export class NearGround {
     uNearT: { value: 120 },
     uNearTiles: { value: Array.from({ length: 9 }, () => new THREE.Vector2(1e5, 1e5)) },
   };
-  private tileCanvas = document.createElement('canvas');
+  private tileCanvas = sheet();
   /** a piece of the tile on its way to the GPU, and the tile at half size, a quarter... */
-  private strip = document.createElement('canvas');
+  private strip = sheet();
   private halves: HTMLCanvasElement[] = [];
   /** how many times a tile halves evenly; and all nine at that size */
   private even: number;
-  private small = document.createElement('canvas');
-  private dot = document.createElement('canvas');
+  private small = sheet();
+  private dot = sheet();
   private job: { si: number; sj: number; ti: number; tj: number; it: Generator<void>; P: GroundPainter } | null = null;
   private ready = false;
   /** part way through painting a tile */
-  get busy() { return !!this.job; }
+  get busy() { return !!this.job || !!this.sent; }
+  /** who paints them, if this browser can have it done off to one side; what's been asked for; and one that's come, on its way to the GPU */
+  private worker: Worker | null = null; private sent: { ti: number; tj: number } | null = null; private asked = 0;
+  private come: { ti: number; tj: number; px: Uint8Array; l: number; y: number; at: number }[] = [];
   constructor(private art: GroundArt, quality: boolean) {
     this.T = 120;
     // (a whole number of dots to a paving slab, or its joints beat against them)
     this.S = quality ? 1200 : 600;
     this.even = quality ? 4 : 3;
     this.small.width = this.small.height = (this.S >> this.even) * 3;
+    this.hire();
     const W = this.S * 3;
     this.atlas = new THREE.DataTexture(null, W, W, THREE.RGBAFormat);
     // (starts blank: the GPU only sets the space aside, there's nothing to send)
@@ -840,6 +466,58 @@ export class NearGround {
     this.dot.width = this.dot.height = 1;
   }
 
+  /** have somebody else paint them: everything they need is sent over, once */
+  private hire() {
+    if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined' || /[?&]inkworker=0/.test(location.search)) return;
+    const { md, car, foot, opts, arid } = this.art, cover = this.art.coverC as HTMLCanvasElement | null;
+    try {
+      const w = new Worker(new URL('./groundworker.ts', import.meta.url), { type: 'module' });
+      const ours = () => { if (this.worker !== w) return; w.terminate(); this.worker = null; this.sent = null; this.asked = 0; this.come = []; };
+      w.onerror = ours; w.onmessageerror = ours;
+      w.onmessage = (e: MessageEvent<FromInk>) => { const { ti, tj, px } = e.data; this.asked--; this.sent = null; this.come.push({ ti, tj, px, l: 0, y: 0, at: 0 }); };
+      const map: GroundMap = { half: md.half, snow: md.snow, areas: md.areas.map(({ kind, outer, holes, surface }) => ({ kind, outer, holes, surface }) as GroundMap['areas'][number]), cliffInk: md.cliffInk, playPaint: md.playPaint, venueInk: md.venueInk, waterlines: md.waterlines.map(({ pts, width, kind }) => ({ pts, width, kind }) as GroundMap['waterlines'][number]), pois: md.pois.filter((p) => p.kind === 'crossing').map(({ x, z, kind }) => ({ x, z, kind }) as GroundMap['pois'][number]), buildings: md.buildings.map(({ outer, area, kind }) => ({ outer, area, kind, height: 0 })) };
+      const road = (r: Road) => ({ pts: r.pts, width: r.width, cls: r.cls, sidewalk: r.sidewalk, surface: r.surface, oneway: r.oneway, car: r.car, airside: r.airside }) as Road;
+      // (it hasn't the letters for what's written on the ground: those go as pictures)
+      const words = (md.venueInk ?? []).flatMap((q, i) => { if (q.t !== 'text') return []; const w = Math.ceil(q.str.length * 92 + 40), h = 130, c = sheet(w, h), g = c.getContext('2d')!; g.translate(w / 2, 82); letters(g, q.str, q.col); return [{ i, w, h, px: g.getImageData(0, 0, w, h) }]; });
+      const first: ToInk = { k: 'map', map, roads: [...car, ...foot].map(road), urban: this.art.urban(), arid, cover: cover && cover.width > 1 ? cover.getContext('2d')!.getImageData(0, 0, cover.width, cover.height) : null, words, cast: opts.cast !== false, sun: { x: opts.sunDir.x, y: opts.sunDir.y, z: opts.sunDir.z }, roofs: opts.cast !== false ? md.buildings.map((_, i) => opts.roofOf(i)) : null, S: this.S, T: this.T, even: this.even, tail: SMALLEST };
+      w.postMessage(first, first.cover ? [first.cover.data.buffer] : []);
+      this.worker = w;
+    } catch { /* (then it's ours to do) */ }
+  }
+  private ask(ti: number, tj: number) { this.asked++; this.sent = { ti, tj }; this.worker!.postMessage({ k: 'tile', ti, tj, si: ((ti % 3) + 3) % 3, sj: ((tj % 3) + 3) % 3 } satisfies ToInk); }
+  /** the tiles of the window round here that aren't in their places, nearest first */
+  private wanting(ci: number, cj: number) {
+    const l: [number, number, number][] = [];
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      const ti = ci + di, tj = cj + dj, have = this.uniforms.uNearTiles.value[(((tj % 3) + 3) % 3) * 3 + (((ti % 3) + 3) % 3)];
+      if (have.x !== ti || have.y !== tj) l.push([ti, tj, Math.abs(di) + Math.abs(dj)]);
+    }
+    return l.sort((a, b) => a[2] - b[2]);
+  }
+  /** what's come goes to the GPU, so much at a time (`all`: the lot), and then the next is asked for */
+  private take(renderer: THREE.WebGLRenderer, ci: number, cj: number, all = false) {
+    const { S } = this; let left = all ? Infinity : S * S / (S > 600 ? 8 : 4);
+    while (this.come.length && left > 0) {
+      const q = this.come[0], si = ((q.ti % 3) + 3) % 3, sj = ((q.tj % 3) + 3) % 3, slot = this.uniforms.uNearTiles.value[sj * 3 + si];
+      // (gone past it meanwhile)
+      if (Math.abs(q.ti - ci) > 1 || Math.abs(q.tj - cj) > 1) { this.come.shift(); continue; }
+      slot.set(1e5, 1e5);
+      const gl = renderer.getContext() as WebGL2RenderingContext, last = this.even + SMALLEST;
+      renderer.state.bindTexture(gl.TEXTURE_2D, (renderer.properties.get(this.atlas) as { __webglTexture: WebGLTexture }).__webglTexture);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      while (q.l <= last && left > 0) {
+        // (the last few sizes are of all nine together: a tile's too small by then to halve evenly)
+        const whole = q.l > this.even, s = whole ? ((S >> this.even) * 3) >> (q.l - this.even) : S >> q.l, rows = Math.min(s - q.y, Math.max(1, Math.floor(left / s)));
+        gl.texSubImage2D(gl.TEXTURE_2D, q.l, whole ? 0 : si * s, (whole ? 0 : sj * s) + q.y, s, rows, gl.RGBA, gl.UNSIGNED_BYTE, q.px, q.at);
+        q.at += s * rows * 4; q.y += rows; left -= s * rows;
+        if (q.y >= s) { q.y = 0; q.l++; }
+      }
+      renderer.state.unbindTexture();
+      if (q.l > last) { slot.set(q.ti, q.tj); this.come.shift(); freeNow(q.px); }
+    }
+    if (!this.asked && !this.come.length) { const w = this.wanting(ci, cj)[0]; if (w) this.ask(w[0], w[1]); }
+  }
+
   /** call each frame with the skater's position: paints at most one step of one tile */
   update(renderer: THREE.WebGLRenderer, x: number, z: number) {
     const T = this.T;
@@ -854,6 +532,7 @@ export class NearGround {
     }
     const ci = Math.floor(x / T), cj = Math.floor(z / T);
     this.uniforms.uNearC.value.set((ci + 0.5) * T, (cj + 0.5) * T);
+    if (this.worker && !this.job) { this.take(renderer, ci, cj); return; }
     if (!this.job) {
       // the nearest tile of the 3 x 3 window that isn't in its slot yet
       let best: [number, number] | null = null, bd = Infinity;
@@ -890,7 +569,7 @@ export class NearGround {
     for (let l = 0; l <= this.even; l++) {
       const s = S >> l, rows = Math.min(s, budget / s);
       if (l) {
-        const c = (this.halves[l] ??= document.createElement('canvas')); if (c.width !== s || c.height !== s) c.width = c.height = s;
+        const c = (this.halves[l] ??= sheet()); if (c.width !== s || c.height !== s) c.width = c.height = s;
         c.getContext('2d')!.drawImage(from, 0, 0, s, s); from = c;
       }
       for (let y = 0; y < s; y += rows) {
@@ -921,17 +600,14 @@ export class NearGround {
     renderer.state.unbindTexture();
   }
 
-  /** paint the whole window now (loading) */
-  fill(renderer: THREE.WebGLRenderer, x: number, z: number) {
-    for (let i = 0; i < 9 * 60; i++) {
-      this.update(renderer, x, z);
-      if (!this.job && this.missing(x, z) === 0) break;
-    }
-  }
-  /** fill, giving the loading screen a frame every ~25 ms */
+  /** the window round here will be wanted soon (the load's still going on): have them all started */
+  ahead(x: number, z: number) { if (this.worker && !this.asked) for (const [ti, tj] of this.wanting(Math.floor(x / this.T), Math.floor(z / this.T))) this.ask(ti, tj); }
+  /** paint the whole window now, giving the loading screen a frame every ~25 ms */
   async fillAsync(renderer: THREE.WebGLRenderer, x: number, z: number, breathe: () => Promise<unknown>) {
     let t0 = performance.now();
+    this.update(renderer, x, z); this.ahead(x, z);
     for (let i = 0; i < 9 * 60; i++) {
+      if (this.worker) { this.take(renderer, Math.floor(x / this.T), Math.floor(z / this.T), true); if (!this.missing(x, z)) break; await breathe(); continue; }
       this.update(renderer, x, z);
       if (!this.job && this.missing(x, z) === 0) break;
       if (performance.now() - t0 > 25) { await breathe(); t0 = performance.now(); }
@@ -947,7 +623,7 @@ export class NearGround {
     return n;
   }
 
-  dispose() { this.atlas.dispose(); for (const c of [this.tileCanvas, this.strip, this.small, ...this.halves]) if (c) c.width = c.height = 1; }
+  dispose() { this.worker?.terminate(); this.worker = null; this.atlas.dispose(); for (const c of [this.tileCanvas, this.strip, this.small, ...this.halves]) if (c) c.width = c.height = 1; }
 }
 
 /** Patch the terrain material to show the near tiles where they're valid (before the ground detail). */
