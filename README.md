@@ -1739,7 +1739,9 @@ Square, software GL):
   remembered (30 s, then twice as long each time), so it doesn't climb into the same wall over and
   over. Off in headless test runs unless `?dynres=1`. Frames that are long because this thread was
   busy don't count against the pixels, nor do a few that stuck: the middle half of each second's
-  are what it goes by.
+  are what it goes by. On phones the canvas itself never changes size (`src/render/roomy.ts`): that has
+  the page wait for every frame it's sent, up to a quarter of a second in a log from a real one. The
+  picture goes in the corner of it, and the corner's stretched over the screen.
 - **Even pacing** (also `dynres.ts`, on any screen): a device that's well short of the screen's rate
   and can't get there with fewer pixels draws on every second (third...) refresh instead, because 42
   frames a second on a 60 Hz screen come out uneven and look worse than a steady 30. It tries the
@@ -1862,6 +1864,12 @@ triangles a frame) and memory (a 462 MB heap after garbage collection).
   over it aren't drawn. All of it errs towards drawing. The nine views in Athens with most in them, at FAR: 507k
   triangles to 257k on average. `tools/perf/horizon.cjs` draws the same frames of play with and without it and
   compares them.
+- **Walls go down twice only where it pays**: the depth of the nearest 120 m of them goes first, so what's behind
+  isn't painted. Further off there's little picture behind each, and from a hill that was 140k triangles more.
+- **Fewer things to clear up after**: now and then the browser goes through every object there is, and on a phone
+  that's half a second of stumbling. A number kept in an object can be an object too. The boxes, walls and rails
+  to bump into and grind keep theirs in rows (`Row` in `src/world/collision.ts`), and the grids' empty cells share
+  one list. Going through the lot: 189 ms to 138, on the machine these were measured on (`tools/perf/gc.cjs`).
 - **Loading in less room**: a phone that runs short of memory as a square loads is slow for a minute after, with
   everything taking several times as long. Big arrays are handed back the moment they're done with rather than
   when the collector gets round to it (`freeNow` in `src/core/free.ts`), and with MEMORY SAVER the city's shapes

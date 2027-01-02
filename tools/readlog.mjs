@@ -35,6 +35,9 @@ for (const q of log.squares) {
   // (the same sum every second: when that's slow, the phone is, and not the game)
   const sums = C.sum === undefined ? [] : col('sum').filter((v) => v > 0);
   if (sums.length) { const m = pct(sums, 0.5); console.log(`   the phone itself: a sum takes ${f(m, 2)} ms, usually; twice that or more in ${sums.filter((v) => v > m * 2).length} s of ${sums.length}`); }
+  // (this thread's slow seconds left out: what's drawn is the graphics chip's business)
+  const bands = [0, 120, 240, 360, 1e9].map((a, i, l) => [a, l[i + 1], R.filter((r) => r[C.cpu] < 25 && r[C.kcity] >= a && r[C.kcity] < l[i + 1])]).filter(([, , l]) => l.length > 3);
+  if (bands.length > 1) console.log('   by how much city is drawn: ' + bands.map(([a, b, l]) => `${a}-${b > 1e6 ? '' : b}k ${f(avg(l.map((r) => r[C.avg])))} ms (${l.length} s)`).join(', '));
   const with_ = ['sum', 'cpu', 'step', 'ground', 'cull', 'draw', 'gpu', 'ratio', 'calls', 'ktri', 'kcity', 'pieces', 'y', 'pitch', 'speed', 'peds', 'cars', 'heap', 'textures', 't'].filter((c) => C[c] !== undefined).map((c) => [c, goes(col(c), col('avg'))]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
   console.log(`   goes with slow: ${with_.slice(0, 9).map(([c, v]) => `${c} ${f(v, 2)}`).join(', ')}`);
   for (const [k, what] of [['r', 'rain'], ['i', 'indoors'], ['g', 'painting ground'], ['b', 'boosting'], ['p', 'painting a wall']]) { const a = R.filter((r) => r[C.flags].includes(k)), b = R.filter((r) => !r[C.flags].includes(k)); if (a.length > 4 && b.length > 4) console.log(`   ${what}: ${f(1000 / avg(a.map((r) => r[C.avg])))} fps in ${a.length} s, against ${f(1000 / avg(b.map((r) => r[C.avg])))}`); }
