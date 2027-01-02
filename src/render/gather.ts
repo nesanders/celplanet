@@ -27,10 +27,14 @@ const STEPS = 40, LEAST = 0.01, RATIO = 1.25;
 const stepOf = (size: number) => Math.max(0, Math.min(STEPS - 1, STEPS - 1 - Math.floor(Math.log(Math.max(size, LEAST) / LEAST) / Math.log(RATIO))));
 /** the biggest there is in each */
 const BIG = new Float32Array(STEPS).map((_, k) => (k ? LEAST * RATIO ** (STEPS - k) : Infinity));
+/** walls further off than this (metres) don't go down first: there's little of the picture behind them, and each is drawn twice for it */
+const HIDES = 120;
 /** whose pieces are made of things (posts, slides, goals), not ground or water; and how much of a pixel one may shrink to */
 const THINGS = /^(small|big|playgrounds|venues)$/, BIT = 0.35;
 
-let pending: Gathered | null = null;
+/** what the next draw's really of: these stretches of the index */
+interface List { starts: Int32Array; counts: Int32Array; n: number }
+let pending: List | null = null;
 const _m = new THREE.Matrix4(), _f = new THREE.Frustum(), _s = new THREE.Sphere(), _e = new THREE.Vector3();
 let seenBy: THREE.Camera | null = null, seenAt = -1;
 /** counts the pictures: what's worked out as one's put together holds till it's drawn */
@@ -81,6 +85,8 @@ function cells(index: Uint32Array, from: number, n: number, P: Float32Array, S: 
 
 class Gathered extends THREE.Mesh {
   readonly starts: Int32Array; readonly counts: Int32Array; n = 0;
+  /** the ones near enough for it to matter what's behind them: what goes down before anything else does */
+  private front: List | null = null;
   private far: Float32Array; private near: Int32Array;
   private cam: THREE.Camera | null = null; private at = -1;
   /** `like`: one with the same pieces, drawn before this is */
@@ -98,12 +104,12 @@ class Gathered extends THREE.Mesh {
   ready(cam: THREE.Camera) {
     if (!(cam.layers.mask & 1)) { this.visible = true; return; }
     this.look(cam); pending = null;
-    this.visible = (this.like ?? this).n > 0;
+    this.visible = (this.like ?? this.front ?? this).n > 0;
   }
   /** which pieces are in this picture, nearest first */
   private look(cam: THREE.Camera) {
     const L = this.like;
-    if (!L && this.cam === cam && this.at === pass) { pending = this.n ? this : null; return; }
+    if (!L && this.cam === cam && this.at === pass) { pending = this.first(); return; }
     if (L) {
       if (L.cam !== cam || L.at !== pass) L.look(cam);
       this.userData.nearZ = L.userData.nearZ; pending = L.n ? L : null; return;
@@ -133,17 +139,19 @@ class Gathered extends THREE.Mesh {
       far[k] = at; near[k] = i;
     }
     let n = 0;
+    const F = this.front; if (F) F.n = 0;
+    const before = (from: number, count: number) => { const i = F!.n; if (i && F!.starts[i - 1] + F!.counts[i - 1] * 4 === from * 4) F!.counts[i - 1] += count; else { F!.starts[i] = from * 4; F!.counts[F!.n++] = count; } };
     const put = (from: number, count: number) => { if (n && starts[n - 1] + counts[n - 1] * 4 === from * 4) counts[n - 1] += count; else { starts[n] = from * 4; counts[n++] = count; } };
     for (let j = 0; j < m; j++) {
       const g = parts[near[j]].o.geometry, C = g.userData.cells as Cell[] | undefined;
-      if (!C) { put(g.drawRange.start, g.drawRange.count); continue; }
+      if (!C) { put(g.drawRange.start, g.drawRange.count); if (F && far[j] < HIDES) before(g.drawRange.start, g.drawRange.count); continue; }
       const bit = g.userData.bit as number;
       for (let i = 0; i < C.length; i++) {
         const c = C[i];
         _s.center.set(c.x, c.y, c.z); _s.radius = c.r;
         if (C.length > 1 && !_f.intersectsSphere(_s)) continue;
         if (sky && C.length > 1) { if (c.turn !== turn) { c.turn = turn; c.hid = sky.hides((c.x0 + c.x1) / 2, (c.z0 + c.z1) / 2, c.reach, c.top); } if (c.hid) continue; }
-        if (!c.cut) { put(c.from, c.n); continue; }
+        if (!c.cut) { put(c.from, c.n); if (F && Math.max(c.x0 - ex, 0, ex - c.x1) ** 2 + Math.max(c.z0 - ez, 0, ez - c.z1) ** 2 < HIDES * HIDES) before(c.from, c.n); continue; }
         const qx = Math.max(c.x0 - ex, 0, ex - c.x1), qz = Math.max(c.z0 - ez, 0, ez - c.z1), least = (Math.sqrt(qx * qx + qz * qz) / SHARP) * bit;
         let k = STEPS - 1; while (k >= 0 && BIG[k] < least) k--;
         if (k >= 0 && c.cut[k]) put(c.from, c.cut[k]);
@@ -154,8 +162,11 @@ class Gathered extends THREE.Mesh {
     // (where it comes in the order of drawing, next time: as near as its nearest piece)
     const c = cam as THREE.PerspectiveCamera;
     if (n && c.isPerspectiveCamera) this.userData.nearZ = (c.far + c.near) / (c.far - c.near) - (2 * c.far * c.near) / ((c.far - c.near) * Math.max(far[0], c.near));
-    pending = n ? this : null;
+    pending = this.first();
   }
+  private first(): List | null { const l = this.front ?? this; return l.n ? l : null; }
+  /** this one only goes down first: all it need draw is what's near */
+  ahead() { this.front = { starts: new Int32Array(this.starts.length), counts: new Int32Array(this.counts.length), n: 0 }; return this; }
 }
 
 /**
@@ -297,7 +308,7 @@ export function* gather(root: THREE.Object3D, renderer: THREE.WebGLRenderer, rel
     for (const p of l.parts) { if (p.o.userData.order) { unorder(p.o); p.o.visible = true; } p.o.userData.part = p; p.o.layers.mask = 0; }
     if (release) { const drop = function (this: THREE.BufferAttribute) { const was = this.array; (this as unknown as { array: null }).array = null; queueMicrotask(() => freeNow(was)); }; for (const [, a] of attrs) a.onUpload(drop); put.onUpload(drop); }
     let deep: Gathered | null = null;
-    if (first) { deep = new Gathered(all, DEEP, l.parts); deep.renderOrder = -9; deep.name = 'walls first'; into.add(deep); }
+    if (first) { deep = new Gathered(all, DEEP, l.parts).ahead(); deep.renderOrder = -9; deep.name = 'walls first'; into.add(deep); }
     const mesh = new Gathered(all, l.mat, l.parts, deep); mesh.renderOrder = l.parts[0].o.renderOrder; mesh.name = l.parts[0].o.name;
     into.add(mesh); from += l.parts.length;
     yield all;

@@ -192,7 +192,7 @@ export class GlobeView {
       const dx = e.clientX - d.x, dy = e.clientY - d.y;
       d.moved += Math.abs(dx) + Math.abs(dy);
       d.x = e.clientX; d.y = e.clientY;
-      const k = ((this.dist - 1) * 0.9) / Math.max(300, el.clientHeight) * 60;
+      const k = ((this.dist - 1) * 0.9) / Math.max(300, innerHeight) * 60;
       this.camLon -= dx * k;
       this.camLat = Math.max(-85, Math.min(85, this.camLat + dy * k));
       this.target = null;
@@ -215,7 +215,7 @@ export class GlobeView {
 
   private clickAt(x: number, y: number) {
     if (this.locked) return;
-    const r = this.dom.getBoundingClientRect();
+    const r = this.dom.parentElement!.getBoundingClientRect();
     const v = new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
     this.ray.setFromCamera(v, this.cam);
     const hit = this.ray.intersectObject(this.earth)[0];
@@ -258,7 +258,7 @@ export class GlobeView {
     if (zoom) this.zoom(Math.exp(-zoom * 1.6 * dt));
   }
   /** drop the pin in the middle of the view */
-  pickMiddle() { const r = this.dom.getBoundingClientRect(); this.clickAt(r.left + r.width / 2, r.top + r.height / 2); }
+  pickMiddle() { const r = this.dom.parentElement!.getBoundingClientRect(); this.clickAt(r.left + r.width / 2, r.top + r.height / 2); }
 
   rotate(dLon: number, dLat: number) { this.camLon += dLon; this.camLat = Math.max(-85, Math.min(85, this.camLat + dLat)); this.target = null; }
 

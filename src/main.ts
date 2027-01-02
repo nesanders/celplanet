@@ -83,6 +83,7 @@ import { nearestFirst, ORDER, tellPrograms } from './render/view';
 import { Squeezer } from './render/squeeze';
 import { gather, untree } from './render/gather';
 import { Skyline, SKY } from './render/horizon';
+import { Roomy } from './render/roomy';
 import { lightFiltering, sendShape, uploadAll, sendRest } from './render/cull';
 import { Sunlight, sunFor } from './render/sunlight';
 import { CastShadows, cast } from './render/castshadow';
@@ -220,9 +221,13 @@ const basePR = () => Math.min(devicePixelRatio || 1, settings.quality ? 1.5 : 1)
 const dynOn = !q.has('bot') || q.get('dynres') === '1';
 const dynLimits = (): [number, number, number] => [Math.max(0.5, basePR() * 0.6), Math.max(basePR(), Math.min(devicePixelRatio || 1, 1.5)), basePR()];
 const dyn = new DynRes(...dynLimits(), matchMedia('(pointer: coarse)').matches ? 60 : 1000);
-const resetPR = () => { dyn.reset(...dynLimits()); renderer.setPixelRatio(dyn.pr); picture(innerHeight * dynLimits()[1]); };
+/** a phone's canvas is as big as it'll be wanted from the start */
+const roomy = new Roomy(renderer.domElement);
+const roomFor = () => { const m = dynLimits()[1]; roomy.room(dynOn && settings.lean && q.get('roomy') !== '0' ? [Math.floor(innerWidth * m), Math.floor(innerHeight * m)] : null); };
+const resetPR = () => { roomFor(); dyn.reset(...dynLimits()); renderer.setPixelRatio(dyn.pr); picture(innerHeight * dynLimits()[1]); };
+roomFor();
 renderer.setPixelRatio(basePR());
-renderer.setSize(innerWidth, innerHeight);
+renderer.setSize(innerWidth, innerHeight, false);
 picture(innerHeight * dynLimits()[1]);
 renderer.domElement.className = 'gl';
 app.appendChild(renderer.domElement);
@@ -663,15 +668,15 @@ function takeShots() {
 /** a picture of the square from a camera, cut out of the middle of the frame, without you in it */
 function takeShot(cam: THREE.PerspectiveCamera, w: number, h: number, withMe = false) {
   if (!scene || !session) return null;
-  const me = session.player.model.root, was = me.visible, sh = session.player.shadow, wasSh = sh.visible, src = renderer.domElement, asp = w / h, full = src.width / src.height, v0 = cam.fov;
+  const me = session.player.model.root, was = me.visible, sh = session.player.shadow, wasSh = sh.visible, src = renderer.domElement, { w: pw, h: ph } = roomy, asp = w / h, full = pw / ph, v0 = cam.fov;
   if (!withMe) { me.visible = sh.visible = false; sunlight?.own(false); }
   cam.aspect = full;
   if (full < asp) cam.fov = (2 * Math.atan((Math.tan((v0 * Math.PI) / 360) * asp) / full) * 180) / Math.PI;
   cam.updateProjectionMatrix(); cam.updateMatrixWorld();
   post.render(scene, cam, session.time);
   const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const sw = full < asp ? src.width : src.height * asp, sl = full < asp ? src.width / asp : src.height;
-  c.getContext('2d')!.drawImage(src, (src.width - sw) / 2, (src.height - sl) / 2, sw, sl, 0, 0, w, h);
+  const sw = full < asp ? pw : ph * asp, sl = full < asp ? pw / asp : ph, [px, py] = roomy.at;
+  c.getContext('2d')!.drawImage(src, px + (pw - sw) / 2, py + (ph - sl) / 2, sw, sl, 0, 0, w, h);
   me.visible = was; sh.visible = wasSh; sunlight?.own(was); cam.fov = v0;
   return c;
 }
@@ -761,7 +766,7 @@ function pickWorld(ray: THREE.Ray, max: number): THREE.Vector3 | null {
 /** look up whatever is under a screen point (a tap in look-up mode, or a long press while skating) */
 function pickAt(cx: number, cy: number) {
   if (!session || !city) return;
-  const r = renderer.domElement.getBoundingClientRect();
+  const r = app.getBoundingClientRect();
   pickNdc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
   pickRay.setFromCamera(pickNdc, session.camera.cam);
   let hit: { point: THREE.Vector3 } | undefined = pickRay.intersectObject(city.group, true).find((h) => (h.object as THREE.Mesh).isMesh && h.object.visible);
@@ -2751,7 +2756,7 @@ if (q.has('bot')) void startBoot();
 renderer.domElement.addEventListener('click', () => { if (mode === 'play' && !paused && input.layout.mouse) input.requestPointerLock(); });
 addEventListener('resize', () => {
   resetPR();
-  renderer.setSize(innerWidth, innerHeight);
+  renderer.setSize(innerWidth, innerHeight, false);
   post.setSize();
   if (session) { session.camera.cam.aspect = innerWidth / innerHeight; session.camera.cam.updateProjectionMatrix(); }
   stillFrame();
