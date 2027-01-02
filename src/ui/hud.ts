@@ -596,7 +596,7 @@ export class HUD {
     else if (n && !gr.rhythm) {
       const cost = n.kind === 'tag' ? 1 : 3, cans = `${cost} can${cost > 1 ? 's' : ''}`, what = n.crown ? 'CROWN PIECE' : n.kind === 'tag' ? 'TAG' : 'PIECE';
       const short = gr.short(n), crew = n.crew ?? 0;
-      this.voice.stand('prompt', short ? `${what}<em class="short">crew ${crew - short}/${crew}</em>` : gr.held >= cost
+      this.voice.stand('prompt', short ? `${what}<em class="short">need crew ${crew - short}/${crew}</em>` : gr.held >= cost
         ? `<kbd>${this.sprayKey}</kbd>${what}<em>${cans}</em>${n.mult > 1 ? `<em class="pays">pays ×${n.mult}</em>` : ''}${crew ? `<em class="pays">crew +${crew * 2}</em>` : ''}`
         : `${what}<em class="short">need ${cans}</em>`);
     } else this.voice.stand('prompt', '');

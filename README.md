@@ -459,7 +459,7 @@ string of bulbs and a menu board on the pavement) park at the kerb selling whate
 can be bought in at least three places on the square (sparse places get mostly vans). Each shop
 has a glowing door, its sign, a ring to stop in and a light beam you can see from a distance; they
 show on the minimap and the street map as lettered tiles. Roll to a stop in the ring and the
-counter opens: up/down to pick, ENTER / SPACE (A) to trade, ESC (B) or the ✕ to leave.
+counter opens: up/down to pick, ENTER / SPACE (A) to buy, ESC (B) or the ✕ to leave.
 The vans are solid, and power-ups don't fire while a counter is up.
 
 The pause menu's **POWER-UPS** page is for switching what you own on and off and for reading up:
@@ -1469,7 +1469,7 @@ ready-made tile files, read a piece at a time in a few seconds (3 MB for a small
   **What it lacks**: a good many walls and fences, some parks and pitches, coasters (only whole circuits
   are built, not the pieces it has), playground gear, some monuments, district names and bus colours.
 - **By default the full map is waited for.** After 2 seconds the loading screen says which server is
-  being asked and offers **SKIP TO THE QUICK MAP** (`src/geo/mapwait.ts`, `src/ui/mapbusy.ts`). Nothing
+  being asked and offers **PLAY THE QUICK MAP** (`src/geo/mapwait.ts`, `src/ui/mapbusy.ts`). Nothing
   of the quick map is downloaded until it's wanted. With no answer in two minutes it starts by itself,
   counted down for the last 20 seconds; KEEP WAITING gives the servers two more. Offline, it says so.
 - **MAP DETAIL: QUICK** in the settings always skips the wait, unless the full map is already on the device.
@@ -1615,6 +1615,17 @@ One set of rules (`src/render/style.ts`), after the street-cartoon games of the 
   plain bright blocks.
 - **No lens.** No light round the edges of things, no vignette, no haze from the sun. Lines get lighter with
   distance and are gone by the horizon.
+
+### The words
+
+What the game says should sound like a game: an arcade cabinet, not an essay. American spelling throughout.
+
+- **HUD, prompts, map, menus:** two to five words, the verb first. No jokes, no asides. `NEED 2 MORE SKATERS`, `HOLD F · RELEASE ON THE DOT`.
+- **When something's wrong:** what happened, then what to do about it. `LINK BLOCKED · CLICK IT INSTEAD`.
+- **Characters:** one short line with an attitude. Each crew has its own (`LINES` in `src/game/recruits.ts`): Soda Riot
+  shouts, Night Bus is half asleep, Static Heads talk in radio. A new crew needs a line of each kind.
+- **Field guide:** a collectible card. Under eight words, and still a clue to where or what it is.
+- Separate two bits of a line with ` · `, never a semicolon or a dash.
 
 ### Performance
 

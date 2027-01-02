@@ -17,7 +17,7 @@ export class Landing {
     this.el.innerHTML = `<div class="ldin">
       <div class="logo"><div class="l1">${title}</div></div>
       <div class="ldcard"><canvas width="${W}" height="${p ? W * 0.75 : H}"></canvas><div class="ldwait"><i></i><span></span></div><div class="ldplace"></div></div>
-      <div class="ldtext"><h1>${p ? 'CAN YOU FIND THIS SPOT?' : 'SOMEBODY SENT YOU A CITY TO SKATE'}</h1>
+      <div class="ldtext"><h1>${p ? 'CAN YOU FIND THIS SPOT?' : 'SOMEBODY SENT YOU A CITY'}</h1>
         ${p ? '<p class="ldby"></p>' : ''}
         <p>Real streets, real buildings, one cel-shaded skate city. Grind the rails. Ride the walls. Tag the town. Own the rooftops. Any square mile on Earth.</p>
         <button class="ldgo">SKATE IT</button><small>Free in your browser. No download. No sign-up.</small></div></div>`;

@@ -431,15 +431,15 @@ const bigMap = h(`<div class="bigmap hidden"><div class="bmwrap">
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'tag')), 'TAG SPOT', '', 'tag')}
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'piece')), 'PIECE', '', 'piece')}
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'roof')), 'ROOFTOP PIECE', '', 'roof')}
-      ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 29 * s, s * 0.8, 'tag', false, 3)), 'HIGH SPOT', '★ PAYS ×2 · ★★ ×3', 'high')}
-      ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 29 * s, s * 0.78, 'roof', false, 5)), 'CROWN PIECE', 'HIGHEST ROOF · PAYS ×5', 'crown')}
+      ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 29 * s, s * 0.8, 'tag', false, 3)), 'HIGH SPOT', '★ ×2 PTS · ★★ ×3', 'high')}
+      ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 29 * s, s * 0.78, 'roof', false, 5)), 'CROWN PIECE', 'TOP ROOF · ×5 PTS', 'crown')}
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 23 * s, s * 0.78, 'piece', false, 1, 2, 1)), 'CREW PIECE', 'BRING THAT MANY SKATERS')}
       ${legendRow(markIcon((g, s) => drawFavour(g, 15 * s, 28 * s, s * 1.1, '#ffd400')), 'FAVOR', 'DO IT TO RECRUIT THEM')}
       ${legendRow(markIcon((g, s) => drawPin(g, 15 * s, 28 * s, s * 0.95, 'tag', true)), 'PAINTED', '', 'done')}
       ${legendRow(markIcon((g, s) => drawSkater(g, 15 * s, 15 * s, s * 1.3, MARK.skater)), 'SKATERS', '', 'skaters')}
       ${legendRow(markIcon((g, s) => drawPhoto(g, 15 * s, 15 * s, s * 1.3)), 'PHOTO HUNT', 'FIND THE PHOTOGRAPHER', 'photos')}
       ${legendRow(markIcon((g, s) => drawRadio(g, 15 * s, 15 * s, s * 1.3, MARK.radio)), 'BOOM BOX', 'PLAYS ITS OWN TRACK', 'radios')}
-      ${legendRow(markIcon((g, s) => drawShop(g, 15 * s, 26 * s, s * 1.2, '#ff2e88', 'S')), 'POWER-UP SHOP', 'STOP AT THE DOOR TO SHOP', 'shops')}
+      ${legendRow(markIcon((g, s) => drawShop(g, 15 * s, 26 * s, s * 1.2, '#ff2e88', 'S')), 'POWER-UP SHOP', 'STOP AT THE DOOR', 'shops')}
       ${legendRow(markIcon((g, s) => drawDoor(g, 15 * s, 15 * s, s * 1.25)), 'INTERIOR', 'SKATE INSIDE', 'doors')}
       ${legendRow(markIcon((g, s) => { g.font = `${22 * s}px Bungee, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 5 * s; g.lineJoin = 'round'; g.strokeStyle = '#14082b'; g.strokeText('?', 15 * s, 16 * s); g.fillStyle = '#ffd23a'; g.fillText('?', 15 * s, 16 * s); }), 'SECRET ROOM', 'LOOK FOR THE LAMP', 'secrets')}
       ${legendRow(markIcon((g, s) => drawArrow(g, 14 * s, 15 * s, s * 2, 0, '#2fd0ff')), 'EXIT', 'TO THE NEXT SQUARE', 'ways')}
@@ -902,7 +902,7 @@ document.addEventListener('click', (e) => {
     e.preventDefault(); e.stopPropagation();
     const t = h('<div class="toast">OFFLINE · LINK NOT OPENED</div>');
     app.appendChild(t); setTimeout(() => t.remove(), 2200);
-  } else if (touchy() && !confirm(`Open ${a.hostname} ? This leaves the game.`)) { e.preventDefault(); e.stopPropagation(); }
+  } else if (touchy() && !confirm(`Open ${a.hostname}? This leaves the game.`)) { e.preventDefault(); e.stopPropagation(); }
 }, true);
 
 /** the pick card; on a phone it takes the place of the search panel, so show one or the other */
@@ -2512,7 +2512,7 @@ function buildMenu(page: typeof menuPage) {
       { label: '◂ BACK', act: () => menuBack() },
     ];
   } else if (page === 'share') {
-    const to = shareUrl(), what = draft || photos?.quest ? 'PHOTO HUNT' : 'THIS SQUARE', title = 'Cel Planet', text = draft ? `Can you find where I took this photo? It’s somewhere in ${here.name.split(',')[0]}, in Cel Planet:` : `Skate ${here.name.split(',')[0]} with me in Cel Planet:`;
+    const to = shareUrl(), what = draft || photos?.quest ? 'PHOTO HUNT' : 'THIS SQUARE', title = 'Cel Planet', text = draft ? `Bet you can’t find where I shot this. ${here.name.split(',')[0]}, in Cel Planet:` : `Skate ${here.name.split(',')[0]} with me in Cel Planet:`;
     const S = shareOpts, turn = <K extends keyof typeof S>(k: K, l: readonly (typeof S)[K][]) => (d: number) => { S[k] = l[cycle(l.length, l.indexOf(S[k]), d)]; buildMenu('share'); };
     const out = (did: string) => { shareMsg = did; if (menuPage === 'share') { buildMenu('share'); drawMenu(); } };
     items = [

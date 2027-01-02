@@ -87,7 +87,7 @@ export class WhatsThis {
       <a href="https://www.google.com/maps/search/?api=1&query=${ll}" target="_blank" rel="noopener">GOOGLE MAPS ↗</a>
       <a href="https://www.openstreetmap.org/?mlat=${lat.toFixed(6)}&mlon=${lon.toFixed(6)}#map=19/${lat.toFixed(6)}/${lon.toFixed(6)}" target="_blank" rel="noopener">OSM ↗</a></div>`;
     const localLine = local.building || local.poi ? `<div class="wtlocal">${esc([local.building, local.poi].filter(Boolean).join(' · '))}</div>` : '';
-    this.body.innerHTML = `${localLine}<div class="wtload">looking it up…</div>${links()}`;
+    this.body.innerHTML = `${localLine}<div class="wtload">searching…</div>${links()}`;
 
     const lang = (navigator.language || 'en').slice(0, 2);
     const place = getJson(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=jsonv2&zoom=18&extratags=1&namedetails=1&accept-language=${lang},en`, signal).catch(() => null);
